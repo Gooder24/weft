@@ -9677,7 +9677,10 @@ function writeArchived(r) {
   if (!from) return;
   // A form holding another thread's answer or a draft is another mail: it goes (the draft stays in Odložené).
   if (S.mail && !S.mail.sent && (S.mail.reply || S.mail.stash) && S.mail.reply !== r.id) {
-    if (mailUnsent() && !confirm(T`Máš rozpísaný mail${S.mail.to?.trim() ? T` pre ${S.mail.to.trim()}` : ''}. Zahodiť ho a písať odpoveď pre ${to.mail}?`)) { select(MAIL); return; }
+    const same = S.mail.to?.trim().toLowerCase() === to.mail.toLowerCase();
+    const ask = same ? T('Máš rozpísanú odpoveď do iného vlákna. Zahodiť ju a písať odpoveď do tohto?')
+      : T`Máš rozpísaný mail${S.mail.to?.trim() ? T` pre ${S.mail.to.trim()}` : ''}. Zahodiť ho a písať odpoveď pre ${to.mail}?`;
+    if (mailUnsent() && !confirm(ask)) { select(MAIL); return; }
     S.attach.delete(MAIL);
     S.mail = null;
   }
