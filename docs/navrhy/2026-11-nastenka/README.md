@@ -62,7 +62,9 @@ do tej istej nástenky.
 Iným ľuďom nástenka posiela cez [Weft Priamo](../2026-11-priamo/README.md): riadok „Kontaktom:“ ukáže ľudí, s
 ktorými má Karchi chat Priamo. Nikto nie je predvolený, klik ho pridá. Text a súbory idú do jeho chatu Priamo ako
 Karchiho správy, šifrované cez Yggdrasil, a prídu do Weftu kontaktu ako správa v chate. Na nástenke ostanú v
-úložisku okna (posledných 200) so stavom „odišlo cez Priamo“. Kontrola: `tests/priamo/ui.cjs`.
+úložisku okna (posledných 200) so stavom „odišlo cez Priamo“. Posielanie, ktoré prerušil reload alebo zatvorené
+okno, ostane „prerušené, pozri chat“ (mohlo aj odísť, preto ho nástenka sama neopakuje) a dá sa zmazať. Kontrola:
+`tests/priamo/ui.cjs`.
 
 ## Krok 2: náš protokol cez asus (neskôr)
 

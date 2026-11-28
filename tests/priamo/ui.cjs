@@ -357,6 +357,25 @@ logging:
     }), 20);
     check('both stay on the board as sent through Priamo', !!rows, JSON.stringify(rows));
     check('nothing went to the shell (no device was picked)', (await page.evaluate(() => window.__shellSends)) === 0);
+
+    // A send cut off by a reload: after it the item says so and can be deleted, and it is not sent again.
+    await page.evaluate((key, room) => {
+      const list = JSON.parse(localStorage.getItem(key) || '[]');
+      list.unshift({ id: 'priamo-cut', priamo: true, dir: 'out', at: Date.now(), text: 'Prerušené posielanie', status: 'sending', targets: [{ alias: 'Bea Nová', room, status: 'sending' }] });
+      localStorage.setItem(key, JSON.stringify(list));
+    }, `ep_board_priamo:${karchi.id}`, pPortal);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    check('Weft opens again', !!(await until(() => page.evaluate(() => !!window.__weft?.S.homeSynced), 40)));
+    await page.keyboard.down('Control'); await page.keyboard.press('b'); await page.keyboard.up('Control');
+    const cut = await until(() => page.evaluate(() => {
+      const el = document.querySelector('.board-item[data-key="priamo-cut"]');
+      return el ? { text: el.innerText, trash: !!el.querySelector('button[aria-label="Zmazať z nástenky"]') } : null;
+    }), 15);
+    check('a send cut off by a reload says so and can be deleted', !!cut && cut.text.includes('prerušené, pozri chat') && cut.trash, JSON.stringify(cut));
+    await page.click('.board-item[data-key="priamo-cut"] button[aria-label="Zmazať z nástenky"]');
+    const gone = await until(() => page.evaluate((key) => !document.querySelector('.board-item[data-key="priamo-cut"]') && !(localStorage.getItem(key) || '').includes('priamo-cut'), `ep_board_priamo:${karchi.id}`), 10);
+    check('deleting it takes it off the board and out of storage', !!gone);
+    check('and it was never sent again', !(await bodies(beaPriamo, pRoom)).includes('Prerušené posielanie'));
     await page.keyboard.down('Control'); await page.keyboard.press('b'); await page.keyboard.up('Control');
 
     // The Priamo server down: the account is not connected, and Weft writes the usual way.

@@ -1548,6 +1548,7 @@ export default {
   "Pôjde aj tomuto kontaktu cez Priamo. Klik: už nie.": "Goes to this contact too, through Priamo. Click: not any more.",
   "Klik: poslať aj tomuto kontaktu cez Priamo, do vášho chatu.": "Click: send to this contact too, through Priamo, into your chat.",
   "odišlo cez Priamo": "sent through Priamo",
+  "prerušené, pozri chat": "cut off, see the chat",
   "do {} cez Priamo": "to {} through Priamo",
   "Zmazať z nástenky (v chate správa ostane)": "Delete from the board (the message stays in the chat)",
   "Súbor pošli kontaktu znova: potiahni ho sem.": "Send the file to the contact again: drag it here.",

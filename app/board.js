@@ -38,6 +38,12 @@ export function createBoard({ h, render, isOpen, open, contacts = () => [], toCh
     if (b.out?.key === keep()) return b.out.list;
     let list = [];
     try { list = JSON.parse(localStorage.getItem(keep()) || '[]'); } catch { /* none kept */ }
+    // A send cut off by a reload or a closed window may or may not have reached the chat: say so, never retry it.
+    for (const it of list) {
+      if (it.status !== 'sending') continue;
+      it.status = 'stopped';
+      for (const t of it.targets) if (t.status === 'sending') t.status = 'stopped';
+    }
     b.out = { key: keep(), list };
     return list;
   };
@@ -224,7 +230,7 @@ export function createBoard({ h, render, isOpen, open, contacts = () => [], toCh
 
   /** An item that went to contacts through Priamo: what it was, to whom, and whether their chats took it. */
   function priamoRow(it) {
-    const one = (s) => ({ done: T('odišlo cez Priamo'), failed: T('neodišlo'), sending: T('posiela sa') }[s] || s);
+    const one = (s) => ({ done: T('odišlo cez Priamo'), failed: T('neodišlo'), sending: T('posiela sa'), stopped: T('prerušené, pozri chat') }[s] || s);
     const status = it.targets.length > 1 && new Set(it.targets.map((t) => t.status)).size > 1
       ? it.targets.map((t) => `${t.alias}: ${one(t.status)}`).join(' · ') : one(it.status);
     const why = it.targets.find((t) => t.error)?.error;
@@ -238,7 +244,7 @@ export function createBoard({ h, render, isOpen, open, contacts = () => [], toCh
       it.text != null ? h('p', { class: 'board-text' }, it.text)
         : h('ul', { class: 'board-files' }, it.files.slice(0, 6).map((f) => h('li', {}, h('span', {}, f.name), h('small', {}, ` ${size(f.size)}`))),
           it.files.length > 6 ? h('li', {}, h('small', {}, T`a ďalších ${it.files.length - 6}`)) : null),
-      h('small', { class: it.status === 'failed' ? 'err' : '', title: why || null },
+      h('small', { class: ['failed', 'stopped'].includes(it.status) ? 'err' : '', title: why || null },
         [T`do ${it.targets.map((t) => t.alias).join(', ')} cez Priamo`, time(it.at), status].join(' · '))),
     h('div', { class: 'board-acts' },
       it.status === 'sending' || it.text == null ? null : h('button', { class: 'ghost', type: 'button', onclick: () => primary(it) }, primaryLabel(it)),
