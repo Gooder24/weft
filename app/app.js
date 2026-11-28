@@ -4928,7 +4928,7 @@ const appOf = (id) => APPS.find((a) => a.id === id);
 const pairKey = (a, b) => [a, b].sort().join('|');
 
 /** Where a merged chat writes: a chat with an unsent draft (it stays where it was left), else the network Karchi picked,
- *  until the person writes again, else Priamo, the two homes' own servers, when the person has it, else the network the
+ *  until the person writes from another one (answers on it keep it), else Priamo, the two homes' own servers, when the person has it, else the network the
  *  person last wrote from. A network whose account is down comes last. */
 const downApps = () => new Set(downAccounts().map((d) => d.id));
 /** `down`: the networks whose account is down, when the caller already has them (one inbox pass asks once). */
@@ -4938,17 +4938,18 @@ function viaRoom(g, rooms = groupRooms(g), down = null) {
   down ||= downApps();
   const up = rooms.filter((r) => !down.has(r.app));
   const pool = up.length ? up : rooms;
-  let theirs = null; let theirTs = -1; let any = pool[0]; let anyTs = -1;
+  const picked = pool.find((r) => r.id === g.via);
+  let theirs = null; let theirTs = -1; let any = pool[0]; let anyTs = -1; let elsewhere = false;
   for (const r of pool) {
     const msgs = roomModel(r).messages;
     const last = msgs.at(-1);
     if (last && last.origin_server_ts > anyTs) { any = r; anyTs = last.origin_server_ts; }
     const their = msgs.findLast((ev) => ev.sender !== S.userId);
     if (their && their.origin_server_ts > theirTs) { theirs = r; theirTs = their.origin_server_ts; }
+    if (their && r !== picked && their.origin_server_ts > (g.viaAt || 0)) elsewhere = true;
   }
-  const picked = pool.find((r) => r.id === g.via);
-  // Karchi's pick holds until the person writes again, and after that too if they answered on it.
-  if (picked && ((g.viaAt || 0) >= theirTs || picked === theirs)) return picked;
+  // Karchi's pick is gone for good once the person wrote from another network after it.
+  if (picked && !elsewhere) return picked;
   return (!down.has('priamo') && pool.find((r) => r.app === 'priamo')) || theirs || any;
 }
 

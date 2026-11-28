@@ -330,6 +330,9 @@ logging:
     await send(beaPriamo, pRoom, 'Teraz cez Priamo');
     check('Weft gets her message on Priamo', !!(await seen(pPortal, 'Teraz cez Priamo')));
     check('after she writes from another network, the pick is gone and it writes through Priamo', (await via()) === pPortal);
+    await send(bea, beaMx, 'Zase na Matrixe');
+    check('Weft gets her next message on Matrix', !!(await seen(mPortal, 'Zase na Matrixe')));
+    check('a pick that lapsed does not come back when she writes on that network again', (await via()) === pPortal);
     await pickVia(null);
     const beforeDown = await fromHim(bea, beaMx, karchiThere.id);
 
