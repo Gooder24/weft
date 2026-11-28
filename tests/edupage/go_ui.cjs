@@ -254,7 +254,7 @@ logging:
       const t = threads().find((x) => x.root.content?.body === 'Chain start');
       return t?.replies.length === 5 && !threads().some((x) => /^Chain link/.test(x.root.content?.body || ''));
     }));
-    check('the school\'s messages show in the inbox', !!(await until(() => page.evaluate(() => /Trip on Friday/.test(document.body.innerText) && /Chain link 1/.test(document.body.innerText)), 30)), await page.evaluate(() => document.body.innerText.slice(0, 600)));
+    check('the school\'s messages show in the inbox', !!(await until(() => page.evaluate(() => /Trip on Friday/.test(document.body.innerText) && /Chain start/.test(document.body.innerText)), 30)), await page.evaluate(() => document.body.innerText.slice(0, 600)));
 
     // „Komu“ from the bridge's /weft/contacts: a pupil's class and subject group.
     await page.evaluate(() => window.__weft.openNewChat());

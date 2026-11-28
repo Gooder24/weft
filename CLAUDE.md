@@ -105,7 +105,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   The sign-in's English steps and errors are Weft's Slovak by their ids (`eduStep`, `EDU_ERRORS`, `EDU_STATES` in
   app.js); Weft and `weft` call `/weft/<what>` first and the Python bridge's `/<what>` on its 404. The Python bridge
   (`server/edupage/bridge.py`) and its state stay in asus `~/matrix-spike/edupage/` untouched for a way back: its old
-  unit is `~/.config/systemd/user/matrix-spike-edupage.service.bak-python`; going back reposts what came meanwhile.
+  unit is `~/.config/systemd/user/matrix-spike-edupage.service.bak-python`. Going back: stop `matrix-spike-edupage`,
+  copy that file over the unit, `daemon-reload`, start it; it reposts what came meanwhile.
   `weft-import` (in that repo) took its state over: the login, the room as the portal, every message and notice by its
   EduPage id, people, kept items, attachments and the Testy and timetable records. `server/archive/collect_history.py`
   still reads the Python bridge's old state for EduPage. Checks: the bridge's own tests in its repo (`go test ./...`,

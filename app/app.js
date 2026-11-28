@@ -4814,10 +4814,12 @@ function threads() {
   for (const ev of events) {
     const root = top(ev);
     let thread = byRoot.get(root.event_id);
-    if (!thread) byRoot.set(root.event_id, thread = { id: root.event_id, root, replies: [], last: root.origin_server_ts });
+    // newest: the thread's newest message, which is its root when every reply was dated before it
+    if (!thread) byRoot.set(root.event_id, thread = { id: root.event_id, root, replies: [], last: root.origin_server_ts, newest: root });
     rootOf.set(ev.event_id, root.event_id);
     if (ev === root) continue;
     thread.replies.push(ev);
+    if (ev.origin_server_ts >= thread.last) thread.newest = ev;
     thread.last = Math.max(thread.last, ev.origin_server_ts);
   }
   S.rootOf = rootOf; // event id -> its thread, for search results
@@ -4841,7 +4843,7 @@ const textOn = (hex) => {
 /** A thread is unread when someone else wrote after Karchi last opened it. */
 function isUnread(t) {
   const seen = S.account[SEEN];
-  const last = t.replies.at(-1) || t.root;
+  const last = t.newest || t.replies.at(-1) || t.root;
   if (!seen || last.sender === S.userId || last.pending) return false;
   if (!t.replies.length && noticeShow(t.root) === 'quiet') return false; // Karchi wants this type there, never new
   return t.last > (seen[t.id] ?? seen._all ?? 0);
@@ -5878,7 +5880,7 @@ function entryPreview(e) {
   if (files.length) return [h('em', { class: 'draftmark' }, T('Koncept: ')), files.map((f) => f.name).join(', ')];
   if (e.kind === 'thread') {
     const t = e.thread;
-    const last = t.replies.at(-1);
+    const last = t.newest && t.newest !== t.root ? t.newest : null;
     const text = (last ? `${nameOf(last.sender)}: ${bodyOf(last)}` : bodyOf(t.root)).replace(/\s+/g, ' ');
     return [t.replies.length ? h('em', {}, `${t.replies.length + 1} `) : null, text];
   }
@@ -5919,7 +5921,7 @@ function rowSig(e, today) {
     // A row out of sight misses its picture arriving in place: whether it has arrived is part of what it shows.
     // The batch cut too: an edit held for the batch changes the preview when the batch comes, with no new version.
     ...(e.rooms || (r ? [r] : [])).map((r) => `${r.version}|${roomCut(r)}|${typingIn(r).length}|${workVer}|${r.pending.size}|${roomAvatar(r)}|${mediaReady(`${roomAvatar(r)}|64`)}`),
-    t ? `${t.replies.length}|${t.last}|${t.replies.at(-1)?.event_id}|${t.root.content.msgtype === 'm.notice' ? Object.values(noticeLook(t.root)).join() : ''}` : ''].join('\u0001');
+    t ? `${t.replies.length}|${t.last}|${t.newest?.event_id}|${t.root.content.msgtype === 'm.notice' ? Object.values(noticeLook(t.root)).join() : ''}` : ''].join('\u0001');
 }
 function itemRow(e, today) {
   const sig = rowSig(e, today);
