@@ -16,18 +16,20 @@ one: a node's address in `200::/7` comes from its ed25519 key, and only the hold
 such an address the network already does what the certificate is for: it proves that the other end is the owner of
 the name. A certificate adds nothing, and its absence blocks the use case.
 
-This proposal lets a server skip the certificate check, and only that check, when it connects to a server whose name
-is an IP literal inside such an overlay, over that overlay.
+This proposal lets a server skip the certificate check, and only that check, when the name it would check the
+certificate against is an IP literal inside such an overlay, and the connection goes over that overlay.
 
 ## Proposal
 
-A homeserver MAY treat a server name as *overlay-authenticated* when all of these hold:
+A homeserver MAY treat a connection as *overlay-authenticated* when all of these hold:
 
-1. The server name is an IPv6 literal inside an address range that the server's operator has configured as a
-   cryptographically addressed overlay. The only range this proposal names is Yggdrasil's `200::/7`. Implementations
-   MUST NOT enable this for any range by default.
-2. The name was not reached through delegation. A DNS name, a `.well-known` delegation or an SRV record that points
-   at such a literal is not overlay-authenticated, because the delegation itself was not proven by the overlay.
+1. The certificate would be checked against an IPv6 literal inside an address range that the server's operator has
+   configured as a cryptographically addressed overlay. The only range this proposal names is Yggdrasil's `200::/7`.
+   Implementations MUST NOT enable this for any range by default.
+2. That literal is the server name itself, or the delegated hostname of a `.well-known/matrix/server` response. The
+   `.well-known` response is fetched as today, with a certificate verified for the server name, so the delegation is
+   proven by the name's owner and the target by the overlay. An SRV record changes nothing: the certificate is then
+   checked against the server name, as the Server-Server API already requires, and this proposal does not apply.
 3. The connection goes out over the overlay's own interface. A packet to the range that would leave through any
    other interface (a default route, a LAN, a VPN, an HTTP proxy) MUST NOT be sent. Otherwise anyone who can answer
    for that address on another network could stand in for the server.
@@ -75,9 +77,11 @@ to. Weft Priamo derives both from one contact list.
 ## Security considerations
 
 The proposal moves authentication of the transport from a CA to the overlay. It is only as strong as rules 2 and 3:
-a server that accepts delegation to an overlay literal, or lets the range leave through another interface, accepts
-an impostor. Implementations should make both rules part of the same setting and test them, not leave them to the
-operator's firewall alone. Request and event signatures are unaffected, so a compromised overlay can at worst do what
+a server that follows a delegation it did not verify (an unverified `.well-known` fetch, a DNS answer taken as the
+identity) to an overlay literal, or lets the range leave through another interface, accepts an impostor.
+Implementations should make rule 3 part of the same setting and test it, for example by binding federation sockets
+for the range to the overlay interface, rather than leave it to the operator's firewall alone. Weft's patch does not
+do that yet (see below). Request and event signatures are unaffected, so a compromised overlay can at worst do what
 a compromised CA can today: deny service or read traffic it should not, not forge events.
 
 ## Unstable prefix
@@ -88,8 +92,11 @@ None is needed: the proposal adds no field, endpoint or event. Implementations e
 ## Implementation and evidence
 
 - Tuwunel 1.9.4 patch: [`server/priamo/tuwunel-priamo.patch`](../../../server/priamo/tuwunel-priamo.patch). The
-  exception applies only to federation clients and only to IP literals in `200::/7`; with it on, federation never uses
-  a proxy.
+  exception sits in the federation client's certificate verifier and applies when the TLS server name is an IP
+  literal in `200::/7`: the server name, or a `.well-known` target (Tuwunel fetches `.well-known` with a separate,
+  fully verifying client, and gives SRV targets the server name as TLS name). With it on, federation never uses a
+  proxy. Rule 3 is left to the packet filter Weft Priamo installs before the overlay starts (`priamo.nft`: `200::/7`
+  leaves and arrives only on the overlay interface and loopback); the patch does not bind its sockets yet.
 - Lab (network namespaces, both homes behind NAT): the patched server delivered the first message in 6–10 ms with
   certificate checks on for every other server; a stranger on the same overlay was dropped by the packet filter and,
   with the filter off, refused by the allowlist; an ordinary name with a self-signed certificate was refused
