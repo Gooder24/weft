@@ -175,6 +175,9 @@ server Priamo (krok 5). Veľký súbor tak ide z domu priamo k nemu, cez šifrov
   doplnok.
 - Šifruje most, takže Karchiho vlastný homeserver má správy z Priamo čitateľne, rovnako ako správy všetkých
   ostatných sietí. Šifrované sú na serveroch Priamo a na ceste medzi nimi.
+- Prvé spojenie ku kontaktu po dlhšej tichej chvíli čaká, kým Yggdrasil nájde cestu. 28. 11. to raz trvalo viac
+  než Tuwunelových predvolených 10 s a pozvánka z nového chatu sa stratila (Tuwunel ju pošle len raz). Priamo má
+  preto `request_conn_timeout = 60` (`setup.sh`, naživo na asuse aj delli).
 - Výnimka pre 200::/7 je bezpečná len s pravidlom, že 200::/7 neodíde iným rozhraním. Ak Yggdrasil spadne, jeho
   trasa zmizne a bez pravidla by išla premávka cez bežnú sieť.
 

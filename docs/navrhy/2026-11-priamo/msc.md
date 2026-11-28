@@ -60,6 +60,9 @@ to. Weft Priamo derives both from one contact list.
 - **Overlay down.** When the overlay stops, its routes disappear and a host's ordinary routing table may send the
   packets elsewhere. Rule 3 exists for this; in Weft Priamo a packet filter rejects `200::/7` on every interface but
   the overlay's and loopback.
+- **The first packet after a quiet while.** An overlay may need to find the way to a node first. Between the two
+  nodes this once took longer than Tuwunel's default 10 s connect timeout, and an invitation, which is sent only once,
+  was lost. Weft Priamo allows 60 s.
 - **Server names cannot move.** The name is the node's key. Changing the key, or the overlay, is a new server, as
   with any IP literal name.
 

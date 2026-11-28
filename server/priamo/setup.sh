@@ -90,6 +90,9 @@ registration_token_file = "$DIR/registration-token"
 allow_federation = true
 yggdrasil_trust_overlay = true
 startup_hello = true
+# The first packet to a contact after a quiet while waits for Yggdrasil to find the way, which took over the
+# usual 10 s once (an invitation from a new chat was lost: Tuwunel sends that once, without retrying).
+request_conn_timeout = 60
 trusted_servers = []
 query_trusted_key_servers_first = false
 query_trusted_key_servers_first_on_join = false
