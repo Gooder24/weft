@@ -6026,7 +6026,7 @@ function eduFiles(ev) {
   return h('div', { class: 'edufiles' }, files.map((f, i) => {
     if (typeof f?.url !== 'string' && f?.src) {
       if (f.state === 'failed' || f.state === 'away') {
-        const title = f.state === 'away' ? T('Otvorí sa v prehliadači.') : T('Weft ju nevedel načítať, otvorí sa na EduPage.');
+        const title = f.state === 'away' ? T('Otvorí sa v prehliadači.') : eduAttWhy(f.src);
         return h('a', { class: 'mfile', href: f.src, target: '_blank', rel: 'noopener noreferrer', title }, icon('file'), f.name);
       }
       if (!f.state) eduAttFetch(f.src); // the bridge keeps its copy, so a file shows as ready, with its size
