@@ -290,7 +290,12 @@ async function call(method, path, body, base = '/_matrix/client/v3', signal = un
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
-const bridge = (method, path, body) => call(method, path, body ?? (method === 'POST' ? {} : undefined), BRIDGE);
+// The Go bridge (bridgev2 with Matrix auth) wants the user id next to the token; the Python bridge ignores it.
+const bridge = (method, path, body) => call(method, `${path}${path.includes('?') ? '&' : '?'}user_id=${q(S.userId)}`, body ?? (method === 'POST' ? {} : undefined), BRIDGE);
+/** Weft's own calls of the EduPage bridge: /weft/<what> on the Go bridge (github.com/Gooder24/matrix-edupage, Weft's
+ *  mode), /<what> on the Python bridge before it (kept for a way back). */
+const eduBridge = (method, what, body) => bridge(method, `/weft/${what}`, body)
+  .catch((err) => (err?.status === 404 && err.errcode !== 'M_NOT_FOUND' || err?.errcode === 'M_UNRECOGNIZED' ? bridge(method, `/${what}`, body) : Promise.reject(err)));
 /** A service this server does not offer this account: missing here (404; the public site for invited people has only
  *  the app, Matrix and the chat bridges) or kept for the server's owner (401/403). Weft then leaves it out. */
 // A service this server does not offer the account: the invited people's site answers 404 for everything it leaves
@@ -4792,20 +4797,24 @@ function threads() {
   const cut = eduCut(); // EduPage held for its batch too, when Karchi chose so
   const events = eduTimeline().filter((ev) => !isHeld(ev, cut)).sort((a, b) => a.origin_server_ts - b.origin_server_ts);
   for (const p of S.pending.values()) events.push(p);
+  // A reply belongs to the thread of what it answers, also when EduPage dated it before the thread's first message.
+  const byId = new Map(events.map((ev) => [ev.event_id, ev]));
+  const parentOf = (ev) => byId.get(ev.content['m.relates_to']?.['m.in_reply_to']?.event_id);
+  const top = (ev) => {
+    const seen = new Set([ev]);
+    for (let p = parentOf(ev); p && !seen.has(p); p = parentOf(p)) { seen.add(p); ev = p; }
+    return ev;
+  };
   const rootOf = new Map();
   const byRoot = new Map();
   for (const ev of events) {
-    const parent = ev.content['m.relates_to']?.['m.in_reply_to']?.event_id;
-    const root = parent && rootOf.get(parent);
-    const thread = root && byRoot.get(root);
-    if (thread) {
-      rootOf.set(ev.event_id, root);
-      thread.replies.push(ev);
-      thread.last = Math.max(thread.last, ev.origin_server_ts);
-    } else {
-      rootOf.set(ev.event_id, ev.event_id);
-      byRoot.set(ev.event_id, { id: ev.event_id, root: ev, replies: [], last: ev.origin_server_ts });
-    }
+    const root = top(ev);
+    let thread = byRoot.get(root.event_id);
+    if (!thread) byRoot.set(root.event_id, thread = { id: root.event_id, root, replies: [], last: root.origin_server_ts });
+    rootOf.set(ev.event_id, root.event_id);
+    if (ev === root) continue;
+    thread.replies.push(ev);
+    thread.last = Math.max(thread.last, ev.origin_server_ts);
   }
   S.rootOf = rootOf; // event id -> its thread, for search results
   return [...byRoot.values()].sort((a, b) => b.last - a.last);
@@ -5576,10 +5585,45 @@ async function matrixLogin(user, password) {
   saveSession(data.access_token, data.user_id);
 }
 
+// The Go bridge words its sign-in in English: Weft says it in its own language, by the step's and field's ids.
+const EDU_FIELDS = {
+  username: { name: T('Meno alebo e-mail') },
+  password: { name: T('Heslo') },
+  school: { name: T('Škola'), description: T('Nepovinné. Keď máš účet na viacerých školách, napíš začiatok adresy školy, napríklad mojaskola z mojaskola.edupage.org.') },
+  code: { name: T('Kód z mailu') },
+};
+function eduStep(step) {
+  if (!step?.step_id?.startsWith('io.github.gooder24.edupage.')) return step; // the Python bridge's own Slovak
+  const kind = step.step_id.split('.').pop();
+  const where = /\b(?:on|to) (.+?)\.(?: |$)/.exec(step.instructions || '')?.[1];
+  const instructions = kind === 'credentials' ? T('Prihlás sa rovnako ako na edupage.org.')
+    : kind === 'confirm' ? (where ? T`EduPage chce potvrdiť prihlásenie. Potvrď ho v aplikácii EduPage (${where}).` : T('EduPage chce potvrdiť prihlásenie. Otvor aplikáciu EduPage v telefóne a potvrď ho.'))
+    : kind === 'code' ? (where ? T`EduPage poslal kód na ${where}. Platí 5 minút.` : T('EduPage poslal kód mailom. Platí 5 minút.'))
+    : step.instructions;
+  const fields = step.user_input?.fields?.map((f) => ({ ...f, ...EDU_FIELDS[f.id] }));
+  return { ...step, instructions, ...(fields ? { user_input: { ...step.user_input, fields } } : {}) };
+}
+const EDU_ERRORS = {
+  'IO.GITHUB.GOODER24.EDUPAGE.BAD_CREDENTIALS': T('EduPage neprijal meno alebo heslo.'),
+  'IO.GITHUB.GOODER24.EDUPAGE.CAPTCHA': T('EduPage chce overenie (captcha). Prihlás sa raz na edupage.org v prehliadači a skús to znova.'),
+  'IO.GITHUB.GOODER24.EDUPAGE.SECOND_FACTOR': T('EduPage neprijal potvrdenie ani kód. Začni prihlásenie znova.'),
+  'IO.GITHUB.GOODER24.EDUPAGE.RETRY_LATER': T('EduPage žiada chvíľu počkať, kým pošle ďalší kód.'),
+  'IO.GITHUB.GOODER24.EDUPAGE.UNREACHABLE': T('EduPage neodpovedá. Skús to o chvíľu.'),
+  M_NOT_FOUND: T('Prihlásenie vypršalo. Začni znova.'),
+};
+const eduError = (err) => EDU_ERRORS[err?.errcode] || (/^Fill in the username/.test(err?.message || '') ? T('Vyplň meno a heslo.') : err?.message);
+/** The EduPage login's state as Weft says it (the Go bridge's state codes; the Python bridge's message is Slovak). */
+const EDU_STATES = {
+  'edupage-needs-login': T('EduPage už neprijíma uložené prihlásenie, prihlás sa znova'),
+  'edupage-unreachable': T('EduPage neodpovedá'),
+  'homeserver-unreachable': T('server neodpovedá, EduPage sa načíta, keď odpovie'),
+};
+const eduState = (login) => EDU_STATES[login?.state?.error] || login?.state?.message || '';
+
 async function connectStep(fields) {
   const c = S.connect;
   if (!c) {
-    const step = await bridge('POST', '/login/start/password');
+    const step = eduStep(await bridge('POST', '/login/start/password'));
     S.connect = { id: step.login_id, step };
     return;
   }
@@ -5593,7 +5637,7 @@ async function connectStep(fields) {
     show('main');
     return;
   }
-  S.connect = { id: c.id, step: next };
+  S.connect = { id: c.id, step: eduStep(next) };
 }
 
 async function waitConfirm() {
@@ -5602,7 +5646,7 @@ async function waitConfirm() {
       await connectStep();
     } catch (err) {
       S.connect = null;
-      S.error = err.message;
+      S.error = eduError(err);
     }
     render();
   }
@@ -5940,7 +5984,7 @@ const eduAttWhy = (src) => (eduAttTooBig.get(src) ? T('Príloha je väčšia ako
 function eduAttFetch(src) {
   if (!eduAttWait.has(src)) {
     eduAtt.set(src, 'loading');
-    eduAttWait.set(src, bridge('POST', '/attachment', { url: src }).then(
+    eduAttWait.set(src, eduBridge('POST', 'attachment', { url: src }).then(
       (f) => { eduAtt.set(src, f); renderSoon(); return f; },
       (err) => { eduAtt.set(src, 'failed'); eduAttTooBig.set(src, err?.status === 413); eduAttWait.delete(src); renderSoon(); return null; }));
   }
@@ -6032,7 +6076,7 @@ function detailView(t) {
       h('div', { class: 'dhead' },
         h('button', { class: 'back', title: T('Späť'), onclick: closeThread }, '‹'),
         iconOf(t),
-        h('div', {}, h('b', {}, titleOf(t)), h('small', {}, `${dayLabel(root.origin_server_ts)} ${timeLabel(root.origin_server_ts)}`))),
+        h('div', {}, h('b', {}, titleOf(t)), h('small', {}, `${dayLabel(root.origin_server_ts)} ${timeLabel(root.origin_server_ts)}`, root.sender === S.userId ? eduMark(root) : null))),
       h('div', { class: 'text' },
         notice ? null : [h('b', {}, nameOf(root.sender)), to ? [' → ', h('b', {}, to)] : null, ': '],
         signinCard(root) || linkified(eduParts(root).text, findIn(root)), eduFiles(root), eduActions(root)),
@@ -10023,7 +10067,7 @@ const EDU_GROUPS = new Set(['class', 'group', 'all']);
 /** Whom a new EduPage message can go to, from the bridge (by Karchi's role at school), and the teachers by ghost. */
 async function loadEduSchool() {
   try {
-    const data = await bridge('GET', '/contacts');
+    const data = await eduBridge('GET', 'contacts');
     for (const c of data.contacts || []) if (typeof c?.id === 'string' && typeof c.name === 'string') S.eduPeople.set(c.id, c.name);
     if (Array.isArray(data.recipients)) {
       S.eduSchool = { role: data.role || 'student', recipients: data.recipients.filter((r) => typeof r?.id === 'string' && typeof r.name === 'string') };
@@ -15291,7 +15335,7 @@ function accountSettings() {
   const login = S.logins[0];
   return [
     h('h3', {}, T('Pripojené účty')),
-    S.edupage === false ? null : openableAcct('edupage', '/edupage.png', 'EduPage', login ? login.name + (login.state?.message ? ` · ${login.state.message}` : '') : T('nepripojené')),
+    S.edupage === false ? null : openableAcct('edupage', '/edupage.png', 'EduPage', login ? login.name + (eduState(login) ? ` · ${eduState(login)}` : '') : T('nepripojené')),
     S.acctOpen === 'edupage' && S.edupage !== false ? h('div', { class: 'acctopts' },
       h('button', { class: 'ghost', type: 'button', onclick: () => settingsTab('edupage') }, T('Oznamy a predmety…')),
       login ? h('button', { class: 'ghost danger', onclick: edupageLogout }, T('Odhlásiť EduPage')) : null) : null,
@@ -16388,8 +16432,9 @@ function connectView() {
       try {
         await connectStep(Object.fromEntries(inputs.map(([f, el]) => [f.id, el.value])));
       } catch (err) {
-        S.error = err.message;
-        if (err.errcode === 'SK.KARCHI.EXPIRED') S.connect = null;
+        S.error = eduError(err);
+        // The Go bridge ends its login process on a refused step (bridgev2): the next try starts a new one.
+        if (err.errcode === 'SK.KARCHI.EXPIRED' || err.errcode === 'M_NOT_FOUND' || S.connect?.step?.step_id?.startsWith('io.github.gooder24.edupage.')) S.connect = null;
       }
       S.busy = false;
       if (S.view === 'connect' && !S.connect) connectStep().then(render, () => render());
@@ -16407,7 +16452,7 @@ function connectView() {
 function show(view) {
   S.view = view;
   S.error = view === 'login' ? S.error : '';
-  if (view === 'connect' && !S.connect) connectStep().then(render, (err) => { S.error = err.message; render(); });
+  if (view === 'connect' && !S.connect) connectStep().then(render, (err) => { S.error = eduError(err); render(); });
   render();
 }
 

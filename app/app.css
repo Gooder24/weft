@@ -154,6 +154,7 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .dhead { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; align-items: center; margin-top: -20px; padding: 14px 0 10px; background: var(--card); border-bottom: 1px solid var(--line); }
 .dhead b { display: block; }
 .dhead small { color: var(--muted); font-size: var(--fs); }
+.dhead small .mstate { margin-left: 4px; vertical-align: middle; }
 .back { display: none; border: 0; background: none; font-size: 28px; line-height: 1; padding: 0 6px 0 0; color: var(--link); cursor: pointer; }
 .icon {
   flex: none; width: 34px; height: 34px; border-radius: 50%;

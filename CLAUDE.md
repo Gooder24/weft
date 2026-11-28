@@ -80,8 +80,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - Server side lives only on asus in `~/matrix-spike/`: Tuwunel homeserver, bridges (mautrix-meta for
   Messenger and Instagram, legacy mautrix-discord, mautrix-whatsapp, own EduPage bridge), Caddy, systemd user
   units `matrix-spike-*` (`XDG_RUNTIME_DIR=/run/user/1000 systemctl --user ...`).
-- `server/edupage/bridge.py` is the EduPage bridge source (asus `~/matrix-spike/edupage/bridge.py`, unit
-  `matrix-spike-edupage`). It imports chat messages and school announcements into the inbox, including
+- EduPage is the bridge github.com/Gooder24/matrix-edupage (Go, mautrix-go bridgev2) in its Weft mode
+  (`network.weft.enabled`) since 2026-11-28: asus binary `~/matrix-spike/bin/matrix-edupage` (built from that repo),
+  config and `bridge.db` in `~/matrix-spike/edupage-go/`, unit `matrix-spike-edupage`, the same appservice
+  `appservices/edupage.yaml` (bot `edupagebot`, ghosts `@edupage_*`), provisioning on 127.0.0.1:29321 behind Caddy's
+  `/_bridges/edupage/`. Weft's mode keeps the Matrix contract of the Python bridge before it: one room for the whole
+  school, every notice from the ghost „EduPage“, the item id in `sk.karchi.edupage`. It imports chat messages and school announcements into that room, including
   grade notifications, consent/sign-up requests and confirmations. Homework carries its deadline and the text
   and files of its material cards (read once, read-only; tests and cards that ask for an answer stay on EduPage). The full grade book stays in account data.
   Unknown text announcements are imported too; arrivals and meals remain optional. Each announcement type has
@@ -90,13 +94,23 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `sk.karchi.edupage.facts`); Settings → EduPage (`sk.karchi.edupage.rules`) sets per notice type inbox/quiet/hidden,
   colour and mark, and overrides subjects; Weft, `weft read/search` and the Testy calendar follow it, and grades wear
   their subject's calendar colour (check: `overenie/edupage-rules/`). A new message (Ctrl+N → EduPage) goes to a „Komu“ list
-  from the school's data by Karchi's role (bridge `GET /contacts` `recipients`): a pupil's class, subject groups,
+  from the school's data by Karchi's role (bridge `GET /v3/weft/contacts` `recipients`): a pupil's class, subject groups,
   classmates and teachers, a teacher's every class, pupil and parent too, all teachers and pupils and the options
   Dôležitá and who may reply; each pupil, class or group with or without parents (EduPage's StudentOnly/Student,
   StudTrieda/Trieda, StudPlan/Plan ids), several in one message (check: `overenie/edupage-komu/`). Messages and
   replies carry files (uploaded to EduPage like its own form, 25 MB each). A reply in a thread that did not go to Karchi alone asks „Len <autor> / Všetkým“ (author by default;
-  bridge account data `sk.karchi.edupage.replies`). A message's attachments show like a homework's files: the bridge copies each from EduPage
-  only when Weft shows a picture or a file is clicked (`POST /attachment`, kept in `edupage.db`). Upcoming tests (exam events, homework titled as a test) go into the calendar „Testy“ at their lesson (uid `edupage-test-*`; the bridge writes through the calendar as Karchi's double puppet); a test naming pupils only when it names Karchi. Checks: `overenie/edupage-send/`, `overenie/run.sh --edupage`, `tests/edupage/` (`reply_test.py`, `attachment_test.py`). Each successful poll logs counts and stores a `last_success` heartbeat. A new substitution or school event notice in the timeline makes the bridge ask the timetable backend to read EduPage again at once (`nudge_timetable`).
+  bridge account data `sk.karchi.edupage.replies`). A reply EduPage dated before its thread's first message still
+  shows in that thread (`threads` in app.js). A message's attachments show like a homework's files: the bridge copies each from EduPage
+  only when Weft shows a picture or a file is clicked (`POST /v3/weft/attachment`, kept in `bridge.db`). Upcoming tests (exam events, homework titled as a test) go into the calendar „Testy“ at their lesson (uid `edupage-test-*`; the bridge writes through the calendar as Karchi's double puppet); a test naming pupils only when it names Karchi. A new substitution or school event notice in the timeline makes the bridge ask the timetable backend to read EduPage again at once (`timetable_url`).
+  The sign-in's English steps and errors are Weft's Slovak by their ids (`eduStep`, `EDU_ERRORS`, `EDU_STATES` in
+  app.js); Weft and `weft` call `/weft/<what>` first and the Python bridge's `/<what>` on its 404. The Python bridge
+  (`server/edupage/bridge.py`) and its state stay in asus `~/matrix-spike/edupage/` untouched for a way back: its old
+  unit is `~/.config/systemd/user/matrix-spike-edupage.service.bak-python`; going back reposts what came meanwhile.
+  `weft-import` (in that repo) took its state over: the login, the room as the portal, every message and notice by its
+  EduPage id, people, kept items, attachments and the Testy and timetable records. `server/archive/collect_history.py`
+  still reads the Python bridge's old state for EduPage. Checks: the bridge's own tests in its repo (`go test ./...`,
+  `TUWUNEL=… go test ./tests/e2e`), Weft against it `tests/edupage/go_ui.cjs` (a throwaway Tuwunel and the bridge's
+  stand-in for edupage.org), `overenie/edupage/edits.cjs`, `overenie/edupage-komu/`.
 - `server/gmail/` is the Gmail bridge (deployed to asus `~/matrix-spike/gmail/`, unit `matrix-spike-gmail`,
   provisioning on 127.0.0.1:29323 behind Caddy's `/_bridges/gmail/`). It connects any number of Gmail
   accounts over IMAP, each signed in through Google (OAuth with Karchi's own Desktop client from

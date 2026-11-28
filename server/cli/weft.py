@@ -948,6 +948,14 @@ def put_draft(mx, room, text, files, mail=None):
     return item
 
 
+def edu_contacts(mx):
+    """Whom a new EduPage message can go to: /weft/contacts on the Go bridge (Weft's mode), /contacts on the Python one."""
+    try: return mx.bridge("edupage", "GET", "/weft/contacts")
+    except HttpError as e:
+        if e.status != 404 or (e.body or {}).get("errcode") == "M_NOT_FOUND": raise
+        return mx.bridge("edupage", "GET", "/contacts")
+
+
 def pick(items, text, what, label):
     """The one item whose label is `text` or contains it; otherwise the candidates."""
     want = fold(text)
@@ -1222,7 +1230,7 @@ def main(argv=None):
         if a.to:
             if not edu: raise Fail("--to je len pre EduPage; inde napíš do chatu toho človeka")
             if a.reply: raise Fail("buď --to (nová správa), alebo --reply (odpoveď), nie oboje")
-            teacher = pick(mx.bridge("edupage", "GET", "/contacts").get("contacts", []), a.to, "učiteľ", lambda t: t["name"])
+            teacher = pick(edu_contacts(mx).get("contacts", []), a.to, "učiteľ", lambda t: t["name"])
             lines.append(f"Nová správa pre: {teacher['name']}")
         elif edu and not a.reply:
             raise Fail("EduPage potrebuje adresáta: --to UČITEĽ (nová správa) alebo --reply ID (odpoveď na správu)")
