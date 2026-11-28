@@ -1269,7 +1269,7 @@ def main(argv=None):
         if not text and not files: raise Fail("koncept je prázdny")
         if mail and sum(f["size"] for f in files) > MAIL_APPS[net][1]: raise Fail(f"prílohy sú spolu väčšie ako {MAIL_APPS[net][2]} MB, {MAIL_APPS[net][0]} ich neprijme")
         item = put_draft(mx, rid, text, files, mail)
-        where = f"v mailovom vlákne {rooms.name(rid)} (navrchu v Odložených; Vziať ho otvorí ako odpoveď: Komu {mail['to']}, {mail['subject']})" if mail \
+        where = f"v mailovom vlákne {rooms.name(rid)} (navrchu v Odložených; „Do mailu“ ho otvorí ako odpoveď: Komu {mail['to']}, {mail['subject']})" if mail \
             else f"v chate {rooms.name(rid)} (navrchu v Odložených)"
         return out(item, [f"koncept je vo Wefte {where}" + (f" ({len(files)} súbor/y)" if files else "") + "; odošle ho Karchi"])
     if a.cmd == "relay":
