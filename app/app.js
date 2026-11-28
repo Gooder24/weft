@@ -9674,6 +9674,12 @@ function writeArchived(r) {
   const ofApp = mailAccounts().filter((l) => l.app.id === to.app);
   const from = ofApp.find((l) => l.name === to.account || l.id === to.account) || ofApp[0];
   if (!from) return;
+  // A form holding another thread's answer or a draft is another mail: it goes (the draft stays in Odložené).
+  if (S.mail && !S.mail.sent && (S.mail.reply || S.mail.stash) && S.mail.reply !== r.id) {
+    if (mailUnsent() && !confirm(T`Máš rozpísaný mail${S.mail.to?.trim() ? T` pre ${S.mail.to.trim()}` : ''}. Zahodiť ho a písať odpoveď pre ${to.mail}?`)) { select(MAIL); return; }
+    S.attach.delete(MAIL);
+    S.mail = null;
+  }
   openMail(to.mail, to.subject, from.key);
   // An answer goes into the thread (In-Reply-To its newest mail), unless the form already held a mail to someone else.
   if (S.mail && !S.mail.sent && !S.mail.stash && S.mail.to.trim().toLowerCase() === to.mail.toLowerCase()) Object.assign(S.mail, { reply: r.id, replyFrom: from.key });
@@ -11418,6 +11424,12 @@ async function sendMail() {
     return render();
   }
   if (files.reduce((n, f) => n + f.size, 0) > mailLimit().bytes) { m.error = T`Prílohy spolu nad ${mailLimit().mb} MB ${sender.app.name} neprenesie.`; return render(); }
+  // The draft left the stash meanwhile (sent or deleted in another window): say so once, a second press sends.
+  if (m.stash && !(stashNow().items || []).some((it) => it.id === m.stash)) {
+    m.stash = '';
+    m.error = T('Tento koncept už nie je v Odložených: odišiel alebo ho zmazali v inom okne. Ak ho chceš poslať aj tak, odošli ho znova.');
+    return render();
+  }
   m.sending = true;
   m.error = '';
   render();

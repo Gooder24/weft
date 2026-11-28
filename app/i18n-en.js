@@ -1657,4 +1657,5 @@ export default {
   "Prístupový token": "Access token",
   "Token relácie, ktorú si necháš; odhlásenie vo Wefte ju neukončí.": "The token of a session you keep; signing out in Weft does not end it.",
   "Prihlás sa do svojho Matrix účtu. Weft si pridá vlastné zariadenie s vlastnými kľúčmi.": "Sign in to your Matrix account. Weft adds its own device with its own keys.",
+  "Tento koncept už nie je v Odložených: odišiel alebo ho zmazali v inom okne. Ak ho chceš poslať aj tak, odošli ho znova.": "This draft is no longer in Stashed: it was sent or deleted in another window. To send it anyway, send it again.",
 };
