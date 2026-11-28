@@ -29,7 +29,9 @@ A homeserver MAY treat a connection as *overlay-authenticated* when all of these
 2. That literal is the server name itself, or the delegated hostname of a `.well-known/matrix/server` response. The
    `.well-known` response is fetched as today, with a certificate verified for the server name, so the delegation is
    proven by the name's owner and the target by the overlay. An SRV record changes nothing: the certificate is then
-   checked against the server name, as the Server-Server API already requires, and this proposal does not apply.
+   checked against the name the SRV lookup was made for (the server name, or the delegated hostname), as the
+   Server-Server API already requires, never against the SRV target, so an SRV record cannot point this proposal at
+   an overlay literal.
 3. The connection goes out over the overlay's own interface. A packet to the range that would leave through any
    other interface (a default route, a LAN, a VPN, an HTTP proxy) MUST NOT be sent. Otherwise anyone who can answer
    for that address on another network could stand in for the server.
@@ -97,7 +99,7 @@ None is needed: the proposal adds no field, endpoint or event. Implementations e
 - Tuwunel 1.9.4 patch: [`server/priamo/tuwunel-priamo.patch`](../../../server/priamo/tuwunel-priamo.patch). The
   exception sits in the federation client's certificate verifier and applies when the TLS server name is an IP
   literal in `200::/7`: the server name, or a `.well-known` target (Tuwunel fetches `.well-known` with a separate,
-  fully verifying client, and gives SRV targets the server name as TLS name). With it on, federation never uses a
+  fully verifying client, and for an SRV target keeps the name looked up as TLS name). With it on, federation never uses a
   proxy. Rule 3 is left to the packet filter Weft Priamo installs before the overlay starts (`priamo.nft`: `200::/7`
   leaves and arrives only on the overlay interface and loopback); the patch does not bind its sockets yet.
 - Lab (network namespaces, both homes behind NAT): the patched server delivered the first message in 6–10 ms with
