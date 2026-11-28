@@ -174,7 +174,7 @@ logging:
     // Weft service answers 404 (not offered). A copy of app/ with one test-only line that hands the page's state over.
     const stage = path.join(base, 'app');
     fs.cpSync(process.env.APP_DIR || path.join(ROOT, 'app'), stage, { recursive: true });
-    fs.appendFileSync(path.join(stage, 'app.js'), '\nwindow.__weft = { S, show, render, eduBridge, openNewChat, threads };\n');
+    fs.appendFileSync(path.join(stage, 'app.js'), '\nwindow.__weft = { S, show, render, bridge, eduBridge, openNewChat, threads };\n');
     browser = await puppeteer.launch({ executablePath: '/usr/bin/chromium', headless: true, args: ['--no-sandbox', '--lang=sk-SK'] });
     const page = await browser.newPage();
     const errors = [];
@@ -303,6 +303,14 @@ logging:
     check('an attachment is copied through /weft/attachment', typeof file?.url === 'string' && file.url.startsWith('mxc://') && file.name === 'trip.pdf', JSON.stringify(file));
     check('…asking the bridge\'s Weft path, not the Python one', bridged.includes('POST /_matrix/provision/v3/weft/attachment') && !bridged.includes('POST /_matrix/provision/v3/attachment'));
 
+    // A window that has the token but not yet the user id still names the user to the bridge.
+    const unnamed = await page.evaluate(async () => {
+      const { S, bridge } = window.__weft;
+      const user = S.userId;
+      S.userId = null;
+      try { return (await bridge('GET', '/whoami')).logins?.length; } catch (e) { return e.message; } finally { S.userId = user; }
+    });
+    check('the bridge learns the user from the homeserver when the window does not know it', unnamed === 1, unnamed);
     check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (err) {
     check('the run finishes', false, err.stack || String(err));

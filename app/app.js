@@ -290,8 +290,12 @@ async function call(method, path, body, base = '/_matrix/client/v3', signal = un
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
-// The Go bridge (bridgev2 with Matrix auth) wants the user id next to the token; the Python bridge ignores it.
-const bridge = (method, path, body) => call(method, `${path}${path.includes('?') ? '&' : '?'}user_id=${q(S.userId)}`, body ?? (method === 'POST' ? {} : undefined), BRIDGE);
+// The Go bridge (bridgev2 with Matrix auth) wants the user id next to the token, asked of the homeserver when this
+// window does not know it yet; the Python bridge ignores it.
+const bridge = async (method, path, body) => {
+  const user = S.userId || (await call('GET', '/account/whoami')).user_id;
+  return call(method, `${path}${path.includes('?') ? '&' : '?'}user_id=${q(user)}`, body ?? (method === 'POST' ? {} : undefined), BRIDGE);
+};
 /** Weft's own calls of the EduPage bridge: /weft/<what> on the Go bridge (github.com/Gooder24/matrix-edupage, Weft's
  *  mode), /<what> on the Python bridge before it (kept for a way back). */
 const eduBridge = (method, what, body) => bridge(method, `/weft/${what}`, body)
