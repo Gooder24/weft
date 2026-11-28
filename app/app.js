@@ -5979,8 +5979,8 @@ function eduActions(ev) {
 }
 
 // An EduPage message's attachments: the bridge writes them under its text as „Prílohy:“ lines, `- name: address`.
-// Weft shows them like a homework's files; the bridge copies each from EduPage only when it is shown (a picture) or
-// clicked (a file), POST /attachment, and keeps the copy.
+// Weft shows them like a homework's files; the bridge copies each from EduPage once it is shown in an open thread,
+// POST /attachment, and keeps the copy.
 const EDU_ATT_BLOCK = /\n*Prílohy:\n((?:- .+: https:\/\/\S+[ \t]*(?:\n|$))+)\s*$/;
 const EDU_SITE = /^https:\/\/[a-z0-9-]+\.edupage\.org\//; // only these the bridge copies; any other stays a link
 const EDU_PICTURE = /\.(jpe?g|png|gif|webp)$/i;
@@ -6029,10 +6029,8 @@ function eduFiles(ev) {
         const title = f.state === 'away' ? T('Otvorí sa v prehliadači.') : T('Weft ju nevedel načítať, otvorí sa na EduPage.');
         return h('a', { class: 'mfile', href: f.src, target: '_blank', rel: 'noopener noreferrer', title }, icon('file'), f.name);
       }
-      if (EDU_PICTURE.test(f.name)) {
-        if (!f.state) eduAttFetch(f.src);
-        return h('span', { class: 'mimg', title: f.name, role: 'img', 'aria-label': mediaLabel(T('Obrázok'), f.name) }, h('span', { class: 'mwait' }));
-      }
+      if (!f.state) eduAttFetch(f.src); // the bridge keeps its copy, so a file shows as ready, with its size
+      if (EDU_PICTURE.test(f.name)) return h('span', { class: 'mimg', title: f.name, role: 'img', 'aria-label': mediaLabel(T('Obrázok'), f.name) }, h('span', { class: 'mwait' }));
       return h('button', {
         class: 'mfile', disabled: f.state === 'loading',
         onclick: () => eduAttFetch(f.src).then((got) => (got ? download(got.url, got.name) : alert(eduAttWhy(f.src)))),
@@ -6040,7 +6038,7 @@ function eduFiles(ev) {
     }
     if (typeof f?.url !== 'string') return f?.name ? h('span', { class: 'mfile' }, icon('file'), f.name) : null; // still uploading
     const picture = pictures.find((p) => p.event_id === `${ev.event_id}#${i}`);
-    if (!picture) return h('button', { class: 'mfile', onclick: () => download(f.url, f.name) }, icon('file'), f.name || T('Súbor'));
+    if (!picture) return h('button', { class: 'mfile', onclick: () => download(f.url, f.name) }, icon('file'), `${f.name || T('Súbor')}${sizeNote(f.size)}`);
     return h('button', {
       class: 'mimg', title: f.name || '', 'aria-label': mediaLabel(T('Obrázok'), f.name), style: f.w && f.h ? { aspectRatio: `${f.w} / ${f.h}` } : {},
       onclick: () => openOverlay('image', { edu: ev.event_id, event: picture.event_id, zoom: 1, x: 0, y: 0 }),
