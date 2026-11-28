@@ -4934,7 +4934,8 @@ function viaRoom(g, rooms = groupRooms(g), down = null) {
     if (their && their.origin_server_ts > theirTs) { theirs = r; theirTs = their.origin_server_ts; }
   }
   const picked = pool.find((r) => r.id === g.via);
-  if (picked && (g.viaAt || 0) >= theirTs) return picked;
+  // Karchi's pick holds until the person writes again, and after that too if they answered on it.
+  if (picked && ((g.viaAt || 0) >= theirTs || picked === theirs)) return picked;
   return (!down.has('priamo') && pool.find((r) => r.app === 'priamo')) || theirs || any;
 }
 

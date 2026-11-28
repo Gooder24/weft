@@ -244,7 +244,7 @@ logging:
     // Weft as on asus.
     const stage = path.join(base, 'app');
     fs.cpSync(process.env.APP_DIR || path.join(ROOT, 'app'), stage, { recursive: true });
-    fs.appendFileSync(path.join(stage, 'app.js'), '\nwindow.__weft = { S, select, mergeData, refreshLinks, render, downAccounts };\n');
+    fs.appendFileSync(path.join(stage, 'app.js'), '\nwindow.__weft = { S, select, mergeData, saveMerges, viaRoom, roomModel, refreshLinks, render, downAccounts };\n');
     browser = await puppeteer.launch({ executablePath: '/usr/bin/chromium', headless: true, args: ['--no-sandbox', '--lang=sk-SK'] });
     const page = await browser.newPage();
     const errors = [];
@@ -315,6 +315,24 @@ logging:
     await pause(2000); // a copy through Matrix would be there by now
     check('and not through Matrix', (await fromHim(bea, beaMx, karchiThere.id)) === before);
 
+    // Karchi picks Matrix: it holds when she answers there, and Priamo is back once she writes on Priamo.
+    const pickVia = (via) => page.evaluate((id, v) => {
+      const w = window.__weft;
+      w.saveMerges({ ...w.mergeData(), groups: (w.mergeData().groups || []).map((x) => (x.id === id ? { ...x, via: v || undefined, viaAt: v ? Date.now() : undefined } : x)) });
+    }, group.id, via);
+    const seen = (room, text) => until(() => page.evaluate((r, t) => window.__weft.roomModel(window.__weft.S.rooms.get(r)).messages.some((ev) => ev.content?.body === t), room, text), 30);
+    const via = () => page.evaluate((id) => { const w = window.__weft; return w.viaRoom((w.mergeData().groups || []).find((g) => g.id === id))?.id; }, group.id);
+    await pickVia(mPortal);
+    await pause(50);
+    await send(bea, beaMx, 'Odpovedám na Matrixe');
+    check('Weft gets her answer on Matrix', !!(await seen(mPortal, 'Odpovedám na Matrixe')));
+    check('after an answer on the network Karchi picked, the chat still writes there', (await via()) === mPortal);
+    await send(beaPriamo, pRoom, 'Teraz cez Priamo');
+    check('Weft gets her message on Priamo', !!(await seen(pPortal, 'Teraz cez Priamo')));
+    check('after she writes from another network, the pick is gone and it writes through Priamo', (await via()) === pPortal);
+    await pickVia(null);
+    const beforeDown = await fromHim(bea, beaMx, karchiThere.id);
+
     // The board (Ctrl+B): Bea as a contact, by click only; a text and a file go into her Priamo chat.
     await page.evaluate(() => { document.activeElement?.blur(); });
     await page.keyboard.down('Control'); await page.keyboard.press('b'); await page.keyboard.up('Control');
@@ -350,7 +368,7 @@ logging:
     check('with the Priamo server down its account is not connected', !!down);
     await page.evaluate(() => { window.__weft.S.selected = null; });
     const second = await say('Odpoveď bez Priamo');
-    const viaMatrix = await until(async () => (await fromHim(bea, beaMx, karchiThere.id)) > before, 30);
+    const viaMatrix = await until(async () => (await fromHim(bea, beaMx, karchiThere.id)) > beforeDown, 30);
     check('then the message goes through Matrix', !!viaMatrix, viaMatrix ? '' : `${second === mPortal ? 'Matrix' : second === pPortal ? 'Priamo' : second} chosen, ${await page.evaluate(() => JSON.stringify(window.__weft.downAccounts().map((d) => d.id)))}`);
 
     // Ctrl+N: a Priamo address through the Priamo account.

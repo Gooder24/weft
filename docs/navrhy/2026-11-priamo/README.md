@@ -124,8 +124,8 @@ zastavením oboch jednotiek a štartom samotného Yggdrasilu (skutočný reštar
 - **Sieť:** chat toho účtu má v `m.bridge` prihlásenie (`fi.mau.receiver`) s menom servera v 200::/7, a Weft ho preto
   ukazuje ako sieť „Priamo“ (`isPriamo` v `app/app.js`), nie Matrix.
 - **Zlúčený chat:** Priamo sa zlučuje s ostatnými sieťami toho človeka (odteraz aj Matrix). Zlúčený chat píše cez
-  Priamo, kým Karchi nevyberie inú sieť a kým je účet Priamo pripojený. Inak píše ako doteraz, cez sieť, z ktorej
-  človek písal naposledy.
+  Priamo, kým je účet Priamo pripojený. Sieť, ktorú Karchi vyberie, platí, kým človek nenapíše z inej (odpoveď na
+  tej istej ju nezruší). Bez Priamo píše ako doteraz, cez sieť, z ktorej človek písal naposledy.
 - **Nový chat:** Ctrl+N s adresou `@meno:[adresa]` otvorí chat cez účet Priamo, iná adresa ide cez ten druhý.
 - **Kontrola:** `tests/priamo/ui.cjs` (tri dočasné Tuwunely: Weft, „matrix.org“ a Priamo s menom `[201:db8::1]`).
   Pozvánka na Priamo sa prijme, na druhom serveri nie, chaty sa zlúčia podľa mena a správa ide cez Priamo, hoci

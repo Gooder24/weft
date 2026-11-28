@@ -361,8 +361,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   network „Priamo“: the Matrix bridge's second login, Karchi's account `karchi` there (password in
   `~/matrix-spike/priamo/karchi.pw`), whose invitations the bridge takes (`accept_invites_on` in
   `matrix-go/config.yaml`); a chat whose `m.bridge` receiver is on a 200::/7 server is `priamo` (`isPriamo` in app.js),
-  merges like the other networks, and a merged chat writes through it while that account is connected and Karchi
-  picked no other network. The bridge's device encrypts it, so both Priamo servers hold ciphertext only. The board
+  merges like the other networks, and a merged chat writes through it while that account is connected, except on a
+  network Karchi picked (kept until the person writes from another one). The bridge's device encrypts it, so both Priamo servers hold ciphertext only. The board
   sends to Priamo contacts too (below). Checks: `bun run check` there, the local lab `overenie/prenos-lab/run.sh
   priamo`, `tests/priamo/ui.cjs` (three throwaway Tuwunels and the page), live `overenie/priamo7/check.ts` (dell's
   `overenie` with an encrypting app). Draft MSC: `docs/navrhy/2026-11-priamo/msc.md`.
