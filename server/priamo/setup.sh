@@ -16,7 +16,7 @@ PEERS=${PRIAMO_PEERS:-tls://ygg-ke.8px.sk:4321 tls://37.205.14.171:993?key=0009e
 for f in priamo.nft allowlist.toml bin/tuwunel-priamo; do
   [ -e "$DIR/$f" ] || { echo "setup.sh: chýba $DIR/$f" >&2; exit 1; }
 done
-grep -q 'iifname "ygg0" drop' "$DIR/priamo.nft" || { echo "setup.sh: priamo.nft nie je pre ygg0" >&2; exit 1; }
+grep -q 'iifname "ygg0" counter drop' "$DIR/priamo.nft" || { echo "setup.sh: priamo.nft nie je pre ygg0" >&2; exit 1; }
 
 # The firewall first: ygg0 must never be up without it, as every service listening on :: would answer there.
 # A file nft refuses never replaces the one the next boot loads.

@@ -52,7 +52,8 @@ Z toho vyplynuli dve veci, ktoré Matrix cez Yggdrasil sám nevie, a krok 1 ich 
     nesmú odísť iným rozhraním. Bez toho by ich mohol podstrčiť ktokoľvek v miestnej sieti a výnimka
     `yggdrasil_trust_overlay` by mu verila. Ani neprídu iným rozhraním: Linux odpovedá na svoju adresu na každom
     rozhraní, takže sused v LAN, ktorý by poslal paket na adresu Yggdrasilu cez Wi-Fi, by inak obišiel pravidlá pre
-    rozhranie Yggdrasilu (doplnené 28. 11. 2026 na asuse aj delli).
+    rozhranie Yggdrasilu (doplnené 28. 11. 2026 na asuse aj delli). Koľko ktoré pravidlo zahodilo, ukáže
+    `sudo nft list table inet weft_priamo` (počítadlá).
   - `allowlist.toml`: Tuwunelova `allowed_remote_server_names_experimental` pre tých istých kontaktov. Prázdny
     zoznam nepustí nikoho. Meno servera kontaktu musí byť adresa tak, ako ju píše Yggdrasil (malými písmenami,
     skrátená); iný zápis tej istej adresy sa odmietne. Odobratý kontakt odmietne Tuwunel hneď po načítaní

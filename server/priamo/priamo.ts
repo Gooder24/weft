@@ -59,7 +59,8 @@ export function nft(p: Priamo): string {
   const set = p.contacts.length
     ? `\t\telements = { ${p.contacts.map((c) => c.address).join(', ')} }\n`
     : '';
-  // Delete-then-create keeps a re-render atomic: `nft -f` applies the whole file or nothing.
+  // Delete-then-create keeps a re-render atomic: `nft -f` applies the whole file or nothing. The counters show what
+  // each refusal caught: `sudo nft list chain inet weft_priamo input`.
   return `table inet weft_priamo
 delete table inet weft_priamo
 table inet weft_priamo {
@@ -69,15 +70,15 @@ ${set}\t}
 
 \tchain input {
 \t\ttype filter hook input priority -10; policy accept;
-\t\tip6 daddr 200::/7 iifname != { "${p.interface}", "lo" } drop
+\t\tip6 daddr 200::/7 iifname != { "${p.interface}", "lo" } counter drop
 \t\tiifname "${p.interface}" ct state established,related accept
 \t\tiifname "${p.interface}" ip6 saddr @contacts tcp dport ${p.port} accept
-\t\tiifname "${p.interface}" drop
+\t\tiifname "${p.interface}" counter drop
 \t}
 
 \tchain output {
 \t\ttype filter hook output priority -10; policy accept;
-\t\tip6 daddr 200::/7 oifname != { "${p.interface}", "lo" } reject
+\t\tip6 daddr 200::/7 oifname != { "${p.interface}", "lo" } counter reject
 \t}
 }
 `;

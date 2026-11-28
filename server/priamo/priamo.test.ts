@@ -30,10 +30,10 @@ describe('render', () => {
     const out = nft(p);
     expect(out).toContain('elements = { 201:db8::1, 300::2 }');
     expect(out).toContain('iifname "tun9" ip6 saddr @contacts tcp dport 8449 accept');
-    expect(out).toContain('iifname "tun9" drop');
+    expect(out).toContain('iifname "tun9" counter drop');
     // Linux answers for an address on any interface: a neighbour routing 200::/7 at the LAN side never gets in.
-    expect(out).toContain('ip6 daddr 200::/7 iifname != { "tun9", "lo" } drop');
-    expect(out).toContain('ip6 daddr 200::/7 oifname != { "tun9", "lo" } reject');
+    expect(out).toContain('ip6 daddr 200::/7 iifname != { "tun9", "lo" } counter drop');
+    expect(out).toContain('ip6 daddr 200::/7 oifname != { "tun9", "lo" } counter reject');
   });
   test('the allowlist names the same servers, with or without a port', () => {
     const out = allowlist(p);
