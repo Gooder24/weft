@@ -1,0 +1,39 @@
+From 60c3ef47c7bca20846841286dbac5b64aee0a0c3 Mon Sep 17 00:00:00 2001
+From: Gooder24 <162874774+Gooder24@users.noreply.github.com>
+Date: Fri, 20 Nov 2026 00:38:39 +0100
+Subject: [PATCH] msgconv: an attachment Meta took down shows Meta's own text,
+ not "Unrecognized generic attachment type"
+
+---
+ pkg/msgconv/from-meta.go | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/pkg/msgconv/from-meta.go b/pkg/msgconv/from-meta.go
+index a8e3e83..727004e 100644
+--- a/pkg/msgconv/from-meta.go
++++ b/pkg/msgconv/from-meta.go
+@@ -412,8 +412,20 @@ func (mc *MessageConverter) legacyAttachmentToMatrix(ctx context.Context, att *t
+ 		ctx, att.AttachmentType, url, att.Filename, mime, int(att.Filesize), int(width), int(height), int(duration),
+ 		refreshMeta,
+ 	)
++	if errors.Is(err, mediadl.ErrURLNotFound) && att.DescriptionText != "" && !att.HasMedia {
++		// What Messenger itself shows in place of an attachment Meta took down
++		// („Táto správa bola odstránená, pretože je v rozpore s našimi Normami komunity.“).
++		return &bridgev2.ConvertedMessagePart{
++			Type: event.EventMessage,
++			Content: &event.MessageEventContent{
++				MsgType: event.MsgNotice,
++				Body:    att.DescriptionText,
++			},
++			Extra: map[string]any{}, // nothing left to open on Facebook either
++		}
++	}
+ 	if err != nil {
+-		zerolog.Ctx(ctx).Err(err).Msg("Failed to transfer media")
++		zerolog.Ctx(ctx).Err(err).Int("attachment_type", int(att.AttachmentType)).Msg("Failed to transfer media")
+ 		return errorToNotice(err, "generic")
+ 	}
+ 	return converted
+-- 
+2.47.3
+
