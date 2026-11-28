@@ -350,8 +350,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Tuwunel 1.9.4 (`yggdrasil_trust_overlay`: a federation peer at an address in 200::/7 may present any certificate,
   every other address is verified, and federation then never goes through a proxy; `startup_hello`: an empty transaction to every peer after start, so it delivers what it held), built by
   `build-tuwunel-priamo` into asus `~/build/tuwunel-priamo`; `bun priamo.ts render priamo.json <dir>` makes the
-  firewall (`priamo.nft`: on the Yggdrasil interface only contacts reach the port, 200::/7 never leaves through
-  another interface) and Tuwunel's allowlist from one contact list (a contact's server name is its address as
+  firewall (`priamo.nft`: on the Yggdrasil interface only contacts reach the port, 200::/7 neither leaves nor
+  comes in through another interface) and Tuwunel's allowlist from one contact list (a contact's server name is its address as
   Yggdrasil prints it; another spelling is refused). It runs since 2026-11-28, set up by `setup.sh <dir> <unit>`:
   the firewall as the system unit `weft-priamo-firewall` (yggdrasil.service requires it), Yggdrasil from Debian
   dialling out to two public peers only, and tuwunel-priamo on the node's Yggdrasil address and 127.0.0.1:8448 (Weft's

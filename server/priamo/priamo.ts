@@ -8,7 +8,7 @@
 //     "contacts": [{ "name": "Example", "address": "201:db8::1" }] }
 // It writes two files from that one list, so the firewall and the homeserver always agree:
 //   priamo.nft         nftables: on the Yggdrasil interface only the contacts reach the federation port, and
-//                      200::/7 never leaves through another interface (the overlay vouches for those addresses only
+//                      200::/7 neither comes in nor leaves through another interface (the overlay vouches for those addresses only
 //                      while the overlay carries them; Tuwunel's yggdrasil_trust_overlay relies on that)
 //   allowlist.toml     Tuwunel's allowed_remote_server_names_experimental for the same contacts (reloadable)
 // Apply with `nft -f priamo.nft` (root) and pass allowlist.toml to Tuwunel as a second `-c`.
@@ -69,6 +69,7 @@ ${set}\t}
 
 \tchain input {
 \t\ttype filter hook input priority -10; policy accept;
+\t\tip6 daddr 200::/7 iifname != { "${p.interface}", "lo" } drop
 \t\tiifname "${p.interface}" ct state established,related accept
 \t\tiifname "${p.interface}" ip6 saddr @contacts tcp dport ${p.port} accept
 \t\tiifname "${p.interface}" drop
