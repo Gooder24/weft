@@ -284,9 +284,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   „Práca“ never waits (Karchi, 2026-11-29: people, groups and whole accounts): a person (chat menu → „Práca: ukázať
   hneď“; their messages show at once, in groups too), a group (the same item in its menu; everything in it) or a whole
   account (Settings → Účty → the network → „Práca: celý účet“; every chat of that network, a Priamo chat is Matrix's);
-  listed in Settings → Správy. Account data `sk.karchi.work`, `{ [user id | room id | net:<app>]: { name, until? } }`
-  (`roomCut` takes a room's and its network's); unmarking keeps `until`, so what was seen stays seen. Check:
-  `overenie/work-people/run.sh`.
+  a Gmail or Outlook address (Settings → Účty → Gmail/Outlook → „Práca: do inboxu“): each thread that gets a mail after
+  it was marked comes into the inbox unread until opened (`workMailNew`, read kept as inbox state `seen`; Weft then
+  asks the archive with its sync, at most every 20 s, so within a minute; Gmail itself is read every 5 minutes); like a chat, a thread whose
+  newest mail is Karchi's own reply is read. Ctrl+E archives it, Ctrl+Shift+U marks it unread. Listed in Settings → Správy. Account data
+  `sk.karchi.work`, `{ [user id | room id | net:<app> | mail:<address>]: { name, since?, until? } }` (`roomCut` takes a
+  room's and its network's); unmarking keeps `until`, so what was seen stays seen. Check: `overenie/work-people/run.sh`.
   Neither waits what comes in a chat after Karchi wrote there, until that midnight: the answer he asked for
   (`talkOf` in app.js; Karchi, 2026-11-27). What waited before his message keeps waiting. Check: `overenie/talk/run.sh`.
   Checks: `overenie/reading-window/run.sh`.

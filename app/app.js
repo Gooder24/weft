@@ -1279,8 +1279,8 @@ function applySync(data, first = false) {
 function refreshArchiveChats(force = false) {
   loadDiscord(force);
   if (S.archiveLoading) return S.archiveLoading;
-  // Maily shows new mail (asus takes Outlook's every 30 s; under the sync's 30 s so no sync is skipped); elsewhere the old chats change seldom. 304 when unchanged.
-  if (!force && Date.now() - (S.archiveAt || 0) < (S.box === 'mail' ? 20e3 : 5 * 60e3)) return Promise.resolve();
+  // Maily and a work address („Práca“) show new mail (asus takes Outlook's every 30 s; under the sync's 30 s so no sync is skipped); elsewhere the old chats change seldom. 304 when unchanged.
+  if (!force && Date.now() - (S.archiveAt || 0) < (S.box === 'mail' || workMails().length ? 20e3 : 5 * 60e3)) return Promise.resolve();
   S.archiveLoading = readArchiveChats().finally(() => { S.archiveLoading = null; });
   return S.archiveLoading;
 }
@@ -1340,6 +1340,11 @@ function takeArchiveChats(chats) {
     r.app = chat.network;
     r.bridgeName = chat.title;
     r.archiveTo = chat.to || null; // how its person can be written to again (writeArchived)
+    // A mail thread's address (its `to.account`, else the title's „address · subject“) and newest mail, for „Práca“.
+    const address = MAIL_APPS.includes(chat.network) ? chat.to?.account || (chat.title?.includes(' · ') ? chat.title.slice(0, chat.title.indexOf(' · ')) : '') : '';
+    r.mailKey = address ? mailWorkKey(address) : '';
+    r.archiveLast = Number(chat.last?.ts) || 0;
+    r.archiveLastMine = !!chat.last?.me;
     r.matrixDone = true;
     r.readAt = Infinity;
     if (chat.last && !r.events.has(chat.last.id)) {
@@ -1678,9 +1683,10 @@ function scheduledCut(b, now, dur) {
   return { cut: Math.max(cut + dur, b.since || 0), next, until: 0 };
 }
 // „Práca“ (chat menu, Settings → Správy and → Účty): { [key]: { name, until? } }. A key is a person's user id (what
-// they write never waits, in their own chat and in groups alike), a group's room id (everything in it) or
-// `net:<app>` (a whole account: every chat of that network). Unmarked, a key keeps `until` (when): what came before
-// it stays seen. Weft on every device reads the same account data.
+// they write never waits, in their own chat and in groups alike), a group's room id (everything in it), `net:<app>`
+// (a whole account: every chat of that network) or `mail:<address>` (a Gmail or Outlook address: every mail thread
+// that gets a new mail after `since`, when it was marked, comes into the inbox unread). Unmarked, a key keeps `until`
+// (when): what came before it stays seen. Weft on every device reads the same account data.
 const WORK = 'sk.karchi.work';
 let workMemo = null;
 let workVer = 0; // counts the lists seen, for the inbox rows' memo
@@ -1698,10 +1704,19 @@ const isWork = (id) => workTimes().get(id) === Infinity;
 const workPeople = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('@') && isWork(id));
 const workRooms = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('!') && isWork(id));
 const workNets = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('net:') && isWork(id));
+const workMails = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('mail:') && isWork(id));
+const mailWorkKey = (address) => `mail:${String(address || '').toLowerCase()}`;
+/** A mail thread of a work address with a mail since it was marked: in the inbox, unread until opened. */
+function workMailNew(r) {
+  const w = r?.mailKey && S.account[WORK]?.[r.mailKey];
+  return !!w && !w.until && r.archiveLast > (w.since || 0);
+}
+const workMailUnread = (r) => workMailNew(r) && !r.archiveLastMine && r.archiveLast > (inboxState()[r.id]?.seen || 0);
 /** The whole-account key of a room's network (a Priamo chat is the Matrix account's). */
 const netKey = (app) => `net:${app === 'priamo' ? 'matrix' : app}`;
 /** Up to when a room shows everything at once for work: its group's mark or its network's (Infinity while marked). */
-const roomWork = (r) => Math.max(workTimes().get(r.id) || 0, r.app ? workTimes().get(netKey(r.app)) || 0 : 0);
+const roomWork = (r) => Math.max(workTimes().get(r.id) || 0, r.app ? workTimes().get(netKey(r.app)) || 0 : 0,
+  r.mailKey ? workTimes().get(r.mailKey) || 0 : 0);
 /** The people a chat entry is with (a merged chat's on each network); none for a group. */
 const entryPeople = (e) => (e?.kind === 'room' ? (e.rooms || [e.room]).map((r) => dmPartner(r)).filter(Boolean) : []);
 const entryRooms = (e) => (e?.kind === 'room' ? (e.rooms || [e.room]).filter(Boolean) : []);
@@ -1722,7 +1737,7 @@ function setWork(people, on) {
   for (const [id, m] of people) {
     if (!on && !isWork(id)) continue; // a merged chat's other networks were never marked: they keep waiting
     const name = next[id]?.name || (typeof m === 'string' ? m : bareName(m?.name || S.names.get(id) || id));
-    next[id] = on ? { name } : { name, until: Date.now() };
+    next[id] = on ? { name, since: Date.now() } : { name, until: Date.now() };
   }
   putAccount(WORK, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
   render();
@@ -4339,6 +4354,8 @@ function relayBar(rooms) {
 
 /** Tells the network Karchi read the chat, as Beeper does when a chat is open. */
 function markRoomRead(r, force = false) {
+  // A work address's mail is read in Weft only (the archive is read-only): its newest mail is kept as seen.
+  if (r?.archiveOnly && workMailUnread(r) && (force || !preview())) { const seen = r.archiveLast; setTimeout(() => { if ((inboxState()[r.id]?.seen || 0) < seen) setChatState(r.id, { seen }); }); }
   if (r?.archiveOnly || (preview() && !force)) return; // Karchi's own „Prečítané“ goes out at once
   // A receipt there tells WhatsApp Karchi saw the person's status: they would find him among its viewers.
   if (r?.statusRoom) return;
@@ -5341,20 +5358,20 @@ function chatEntries(all, extra = null) {
   const muted = mutedRooms();
   const off = serversOff();
   for (const r of S.rooms.values()) {
-    if (r.archiveOnly && !all && r.id !== S.selected && !extra?.has(r.id) && !stashedRooms().has(r.id)) continue;
+    if (r.archiveOnly && !all && r.id !== S.selected && !extra?.has(r.id) && !stashedRooms().has(r.id) && !workMailNew(r)) continue;
     if (!isChat(r) || serverOff(r, off)) continue;
     const m = roomModel(r);
     if (r.archiveOnly) {
       let x = archiveEntries.get(m);
       if (!x || x.nicks !== nicks || x.name !== r.bridgeName || x.e.app !== r.app) {
         const lastMsg = m.messages.at(-1);
-        // Nobody writes into them and they are never unread.
+        // Nobody writes into them and they are never unread, but a work address's new mail (workMailUnread).
         // A mail thread's row is its subject; the account it came to stays in the open thread's head.
         const title = MAIL_APPS.includes(r.app) && r.bridgeName?.includes(' · ') ? r.bridgeName.slice(r.bridgeName.indexOf(' · ') + 3) || roomTitle(r) : roomTitle(r);
         x = { nicks, name: r.bridgeName, e: { key: r.id, kind: 'room', app: r.app, room: r, title, lastMsg, last: lastMsg?.origin_server_ts || 0, count: 0 } };
         archiveEntries.set(m, x);
       }
-      list.push({ ...x.e });
+      list.push(r.mailKey ? { ...x.e, count: workMailUnread(r) ? 1 : 0 } : { ...x.e });
       continue;
     }
     const lastMsg = m.messages.at(-1);
@@ -5393,7 +5410,8 @@ function withState(list) {
     e.remind = s.remind || 0;
     // Karchi wrote while new messages waited (noteHeldReply): once their batch comes the chat is unread again.
     const heldIn = !!s.held && batchCutNow > s.held;
-    e.flag = !!s.unread || due || heldIn;
+    // A mail thread's own mark lasts only while its address is work (archiveFixed: never unread in Maily).
+    e.flag = (!!s.unread && !(e.room?.archiveOnly && archiveFixed(e))) || due || heldIn;
     e.sortTs = Math.max(e.last, due ? s.remind : 0);
     e.unread = e.count > 0 || e.flag;
     // Archived until something new arrives; a reminder keeps the chat away until it is due.
@@ -5415,11 +5433,15 @@ function clearOnOpen(e) {
   if (it) { S.stashSel = it.id; S.stashOpen = { ...S.stashOpen, [e.key]: true }; render(); }
 }
 
+/** An old chat or mail only the archive has: never unread nor archived, except a work address's new mail. */
+const archiveFixed = (e) => !!e?.room?.archiveOnly && !workMailNew(e.room);
+/** Archived up to: now for a chat; a mail's own date for mail, as the archive may bring an older-dated mail later. */
+const archivedAt = (e) => (e.room?.archiveOnly ? e.last : Math.max(Date.now(), e.last));
 function toggleArchive(e) {
-  if (!e || e.room?.archiveOnly) return;
+  if (!e || archiveFixed(e)) return;
   const archived = e.archived;
   if (!archived && selKey() === e.key) selectAfter(e);
-  setEntryState(e, archived ? { done: null, remind: null } : { done: Math.max(Date.now(), e.last), remind: null, held: null });
+  setEntryState(e, archived ? { done: null, remind: null } : { done: archivedAt(e), remind: null, held: null });
 }
 
 function toggleRead(e) {
@@ -5430,7 +5452,8 @@ function toggleRead(e) {
     if (e.kind === 'room') for (const r of e.rooms || [e.room]) markRoomRead(r, true);
     else saveSeen({ ...S.account[SEEN], [e.key]: e.thread.last });
   } else {
-    if (e.room?.archiveOnly) return; // an old chat or mail of the archive is never unread (Maily would count it)
+    // An old chat or mail of the archive is never unread (Maily would count it), but a work address's new mail.
+    if (archiveFixed(e)) return;
     // An open chat would read itself again at once: close it, as Beeper does.
     if (selKey() === e.key) select(null);
     setChatState(e.key, { unread: true });
@@ -6288,7 +6311,8 @@ function visibleEntries(list = entries(S.box === 'mail')) {
   const hidden = hiddenApps();
   // Conversations that exist only in the archive (no bridge room) are in no list but Maily: Ctrl+K finds them. A mail
   // thread with a draft waiting (an agent's `weft draft`) is in the inbox too, until the draft is sent or deleted.
-  const mine = list.filter((e) => !hidden.has(e.app) && (!e.room?.archiveOnly || (MAIL_APPS.includes(e.app) && (S.box === 'mail' || stashedRooms().has(e.room.id)))));
+  // A work address's new mail is in the inbox too („Práca“, workMailNew).
+  const mine = list.filter((e) => !hidden.has(e.app) && (!e.room?.archiveOnly || (MAIL_APPS.includes(e.app) && (S.box === 'mail' || stashedRooms().has(e.room.id) || workMailNew(e.room)))));
   const pool = mine.filter(inBox(S.box));
   // As in Beeper, a chat leaves the unread list as soon as it is read, even while it stays open.
   const shown = S.showAll || S.box !== 'inbox' ? pool : pool.filter((e) => e.unread || !!entryDraft(e).trim() || entryStash(e).length > 0);
@@ -6326,11 +6350,10 @@ function nextUnread() {
 }
 
 function archiveAllRead() {
-  const read = visibleEntries().pool.filter((e) => !e.unread);
+  const read = visibleEntries().pool.filter((e) => !e.unread && !archiveFixed(e));
   if (!read.length) return;
   const all = { ...inboxState() };
-  const now = Date.now();
-  for (const e of read) all[e.key] = { ...all[e.key], done: Math.max(now, e.last) };
+  for (const e of read) all[e.key] = { ...all[e.key], done: archivedAt(e) };
   S.account[INBOX] = all;
   if (read.some((e) => e.key === selKey())) select(null);
   putAccount(INBOX, all).catch(() => alert(T('Zmena sa neuložila.')));
@@ -11615,8 +11638,8 @@ function menuView(o) {
   const room = e.kind === 'room' ? e.room : null;
   return ctxMenu(o, [
     // What Karchi does with the chat in the inbox.
-    [e.room?.archiveOnly && !e.unread ? null : item(icon(e.unread ? 'mail-open' : 'mail'), e.unread ? T('Označiť ako prečítané') : T('Označiť ako neprečítané'), 'Ctrl+Shift+U', () => toggleRead(e)),
-      e.room?.archiveOnly ? null : item(icon('archive'), e.archived ? T('Vrátiť z archívu') : T('Archivovať'), 'Ctrl+E', () => toggleArchive(e))],
+    [archiveFixed(e) && !e.unread ? null : item(icon(e.unread ? 'mail-open' : 'mail'), e.unread ? T('Označiť ako prečítané') : T('Označiť ako neprečítané'), 'Ctrl+Shift+U', () => toggleRead(e)),
+      archiveFixed(e) ? null : item(icon('archive'), e.archived ? T('Vrátiť z archívu') : T('Archivovať'), 'Ctrl+E', () => toggleArchive(e))],
     // When it should come back and how loud.
     [item(icon('bell'), T('Pripomenúť…'), 'Ctrl+L', () => openRemind(e)),
       e.remind ? item(icon('bell-off'), T('Zrušiť pripomienku'), `${dayLabel(e.remind)} ${timeLabel(e.remind)}`, () => remindAt(e, null)) : null,
@@ -12062,9 +12085,9 @@ function toolList() {
     [T('Archivovať všetky prečítané'), 'archive archiv precitane upratat', 'Ctrl+Shift+E', archiveAllRead, true, true],
     ...BOXES.filter(([id]) => id !== S.box).map(([id, label]) => [T`Zobraziť: ${label}`, 'zobrazenie priecinok folder view', '', () => setBox(id)]),
     ...appsInUse(hidden).map((a) => [`${hidden.has(a.id) ? T('Ukázať') : T('Skryť')} ${a.name}`, 'siet filter aplikacia', '', () => toggleApp(a.id), true, !hidden.has(a.id)]),
-    [e?.archived ? T('Vrátiť chat z archívu') : T('Archivovať chat'), 'archive archiv hotovo', 'Ctrl+E', () => toggleArchive(e), !!e],
+    [e?.archived ? T('Vrátiť chat z archívu') : T('Archivovať chat'), 'archive archiv hotovo', 'Ctrl+E', () => toggleArchive(e), !!e && !archiveFixed(e)],
     // An old chat or mail of the archive is never unread: no line for it.
-    ...(e?.room?.archiveOnly && !e.unread ? [] : [[e?.unread ? T('Označiť ako prečítané') : T('Označiť ako neprečítané'), 'read unread precitane neprecitane', 'Ctrl+Shift+U', () => toggleRead(e), !!e]]),
+    ...(archiveFixed(e) && !e.unread ? [] : [[e?.unread ? T('Označiť ako prečítané') : T('Označiť ako neprečítané'), 'read unread precitane neprecitane', 'Ctrl+Shift+U', () => toggleRead(e), !!e]]),
     [T('Pripomenúť chat neskôr'), 'remind snooze pripomienka', 'Ctrl+L', () => openRemind(e), !!e],
     [T('Odpovedať na poslednú správu'), 'reply odpoved', 'Ctrl+R', replyToLast, !!r],
     [T('Upraviť svoju poslednú správu'), 'edit opravit', null, () => { const [lr, ev] = r ? lastEditableIn(r) : []; if (ev) startEdit(lr, ev); render(); }, !!r],
@@ -16018,14 +16041,15 @@ const workApp = (id) => [...S.rooms.values()].find((r) => r.app && r.members.has
  *  groups are added from a chat's menu, accounts in Settings → Účty. */
 function workSettings() {
   const byName = (a, b) => a[1].name.localeCompare(b[1].name, 'sk');
-  const people = workPeople().sort(byName), groups = workRooms().sort(byName), nets = workNets().sort(byName);
+  const people = workPeople().sort(byName), groups = workRooms().sort(byName), nets = workNets().sort(byName), mails = workMails().sort(byName);
   const row = (id, name, sub) => h('div', { class: 'acct', 'data-key': id },
     h('span', {}, name, h('small', {}, sub)),
     h('button', { class: 'ghost', onclick: () => setWork([[id]], false) }, T('Odobrať')));
   return [
-    h('h3', {}, T`Práca (${people.length + groups.length + nets.length})`),
-    h('p', { class: 'hint' }, T('Čo napíšu títo ľudia, v týchto skupinách a na týchto účtoch, uvidíš hneď, aj mimo okna na čítanie. Ľudí a skupiny pridáš pravým klikom na chat → Práca, celý účet v Nastaveniach → Účty.')),
+    h('h3', {}, T`Práca (${people.length + groups.length + nets.length + mails.length})`),
+    h('p', { class: 'hint' }, T('Čo napíšu títo ľudia, v týchto skupinách a na týchto účtoch, uvidíš hneď, aj mimo okna na čítanie, a nový mail na tieto adresy príde do inboxu. Ľudí a skupiny pridáš pravým klikom na chat → Práca, účet a mailovú adresu v Nastaveniach → Účty.')),
     nets.map(([id, w]) => row(id, appOf(id.slice(4))?.name || w.name, T('celý účet'))),
+    mails.map(([id, w]) => row(id, w.name, T('každý nový mail do inboxu'))),
     groups.map(([id, w]) => { const r = S.rooms.get(id); return row(id, r ? roomTitle(r) : w.name, [T('skupina'), appOf(r?.app)?.name].filter(Boolean).join(' · ')); }),
     people.map(([id, w]) => row(id, nickOf(id) || w.name, appOf(workApp(id))?.name || '')),
   ];
@@ -16077,6 +16101,7 @@ function appAccounts(app, logins) {
       logins.map((l) => h('div', { class: 'subacct', 'data-key': `${app.id}:${l.id}` },
         h('span', {}, l.name, linkStatus(l) ? h('small', {}, linkStatus(l).slice(3)) : null),
         app.id === 'gmail' ? codeModeSelect(l) : null,
+        MAIL_APPS.includes(app.id) ? workMailToggle(l) : null,
         h('div', { class: 'row' }, signedOut(l) ? h('button', { class: 'primary', type: 'button', onclick: () => signInAgain(app, l) }, T('Znova prihlásiť')) : null,
           h('button', { class: 'ghost danger', type: 'button', onclick: () => unlink(app, l, l.name) }, T('Odhlásiť'))))),
       logins.length ? workAccountToggle(app) : null,
@@ -16089,13 +16114,20 @@ function appAccounts(app, logins) {
 }
 
 /** Settings → Účty → a chat network: „Práca“ for the whole account, so every chat of it shows at once, also outside
- *  the reading window. Mail never waits for one, so Gmail and Outlook have none. */
+ *  the reading window. Gmail and Outlook mark each address instead (workMailToggle). */
 function workAccountToggle(app) {
   if (!offered.windows() || ['gmail', 'outlook'].includes(app.id)) return null;
   const id = netKey(app.id);
   return h('label', { class: 'toggle', 'data-key': `work:${id}` },
     h('span', {}, T('Práca: celý účet'), h('small', {}, T`Všetko z ${app.name} uvidíš hneď, aj mimo okna na čítanie.`)),
     h('input', { type: 'checkbox', checked: isWork(id), onchange: (e) => setWork([[id, app.name]], e.currentTarget.checked) }));
+}
+/** Settings → Účty → Gmail or Outlook → an address: „Práca“ brings each of its new mails into the inbox, unread. */
+function workMailToggle(l) {
+  const id = mailWorkKey(l.name || l.id);
+  return h('label', { class: 'toggle', 'data-key': `work:${id}` },
+    h('span', {}, T('Práca: do inboxu'), h('small', {}, T('Každý nový mail na túto adresu príde do inboxu ako neprečítaný.'))),
+    h('input', { type: 'checkbox', checked: isWork(id), onchange: (e) => setWork([[id, l.name || l.id]], e.currentTarget.checked) }));
 }
 /** Outlook and Teams: what Weft may do (one choice for both, bridge POST /features), what each account may do and what
  *  still waits for consent (bridge GET /consent, asked when the row opens). Signing in again asks for everything chosen;
