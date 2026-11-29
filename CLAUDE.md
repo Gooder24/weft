@@ -281,9 +281,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   count from that midnight, `timesFrom`), so changing a setting never shows anything early. Holding more starts at once.
   There is no „Hneď“ mode any more (Karchi, 16. 11.): a stored `live` turns into „Keď chcem“ on
   the next sync. Collection only happens inside Feed.
-  People marked „Práca“ (chat menu → „Práca: ukázať hneď“, list in Settings → Správy; account data
-  `sk.karchi.work`, `{ [user id]: { name, until? } }`) never wait: their messages show at once, in groups too;
-  unmarking keeps `until`, so what was seen stays seen. Check: `overenie/work-people/run.sh`.
+  „Práca“ never waits (Karchi, 2026-11-29: people, groups and whole accounts): a person (chat menu → „Práca: ukázať
+  hneď“; their messages show at once, in groups too), a group (the same item in its menu; everything in it) or a whole
+  account (Settings → Účty → the network → „Práca: celý účet“; every chat of that network, a Priamo chat is Matrix's);
+  listed in Settings → Správy. Account data `sk.karchi.work`, `{ [user id | room id | net:<app>]: { name, until? } }`
+  (`roomCut` takes a room's and its network's); unmarking keeps `until`, so what was seen stays seen. Check:
+  `overenie/work-people/run.sh`.
   Neither waits what comes in a chat after Karchi wrote there, until that midnight: the answer he asked for
   (`talkOf` in app.js; Karchi, 2026-11-27). What waited before his message keeps waiting. Check: `overenie/talk/run.sh`.
   Checks: `overenie/reading-window/run.sh`.

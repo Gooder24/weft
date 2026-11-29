@@ -1677,9 +1677,10 @@ function scheduledCut(b, now, dur) {
   if (cut + dur > now) return { cut: Infinity, next, until: cut + dur };
   return { cut: Math.max(cut + dur, b.since || 0), next, until: 0 };
 }
-// People marked „Práca“ (chat menu, Settings → Správy): { [user id]: { name, until? } }. What they write never waits
-// for a reading window, in their own chat and in groups alike. Unmarked, a person keeps `until` (when): what came
-// before it stays seen. Weft on every device reads the same account data.
+// „Práca“ (chat menu, Settings → Správy and → Účty): { [key]: { name, until? } }. A key is a person's user id (what
+// they write never waits, in their own chat and in groups alike), a group's room id (everything in it) or
+// `net:<app>` (a whole account: every chat of that network). Unmarked, a key keeps `until` (when): what came before
+// it stays seen. Weft on every device reads the same account data.
 const WORK = 'sk.karchi.work';
 let workMemo = null;
 let workVer = 0; // counts the lists seen, for the inbox rows' memo
@@ -1694,16 +1695,33 @@ function workTimes() {
   return workMemo.times;
 }
 const isWork = (id) => workTimes().get(id) === Infinity;
-const workPeople = () => Object.entries(S.account[WORK] || {}).filter(([id]) => isWork(id));
+const workPeople = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('@') && isWork(id));
+const workRooms = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('!') && isWork(id));
+const workNets = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('net:') && isWork(id));
+/** The whole-account key of a room's network (a Priamo chat is the Matrix account's). */
+const netKey = (app) => `net:${app === 'priamo' ? 'matrix' : app}`;
+/** Up to when a room shows everything at once for work: its group's mark or its network's (Infinity while marked). */
+const roomWork = (r) => Math.max(workTimes().get(r.id) || 0, r.app ? workTimes().get(netKey(r.app)) || 0 : 0);
 /** The people a chat entry is with (a merged chat's on each network); none for a group. */
 const entryPeople = (e) => (e?.kind === 'room' ? (e.rooms || [e.room]).map((r) => dmPartner(r)).filter(Boolean) : []);
-const entryWork = (e) => entryPeople(e).some(([id]) => isWork(id));
-/** Marks or unmarks people (`[[user id, member?]]`) as work; their waiting messages show at once. */
+const entryRooms = (e) => (e?.kind === 'room' ? (e.rooms || [e.room]).filter(Boolean) : []);
+/** A group on its network, also while only one other person of it has joined (WhatsApp, Messenger and Instagram
+ *  name the receiver only of one-to-one portals; read from the kept room state, so an offline copy agrees), so
+ *  „Práca“ marks the group itself, not that person. */
+const isNetGroup = (r) => !dmPartner(r) || !isDirect(r)
+  || (['whatsapp', 'messenger', 'instagram'].includes(r.app) && ![...r.state].some(([key, c]) => key.startsWith('m.bridge|') && c.channel?.['fi.mau.receiver']));
+/** The people „Práca“ marks for an entry: a one-to-one or merged chat's, none for a group. */
+const entryWorkPeople = (e) => { const rooms = entryRooms(e); return rooms.length === 1 && isNetGroup(rooms[0]) ? [] : entryPeople(e); };
+/** Shows „práca“: its person is marked, or every room of it shows at once (a merged chat whose one network is a
+ *  whole-work account still waits on the others). */
+const entryWork = (e) => entryWorkPeople(e).some(([id]) => isWork(id)) || (entryRooms(e).length > 0 && entryRooms(e).every((r) => roomWork(r) === Infinity));
+/** Marks or unmarks people (`[[user id, member?]]`), groups or accounts (`[[key, name]]`) as work; their waiting
+ *  messages show at once. */
 function setWork(people, on) {
   const next = { ...(S.account[WORK] || {}) };
   for (const [id, m] of people) {
     if (!on && !isWork(id)) continue; // a merged chat's other networks were never marked: they keep waiting
-    const name = next[id]?.name || bareName(m?.name || S.names.get(id) || id);
+    const name = next[id]?.name || (typeof m === 'string' ? m : bareName(m?.name || S.names.get(id) || id));
     next[id] = on ? { name } : { name, until: Date.now() };
   }
   putAccount(WORK, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
@@ -1744,7 +1762,9 @@ const isHeld = (ev, cut, talk = null) => ev.origin_server_ts > cut && ev.sender 
 /** The time a bridged chat shows messages up to: the last batch, or later where Karchi chose "Ukázať teraz". */
 function roomCut(r) {
   const { cut } = batchWindow();
-  return cut === Infinity ? cut : Math.max(cut, inboxState()[r.id]?.shown || 0);
+  if (cut === Infinity) return cut;
+  const work = workTimes().size ? roomWork(r) : 0;
+  return work === Infinity ? work : Math.max(cut, inboxState()[r.id]?.shown || 0, work);
 }
 const eduCut = () => (batchPrefs().edupage ? Math.max(batchWindow().cut, batchPrefs().eduSince || 0) : Infinity);
 /** A receipt never passes a held message, not even with Karchi's own later message: a bridge marks read by time,
@@ -11573,6 +11593,21 @@ function remindView(o) {
   ];
 }
 
+/** The chat menu's „Práca“: the person (one-to-one or merged chat) or the group itself, and when its whole account is
+ *  work, a second item that says so and opens that account in Settings → Účty. */
+function workItem(e, item) {
+  const rooms = entryRooms(e);
+  const group = rooms.length === 1 && !rooms[0].archiveOnly && isNetGroup(rooms[0]) ? rooms[0] : null;
+  const people = group ? [] : entryWorkPeople(e);
+  const net = rooms.find((r) => r.app && isWork(netKey(r.app)));
+  const app = net && appOf(net.app === 'priamo' ? 'matrix' : net.app);
+  const own = group ? isWork(group.id) : people.some(([id]) => isWork(id));
+  return [
+    group || people.length ? item(icon('briefcase'), own ? T('Zrušiť značku Práca') : T('Práca: ukázať hneď'), null,
+      () => setWork(group ? [[group.id, roomTitle(group, false)]] : people, !own)) : null,
+    net ? item(icon('sliders'), T`Práca: celý účet ${app?.name || net.app}`, null, () => { S.acctOpen = app?.id || null; togglePanel('settings', 'accounts'); }) : null,
+  ];
+}
 function menuView(o) {
   const e = entryOf(o.key);
   if (!e) return null;
@@ -11586,7 +11621,7 @@ function menuView(o) {
     [item(icon('bell'), T('Pripomenúť…'), 'Ctrl+L', () => openRemind(e)),
       e.remind ? item(icon('bell-off'), T('Zrušiť pripomienku'), `${dayLabel(e.remind)} ${timeLabel(e.remind)}`, () => remindAt(e, null)) : null,
       item(icon(e.low ? 'arrow-up' : 'arrow-down'), e.low ? T('Zrušiť nízku prioritu') : T('Nízka priorita'), null, () => toggleLow(e)),
-      offered.windows() && entryPeople(e).length ? item(icon('briefcase'), e.work ? T('Zrušiť značku Práca') : T('Práca: ukázať hneď'), null, () => setWork(entryPeople(e), !e.work)) : null],
+      offered.windows() ? workItem(e, item) : null],
     // What is in the chat.
     [room ? item(icon('images'), T('Galéria'), 'Ctrl+P', () => openGallery(room)) : null,
       // The members list, also where there is no mouse to rest on the group's name.
@@ -15979,15 +16014,20 @@ function chatLookView(o) {
 
 /** The network of a person: of a chat they are in. */
 const workApp = (id) => [...S.rooms.values()].find((r) => r.app && r.members.has(id))?.app;
-/** Settings → Správy: the people marked „Práca“, whose messages never wait; added from a chat's menu. */
+/** Settings → Správy: the people, groups and whole accounts marked „Práca“, whose messages never wait; people and
+ *  groups are added from a chat's menu, accounts in Settings → Účty. */
 function workSettings() {
-  const people = workPeople().sort((a, b) => a[1].name.localeCompare(b[1].name, 'sk'));
+  const byName = (a, b) => a[1].name.localeCompare(b[1].name, 'sk');
+  const people = workPeople().sort(byName), groups = workRooms().sort(byName), nets = workNets().sort(byName);
+  const row = (id, name, sub) => h('div', { class: 'acct', 'data-key': id },
+    h('span', {}, name, h('small', {}, sub)),
+    h('button', { class: 'ghost', onclick: () => setWork([[id]], false) }, T('Odobrať')));
   return [
-    h('h3', {}, T`Práca (${people.length})`),
-    h('p', { class: 'hint' }, T('Čo napíšu títo ľudia, uvidíš hneď, aj mimo okna na čítanie a aj v skupinách. Pridáš ich pravým klikom na chat → Práca.')),
-    people.map(([id, w]) => h('div', { class: 'acct', 'data-key': id },
-      h('span', {}, nickOf(id) || w.name, h('small', {}, appOf(workApp(id))?.name || '')),
-      h('button', { class: 'ghost', onclick: () => setWork([[id]], false) }, T('Odobrať')))),
+    h('h3', {}, T`Práca (${people.length + groups.length + nets.length})`),
+    h('p', { class: 'hint' }, T('Čo napíšu títo ľudia, v týchto skupinách a na týchto účtoch, uvidíš hneď, aj mimo okna na čítanie. Ľudí a skupiny pridáš pravým klikom na chat → Práca, celý účet v Nastaveniach → Účty.')),
+    nets.map(([id, w]) => row(id, appOf(id.slice(4))?.name || w.name, T('celý účet'))),
+    groups.map(([id, w]) => { const r = S.rooms.get(id); return row(id, r ? roomTitle(r) : w.name, [T('skupina'), appOf(r?.app)?.name].filter(Boolean).join(' · ')); }),
+    people.map(([id, w]) => row(id, nickOf(id) || w.name, appOf(workApp(id))?.name || '')),
   ];
 }
 
@@ -16039,6 +16079,7 @@ function appAccounts(app, logins) {
         app.id === 'gmail' ? codeModeSelect(l) : null,
         h('div', { class: 'row' }, signedOut(l) ? h('button', { class: 'primary', type: 'button', onclick: () => signInAgain(app, l) }, T('Znova prihlásiť')) : null,
           h('button', { class: 'ghost danger', type: 'button', onclick: () => unlink(app, l, l.name) }, T('Odhlásiť'))))),
+      logins.length ? workAccountToggle(app) : null,
       app.id === 'discord' ? discordServers() : null,
       app.flow === 'microsoft' ? microsoftFeatures(app) : null,
       !logins.length ? h('button', { class: 'primary', type: 'button', onclick: () => startLink(app) }, T('Pripojiť'))
@@ -16047,6 +16088,15 @@ function appAccounts(app, logins) {
   ];
 }
 
+/** Settings → Účty → a chat network: „Práca“ for the whole account, so every chat of it shows at once, also outside
+ *  the reading window. Mail never waits for one, so Gmail and Outlook have none. */
+function workAccountToggle(app) {
+  if (!offered.windows() || ['gmail', 'outlook'].includes(app.id)) return null;
+  const id = netKey(app.id);
+  return h('label', { class: 'toggle', 'data-key': `work:${id}` },
+    h('span', {}, T('Práca: celý účet'), h('small', {}, T`Všetko z ${app.name} uvidíš hneď, aj mimo okna na čítanie.`)),
+    h('input', { type: 'checkbox', checked: isWork(id), onchange: (e) => setWork([[id, app.name]], e.currentTarget.checked) }));
+}
 /** Outlook and Teams: what Weft may do (one choice for both, bridge POST /features), what each account may do and what
  *  still waits for consent (bridge GET /consent, asked when the row opens). Signing in again asks for everything chosen;
  *  where only an admin may consent, one link grants it all. */
