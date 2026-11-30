@@ -186,9 +186,10 @@ Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovac
 6. Súčet pamäte Weftových služieb na asuse (PSS + swap) nie je vyšší ako 30. 11. (~510 MB vrátane archívu a mostov
    Gmail a Microsoft).
 7. Build pre Windows z CI prejde a `SPRAVY_SELFTEST=board`, selftesty hovorov a sledovania a `tests/localsend/` prejdú.
-8. Živý klient je z TypeScriptu: release, na ktorý ukazuje asus `~/matrix-spike/app/index.html`, má `build.json`
-   (od fázy 4 ho zapíše `tools/deploy-app`) s commitom `main` z fázy 4 alebo novším; staršie releasy ostávajú pre
-   otvorené okná.
+8. Živý klient je z TypeScriptu: `tools/deploy-app --check` (pridá ho fáza 4) postaví klienta z TS na commite, ktorý
+   živý release uvádza vo svojom `build.json` (commit z fázy 4 alebo novší), a porovná hash každého JS, ktorý asus
+   servíruje (release, na ktorý ukazuje `~/matrix-spike/app/index.html`, `/sw.js`, `/automatizacie/app.js`), s tým
+   buildom; vypíše `OK` len keď sa všetky zhodujú. Staršie releasy ostávajú pre otvorené okná.
 9. Overovateľ (`tools/verify-on-asus`) uzná každú fázu.
 
 ## Nesmie sa
