@@ -2,9 +2,9 @@
 
 Plán, ako prepísať samotný Weft (klienta, desktopovú appku, služby na serveri, CLI, nástroje a testy) do čo
 najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (rozhodnutie z 30. 11.): mautrix, `matrix-edupage`,
-`matrix-matrix`, a podľa výkladu R2, ktorý čaká na Karchiho potvrdenie, do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a
-Outlook s Teams. Napísané 30. 11. 2026
-ako podklad na schválenie; **nič sa zatiaľ neprepisuje**. Prepis začne až po schválení, najskôr 16. 12. 2026.
+`matrix-matrix`, a do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a Outlook s Teams. Napísané a schválené
+30. 11. 2026 (Karchi: cieľ je stabilná, predvídateľná verzia v jednom štýle, nie zmiešanina). Fáza 0 je hotová
+30. 11., ďalšie idú po poradí; každá končí celá, takže medzi fázami je časť, ktorej sa týkala, už len v novom jazyku.
 
 ## Hlavná myšlienka
 
@@ -28,7 +28,7 @@ appku, **Go** len v mostoch. Jedna sada nástrojov:
 | testy v prehliadači | Playwright v TypeScripte cez `tools/browser-slot`, `/usr/bin/chromium` | `.cjs` skripty |
 | build klienta | `bun build` v `tools/deploy-app` (nemenné releasy ostávajú) | žiadny build, `release-app.py` |
 | desktop | Tauri v Ruste (R4) | Electron v JS |
-| vlastné mosty | Go, mautrix-go bridgev2 ako `matrix-edupage` (R2, čaká na potvrdenie; inak ostávajú v Pythone) | Python |
+| vlastné mosty | Go, mautrix-go bridgev2 ako `matrix-edupage` (R2) | Python |
 
 **Rust:** len desktopová appka (R4): natívny shell s malou binárkou, presne na čo ho Karchiho pravidlá berú. Inde nový
 Rust nebude; Bun stačí na všetko merané nižšie. Ak meranie po prepise ukáže, že niečo v Buni nestačí (kandidát:
@@ -68,8 +68,8 @@ asuse 30. 11.
 | nástroje `tools/` | `release-app.py`, `make-emoji.py`, `i18n-check`, `ui-check`, `demo` (posledné tri sú Python bez prípony), `.github/scripts/check-docs.py`, nahrávanie ukážky `docs/navrhy/2026-11-onboarding/ukazky/record.cjs` | 922 | – | TS na Buni |
 | testy | Python (`tests/hostia`, `sendlater`, `estimate`; `tests/edupage/*_test.py` testujú mŕtvy Python most, zmažú sa s ním), `.cjs`/`.mjs` (`localsend`, `accessibility`, `priamo`, `matrix`, `edupage`, `when`, `broadcast`, `demo`, `beeper`) | ~5 900 | – | `bun test` a Playwright v TS |
 | `overenie/` (mimo gitu) | `.cjs` a `.sh` kontroly | – | – | nové kontroly v TS; staré sa prepíšu, až keď sa ich časť mení |
-| most Gmail `server/gmail/` | Python: most, import do archívu, kódy, Web Push, čistenie | 1 830 | 39 MB | Go, vlastné repo `matrix-gmail` (R2, čaká na potvrdenie) |
-| most Outlook a Teams `server/microsoft/bridge.py` | Python | 2 454 | 23 MB | Go, vlastné repo `matrix-microsoft` (R2, čaká na potvrdenie) |
+| most Gmail `server/gmail/` | Python: most, import do archívu, kódy, Web Push, čistenie | 1 830 | 39 MB | Go, vlastné repo `matrix-gmail` (R2) |
+| most Outlook a Teams `server/microsoft/bridge.py` | Python | 2 454 | 23 MB | Go, vlastné repo `matrix-microsoft` (R2) |
 
 **Mŕtvy kód, ktorý sa len zmaže:** `server/edupage/bridge.py` (2 431, s testami `tests/edupage/attachment_test.py` a `reply_test.py`; od 28. 11. ho nahradil Go most, záloha a
 cesta späť ostávajú na asuse), celý `server/matrix/` (`bridge.py` 1 066 a `requirements.txt`; od 27. 11. Go most) s testom `tests/matrix/run.py` a jeho nasadenou kópiou na asuse `~/matrix-spike/matrix/` (cesta späť je v `backups/matrix-python-20261127/`),
@@ -112,7 +112,7 @@ Keď `matrix-rust-sdk` vydá JS väzby pre celého klienta, oplatí sa to zmera�
 
 ## Rozhodnutia
 
-**R1, klient:** ako prepísať `app/`. Otvorené.
+**R1, klient:** A, ten istý kód v TS (schválené 30. 11. s plánom).
 
 | Možnosť | Práca | Riziko |
 |---|---|---|
@@ -126,8 +126,8 @@ obrazovku vlastným malým kódom (`render()`). Pri **B** by sa celé UI napísa
 prekresľuje sám podľa dát: menej vlastného kódu na prekresľovanie, ale každú obrazovku treba napísať nanovo, s novými
 chybami, a meranie ukázalo, že rýchlejšie to nebude. Starý pokus `next/` (Svelte) sa zastavil práve preto.
 
-**R2, vlastné mosty Gmail a Outlook/Teams:** v Go (rozhodnutie z 30. 11., že mosty ostávajú v Go; výklad, že sa Gmail a
-Outlook/Teams z Pythonu prepíšu do Go, čaká na jeho potvrdenie). Prejdú do vlastných rep
+**R2, vlastné mosty Gmail a Outlook/Teams:** v Go (rozhodnutie z 30. 11., že mosty ostávajú v Go; Gmail a Outlook/Teams sa z Pythonu
+prepíšu do Go, schválené s plánom). Prejdú do vlastných rep
 `matrix-gmail` a `matrix-microsoft` ako `matrix-edupage`: mautrix-go bridgev2, binárka v asus `~/matrix-spike/bin/`,
 tie isté porty (29323, 29330), cesty za Caddy, appservis `teams.yaml`, ghosty `@teams_*`, súbory v `state/` a
 `archive.db`. Teams sú pravé miestnosti, takže bridgev2 sedí priamo; Gmail a Outlook mail píšu do archívu ako dnes.
@@ -228,8 +228,9 @@ skript vidí; či to prejde pod jeho CSP, overí prvá kontrola. Beeper: súbory
 | Electrobun | TS na Buni ako služby, bez Rustu | s Chromiom je to zase pribalené Chromium (~100–175 MB) ako Electron; proxy na okno a povolenia v dokumentácii nie sú |
 
 Odporúčam **Tauri**: na Windowse so systémovým WebView2 hneď vo fáze 5, na Linuxe s Chromiom cez `tauri-runtime-cef`,
-keď vyjde stabilné Tauri 3 (jeden kód shellu, runtime je len voľba buildu). Kým nevyjde, ostáva na x270 otázka pre
-Karchiho: dovtedy starý Electron, alebo Tauri s WebKitGTK (pomalší, bez identity prehliadača pre Metu, hovory neisté).
+keď vyjde stabilné Tauri 3 (jeden kód shellu, runtime je len voľba buildu). Kým nevyjde, ostáva na x270 dnešný
+Electron bez nových funkcií shellu (stabilná a predvídateľná cesta; Tauri s WebKitGTK by bol pomalší, bez identity
+prehliadača pre Metu a s neistými hovormi).
 
 Kontroly fázy 5, každá na svojej platforme:
 
@@ -271,7 +272,7 @@ hostia raz prihlásia sami.
 Každá fáza je samostatné zadanie (skill `zadanie`, súbor `GOAL-prepis.md` na asuse v `~/weft`). Každá končí
 overením cez `tools/verify-on-asus`, commitom do `main`, pushom a nasadením. Každá fáza upraví aj `install.sh`
 (Weft na inom stroji), aby spúšťal novú verziu. Vlákna na nových funkciách medzitým
-bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je pri R1 A skript.
+bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript (R1 A).
 
 0. **Príprava (1 kolo):** koreňový `package.json`/`tsconfig.json`/`bun.lock` s `connect` a `priamo`, `bun run check`
    v CI, `server/lib/` (HTTP, prihlásenie cez `whoami` ako `weft_users.py`, `public_net`, sqlite, konfigurácia,
@@ -285,7 +286,7 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je pri R1 A s
    čítanie sa porovná (`diff`), zápisy idú proti podvrhnutému serveru ako dnes v `overenie/weft-cli/`.
 3. **Archív (2 kolá):** API a importy, aj shell `server/archive/import-messenger-from-x270`, ktorý volá ich Python. Nový proces najprv beží vedľa na inom porte len na čítanie a jeho odpovede
    sa porovnajú so starými na kópii `archive.db`; až potom výmena.
-4. **Klient (~4 kolá pri R1 A; pri R1 B ~10+ kôl a táto fáza sa pred začatím prepíše):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
+4. **Klient (~4 kolá, R1 A):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
    výsledku (namiesto dnešného `python3 tools/release-app.py`) a do každého releasu zapíše `build.json` s commitom,
    z ktorého vznikol (pre kontrolu 8). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
 5. **Desktop v Tauri (4 kolá, R4), v dvoch častiach.** Obe: doplniť súpis z R4 podľa kódu, shell v Ruste podľa neho,
@@ -297,19 +298,18 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je pri R1 A s
      LocalSend v2 z `cargo test`). K 5a patrí aj oficiálny LocalSend CLI na Linuxe proti tomu istému modulu Nástenky
      (bez webview, beží bez CEF). Uznaná bez ostatných linuxových kontrol.
    - **5b Linux (CEF), až keď je stabilné Tauri 3 a vyriešený kontext s `<-loopback>`:** selftesty pod Xvfb na asuse,
-     rýchlosť pri CPU 4× proti `electron-last`, ostatné kontroly z R4 pre Linux. Do 5b ostáva na x270 to, čo Karchi
-     vyberie v R4.
+     rýchlosť pri CPU 4× proti `electron-last`, ostatné kontroly z R4 pre Linux. Do 5b ostáva na x270 dnešný Electron.
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
    (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `setup-node`, `npm`, `node` a `python3`). Aj
    meranie `tests/bench/` (do fázy 5 `overenie/rewrite/run.sh`; dnes Python na prihlasovací token a `.cjs` cez Node) prejde na Bun, aby kontrola 5
    ostala spustiteľná; `tests/localsend/` prejde na Bun (na Nástenku Tauri ho prepne už fáza 5).
-7. **Mosty Gmail a Microsoft v Go (3 kolá, R2; len ak Karchi potvrdí výklad, inak ostávajú v Pythone a kontroly 1 a 2 ich vynechajú):** repá `matrix-gmail` a `matrix-microsoft`, každý most najprv vedľa
+7. **Mosty Gmail a Microsoft v Go (3 kolá, R2):** repá `matrix-gmail` a `matrix-microsoft`, každý most najprv vedľa
    starého na inom porte proti podvrhnutému Googlu a Microsoftu (`overenie/microsoft/check.py` a `overenie/gmail-*`
    ako čierna skrinka), potom výmena s `.bak-python` unitom ako pri EduPage.
 8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
    `install.sh` inštaluje Bun namiesto `python3` a `python3-pil` (obrázky robí `sharp`); prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
 
-Spolu odhadom 18–21 behov po ~3 hodiny pri R1 A (bez mostov v Go 15–18; pri R1 B o ~6+ viac). Odhad, nie meranie.
+Spolu odhadom 18–21 behov po ~3 hodiny. Odhad, nie meranie.
 
 ## Cesta späť
 
@@ -322,9 +322,6 @@ v starom release `windows-electron` na GitHube.
 ## Hotové keď
 
 Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovacom shelli, `bash -lc`, kde je Bun na PATH).
-Ak Karchi výklad R2 nepotvrdí, mosty Gmail a Microsoft ostávajú v Pythone: kontroly 1 a 2 vtedy vynechajú
-`server/gmail/` a `server/microsoft/` (v príkazoch git pridať `':!server/gmail' ':!server/microsoft'`, na asuse
-`grep -v -e gmail -e microsoft`) a `GOAL-prepis.md` fázu 7 preskočí.
 
 
 1. `git ls-files '*.py' '*.js' '*.cjs' '*.mjs' ':!android'` ani
