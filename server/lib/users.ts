@@ -41,14 +41,23 @@ const yamlFiles = (folder: string) => {
   }
 };
 
-// PyYAML reads YAML 1.1, where yes/on/true in any of their spellings are true; Bun.YAML reads 1.2.
-const YAML_TRUE = new Set(['y', 'Y', 'yes', 'Yes', 'YES', 'true', 'True', 'TRUE', 'on', 'On', 'ON']);
+// PyYAML reads YAML 1.1, where yes/on/true in these spellings are true; Bun.YAML reads 1.2 and gives them as strings.
+// (A quoted "yes" is a string in PyYAML but looks the same here: such a namespace counts as exclusive, the safe side.)
+const YAML_TRUE = new Set(['yes', 'Yes', 'YES', 'true', 'True', 'TRUE', 'on', 'On', 'ON']);
 const yamlTrue = (v: unknown) => v === true || (typeof v === 'string' && YAML_TRUE.has(v));
 
-/** A registration's regex as Python's re.match reads it: anchored at the start, leading inline flags and (?P<…>). */
-function pythonRegex(source: string) {
+// Python-only syntax JS would read differently or not at all: verbose mode, \A \Z, comments, conditionals.
+const PYTHON_ONLY = /\(\?[aLux]*x|\\[AZ]|\(\?#|\(\?\(/;
+
+export class UnreadablePattern extends Error {}
+
+/** A registration's regex as Python's re.match reads it: anchored at the start, leading inline flags and (?P<…>).
+ *  Throws UnreadablePattern for a pattern Python reads but JS would read differently; any other error is a pattern
+ *  Python refuses too, which it skips. */
+export function pythonRegex(source: string) {
+  if (PYTHON_ONLY.test(source)) throw new UnreadablePattern(source);
   let flags = '';
-  const lead = /^\(\?([aiLmsux]+)\)/.exec(source);
+  const lead = /^\(\?([aiLmsu]+)\)/.exec(source);
   if (lead) {
     for (const f of lead[1]!) if ('ims'.includes(f) && !flags.includes(f)) flags += f;
     source = source.slice(lead[0].length);
@@ -62,7 +71,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 export function namespaces(folder: string) {
   const patterns: RegExp[] = [];
   const bots = new Set<string>();
-  // A pattern Python could read but this cannot makes the answer unknown: then nobody but the owner is a person.
+  // A pattern Python reads but this would read differently makes the answer unknown: then nobody but the owner is a
+  // person. A pattern neither reads is skipped, as Python skips it.
   let unreadable = false;
   for (const file of yamlFiles(folder)) {
     // A file that is not a registration (half written, a note) is skipped: the homeserver ignores it too.
@@ -80,8 +90,8 @@ export function namespaces(folder: string) {
       if (!isRecord(ns) || !yamlTrue(ns.exclusive) || !ns.regex) continue;
       try {
         patterns.push(pythonRegex(String(ns.regex)));
-      } catch {
-        unreadable = true;
+      } catch (e) {
+        if (e instanceof UnreadablePattern) unreadable = true;
       }
     }
   }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { bearer, body, fail, json } from './http.ts';
 import { Matrix, MatrixError } from './matrix.ts';
 import { isGlobal, publicGet } from './public-net.ts';
-import { home, Limit, localpart, namespaces, Users } from './users.ts';
+import { home, Limit, localpart, namespaces, pythonRegex, UnreadablePattern, Users } from './users.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'weft-lib-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -92,6 +92,22 @@ describe('users', () => {
     const users = new Users({ hs: HS, owner: '@owner:example.org', appserviceDir: odd });
     expect(await users.who('friend')).toBeNull();
     expect(await users.who('owner')).toBe('@owner:example.org');
+  });
+
+  test.each([
+    ['(?x) @pup_ .* ', '@pup_1:example.org', 'unreadable'],
+    ['@pup_[a-z]+:example\\.org\\Z', '@pup_a:example.org', 'unreadable'],
+    ['(?i)@PUP_.*', '@pup_1:example.org', true],
+    ['@(?P<n>pup)_(?P=n)', '@pup_pup', true],
+    ['@pup_(', '@pup_1', 'skipped'],
+  ])('pythonRegex(%s)', (source, user, expected) => {
+    let got: boolean | string;
+    try {
+      got = pythonRegex(source).test(user);
+    } catch (e) {
+      got = e instanceof UnreadablePattern ? 'unreadable' : 'skipped';
+    }
+    expect(got).toBe(expected);
   });
 
   test('users/ keeps the umask mode, the person 700', () => {
