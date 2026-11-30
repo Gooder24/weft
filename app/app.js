@@ -10563,7 +10563,8 @@ function searchResults(o) {
     const open = (x) => x.e.merged?.rooms.includes(S.selected);
     // Five at first; going down past the last one (or „Ukáž viac“, or scrolling to the end) shows 20 more.
     const rows = shownPart(o, onePerPerson([...recent, ...rest].map((e) => ({ e })), base.merged).filter((x) => !open(x)), 5, 20);
-    if (o.grow) { const grow = o.grow; o.grow = () => grow() && (overlayRedraw(o), true); }
+    // A grown list is drawn whole: a tall window shows all of it with nothing to scroll that would draw the rest.
+    if (o.grow) { const grow = o.grow; o.grow = () => grow() && (overlayRedraw(o), searchRest && searchDrawRest(), true); }
     return [[T('Nedávne'), rows]];
   }
   o.grow = null;
@@ -10748,7 +10749,7 @@ function cmdInput(o, placeholder) {
     value: o.query,
     'data-root': '__overlay',
     // Typing in Ctrl+N only filters what Weft has; the network mode asks its network on Enter alone.
-    oninput: (e) => { o.query = e.target.value; o.index = 0; o.shown = 0; e.target.closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { el.scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') overlayRedraw(o); else render(); },
+    oninput: (e) => { o.query = e.target.value; o.index = 0; o.shown = 0; o.touched = false; e.target.closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { el.scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') overlayRedraw(o); else render(); },
     onkeydown: (e) => {
       const opt = o.kind === 'relay' && e.altKey && !e.ctrlKey && relayOpts.find(([, keys]) => e.code === `Key${keys.at(-1)}`);
       if (opt) { e.preventDefault(); return relayToggle(o, opt[0]); }
@@ -10768,6 +10769,7 @@ function cmdInput(o, placeholder) {
       }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
+        o.touched = false; // its scrolling into sight is no finger's
         const n = o.flat?.length || 0;
         // Down from the last row shows more where a list has more (o.grow), else goes round to the top.
         if (n) { o.index = e.key === 'ArrowDown' && o.index === n - 1 && o.grow?.() ? n : (o.index + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; overlayMark(o); }
@@ -10786,14 +10788,17 @@ function shownPart(o, all, first, step = first) {
   o.grow = all.length > shown ? () => { o.shown = shown + step; return true; } : null;
   return all.slice(0, shown);
 }
-// Only the wheel: the scrolls Weft makes itself (the keyboard's choice coming into sight, a redraw keeping its place,
-// a new query at the top) must not show more on their own.
+// Only the wheel or a finger (a scroll after a touch): the scrolls Weft makes itself (the keyboard's choice coming into
+// sight, a redraw keeping its place, a new query at the top) must not show more on their own.
 function growAtEnd(o, e) {
   const b = e.currentTarget;
-  if (e.deltaY > 0 && o.grow && S.overlay === o && !(searchRest?.box === b) && b.scrollTop + b.clientHeight > b.scrollHeight - 40 && o.grow()) render();
+  const down = e.type === 'wheel' ? e.deltaY > 0 : !!o.touched;
+  if (down && searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 40) searchDrawRest(); // rows not drawn yet come first
+  if (down && o.grow && S.overlay === o && !(searchRest?.box === b) && b.scrollTop + b.clientHeight > b.scrollHeight - 40 && o.grow()) render();
 }
 /** A picker's list of chats; more of them come as it is scrolled. */
-const pickResults = (o, body) => h('div', { class: 'results', ...listScroll(o), onwheel: (e) => growAtEnd(o, e) }, body);
+const growsAtEnd = (o) => ({ onwheel: (e) => growAtEnd(o, e), ontouchstart: () => { o.touched = true; }, onscroll: (e) => growAtEnd(o, e) });
+const pickResults = (o, body) => h('div', { class: 'results', ...listScroll(o), ...growsAtEnd(o) }, body);
 
 // Results past the first screenful are drawn only when they are reached: a keystroke lays out one screenful.
 const SEARCH_FIRST_ROWS = 16;
@@ -10827,7 +10832,7 @@ function searchView(o) {
         const account = !x.e.merged && mixed.has(x.e.app) ? x.e.room.mailAddress : '';
         put(() => resultRow(o, x, i, [
           x.e.kind === 'thread' ? iconOf(x.e.thread) : avatar(roomAvatar(x.e.merged ? x.e.rooms.find(roomAvatar) || x.e.room : x.e.room), x.e.title, 28),
-          h('div', { class: 'rmeta' }, h('b', recent ? {} : { class: 'hit' }, recent ? x.e.title : highlighted(x.e.title, o.query),
+          h('div', { class: 'rmeta' }, h('b', recent ? {} : { class: 'hit' }, h('span', { class: 'rname' }, recent ? x.e.title : highlighted(x.e.title, o.query)),
             h('small', {}, x.person ? highlighted(x.person, o.query) : [apps.map((a) => a.name).join(', '), account ? ` · ${account}` : null]))),
           apps.map((a) => h('img', { class: 'rnet', src: a.icon, alt: '' })),
         ], ' mini'));
@@ -10844,7 +10849,7 @@ function searchView(o) {
   }
   if (o.index >= o.flat.length) o.index = 0;
   // The rest comes when the list is scrolled towards its end or the highlight moves past the first screenful.
-  const box = h('div', { class: 'results', onscroll: (e) => { const b = e.currentTarget; if (searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 300) searchDrawRest(); }, onwheel: (e) => growAtEnd(o, e) },
+  const box = h('div', { class: 'results', onscroll: (e) => { const b = e.currentTarget; if (searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 300) searchDrawRest(); if (o.touched) growAtEnd(o, e); }, onwheel: (e) => growAtEnd(o, e), ontouchstart: () => { o.touched = true; } },
     body.length ? body : h('div', { class: 'empty' }, T('Nič sa nenašlo.')));
   searchRest = later.length ? { box, make: later } : null;
   return [cmdInput(o, T('Hľadať chaty, ľudí a správy')), box];

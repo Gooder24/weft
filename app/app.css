@@ -680,7 +680,10 @@ a.rnote.rlink { color: var(--link); text-decoration: none; }
 .rrow > .rlink { flex: none; padding: 6px 8px; border-radius: var(--radius-s); color: var(--link); font-size: var(--fs); text-decoration: none; }
 .rrow > .rlink:hover, a.rnote.rlink:hover { background: var(--hover); }
 .linkbtn { border: 0; padding: 0; background: none; color: var(--link); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.res.mini .rmeta b small { display: inline; margin-left: 6px; font-weight: 400; color: var(--muted); }
+/* The name gives way to the network and account beside it, so a long mail subject never hides which account it is. */
+.res.mini .rmeta b { display: flex; }
+.res.mini .rmeta .rname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.res.mini .rmeta b small { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; font-weight: 400; color: var(--muted); }
 .res.mini.on .rmeta b small { color: var(--accent-text); } /* the service name on the selected result */
 /* A found name reads as plain text with what matched in bold; bold on bold would hide the match. */
 .res.mini .rmeta b.hit { font-weight: 400; }
