@@ -1,7 +1,7 @@
 # Weft len v TypeScripte a Ruste
 
 Plán, ako prepísať samotný Weft (klienta, desktopovú appku, služby na serveri, CLI, nástroje a testy) do čo
-najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (Karchi, 30. 11.): mautrix, `matrix-edupage`,
+najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (rozhodnutie z 30. 11.): mautrix, `matrix-edupage`,
 `matrix-matrix`, a podľa výkladu R2, ktorý čaká na Karchiho potvrdenie, do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a
 Outlook s Teams. Napísané 30. 11. 2026
 ako podklad na schválenie; **nič sa zatiaľ neprepisuje**. Prepis začne až po schválení, najskôr 16. 12. 2026.
@@ -126,7 +126,7 @@ obrazovku vlastným malým kódom (`render()`). Pri **B** by sa celé UI napísa
 prekresľuje sám podľa dát: menej vlastného kódu na prekresľovanie, ale každú obrazovku treba napísať nanovo, s novými
 chybami, a meranie ukázalo, že rýchlejšie to nebude. Starý pokus `next/` (Svelte) sa zastavil práve preto.
 
-**R2, vlastné mosty Gmail a Outlook/Teams:** v Go (Karchi, 30. 11.: „mosty zostanú v go“; výklad, že sa Gmail a
+**R2, vlastné mosty Gmail a Outlook/Teams:** v Go (rozhodnutie z 30. 11., že mosty ostávajú v Go; výklad, že sa Gmail a
 Outlook/Teams z Pythonu prepíšu do Go, čaká na jeho potvrdenie). Prejdú do vlastných rep
 `matrix-gmail` a `matrix-microsoft` ako `matrix-edupage`: mautrix-go bridgev2, binárka v asus `~/matrix-spike/bin/`,
 tie isté porty (29323, 29330), cesty za Caddy, appservis `teams.yaml`, ghosty `@teams_*`, súbory v `state/` a
@@ -134,9 +134,9 @@ tie isté porty (29323, 29330), cesty za Caddy, appservis `teams.yaml`, ghosty `
 V repe Weftu po nich ostanú len ich kontroly cez HTTP (`overenie/gmail-*`, `overenie/microsoft/`), ktoré prejdú na
 TS. Až potom na asuse nebeží Weftov Python vôbec.
 
-**R3, malé služby v jednom procese:** áno (Karchi, 30. 11.: „znie to fajn“). Rozpísané nižšie.
+**R3, malé služby v jednom procese:** áno (rozhodnutie z 30. 11.). Rozpísané nižšie.
 
-**R4, desktop:** nie Electron (Karchi, 30. 11.). Rozpísané nižšie.
+**R4, desktop:** nie Electron (rozhodnutie z 30. 11.). Rozpísané nižšie.
 
 ### R3: jeden proces `weft-api`
 
@@ -271,7 +271,7 @@ hostia raz prihlásia sami.
 Každá fáza je samostatné zadanie (skill `zadanie`, súbor `GOAL-prepis.md` na asuse v `~/weft`). Každá končí
 overením cez `tools/verify-on-asus`, commitom do `main`, pushom a nasadením. Každá fáza upraví aj `install.sh`
 (Weft na inom stroji), aby spúšťal novú verziu. Vlákna na nových funkciách medzitým
-bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
+bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je pri R1 A skript.
 
 0. **Príprava (1 kolo):** koreňový `package.json`/`tsconfig.json`/`bun.lock` s `connect` a `priamo`, `bun run check`
    v CI, `server/lib/` (HTTP, prihlásenie cez `whoami` ako `weft_users.py`, `public_net`, sqlite, konfigurácia,
@@ -288,7 +288,9 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 4. **Klient (~4 kolá pri R1 A; pri R1 B ~10+ kôl a táto fáza sa pred začatím prepíše):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
    výsledku (namiesto dnešného `python3 tools/release-app.py`) a do každého releasu zapíše `build.json` s commitom,
    z ktorého vznikol (pre kontrolu 8). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
-5. **Desktop v Tauri (4 kolá, R4):** doplniť súpis z R4 podľa kódu, potom shell v Ruste podľa neho, kontroly z R4,
+5. **Desktop v Tauri (4 kolá, R4), v dvoch častiach:** 5a Windows (WebView2) hneď, s kontrolami pre Windows; 5b
+   Linux s CEF, až keď je stabilné Tauri 3 a vyriešený kontext s `<-loopback>`, s kontrolami pre Linux (do 5b ostáva
+   na x270 to, čo Karchi vyberie v R4). Fáza 5a je uznaná bez linuxových kontrol. doplniť súpis z R4 podľa kódu, potom shell v Ruste podľa neho, kontroly z R4,
    selftesty ako `cargo test` a pod Xvfb, build pre Windows z CI cez `cargo`, prenos localStorage, cookies a
    `board.json`. Windows hneď, Linux s CEF až keď je stabilné Tauri 3.
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
@@ -329,7 +331,8 @@ Ak Karchi výklad R2 nepotvrdí, mosty Gmail a Microsoft ostávajú v Pythone: k
    `bun -e 'let n=0;await new HTMLRewriter().on("script",{element(e){if(!e.hasAttribute("src")&&e.getAttribute("type")!=="application/json")n++}}).transform(new Response(Bun.file("server/relay/snap.html"))).text();console.log(n)'`.
 2. Na asuse `grep -lE 'python|\.py' ~/.config/systemd/user/matrix-spike-*.service` nič nevypíše (súbory
    `.bak-python` maska nezachytí; berie aj units, ktoré práve nebežia) a nič nevypíše ani kontrola shebangov
-   spúšťaných súborov: `grep -hoP '^ExecStart=-?\K[^ ]+' ~/.config/systemd/user/matrix-spike-*.service | sed "s#%h#$HOME#" | xargs -r head -qn1 2>/dev/null | grep -i python`.
+   spúšťaných súborov: `grep -hoP '^ExecStart=-?\K[^ ]+' ~/.config/systemd/user/matrix-spike-*.service | sed "s#%h#$HOME#" | xargs -r grep -l '^#!.*python'`
+   vypíše skripty s Pythonom v shebangu (dnes `matrix-go/resend-after-login.py`, cieľ nič).
 3. `bun run check` v koreni a `cargo test` v `desktop/` prejdú lokálne aj v CI.
 4. Kontroly z CLAUDE.md dávajú aspoň to, čo pred prepisom (zoznam výsledkov sa uloží vo fáze 0), a staré Python
    testy každej služby prejdú proti jej novej verzii, kým sa nezmažú.
