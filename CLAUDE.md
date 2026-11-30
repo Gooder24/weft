@@ -21,7 +21,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`). `server/api/main.ts` is weft-api (unit `matrix-spike-weft-api`):
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
   deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
-  the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when.
+  the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -368,10 +368,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   built yet. Design and the later steps (official APIs):
   `docs/navrhy/2026-11-konektory/`. Checks: `bun run check` (repo root), `bun dry-run.ts`, `TUWUNEL=~/matrix-spike/bin/tuwunel bun
   tuwunel-check.ts` (the way back against a throwaway Tuwunel), `overenie/telefon/run.sh`.
-- `server/sendlater/` is the send-later service (source of truth here, deployed to asus `~/matrix-spike/sendlater/`,
-  unit `matrix-spike-sendlater`): it sends the messages Weft keeps in account data `sk.karchi.sendlater` when due.
+- `server/sendlater/` is the send-later service (in weft-api; its token and people.json stay in asus
+  `~/matrix-spike/sendlater/`): it sends the messages Weft keeps in account data `sk.karchi.sendlater` when due.
   An item with `gap` (ms) goes at most one batch per `gap` per network (`net`), also after an outage. Check:
-  `tests/sendlater/gap_test.py`.
+  `server/sendlater/sendlater.test.ts`.
 - `server/priamo/` is Weft Priamo (design `docs/navrhy/2026-11-priamo/`): Matrix between two people's own
   homeservers over Yggdrasil, without a public IP, domain or certificate. Built so far: `tuwunel-priamo.patch` on
   Tuwunel 1.9.4 (`yggdrasil_trust_overlay`: a federation peer at an address in 200::/7 may present any certificate,
