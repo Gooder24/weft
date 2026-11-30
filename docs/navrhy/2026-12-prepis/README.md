@@ -62,18 +62,19 @@ asuse 30. 11.
 | CLI `server/cli/weft.py` | Python | 1 340 | – | TS (obal `weft` v karchi-skills sa nemení, volá `ssh asus weft`) |
 | len na asuse, mimo repa | `setup/setup.py` (kľúče Telegramu, `forward_auth` hostí), `homeserver/mint-login-token.py`, `matrix-go/resend-after-login.py`, `setup/beeper-low-sync.py`, `setup/discord-bridge-channels.py` | ~480 | 11 MB | do repa v TS; jednorazové skripty, ktoré už dobehli, sa zmažú |
 | nástroje `tools/` | `release-app.py`, `make-emoji.py`, `i18n-check`, `ui-check`, `demo` (posledné tri sú Python bez prípony), `.github/scripts/check-docs.py`, nahrávanie ukážky `docs/navrhy/2026-11-onboarding/ukazky/record.cjs` | 922 | – | TS na Buni |
-| testy | Python (`tests/hostia`, `sendlater`, `edupage`, `estimate`), `.cjs`/`.mjs` (`localsend`, `accessibility`, `priamo`, `matrix`, `edupage`, `when`, `broadcast`, `demo`, `beeper`) | ~5 900 | – | `bun test` a Playwright v TS |
+| testy | Python (`tests/hostia`, `sendlater`, `estimate`; `tests/edupage/*_test.py` testujú mŕtvy Python most, zmažú sa s ním), `.cjs`/`.mjs` (`localsend`, `accessibility`, `priamo`, `matrix`, `edupage`, `when`, `broadcast`, `demo`, `beeper`) | ~5 900 | – | `bun test` a Playwright v TS |
 | `overenie/` (mimo gitu) | `.cjs` a `.sh` kontroly | – | – | nové kontroly v TS; staré sa prepíšu, až keď sa ich časť mení |
 
 **Mosty, o ktorých rozhoduješ** (pozri Rozhodnutia, R2): Gmail `server/gmail/` (most, import, kódy, Web Push,
 čistenie; 1 830 riadkov, spolu 39 MB) a Outlook s Teams `server/microsoft/bridge.py` (2 454 riadkov, 23 MB). Sú to
 Weftove vlastné mosty v Pythone, nie mautrix.
 
-**Mŕtvy kód, ktorý sa len zmaže:** `server/edupage/bridge.py` (2 431; od 28. 11. ho nahradil Go most, záloha a
-cesta späť ostávajú na asuse), `server/matrix/bridge.py` (1 066; od 27. 11. Go most) s testom `tests/matrix/run.py` a jeho nasadenou kópiou na asuse `~/matrix-spike/matrix/` (cesta späť je v `backups/matrix-python-20261127/`),
+**Mŕtvy kód, ktorý sa len zmaže:** `server/edupage/bridge.py` (2 431, s testami `tests/edupage/attachment_test.py` a `reply_test.py`; od 28. 11. ho nahradil Go most, záloha a
+cesta späť ostávajú na asuse), celý `server/matrix/` (`bridge.py` 1 066 a `requirements.txt`; od 27. 11. Go most) s testom `tests/matrix/run.py` a jeho nasadenou kópiou na asuse `~/matrix-spike/matrix/` (cesta späť je v `backups/matrix-python-20261127/`),
 `next/` (Svelte demo, nerozvíja sa od 11. 11.) aj s jeho kópiami na asuse `~/matrix-spike/spravy-next/` a servírovanými `~/matrix-spike/app/next/` a `~/matrix-spike/app/next.bak-20261104-weft/`, starý pokus s Cinny `~/matrix-spike/cinny/` (Caddy ho neservíruje), nepoužívaný Node v `~/matrix-spike/node/` a `server/calendar/x270/` aj s kópiou na asuse `~/matrix-spike/calendar/x270/` (synchronizácia, ktorej časovač nikdy nebežal;
-keď ju bude treba, napíše sa v TS). `server/archive/collect_history.py` číta starý stav Python mostu EduPage:
-pri prepise archívu sa táto vetva zmaže, ak ju už import do Go mostu nepotrebuje.
+keď ju bude treba, napíše sa v TS). `server/archive/collect_history.py` číta EduPage cez Pythonové `edupage_api` a stav starého mostu:
+pri prepise archívu sa táto vetva zmaže; ak archív históriu EduPage ešte potrebuje, číta ju z Matrix miestnosti EduPage,
+kam ju Go most prevzal celú (`weft-import`), nie z EduPage.
 
 **Už v TypeScripte:** `server/connect/` a `server/priamo/` (prejdú len do spoločného `package.json`).
 
@@ -85,17 +86,17 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 |---|---|---|
 | čas v texte („zajtra o 17:00“) | `chrono-node` (dnes vložený minifikovaný) | klient |
 | QR prihlásenie mostov | `qrcode-generator` (dnes vložený) | klient |
-| emoji pre výber | `emojibase-data` (nahradí `make-emoji.py` a generovaný `emoji.json`) | klient |
-| YAML appservisov | `yaml` | `server/lib` |
+| emoji pre výber so slovenskými menami a hľadaním | `cldr-annotations-full`, `cldr-annotations-derived-full` (CLDR má `sk`; `emojibase-data` slovenčinu nemá), z nich `make-emoji` v TS postaví `emoji.json` ako dnes | nástroje |
 | RSS, Atom, YouTube | `fast-xml-parser` | feed |
 | HTML stránky pri čítaní odkazov | `htmlparser2` | links |
-| zip importy (Messenger, Instagram; exporty môžu mať gigabajty) | `@zip.js/zip.js` nad `Bun.file` (číta len potrebné časti, nie celý súbor do pamäte) | archív |
+| zip importy (Messenger, Instagram; exporty môžu mať gigabajty) | `@zip.js/zip.js` nad `Bun.file` (číta len potrebné časti, nie celý súbor do pamäte) | archív, mapa ľudí |
 | obrázky: náhľady s otočením podľa EXIF, orezanie snímky štafety (dnes Pillow) | `sharp` | archív, relay |
 | testy v prehliadači | `playwright-core` | testy |
 | kontrola prístupnosti | `axe-core` (už dnes v `tests/accessibility`) | testy |
-| IMAP s IDLE, SMTP, čítanie mailu (len ak R2 = áno) | `imapflow`, `nodemailer`, `postal-mime` | Gmail (Outlook a Teams idú cez Microsoft Graph, stačí `fetch`) |
+| IMAP | `imapflow` | archív (`estimate.py` počíta Gmail cez IMAP vždy); pri R2 = áno aj most Gmail s IDLE |
+| SMTP, čítanie mailu (len ak R2 = áno) | `nodemailer`, `postal-mime` | Gmail (Outlook a Teams idú cez Microsoft Graph, stačí `fetch`) |
 
-Zvyšok robí Bun sám (`fetch`, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Prázdny Web Push kódov z Gmailu
+Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Prázdny Web Push kódov z Gmailu
 (len VAPID podpis ES256, bez šifrovaného obsahu) zvládne `crypto` a `fetch` bez knižnice.
 
 ### Prečo nie hotová Matrix knižnica v klientovi
