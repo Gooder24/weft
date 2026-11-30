@@ -200,11 +200,15 @@ súpis doplní o každý `ipcMain` kanál, okno a volanie CDP, ktoré v ňom eš
 Ako to Tauri spraví: všetko, čo dnes robí CDP alebo `webContents` (identita prehliadača aj v rámcoch iných domén,
 klikanie Discordu, izolovaný svet), ide cez natívny webview, ktorý Tauri dáva (`with_webview`),
 tým istým CDP ako dnes: vo WebView2 `CallDevToolsProtocolMethodForSession` (rámce iných domén sú vlastné relácie CDP),
-v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy Tauri nastaví len pri stavbe okna, takže zmena
-proxy znamená postaviť okno znova nad tým istým trvalým úložiskom. CEF aj WebView2 pri chybe proxy len zapíšu
+v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy Tauri nastaví len pri stavbe okna a vo WebView2 platí
+pre celé prostredie (jeden prehliadačový proces na úložisko), takže zmena proxy znamená zavrieť všetky okná tej siete
+(hovor, sledovanie, vyskakovacie), počkať na koniec ich procesu a postaviť ich znova nad tým istým trvalým úložiskom;
+pravidlo `<-loopback>` dostane prostredie v argumentoch (`--proxy-bypass-list`), lebo wry ho samo nedáva. CEF aj WebView2 pri chybe proxy len zapíšu
 varovanie a pokračujú, preto shell nenačíta stránku siete, kým sa neoverí izolácia: skúšobná požiadavka cez proxy
-prejde, priama a na `127.0.0.1` nie (proxy dostane aj pravidlo `<-loopback>` ako dnes). Pri páde tunela okno ostane,
-prepne sa do prázdna a ukáže chybu s opakovaním ako dnes.
+prejde, priama a na `127.0.0.1` nie (proxy dostane aj pravidlo `<-loopback>` ako dnes). Pri páde tunela okno ostane s
+mŕtvou proxy (pevná proxy v Chromiu nikdy nejde priamo), ukáže chybu a „Opakovať“ postaví okná znova s novým tunelom.
+Médiá hovoru (WebRTC cez UDP) dnes Electron tunelom neposiela (nenastavuje `WebRtcIPHandlingPolicy`); prepis to zachová
+a zmena by bola samostatné rozhodnutie.
 Hlavičky Tauri mimo vlastného protokolu čítať nevie, preto login okno dostane skript pri štarte stránky
 (`initialization_script`), ktorý obalí jej `fetch` a `XMLHttpRequest.setRequestHeader` a hlavičku z mostovej
 špecifikácie (`request_header` s `request_url_regex`) pošle shellu; IPC smie len to okno a len z adresy prihlásenia
@@ -223,9 +227,10 @@ Karchiho: dovtedy starý Electron, alebo Tauri s WebKitGTK (pomalší, bez ident
 
 Kontroly fázy 5, každá na svojej platforme:
 
-- Rýchlosť: fáza 5 presunie `overenie/rewrite/bench.cjs` do repa (`tests/bench/`) a pridá podvrhnutý homeserver s
-  vymyslenými chatmi (`tests/fixtures/`). Linux na asuse, Tauri s CEF proti Electronu pri CPU 4× (`overenie/rewrite/bench.cjs` pripojený k oknu appky
-  cez CDP namiesto spustenia `/usr/bin/chromium`, so skutočnými dátami ako dnes), nie horšie o viac než 10 %. Windows
+- Rýchlosť: fáza 5 presunie `overenie/rewrite/bench.cjs` a `run.sh` do repa (`tests/bench/`), naučí ich pripojiť sa k
+  oknu appky cez CDP namiesto spustenia `/usr/bin/chromium` (pamäť číta z PID appky, nie z `browser.process()`) a pridá
+  podvrhnutý homeserver s vymyslenými chatmi (`tests/fixtures/`). Linux na asuse, Tauri s CEF proti Electronu pri CPU 4×
+  (`tests/bench/`, so skutočnými dátami ako dnes), nie horšie o viac než 10 %. Windows
   nemá Karchiho dáta ani stroj s Windowsom: tam beží v CI ten istý bench proti podvrhnutému homeserveru v repe
   (`tests/fixtures/`, vymyslené chaty), Tauri proti Electronu na tom istom runneri.
 - Hovor medzi dvoma oknami appky na miestnej testovacej stránke WebRTC s falošnou kamerou
@@ -233,8 +238,8 @@ Kontroly fázy 5, každá na svojej platforme:
 - Prihlásenie cez proxy proti podvrhnutej prihlasovacej stránke: vráti cookies, localStorage aj hlavičku
   `Authorization` aj pod prísnym CSP, ako má Discord; stránka aj jej rámec inej domény vidia ten istý user agent a client hints v `navigator.userAgentData`
   aj v hlavičkách, ktoré prídu na server; IPC z iného okna alebo rámca shell odmietne.
-- Tunel: nenaštartuje, proxy sa nedá nastaviť, tunel spadne počas hovoru, stránka skúsi miestnu službu: nikdy nejde
-  priamo, okno ukáže chybu s opakovaním (ako dnes `desktop/selftest-call.js`).
+- Tunel: nenaštartuje, proxy sa nedá nastaviť, tunel spadne počas hovoru pri otvorenom okne sledovania, stránka skúsi
+  miestnu službu: HTTP nikdy nejde priamo, okno ukáže chybu a opakovanie postaví všetky okná siete znova (ako dnes `desktop/selftest-call.js`).
 - Nástenku vidí oficiálny LocalSend: `tests/localsend/` (na Linuxe) dnes načíta `desktop/localsend.js`, vo fáze 5 sa
   prepne na Nástenku shellu; jeden výber z dialógu ide naraz zariadeniu LocalSend aj kontaktu Priamo, pustený a vložený
   súbor ako bajty.
@@ -280,7 +285,7 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
    `board.json`. Windows hneď, Linux s CEF až keď je stabilné Tauri 3.
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
    (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `setup-node`, `npm`, `node` a `python3`). Aj
-   meranie `overenie/rewrite/run.sh` (dnes Python na prihlasovací token a `.cjs` cez Node) prejde na Bun, aby kontrola 5
+   meranie `tests/bench/` (do fázy 5 `overenie/rewrite/run.sh`; dnes Python na prihlasovací token a `.cjs` cez Node) prejde na Bun, aby kontrola 5
    ostala spustiteľná; `tests/localsend/` prejde na Bun (na Nástenku Tauri ho prepne už fáza 5).
 7. **Mosty Gmail a Microsoft v Go (3 kolá, R2; len ak Karchi potvrdí výklad, inak ostávajú v Pythone a kontroly 1 a 2 ich vynechajú):** repá `matrix-gmail` a `matrix-microsoft`, každý most najprv vedľa
    starého na inom porte proti podvrhnutému Googlu a Microsoftu (`overenie/microsoft/check.py` a `overenie/gmail-*`
@@ -319,7 +324,7 @@ Ak Karchi výklad R2 nepotvrdí, mosty Gmail a Microsoft ostávajú v Pythone: k
 3. `bun run check` v koreni a `cargo test` v `desktop/` prejdú lokálne aj v CI.
 4. Kontroly z CLAUDE.md dávajú aspoň to, čo pred prepisom (zoznam výsledkov sa uloží vo fáze 0), a staré Python
    testy každej služby prejdú proti jej novej verzii, kým sa nezmažú.
-5. `overenie/rewrite/run.sh` pri CPU 4×: prepnutie chatu, klávesa v hľadaní a v composeri nie horšie ako východisko
+5. `tests/bench/` (pred fázou 5 `overenie/rewrite/run.sh`) pri CPU 4×: prepnutie chatu, klávesa v hľadaní a v composeri nie horšie ako východisko
    z fázy 0 o viac než 10 %, v prehliadači aj v desktopovej appke (Windows na runneri CI proti Electronu, Linux s CEF na asuse; pozri R4); `noop-mutations.cjs` dá 0 zmien; `behave.cjs` prejde celé.
 6. Súčet pamäte Weftových služieb na asuse (PSS + swap) nie je vyšší ako 30. 11. (~510 MB vrátane archívu a mostov
    Gmail a Microsoft).
