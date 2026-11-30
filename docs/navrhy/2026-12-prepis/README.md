@@ -194,15 +194,17 @@ súpis doplní o každý `ipcMain` kanál, okno a volanie CDP, ktoré v ňom eš
 | okná prihlásenia | vlastné trvalé úložisko pre každú službu (`persist:login-<host>`), jedna súdržná identita prehliadača: user agent od mosta a k nemu client hints (`Sec-CH-UA`, `navigator.userAgentData`) aj v rámcoch iných domén (dnes CDP `Emulation.setUserAgentOverride` s `Target.setAutoAttach`; bez toho Meta dáva nekonečné captchy); proxy cez tunel `ssh -D`; počiatočné cookies a localStorage od mosta; polia zo zdrojov `cookie`, `local_storage` a `request_header`; vyskakovacie okná prihlásenia v tej istej relácii; zrušenie a zatvorenie; pri odhlásení ostanú len cookies zariadenia (`datr`, `sb`, `mid`, `ig_did`); čaká za stránkami kontroly Mety; `login.log` bez hodnôt |
 | okná hovorov | Messenger, Instagram a Discord, každá sieť jedno trvalé úložisko (`persist:call-<sieť>`), ktoré zdieľa aj okno sledovania; kamera a mikrofón len pre presný pôvod siete; okno zamknuté na chat a hovor (vyskakovacie okno hovoru žije, kým hovor); Discord beta s automatickým začatím; odhlásenie hovorov; tunel cez asus a kým nebeží alebo keď spadne, proxy do prázdna (`NO_ROUTE`), nikdy priame spojenie ani prístup na miestne služby; Discord klikne sám pohybom ako človek a číta stránku v izolovanom svete (dnes `sendInputEvent`, izolovaný svet); rovnaká identita prehliadača ako pri prihlásení |
 | okno sledovania | profil na Instagrame alebo Facebooku, skryté všetko okrem mena a tlačidla, zamknuté na profil, tunel a prihlásenie okna hovorov |
-| Nástenka | LocalSend server cez HTTPS s certifikátom z `board.json`; súbor sa posiela podľa cesty, ktorú stránka nevie zmeniť: pustenie súboru ostáva HTML5 (na Windowse vlastné pustenie Tauri a HTML5 naraz nejdú, a Weft púšťa súbory aj do chatu a kalendára), takže pustený súbor ide na Nástenku ako bajty a cestu dá len výber cez dialóg shellu (stránka dostane len značku súboru); vložený obrázok ide ako bajty; udalosti Nástenky do stránky; zobrazí `tailscale status`; pri ukončení počká, kým Nástenka zastaví |
+| Nástenka | LocalSend server cez HTTPS s certifikátom z `board.json`; súbor sa posiela podľa cesty, ktorú stránka nevie zmeniť: pustenie súboru ostáva HTML5 (na Windowse vlastné pustenie Tauri a HTML5 naraz nejdú, a Weft púšťa súbory aj do chatu a kalendára), takže pustený súbor ide na Nástenku ako bajty a cestu dá len výber cez dialóg shellu (stránka dostane len značku súboru): LocalSend ho pošle podľa cesty a do chatu Priamo ho shell podľa značky prečíta a dá stránke ako bajty na nahranie; vložený obrázok ide ako bajty; udalosti Nástenky do stránky; zobrazí `tailscale status`; pri ukončení počká, kým Nástenka zastaví |
 | Prejsť z Beeperu | nájde, skopíruje a po kúskoch číta `index.db` a médiá Beeper Desktopu, kópiu na konci zmaže, kópie po páde zmaže pri štarte |
 
 Ako to Tauri spraví: všetko, čo dnes robí CDP alebo `webContents` (identita prehliadača aj v rámcoch iných domén,
-klikanie Discordu, izolovaný svet, zmena proxy za behu), ide cez natívny webview, ktorý Tauri dáva (`with_webview`),
+klikanie Discordu, izolovaný svet), ide cez natívny webview, ktorý Tauri dáva (`with_webview`),
 tým istým CDP ako dnes: vo WebView2 `CallDevToolsProtocolMethodForSession` (rámce iných domén sú vlastné relácie CDP),
-v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy, ktorú Tauri nastaví pri stavbe okna, sa za behu
-mení cez CDP alebo okno vznikne znova s novou; CEF pri chybe proxy len zapíše varovanie, preto shell spustí okno
-hovoru až keď tunel beží a pri jeho páde okno zavrie.
+v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy Tauri nastaví len pri stavbe okna, takže zmena
+proxy znamená postaviť okno znova nad tým istým trvalým úložiskom. CEF aj WebView2 pri chybe proxy len zapíšu
+varovanie a pokračujú, preto shell nenačíta stránku siete, kým sa neoverí izolácia: skúšobná požiadavka cez proxy
+prejde, priama a na `127.0.0.1` nie (proxy dostane aj pravidlo `<-loopback>` ako dnes). Pri páde tunela okno ostane,
+prepne sa do prázdna a ukáže chybu s opakovaním ako dnes.
 Hlavičky Tauri mimo vlastného protokolu čítať nevie, preto login okno dostane skript pri štarte stránky
 (`initialization_script`), ktorý obalí jej `fetch` a `XMLHttpRequest.setRequestHeader` a hlavičku z mostovej
 špecifikácie (`request_header` s `request_url_regex`) pošle shellu; IPC smie len to okno a len z adresy prihlásenia
@@ -221,18 +223,21 @@ Karchiho: dovtedy starý Electron, alebo Tauri s WebKitGTK (pomalší, bez ident
 
 Kontroly fázy 5, každá na svojej platforme:
 
-- Rýchlosť: Linux na asuse, Tauri s CEF proti Electronu pri CPU 4× (`overenie/rewrite/bench.cjs` pripojený k oknu appky
+- Rýchlosť: fáza 5 presunie `overenie/rewrite/bench.cjs` do repa (`tests/bench/`) a pridá podvrhnutý homeserver s
+  vymyslenými chatmi (`tests/fixtures/`). Linux na asuse, Tauri s CEF proti Electronu pri CPU 4× (`overenie/rewrite/bench.cjs` pripojený k oknu appky
   cez CDP namiesto spustenia `/usr/bin/chromium`, so skutočnými dátami ako dnes), nie horšie o viac než 10 %. Windows
   nemá Karchiho dáta ani stroj s Windowsom: tam beží v CI ten istý bench proti podvrhnutému homeserveru v repe
   (`tests/fixtures/`, vymyslené chaty), Tauri proti Electronu na tom istom runneri.
 - Hovor medzi dvoma oknami appky na miestnej testovacej stránke WebRTC s falošnou kamerou
   (`--use-fake-device-for-media-stream`), žiadny skutočný účet; povolenie kamery len pre pôvod siete, zámok na chat.
 - Prihlásenie cez proxy proti podvrhnutej prihlasovacej stránke: vráti cookies, localStorage aj hlavičku
-  `Authorization`; stránka aj jej rámec inej domény vidia ten istý user agent a client hints v `navigator.userAgentData`
+  `Authorization` aj pod prísnym CSP, ako má Discord; stránka aj jej rámec inej domény vidia ten istý user agent a client hints v `navigator.userAgentData`
   aj v hlavičkách, ktoré prídu na server; IPC z iného okna alebo rámca shell odmietne.
-- Tunel: nenaštartuje, spadne počas hovoru, stránka skúsi miestnu službu: nikdy nejde priamo (ako dnes
-  `desktop/selftest-call.js`).
-- Nástenku vidí oficiálny LocalSend (`tests/localsend/` na Linuxe), súbor z dialógu ide podľa cesty, pustený a vložený ako bajty.
+- Tunel: nenaštartuje, proxy sa nedá nastaviť, tunel spadne počas hovoru, stránka skúsi miestnu službu: nikdy nejde
+  priamo, okno ukáže chybu s opakovaním (ako dnes `desktop/selftest-call.js`).
+- Nástenku vidí oficiálny LocalSend: `tests/localsend/` (na Linuxe) dnes načíta `desktop/localsend.js`, vo fáze 5 sa
+  prepne na Nástenku shellu; jeden výber z dialógu ide naraz zariadeniu LocalSend aj kontaktu Priamo, pustený a vložený
+  súbor ako bajty.
 - Prvý štart po Electrone: z exportu vloží localStorage hlavného okna, cookies každej relácie a Nástenka má ten istý
   certifikát; až potom sa export zmaže (test s vymysleným exportom).
 - Prejsť z Beeperu: `tests/beeper/desktop.cjs` dnes podvrhuje modul Electronu a načíta `main.js`, takže sa prepíše
@@ -276,7 +281,7 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
    (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `setup-node`, `npm`, `node` a `python3`). Aj
    meranie `overenie/rewrite/run.sh` (dnes Python na prihlasovací token a `.cjs` cez Node) prejde na Bun, aby kontrola 5
-   ostala spustiteľná. `tests/localsend/` prejde na Bun a kontroluje Nástenku Tauri.
+   ostala spustiteľná; `tests/localsend/` prejde na Bun (na Nástenku Tauri ho prepne už fáza 5).
 7. **Mosty Gmail a Microsoft v Go (3 kolá, R2; len ak Karchi potvrdí výklad, inak ostávajú v Pythone a kontroly 1 a 2 ich vynechajú):** repá `matrix-gmail` a `matrix-microsoft`, každý most najprv vedľa
    starého na inom porte proti podvrhnutému Googlu a Microsoftu (`overenie/microsoft/check.py` a `overenie/gmail-*`
    ako čierna skrinka), potom výmena s `.bak-python` unitom ako pri EduPage.
