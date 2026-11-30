@@ -77,17 +77,27 @@ export function pyNumber(v: number) {
   return `${sign}${digits[0]}${digits.length > 1 ? `.${digits.slice(1)}` : ''}e${e < 0 ? '-' : '+'}${String(Math.abs(e)).padStart(2, '0')}`;
 }
 
-/** json.dumps(v, indent=2, ensure_ascii=False) of a value a JS program could have written (numbers by pyNumber). */
-export function pyDumps(v: unknown, indent = 2, level = 0): string {
+/** json.dumps(v, ensure_ascii=False, indent=…) of a value a JS program could have written (numbers by pyNumber);
+ *  indent null is Python's one line with ", " and ": ". ascii: ensure_ascii=True (non-ASCII as \\uXXXX); compact:
+ *  separators=(",", ":"). */
+export function pyDumps(v: unknown, indent: number | null = 2, opts: { ascii?: boolean; compact?: boolean } = {}, level = 0): string {
   if (v === null || v === undefined) return 'null';
   if (typeof v === 'boolean') return String(v);
   if (typeof v === 'number') return pyNumber(v);
-  if (typeof v === 'string') return JSON.stringify(v);
+  const str = (s: string) => {
+    const out = JSON.stringify(s);
+    return opts.ascii ? out.replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`) : out;
+  };
+  if (typeof v === 'string') return str(v);
+  const [item, key] = opts.compact ? [',', ':'] : [', ', ': '];
+  const inner = (x: unknown) => pyDumps(x, indent, opts, level + 1);
+  const entries = Array.isArray(v) ? null : Object.entries(v as Record<string, unknown>);
+  const parts = Array.isArray(v) ? v.map(inner) : entries!.map(([k, x]) => `${str(k)}${key}${inner(x)}`);
+  const [open, close] = Array.isArray(v) ? ['[', ']'] : ['{', '}'];
+  if (!parts.length) return open + close;
+  if (indent === null) return open + parts.join(item) + close;
   const pad = ' '.repeat(indent * (level + 1));
-  const end = ' '.repeat(indent * level);
-  if (Array.isArray(v)) return v.length ? `[\n${v.map((x) => pad + pyDumps(x, indent, level + 1)).join(',\n')}\n${end}]` : '[]';
-  const entries = Object.entries(v as Record<string, unknown>);
-  return entries.length ? `{\n${entries.map(([k, x]) => `${pad}${JSON.stringify(k)}: ${pyDumps(x, indent, level + 1)}`).join(',\n')}\n${end}}` : '{}';
+  return `${open}\n${pad}${parts.join(`,\n${pad}`)}\n${' '.repeat(indent * level)}${close}`;
 }
 
 /** str() of a JSON value. */

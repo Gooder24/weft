@@ -23,7 +23,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
   the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater,
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
-  server/relay/tuwunel-check.ts`), calendar. Its npm packages (`entities`) come from `bun.lock`, installed on asus by the deploy.
+  server/relay/tuwunel-check.ts`), calendar, feed. Its npm packages (`entities`, `fast-xml-parser`) come from `bun.lock`, installed on asus by the deploy.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -275,8 +275,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   into a picked chat as Karchi's own new message: text without the quote it answers or mentions, a file or voice
   message as the same upload; a note over the message box says whether it went. The picker, like „Keď odpíše…“, stands
   over the open chat, not the inbox. Check: `overenie/forward/run.sh`.
-- `server/feed/feed.py` serves explicit daily reading on asus (unit `matrix-spike-feed`, localhost
-  29328 behind `/_feed/`). Calendar occupies the unused message area and fits the full week/day without scrolling. Inbox, an open
+- `server/feed/` serves explicit daily reading on asus (in weft-api, its data in asus `~/matrix-spike/feed/data/`,
+  localhost 29328 behind `/_feed/`; `core.ts` what it makes of RSS, Atom, X and Instagram, `xml.ts` reads XML the way
+  Python's expat did, `index.ts` windows, sources, Instagram and HTTP). Calendar occupies the unused message area and fits the full week/day without scrolling. Inbox, an open
   conversation and calendar share one workspace, without Calendar/Messages tabs. Feed opens through its
   bottom button or Ctrl+Shift+F without closing the conversation or discarding its draft.
   Feed and held messages share reading windows (`feed/data/window.json`, mirrored to account data
@@ -305,7 +306,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Sources are RSS/Atom, YouTube channels (a channel, @handle or video address is stored as the channel's feed) and X
   profiles (`x.com/<name>`, read without a login through FxTwitter's public API `api.fxtwitter.com/2/profile/<name>/statuses`).
   Refresh reads them at most every 10 minutes and Instagram once a day; „Obnovené“ is the last successful read and
-  expired stories are never shown. Check: `overenie/feed-sources/check.py` (offline, fakes every source).
+  expired stories are never shown. Checks: `server/feed/feed.test.ts` (offline, fakes every source), `tests/hostia/feed_test.py`.
   Feed is one grid of square tiles, newest first, filtered by Všetko/X/YouTube/Instagram/Novinky and then Karchi's own topics, a source's `category`
   set in Zdroje a filtre (preset „Open-source platby“; an item stays in its network's tab too) (keys 1–9, kept per
   user), each with its network's logo; Enter opens one item whole in a reader (←/→ next, Esc back). X posts are drawn

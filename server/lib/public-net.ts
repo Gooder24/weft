@@ -93,7 +93,7 @@ export async function publicGet(
     // A literal IP is never looked up: judge it here.
     const literal = current.hostname.replace(/^\[|\]$/g, '');
     if (isIP(literal) && !isGlobal(literal)) throw new Error('that address is not on the internet');
-    const res = await once(current, headers, timeoutMs, maxBytes);
+    const res = await publicOnce(current, headers, timeoutMs, maxBytes);
     const location = res.headers.location;
     if (res.status >= 300 && res.status < 400 && location) {
       if (hop >= redirects) throw new Error('too many redirects');
@@ -104,7 +104,8 @@ export async function publicGet(
   }
 }
 
-function once(url: URL, headers: Record<string, string>, timeoutMs: number, maxBytes: number) {
+/** One GET of a public address, not following a redirect (every connection checked like publicGet's). */
+export function publicOnce(url: URL, headers: Record<string, string>, timeoutMs: number, maxBytes: number) {
   return new Promise<Omit<PublicResponse, 'url'>>((resolve, reject) => {
     const lib = url.protocol === 'https:' ? https : http;
     // No proxy: the agent is per request, so nothing from the environment routes it elsewhere.

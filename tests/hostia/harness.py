@@ -4,7 +4,7 @@ that each Weft service keeps every person's data to that person. Standard librar
     with harness.Server() as hs:
         hs.owner, hs.anna, hs.boris   # (user_id, token)
         hs.puppet                     # (user_id, appservice token, user_id query) of a bridge's ghost
-        port = hs.service(["python3", "-I", "server/feed/feed.py"], env={...})  # waits until it listens
+        port = hs.service(["bun", "server/api/main.ts", "--only", "feed", "--port", str(port)], env={...}, port)  # waits until it listens
 
 TUWUNEL=~/matrix-spike/bin/tuwunel by default.
 """

@@ -31,3 +31,12 @@ export function withLock<T>(folder: string, work: () => T | Promise<T>): Promise
   });
   return run;
 }
+
+/** Holds an exclusive flock on `path` for as long as this process lives (one instance of a service per data folder);
+ *  false when another process has it. */
+export function holdFlock(path: string) {
+  const fd = openSync(path, 'w', 0o600);
+  if (libc.symbols.flock(fd, LOCK_EX | LOCK_NB) === 0) return true;
+  closeSync(fd);
+  return false;
+}

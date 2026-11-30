@@ -10,6 +10,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "entities": "7.0.1"
+    "entities": "7.0.1",
+    "fast-xml-parser": "5.12.1"
   }
 }

@@ -1,0 +1,271 @@
+// Feed's service against a fake network and clock: reading windows, sources (RSS, X with FxTwitter's retries,
+// YouTube), redirects checked at every hop, Instagram (connect, stories and posts, unfollow) and the picture cache.
+process.env.TZ = 'Europe/Bratislava';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { serve } from '../api/main.ts';
+import { bearer, json } from '../lib/http.ts';
+import { feedService, HTTPError, type Net, type Reply } from './index.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'weft-feed-'));
+const data = join(dir, 'data');
+const apps = join(dir, 'appservices');
+mkdirSync(apps);
+writeFileSync(join(apps, 'net.yaml'), "id: net\nsender_localpart: netbot\nnamespaces:\n  users:\n  - exclusive: true\n    regex: '@net_.*:weft\\.test'\n");
+process.env.APPSERVICE_DIR = apps;
+const PEOPLE: Record<string, string> = { owner: '@owner:weft.test', anna: '@anna:weft.test', ghost: '@net_ghost:weft.test' };
+const hs = Bun.serve({
+  port: 0,
+  hostname: '127.0.0.1',
+  routes: {
+    '/_matrix/client/v3/account/whoami': (req) => {
+      const user = PEOPLE[bearer(req)];
+      return user ? json({ user_id: user }) : json({ errcode: 'M_UNKNOWN_TOKEN' }, 401);
+    },
+  },
+});
+
+// ------------------------------------------------------------------ the fake world
+
+let clock = Date.parse('2026-11-30T09:00:00+01:00');
+const DNS: Record<string, string[]> = { 'example.org': ['93.184.215.14'], 'www.youtube.com': ['142.250.1.1'], 'api.fxtwitter.com': ['104.21.1.1'], 'x.com': ['104.244.42.1'], 'inside.example': ['192.168.1.5'] };
+const pages = new Map<string, Reply | (() => Reply)>();
+const asked: string[] = [];
+const sent: { url: string; method: string; headers: Record<string, string>; body?: string }[] = [];
+const igAnswers = new Map<string, () => Reply>();
+const reply = (body: string | Uint8Array, status = 200, headers: Record<string, string> = {}): Reply => ({ status, headers, body: typeof body === 'string' ? Buffer.from(body) : body });
+const jsonReply = (v: unknown, status = 200) => reply(JSON.stringify(v), status);
+
+const net: Net = {
+  async lookup(host) {
+    const a = DNS[host];
+    if (!a) throw new HTTPError(0); // any OSError
+    return a;
+  },
+  async publicGet(url) {
+    asked.push(url);
+    const p = pages.get(url);
+    if (!p) return reply('', 404);
+    return typeof p === 'function' ? p() : p;
+  },
+  async request(url, init) {
+    sent.push({ url, method: init.method, headers: init.headers, body: init.body });
+    if (url.startsWith('https://ig.test/')) {
+      const answer = igAnswers.get(url.slice('https://ig.test/'.length).split('?')[0]!);
+      return answer ? answer() : jsonReply({ message: 'nope' }, 404);
+    }
+    if (url.includes('/account_data/')) return jsonReply({});
+    const p = pages.get(url);
+    return p ? (typeof p === 'function' ? p() : p) : reply('', 404);
+  },
+};
+
+const svc = feedService({
+  hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner!, port: 0, data, igSession: join(data, 'instagram-session.json'), igPaused: false,
+  windowMinutes: 10, windowCount: 3, webEvery: 600, xApi: 'https://api.fxtwitter.com/2/profile/', igApi: 'https://ig.test/', xPause: 0, net,
+  now: () => clock,
+});
+const server = serve(svc);
+afterAll(() => {
+  svc.stop?.();
+  server.stop(true);
+  hs.stop(true);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const call = async (token: string | null, method: string, path: string, body?: unknown) => {
+  const res = await fetch(`http://127.0.0.1:${server.port}/_feed/${path}`, {
+    method, headers: token ? { Authorization: `Bearer ${token}` } : {}, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const type = res.headers.get('content-type') ?? '';
+  return { status: res.status, type, body: type.startsWith('application/json') ? ((await res.json()) as any) : new Uint8Array(await res.arrayBuffer()) };
+};
+const ready = async () => {
+  for (let i = 0; i < 100 && (await call('owner', 'GET', 'doc')).status === 503; i++) await Bun.sleep(20);
+};
+
+const RSS = (items: string) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Blog</title>${items}</channel></rss>`;
+const item = (n: number, date: string) => `<item><title>Post ${n}</title><link>https://example.org/${n}</link><pubDate>${date}</pubDate></item>`;
+
+describe('feed', () => {
+  test('only people of this server', async () => {
+    await ready();
+    expect((await call(null, 'GET', 'doc')).status).toBe(401);
+    expect((await call('ghost', 'GET', 'doc')).status).toBe(401);
+    expect((await call('nobody', 'GET', 'doc')).status).toBe(401);
+    const r = await call('owner', 'GET', 'doc');
+    expect(r.status).toBe(200);
+    expect(r.type).toBe('application/json; charset=utf-8');
+    expect(r.body).toMatchObject({ items: [], access: false, canOpen: true, locked: false, window: null, policy: { count: 3, minutes: 10, next: null } });
+  });
+
+  test('reading windows: open, the same one again, mirrored, closed, counted', async () => {
+    sent.length = 0;
+    let r = await call('owner', 'POST', 'window');
+    expect(r.body.access).toBe(true);
+    const start = r.body.window.start;
+    expect(r.body.window).toEqual({ day: '2026-11-30', start, end: start + 600000, used: 1, count: 3, minutes: 10 });
+    clock += 60000;
+    r = await call('owner', 'POST', 'open');
+    expect(r.body.window.start).toBe(start); // the running one, never a new one
+    const put = sent.find((s) => s.url.includes('/account_data/sk.karchi.window'))!;
+    expect(put.url).toBe(`http://127.0.0.1:${hs.port}/_matrix/client/v3/user/%40owner%3Aweft.test/account_data/sk.karchi.window`);
+    expect(put.method).toBe('PUT');
+    expect(put.headers.Authorization).toBe('Bearer owner');
+    expect(JSON.parse(put.body!)).toMatchObject({ start, used: 1 });
+    r = await call('owner', 'POST', 'window/close', { start: start + 1 }); // a late close of an older window
+    expect(r.body.access).toBe(true);
+    expect((await call('owner', 'POST', 'window/close', { start: 'x' })).status).toBe(400);
+    r = await call('owner', 'POST', 'window/close', { start });
+    expect(r.body.access).toBe(false);
+    expect(r.body.window.end).toBe(clock);
+    await call('owner', 'POST', 'window');
+    clock += 11 * 60000;
+    await call('owner', 'POST', 'window');
+    clock += 11 * 60000;
+    r = await call('owner', 'POST', 'window');
+    expect(r.body).toMatchObject({ access: false, canOpen: false, locked: true, window: { used: 3 } });
+    expect((await call('owner', 'POST', 'refresh')).status).toBe(403);
+    expect((await call('owner', 'GET', 'media?id=x&n=0')).status).toBe(403);
+  });
+
+  test('a policy applies from tomorrow', async () => {
+    expect((await call('owner', 'POST', 'policy', { count: 9, minutes: 10 })).status).toBe(400);
+    expect((await call('owner', 'POST', 'policy', { count: true, minutes: 10 })).status).toBe(400);
+    let r = await call('owner', 'POST', 'policy', { count: 5, minutes: 20 });
+    expect(r.body.policy).toEqual({ count: 3, minutes: 10, next: { count: 5, minutes: 20, from: '2026-12-01' } });
+    clock = Date.parse('2026-12-01T00:00:30+01:00');
+    r = await call('owner', 'GET', 'doc');
+    expect(r.body.policy).toEqual({ count: 5, minutes: 20, next: null });
+    expect(r.body.canOpen).toBe(true);
+    r = await call('owner', 'POST', 'window');
+    expect(r.body.window).toMatchObject({ day: '2026-12-01', used: 1, minutes: 20 });
+  });
+
+  test('sources: RSS, an X profile after two failed tries, YouTube, and what cannot be added', async () => {
+    let tries = 0;
+    pages.set('https://api.fxtwitter.com/2/profile/someone/statuses', () => (++tries < 3 ? reply('', 503) : jsonReply({ code: 200, results: [{ id: '1', author: { screen_name: 'SomeOne' } }] })));
+    pages.set('https://www.youtube.com/@chan', reply('<html>"externalId":"UCaaaaaaaaaaaaaaaaaaaaaa"</html>'));
+    pages.set('https://www.youtube.com/feeds/videos.xml?channel_id=UCaaaaaaaaaaaaaaaaaaaaaa', reply('<feed xmlns="http://www.w3.org/2005/Atom"><title>Chan</title><entry><title>V</title><author><name>Kanál</name></author><link href="https://www.youtube.com/watch?v=a"/></entry></feed>'));
+    let r = await call('owner', 'POST', 'settings', {
+      sources: [{ url: 'example.org/feed.xml', name: '<b>Blog</b>', category: 'Tech' }, { url: 'https://x.com/someone' }, { url: 'https://www.youtube.com/@chan' }],
+    });
+    expect(r.status).toBe(200);
+    expect(tries).toBe(3);
+    expect(r.body.settings.sources.map((s: any) => [s.url, s.name, s.kind, s.category])).toEqual([
+      ['https://example.org/feed.xml', 'Blog', undefined, 'Tech'],
+      ['https://x.com/SomeOne', '@SomeOne', 'x', undefined],
+      ['https://www.youtube.com/feeds/videos.xml?channel_id=UCaaaaaaaaaaaaaaaaaaaaaa', 'Chan', 'youtube', undefined],
+    ]);
+    expect(r.body.settings.sources[0].id).toMatch(/^[0-9a-f]{16}$/);
+    const before = readFileSync(join(data, 'settings.json'), 'utf8');
+    r = await call('owner', 'POST', 'settings', {
+      sources: [{ url: 'https://inside.example/feed' }, { url: 'https://example.org:8443/x' }, 'x', { url: 'https://x.com/home' }, { url: 'https://nowhere.test/' }],
+    });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual({ error: 'Niektoré zdroje sa nedajú pridať. Skontroluj adresu RSS, kanála YouTube alebo profilu na X.', field: 'sources', invalidIndices: [0, 1, 2, 3, 4] });
+    expect(readFileSync(join(data, 'settings.json'), 'utf8')).toBe(before);
+    expect(statSync(join(data, 'settings.json')).mode & 0o777).toBe(0o600);
+  });
+
+  test('refresh reads the sources once a window, a redirect inside is refused, failures keep the old items', async () => {
+    pages.set('https://example.org/feed.xml', reply('', 302, { location: '/moved.xml' }));
+    pages.set('https://example.org/moved.xml', reply(RSS(item(1, 'Tue, 01 Dec 2026 08:00:00 +0100') + item(2, 'Tue, 01 Dec 2026 09:00:00 +0100'))));
+    pages.set('https://api.fxtwitter.com/2/profile/SomeOne/statuses', jsonReply({ code: 200, results: [{ id: '7', text: 'hi', author: { screen_name: 'SomeOne', name: 'S' }, created_timestamp: 1764576000 }] }));
+    asked.length = 0;
+    let r = await call('owner', 'POST', 'refresh');
+    expect(r.status).toBe(200);
+    expect(r.body.items.map((i: any) => i.title)).toEqual(['Post 2', 'Post 1', 'hi', 'V']);
+    expect(r.body.errors).toEqual([{ source: 'instagram', message: 'Feed potrebuje vlastné prihlásenie do Instagramu. Prihlásenie správ nepoužíva.' }]);
+    expect(asked).toContain('https://example.org/moved.xml');
+    const n = asked.length;
+    r = await call('owner', 'POST', 'refresh'); // not due again yet
+    expect(asked.length).toBe(n);
+    clock += 601_000;
+    pages.set('https://example.org/moved.xml', reply('', 301, { location: 'https://inside.example/x' }));
+    r = await call('owner', 'POST', 'refresh');
+    expect(r.body.errors).toContainEqual({ source: r.body.settings.sources[0].id, message: 'RSS Blog sa nenačítalo.' });
+    expect(asked).not.toContain('https://inside.example/x');
+    expect(r.body.items.map((i: any) => i.title)).toContain('Post 2'); // kept from the last read
+  });
+
+  test('Instagram: connect checks the account, collects stories and posts, unfollows', async () => {
+    expect((await call('owner', 'POST', 'instagram/connect', { cookies: { sessionid: 'x', csrftoken: 'y', ds_user_id: '1', other: 'z' } })).status).toBe(400);
+    expect((await call('owner', 'POST', 'instagram/connect', { cookies: { sessionid: 'x', csrftoken: 'y', ds_user_id: 'abc' } })).status).toBe(400);
+    igAnswers.set('accounts/current_user/', () => jsonReply({ status: 'ok', user: { pk: 2 } }));
+    let r = await call('owner', 'POST', 'instagram/connect', { cookies: { sessionid: 's', csrftoken: 'c', ds_user_id: '1' } });
+    expect(r).toMatchObject({ status: 409, body: { error: 'Instagram nepotvrdil prihlásenie. Dokonči ho v prihlasovacom okne.' } });
+    igAnswers.set('accounts/current_user/', () => jsonReply({ status: 'ok', user: { pk: 1 } }));
+    r = await call('owner', 'POST', 'instagram/connect', { cookies: { sessionid: 's', csrftoken: 'c', ds_user_id: '1' } });
+    expect(r.status).toBe(200);
+    expect(r.body.instagramConnected).toBe(true);
+    expect(statSync(join(data, 'instagram-session.json')).mode & 0o777).toBe(0o600);
+    const hdr = sent.at(-1)!.headers;
+    expect(hdr.Cookie).toBe('sessionid=s; csrftoken=c; ds_user_id=1');
+    expect(Buffer.from(hdr.Authorization!.slice('Bearer IGT:2:'.length), 'base64').toString()).toBe('{"ds_user_id":"1","sessionid":"s"}');
+    const cdn = 'https://scontent.cdninstagram.com/v/a.jpg';
+    igAnswers.set('feed/reels_tray/', () => jsonReply({ status: 'ok', tray: [{ user: { pk: 5, username: 'friend', full_name: 'Friend' } }, { user: { pk: 1 } }] }));
+    igAnswers.set('feed/reels_media/', () => jsonReply({ status: 'ok', reels: { 5: { user: { pk: 5 }, items: [{ pk: '9_5', taken_at: clock / 1000 - 60, image_versions2: { candidates: [{ width: 720, url: cdn }] } }] } } }));
+    igAnswers.set('feed/timeline/', () => jsonReply({ status: 'ok', items: [
+      { pk: '11', code: 'Ab', taken_at: clock / 1000 - 30, caption: { text: 'post' }, user: { pk: 6, username: 'other', friendship_status: { following: true } } },
+      { pk: '12', is_ad: true, user: { pk: 7, friendship_status: { following: true } } },
+    ] }));
+    r = await call('owner', 'POST', 'refresh');
+    expect(r.status).toBe(200);
+    expect(r.body.items.filter((i: any) => i.source === 'instagram').map((i: any) => [i.id, i.url])).toEqual([
+      ['ig:post:11', 'https://www.instagram.com/p/Ab/'], ['ig:story:9_5', 'https://www.instagram.com/stories/friend/9/'],
+    ]);
+    expect(r.body.coverage).toEqual({ stories: 1, storyBatch: 1, posts: 1, bounded: false });
+    expect(sent.find((s) => s.url.startsWith('https://ig.test/feed/reels_media/'))!.url).toBe('https://ig.test/feed/reels_media/?reel_ids=5');
+
+    // a picture: once from the network, then from the cache
+    const bytes = new Uint8Array([0xff, 0xd8, 1, 2]);
+    pages.set(cdn, reply(bytes, 200, { 'content-type': 'Image/PNG; x=1' }));
+    let m = await call('owner', 'GET', 'media?id=ig:story:9_5&n=0');
+    expect(m.status).toBe(200);
+    expect(m.type).toBe('image/png');
+    expect([...m.body]).toEqual([...bytes]);
+    pages.delete(cdn);
+    m = await call('owner', 'GET', 'media?id=ig:story:9_5&n=0');
+    expect([...m.body]).toEqual([...bytes]);
+    expect((await call('owner', 'GET', 'media?id=ig:story:9_5&n=1')).status).toBe(404);
+    expect((await call('owner', 'GET', 'media?id=ig:story:9_5&n=x')).status).toBe(404);
+
+    // hidden stories go to hiddenItems
+    r = await call('owner', 'POST', 'settings', { hiddenStories: { 5: '<i>Friend</i>', x: 'no' } });
+    expect(r.body.settings.hiddenStories).toEqual({ 5: 'Friend' });
+    expect(r.body.hiddenItems.map((i: any) => i.id)).toEqual(['ig:story:9_5']);
+
+    expect((await call('owner', 'POST', 'unfollow', { user: '6', username: 'other' })).status).toBe(400); // not confirmed
+    expect((await call('owner', 'POST', 'unfollow', { user: '6', username: 'else', confirm: true })).status).toBe(400);
+    igAnswers.set('friendships/destroy/6/', () => jsonReply({ status: 'ok', friendship_status: { following: false } }));
+    r = await call('owner', 'POST', 'unfollow', { user: '6', username: 'other', confirm: true });
+    expect(r.status).toBe(200);
+    expect(r.body.users.find((u: any) => u.id === '6').following).toBe(false);
+    expect(r.body.items.some((i: any) => i.user === '6')).toBe(false);
+    const body = new URLSearchParams(sent.at(-1)!.body);
+    expect(JSON.parse(body.get('signed_body')!.slice('SIGNATURE.'.length))).toEqual({ _uid: '1', _csrftoken: 'c', user_id: '6', container_module: 'profile', _uuid: '' });
+
+    igAnswers.set('feed/reels_tray/', () => jsonReply({ message: 'login_required' }, 403));
+    clock += 86_400_000;
+    await call('owner', 'POST', 'window');
+    r = await call('owner', 'POST', 'refresh');
+    expect(r.body.errors.find((e: any) => e.source === 'instagram').message).toMatch(/^Instagram odhlásil feed\. .* Naposledy sa načítal 1\. 12\. o \d\d:\d\d\.$/);
+
+    r = await call('owner', 'POST', 'instagram/disconnect');
+    expect(r.body).toMatchObject({ instagramConnected: false, users: [], coverage: {} });
+    expect(existsSync(join(data, 'instagram-session.json'))).toBe(false);
+    expect(r.body.items.some((i: any) => i.source === 'instagram')).toBe(false);
+  });
+
+  test("each person's own files", async () => {
+    await call('anna', 'POST', 'window');
+    expect(existsSync(join(data, 'users', 'anna', 'window.json'))).toBe(true);
+    expect(statSync(join(data, 'users', 'anna')).mode & 0o777).toBe(0o700);
+    const r = await call('anna', 'GET', 'doc');
+    expect(r.body.settings.sources).toEqual([]);
+    expect(sent.at(-1)!.url).toContain('/user/%40anna%3Aweft.test/');
+  });
+});
