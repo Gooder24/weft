@@ -24,7 +24,7 @@ import type { Service } from '../api/service.ts';
 import { env, envInt } from '../lib/config.ts';
 import { bearer } from '../lib/http.ts';
 import { isGlobal, nat64 } from '../lib/public-net.ts';
-import { PY_SPACE, pyStrip } from '../lib/py.ts';
+import { PY_SPACE, pyStrip, urlsplit } from '../lib/py.ts';
 import { Users } from '../lib/users.ts';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) WeftLinkReader/1.0';
@@ -89,36 +89,12 @@ function asciiUrl(url: string) {
 /** Whether Python's urllib.parse.urlsplit refuses the address (broken or odd brackets, a netloc NFKC turns into
  *  another one): links.py answered those at once as „Neplatná adresa.“. */
 export function splitRefuses(url: string) {
-  const s = url.replace(/^[\x00-\x20]+/, '').replace(/[\t\r\n]/g, '');
-  const scheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.exec(s);
-  const rest = scheme ? s.slice(scheme[0].length) : s;
-  if (!rest.startsWith('//')) return false;
-  const netloc = /^[^/?#]*/.exec(rest.slice(2))![0];
-  const open = netloc.includes('['), close = netloc.includes(']');
-  if (open !== close) return true;
-  if (open) {
-    // _check_bracketed_netloc: nothing before the bracket, nothing but a port after it, an IPv6 or IPvFuture inside.
-    const hostPort = netloc.slice(netloc.lastIndexOf('@') + 1);
-    const at = hostPort.indexOf('[');
-    let host: string;
-    if (at >= 0) {
-      if (at > 0) return true;
-      const inner = hostPort.slice(at + 1);
-      const end = inner.indexOf(']');
-      host = end >= 0 ? inner.slice(0, end) : inner;
-      const port = end >= 0 ? inner.slice(end + 1) : '';
-      if (port && !port.startsWith(':')) return true;
-    } else host = hostPort.split(':')[0]!;
-    if (host.startsWith('v')) {
-      if (!/^v[a-fA-F0-9]+\.[^\n]+$/.test(host)) return true;
-    } else if (isIP(host) !== 6) return true;
+  try {
+    urlsplit(url);
+    return false;
+  } catch {
+    return true;
   }
-  if (!/^[\x00-\x7f]*$/.test(netloc)) {
-    const n = netloc.replace(/[@:#?]/g, '');
-    const folded = n.normalize('NFKC');
-    if (n !== folded && /[/?#@:]/.test(folded)) return true;
-  }
-  return false;
 }
 
 const hostOf = (u: URL) => u.hostname.replace(/^\[|\]$/g, '');

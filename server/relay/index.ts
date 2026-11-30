@@ -23,7 +23,7 @@ import { logger, type Service } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
 import { type Call, HttpError, homeserver, homeserverRaw, q, type Raw, tokenLogin } from '../lib/hs.ts';
 import { colours, crop, decode, encode, type Image, pixel } from './png.ts';
-import { pyStrip } from '../lib/py.ts';
+import { pyRepr, pyStrip } from '../lib/py.ts';
 
 const KEY = 'sk.karchi.relay';
 const DRAFTS = 'sk.karchi.drafts';
@@ -344,7 +344,14 @@ async function chromium(draw: Draw, args: string[]) {
   const cmd = draw.scope
     ? ['systemd-run', '--user', '--scope', '--quiet', '--collect', `--unit=${unit}`, '-p', 'MemoryMax=800M', '--', draw.chromium, ...args]
     : [draw.chromium, ...args];
-  const proc = Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
+  let proc: ReturnType<typeof Bun.spawn>;
+  try {
+    proc = Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
+  } catch (e) {
+    // subprocess.run's error for a program that is not there
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw named('FileNotFoundError', `No such file or directory: ${pyRepr(cmd[0])}`);
+    throw e;
+  }
   let late = false;
   const timer = setTimeout(() => {
     late = true;

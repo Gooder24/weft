@@ -146,8 +146,8 @@ export function calendarService(opts: { hs: string; owner: string; port: number;
     while (!stopped) {
       try {
         const [n, fresh] = await mirrorTimetable(t, data);
-        if (n !== null) log.info(`timetable: ${n} events from the backend (EduPage read at ${fresh})`);
-        else if (fresh !== seen) log.info(`timetable: unchanged (EduPage read at ${fresh})`);
+        if (n !== null) log.info(`timetable: ${n} events from the backend (EduPage read at ${fresh ?? 'None'})`);
+        else if (fresh !== seen) log.info(`timetable: unchanged (EduPage read at ${fresh ?? 'None'})`);
         if (failing) log.info('timetable: backend reachable again');
         failing = false;
         seen = fresh;
@@ -155,6 +155,7 @@ export function calendarService(opts: { hs: string; owner: string; port: number;
         if (!failing) log.info(`timetable: backend unreachable (${e instanceof Error ? `${e.name}: ${e.message}` : e}); keeping the last copy`);
         failing = true;
       }
+      if (stopped) break;
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, t.every * 1000);
         wake = () => {

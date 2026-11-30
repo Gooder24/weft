@@ -6,6 +6,8 @@
 //   pyStrip(s)       `s.strip()`         pyIter(v)      `for x in v or []`
 //   sortedJson(v)    `json.dumps(v, sort_keys=True, ensure_ascii=False)` (key order by code point, like Python)
 
+import { isIP } from 'node:net';
+
 /** The characters str.isspace() calls whitespace, as a regex class body. */
 export const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const EDGES = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, 'g');
@@ -51,10 +53,41 @@ export function pyRepr(v: unknown): string {
   if (v === true) return 'True';
   if (v === false) return 'False';
   if (typeof v === 'string') return quoteStr(v);
-  if (typeof v === 'number') return String(v);
+  if (typeof v === 'number') return pyNumber(v);
   if (Array.isArray(v)) return `[${v.map(pyRepr).join(', ')}]`;
   if (isRecord(v)) return `{${Object.entries(v).map(([k, x]) => `${quoteStr(k)}: ${pyRepr(x)}`).join(', ')}}`;
   return String(v);
+}
+
+/** A number as Python writes the value it read from JSON a JS program wrote: whole numbers JS spells with digits
+ *  are Python's ints, everything else its floats (repr: 1e-05, 1e+16, 0.0001). */
+export function pyNumber(v: number) {
+  if (Number.isInteger(v) && Math.abs(v) < 1e21) return String(v);
+  if (!Number.isFinite(v)) return Number.isNaN(v) ? 'NaN' : v > 0 ? 'Infinity' : '-Infinity';
+  const [mant = '', exp = '0'] = Math.abs(v).toExponential().split('e');
+  const digits = mant.replace('.', '');
+  const point = Number(exp) + 1; // the value is 0.<digits> × 10^point
+  const sign = v < 0 ? '-' : '';
+  if (point > -4 && point <= 16) {
+    if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`;
+    if (point >= digits.length) return `${sign}${digits}${'0'.repeat(point - digits.length)}.0`;
+    return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+  }
+  const e = point - 1;
+  return `${sign}${digits[0]}${digits.length > 1 ? `.${digits.slice(1)}` : ''}e${e < 0 ? '-' : '+'}${String(Math.abs(e)).padStart(2, '0')}`;
+}
+
+/** json.dumps(v, indent=2, ensure_ascii=False) of a value a JS program could have written (numbers by pyNumber). */
+export function pyDumps(v: unknown, indent = 2, level = 0): string {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'boolean') return String(v);
+  if (typeof v === 'number') return pyNumber(v);
+  if (typeof v === 'string') return JSON.stringify(v);
+  const pad = ' '.repeat(indent * (level + 1));
+  const end = ' '.repeat(indent * level);
+  if (Array.isArray(v)) return v.length ? `[\n${v.map((x) => pad + pyDumps(x, indent, level + 1)).join(',\n')}\n${end}]` : '[]';
+  const entries = Object.entries(v as Record<string, unknown>);
+  return entries.length ? `{\n${entries.map(([k, x]) => `${pad}${JSON.stringify(k)}: ${pyDumps(x, indent, level + 1)}`).join(',\n')}\n${end}}` : '{}';
 }
 
 /** str() of a JSON value. */
@@ -86,3 +119,636 @@ const sortKeys = (v: unknown): unknown =>
  *  key that looks like an index ("2") still comes first in JS: such keys are told apart the same, only spelled in
  *  another order. */
 export const sortedJson = (v: unknown) => JSON.stringify(sortKeys(v));
+
+// ------------------------------------------------------------------ urllib.parse
+
+/** Python's ValueError (a refused address, a number that is not one). */
+export class PyValueError extends Error {
+  override name = 'ValueError';
+}
+
+export type Split = {
+  scheme: string; netloc: string; path: string; query: string; fragment: string;
+  hostname: string | null; username: string | null; password: string | null; port: () => number | null;
+};
+
+const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/** urllib.parse.urlsplit (Python 3.13), with its hostname, username, password and port. Throws PyValueError where
+ *  Python does (broken brackets, a netloc NFKC turns into another one). */
+export function urlsplit(input: string, defaultScheme = ''): Split {
+  let url = input.replace(/^[\x00-\x20]+/, '').replace(/[\t\r\n]/g, '');
+  let scheme = defaultScheme.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\r\n]/g, '');
+  let netloc = '';
+  let query = '';
+  let fragment = '';
+  const m = SCHEME.exec(url);
+  if (m) {
+    scheme = m[0].slice(0, -1).toLowerCase();
+    url = url.slice(m[0].length);
+  }
+  if (url.startsWith('//')) {
+    const end = url.slice(2).search(/[/?#]/);
+    netloc = end < 0 ? url.slice(2) : url.slice(2, 2 + end);
+    url = end < 0 ? '' : url.slice(2 + end);
+    const open = netloc.includes('[');
+    const close = netloc.includes(']');
+    if (open !== close) throw new PyValueError('Invalid IPv6 URL');
+    if (open) checkBracketed(netloc);
+  }
+  const hash = url.indexOf('#');
+  if (hash >= 0) [url, fragment] = [url.slice(0, hash), url.slice(hash + 1)];
+  const q = url.indexOf('?');
+  if (q >= 0) [url, query] = [url.slice(0, q), url.slice(q + 1)];
+  if (!/^[\x00-\x7f]*$/.test(netloc)) {
+    const n = netloc.replace(/[@:#?]/g, '');
+    const folded = n.normalize('NFKC');
+    if (n !== folded && /[/?#@:]/.test(folded)) throw new PyValueError(`netloc '${netloc}' contains invalid characters under NFKC normalization`);
+  }
+  const at = netloc.lastIndexOf('@');
+  const userinfo = at >= 0 ? netloc.slice(0, at) : null;
+  const hostinfo = netloc.slice(at + 1);
+  let host: string;
+  let port: string;
+  const br = hostinfo.indexOf('[');
+  if (br >= 0) {
+    const inner = hostinfo.slice(br + 1);
+    const end = inner.indexOf(']');
+    host = end >= 0 ? inner.slice(0, end) : inner;
+    const after = end >= 0 ? inner.slice(end + 1) : '';
+    const colon = after.indexOf(':');
+    port = colon >= 0 ? after.slice(colon + 1) : '';
+  } else {
+    const colon = hostinfo.indexOf(':');
+    host = colon >= 0 ? hostinfo.slice(0, colon) : hostinfo;
+    port = colon >= 0 ? hostinfo.slice(colon + 1) : '';
+  }
+  const pct = host.indexOf('%');
+  const hostname = host ? (pct >= 0 ? host.slice(0, pct).toLowerCase() + host.slice(pct) : host.toLowerCase()) : null;
+  const colon = userinfo === null ? -1 : userinfo.indexOf(':');
+  return {
+    scheme, netloc, path: url, query, fragment, hostname,
+    username: userinfo === null ? null : colon >= 0 ? userinfo.slice(0, colon) : userinfo,
+    password: userinfo === null || colon < 0 ? null : userinfo!.slice(colon + 1),
+    port: () => {
+      if (!port) return null;
+      if (!/^[0-9]+$/.test(port)) throw new PyValueError(`Port could not be cast to integer value as ${pyRepr(port)}`);
+      const n = Number(port);
+      if (n > 65535) throw new PyValueError('Port out of range 0-65535');
+      return n;
+    },
+  };
+}
+
+function checkBracketed(netloc: string) {
+  const hostPort = netloc.slice(netloc.lastIndexOf('@') + 1);
+  const at = hostPort.indexOf('[');
+  let host: string;
+  if (at >= 0) {
+    if (at > 0) throw new PyValueError('Invalid IPv6 URL');
+    const inner = hostPort.slice(at + 1);
+    const end = inner.indexOf(']');
+    host = end >= 0 ? inner.slice(0, end) : inner;
+    const port = end >= 0 ? inner.slice(end + 1) : '';
+    if (port && !port.startsWith(':')) throw new PyValueError('Invalid IPv6 URL');
+  } else host = hostPort.split(':')[0]!;
+  if (host.startsWith('v')) {
+    if (!/^v[a-fA-F0-9]+\.[^\n]+$/.test(host)) throw new PyValueError('IPvFuture address is invalid');
+  } else {
+    // ipaddress.IPv6Address: a scope id after the first %, not empty and without another %.
+    const pct = host.indexOf('%');
+    const zone = pct >= 0 ? host.slice(pct + 1) : null;
+    if ((zone !== null && (!zone || zone.includes('%'))) || isIP(pct >= 0 ? host.slice(0, pct) : host) !== 6) {
+      throw new PyValueError(`${pyRepr(host)} does not appear to be an IPv4 or IPv6 address`);
+    }
+  }
+}
+
+const USES_RELATIVE = new Set(['', 'ftp', 'http', 'gopher', 'nntp', 'imap', 'wais', 'file', 'https', 'shttp', 'mms', 'prospero', 'rtsp', 'rtsps', 'rtspu', 'sftp', 'svn', 'svn+ssh', 'ws', 'wss']);
+const USES_NETLOC = new Set(['', 'ftp', 'http', 'gopher', 'nntp', 'telnet', 'imap', 'wais', 'file', 'mms', 'https', 'shttp', 'snews', 'prospero', 'rtsp', 'rtsps', 'rtspu', 'rsync', 'svn', 'svn+ssh', 'sftp', 'nfs', 'git', 'git+ssh', 'ws', 'wss', 'itms-services']);
+const USES_PARAMS = new Set(['', 'ftp', 'hdl', 'prospero', 'http', 'imap', 'https', 'shttp', 'rtsp', 'rtsps', 'rtspu', 'sip', 'sips', 'mms', 'sftp', 'tel']);
+
+function urlparse(url: string, scheme = '') {
+  const s = urlsplit(url, scheme);
+  let path = s.path;
+  let params = '';
+  if (USES_PARAMS.has(s.scheme) && path.includes(';')) {
+    const i = path.includes('/') ? path.indexOf(';', path.lastIndexOf('/')) : path.indexOf(';');
+    if (i >= 0) [path, params] = [path.slice(0, i), path.slice(i + 1)];
+  }
+  return { scheme: s.scheme, netloc: s.netloc, path, params, query: s.query, fragment: s.fragment };
+}
+
+export function urlunsplit(scheme: string, netloc: string, path: string, query: string, fragment: string) {
+  let url = path;
+  if (netloc) {
+    if (url && !url.startsWith('/')) url = `/${url}`;
+    url = `//${netloc}${url}`;
+  } else if (url.startsWith('//')) url = `//${url}`;
+  else if (scheme && USES_NETLOC.has(scheme) && (!url || url.startsWith('/'))) url = `//${url}`;
+  if (scheme) url = `${scheme}:${url}`;
+  if (query) url += `?${query}`;
+  if (fragment) url += `#${fragment}`;
+  return url;
+}
+
+const urlunparse = (scheme: string, netloc: string, path: string, params: string, query: string, fragment: string) =>
+  urlunsplit(scheme, netloc, params ? `${path};${params}` : path, query, fragment);
+
+/** urllib.parse.urljoin. */
+export function urljoin(base: string, url: string) {
+  if (!base) return url;
+  if (!url) return base;
+  const b = urlparse(base);
+  const u = urlparse(url, b.scheme);
+  let { netloc, path, params, query } = u;
+  if (u.scheme !== b.scheme || !USES_RELATIVE.has(u.scheme)) return url;
+  if (USES_NETLOC.has(u.scheme)) {
+    if (netloc) return urlunparse(u.scheme, netloc, path, params, query, u.fragment);
+    netloc = b.netloc;
+  }
+  if (!path && !params) {
+    path = b.path;
+    params = b.params;
+    if (!query) query = b.query;
+    return urlunparse(u.scheme, netloc, path, params, query, u.fragment);
+  }
+  const baseParts = b.path.split('/');
+  if (baseParts[baseParts.length - 1] !== '') baseParts.pop();
+  let segments: string[];
+  if (path.startsWith('/')) segments = path.split('/');
+  else {
+    segments = [...baseParts, ...path.split('/')];
+    if (segments.length > 2) segments = [segments[0]!, ...segments.slice(1, -1).filter(Boolean), segments[segments.length - 1]!];
+  }
+  const resolved: string[] = [];
+  for (const seg of segments) {
+    if (seg === '..') resolved.pop();
+    else if (seg !== '.') resolved.push(seg);
+  }
+  const last = segments[segments.length - 1];
+  if (last === '.' || last === '..') resolved.push('');
+  return urlunparse(u.scheme, netloc, resolved.join('/') || '/', params, query, u.fragment);
+}
+
+/** urllib.parse.unquote (UTF-8, errors replaced). */
+export const unquote = (s: string) =>
+  s.includes('%') ? s.replace(/(?:%[0-9a-fA-F]{2})+/g, (run) => new TextDecoder().decode(Buffer.from(run.replace(/%/g, ''), 'hex'))) : s;
+
+/** urllib.parse.parse_qs(query) without blank values: each name's values in order. */
+export function parseQs(query: string) {
+  const out = new Map<string, string[]>();
+  for (const part of query.split('&')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    if (eq < 0 || eq === part.length - 1) continue;
+    const name = unquote(part.slice(0, eq).replace(/\+/g, ' '));
+    const value = unquote(part.slice(eq + 1).replace(/\+/g, ' '));
+    out.set(name, [...(out.get(name) ?? []), value]);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ int(), str.isdigit(), str.split()
+
+/** The value of a decimal digit of any script (str.isdecimal), else -1. Every Unicode Nd run starts at its 0. */
+function digitValue(ch: string) {
+  if (!/^\p{Nd}$/u.test(ch)) return -1;
+  let cp = ch.codePointAt(0)!;
+  let n = 0;
+  while (/^\p{Nd}$/u.test(String.fromCodePoint(cp - 1))) cp--, n++;
+  return n % 10;
+}
+
+// str.isdigit's digits that are not decimal: superscripts, subscripts and the circled and parenthesized ones.
+const OTHER_DIGITS = /^[²³¹⁰⁴-⁹₀-₉①-⑨⑴-⑼⒈-⒐⓪⓵-⓽⓿❶-❾➀-➈➊-➒\u{10a40}-\u{10a43}\u{10e60}-\u{10e68}\u{11052}-\u{1105a}\u{1f100}-\u{1f10a}]$/u;
+
+/** str.isdigit(). */
+export const pyIsdigit = (s: string) => s.length > 0 && [...s].every((ch) => digitValue(ch) >= 0 || OTHER_DIGITS.test(ch));
+/** str.isdecimal(). */
+export const pyIsdecimal = (s: string) => s.length > 0 && [...s].every((ch) => digitValue(ch) >= 0);
+
+/** int(s) for a string: spaces around, a sign, digits of any script with single underscores between them; else
+ *  PyValueError. Numbers past 2^53 lose precision (none of the callers meets one). */
+export function pyInt(s: string) {
+  const t = pyStrip(s);
+  const m = /^([+-]?)(.+)$/su.exec(t);
+  const body = m?.[2] ?? '';
+  if (!m || body.startsWith('_') || body.endsWith('_') || body.includes('__')) throw new PyValueError(`invalid literal for int() with base 10: ${pyRepr(s)}`);
+  let n = 0;
+  for (const ch of body) {
+    if (ch === '_') continue;
+    const d = digitValue(ch);
+    if (d < 0) throw new PyValueError(`invalid literal for int() with base 10: ${pyRepr(s)}`);
+    n = n * 10 + d;
+  }
+  return m[1] === '-' ? -n : n;
+}
+
+/** str.split() without arguments: runs of whitespace, none empty. */
+export const pySplit = (s: string) => s.split(new RegExp(`[${PY_SPACE}]+`)).filter(Boolean);
+
+/** s[:n] (code points, not UTF-16 units). */
+export const pySlice = (s: string, n: number) => {
+  if (s.length <= n) return s;
+  let out = '';
+  let count = 0;
+  for (const ch of s) {
+    if (count++ >= n) break;
+    out += ch;
+  }
+  return out;
+};
+
+// ------------------------------------------------------------------ datetime
+
+export class PyOverflowError extends Error {
+  override name = 'OverflowError';
+}
+
+/** A datetime: naive (`offset` null, this machine's local time) or aware (`offset` in microseconds east of UTC). */
+export type PyDatetime = { year: number; month: number; day: number; hour: number; minute: number; second: number; us: number; offset: bigint | null };
+
+/** Days since 1970-01-01 of a proleptic Gregorian date. */
+function daysFromCivil(y: number, m: number, d: number) {
+  y -= m <= 2 ? 1 : 0;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+function civilFromDays(z: number) {
+  z += 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp + (mp < 10 ? 3 : -9);
+  return { year: yoe + era * 400 + (m <= 2 ? 1 : 0), month: m, day: d };
+}
+
+const isLeap = (y: number) => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+const daysIn = (y: number, m: number) => [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]!;
+const DAY_US = 86_400_000_000n;
+
+/** datetime(year, month, day, hour, minute, second, us, tzinfo=timezone(offset)): PyValueError where Python refuses. */
+export function pyDatetime(year: number, month: number, day: number, hour = 0, minute = 0, second = 0, us = 0, offset: bigint | null = null): PyDatetime {
+  if (year < 1 || year > 9999) throw new PyValueError(`year ${year} is out of range`);
+  if (month < 1 || month > 12) throw new PyValueError('month must be in 1..12');
+  if (day < 1 || day > daysIn(year, month)) throw new PyValueError('day is out of range for month');
+  if (hour < 0 || hour > 23) throw new PyValueError('hour must be in 0..23');
+  if (minute < 0 || minute > 59) throw new PyValueError('minute must be in 0..59');
+  if (second < 0 || second > 59) throw new PyValueError('second must be in 0..59');
+  if (us < 0 || us > 999999) throw new PyValueError('microsecond must be in 0..999999');
+  if (offset !== null && (offset <= -DAY_US || offset >= DAY_US)) throw new PyValueError('offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24)');
+  return { year, month, day, hour, minute, second, us, offset };
+}
+
+/** Seconds since the epoch of a wall time read as UTC. */
+const wallSeconds = (t: PyDatetime) => daysFromCivil(t.year, t.month, t.day) * 86400 + t.hour * 3600 + t.minute * 60 + t.second;
+
+/** This machine's UTC offset in seconds at a moment (seconds since the epoch). */
+function localOffset(u: number) {
+  const d = new Date(u * 1000);
+  return daysFromCivil(d.getFullYear(), d.getMonth() + 1, d.getDate()) * 86400 + d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() - u;
+}
+
+/** The moment of a local wall time, the way CPython's local_to_seconds picks it (fold 0: the earlier of two; in a gap
+ *  the later of the two candidates). */
+function localToSeconds(t: number, fold = 0) {
+  const local = (u: number) => {
+    const year = new Date((u + localOffset(u)) * 1000).getUTCFullYear();
+    if (year < 1 || year > 9999) throw new PyValueError(`year ${year} is out of range`);
+    return u + localOffset(u);
+  };
+  const a = local(t) - t;
+  const u1 = t - a;
+  const t1 = local(u1);
+  let b: number;
+  if (t1 === t) {
+    const u2 = fold ? u1 + 86400 : u1 - 86400;
+    b = local(u2) - u2;
+    if (a === b) return u1;
+  } else b = t1 - u1;
+  const u2 = t - b;
+  if (local(u2) === t) return u2;
+  if (t1 === t) return u1;
+  return fold ? Math.min(u1, u2) : Math.max(u1, u2);
+}
+
+/** n / d as the nearest double (Python's int / int). */
+function divide(n: bigint, d: bigint) {
+  const neg = n < 0n !== d < 0n;
+  let a = n < 0n ? -n : n;
+  const b = d < 0n ? -d : d;
+  let shift = 0n;
+  while (a / b < 1n << 60n && a !== 0n) a <<= 1n, shift++;
+  const q = a / b;
+  const sticky = a % b !== 0n ? 1n : 0n;
+  const value = Number(q | sticky) / 2 ** Number(shift);
+  return neg ? -value : value;
+}
+
+/** datetime.timestamp(). */
+export function pyTimestamp(t: PyDatetime) {
+  if (t.offset === null) return localToSeconds(wallSeconds(t)) + t.us / 1e6;
+  return divide(BigInt(wallSeconds(t)) * 1_000_000n + BigInt(t.us) - t.offset, 1_000_000n);
+}
+
+/** datetime.astimezone(timezone.utc): the UTC wall time; PyOverflowError past the years 1–9999. */
+export function pyUtc(t: PyDatetime): PyDatetime {
+  let us: bigint;
+  if (t.offset === null) {
+    // CPython's local_timezone_from_local: in a gap the offset from before it.
+    const wall = wallSeconds(t);
+    let u = localToSeconds(wall);
+    const other = localToSeconds(wall, 1);
+    if (other !== u && !(other > u)) u = other;
+    us = BigInt(wall - localOffset(u)) * 1_000_000n + BigInt(t.us);
+  } else us = BigInt(wallSeconds(t)) * 1_000_000n + BigInt(t.us) - t.offset;
+  const secs = us / 1_000_000n - (us % 1_000_000n < 0n ? 1n : 0n);
+  const rest = Number(us - secs * 1_000_000n);
+  const days = Math.floor(Number(secs) / 86400);
+  const inDay = Number(secs) - days * 86400;
+  const { year, month, day } = civilFromDays(days);
+  if (year < 1 || year > 9999) throw new PyOverflowError('date value out of range');
+  return { year, month, day, hour: Math.floor(inDay / 3600), minute: Math.floor(inDay / 60) % 60, second: inDay % 60, us: rest, offset: 0n };
+}
+
+/** datetime.fromisoformat(s), as CPython 3.13's C code reads it. */
+export function fromisoformat(s: string): PyDatetime {
+  const fail = () => new PyValueError(`Invalid isoformat string: ${pyRepr(s)}`);
+  if ([...s].length < 7) throw fail();
+  // Like _sanitize_isoformat_str: a lone surrogate where a separator may stand (7, 8, 10) is read as "T"; any other
+  // cannot become UTF-8, whose bytes the rest reads.
+  const lone = (ch: string) => ch.length === 1 && ch.charCodeAt(0) >= 0xd800 && ch.charCodeAt(0) <= 0xdfff;
+  const chars = [...s];
+  const at0 = [7, 8, 10].find((i) => i < chars.length && lone(chars[i]!));
+  if (at0 !== undefined) chars[at0] = 'T';
+  if (chars.some(lone)) throw fail();
+  const b = new TextEncoder().encode(chars.join(''));
+  const len = b.length;
+  const at = (i: number) => (i >= 0 && i < len ? b[i]! : 0);
+  const isDigit = (c: number) => c >= 0x30 && c <= 0x39;
+  const digits = (p: number, n: number): [number, number] | null => {
+    let v = 0;
+    for (let i = 0; i < n; i++) {
+      const c = at(p + i);
+      if (!isDigit(c)) return null;
+      v = v * 10 + c - 0x30;
+    }
+    return [v, p + n];
+  };
+  const [DASH, W] = [0x2d, 0x57];
+  // Where the date ends.
+  let sep: number;
+  if (len === 7) sep = 7;
+  else if (at(4) === DASH) {
+    if (at(5) === W) {
+      if (len < 8) throw fail();
+      if (len > 8 && at(8) === DASH) {
+        if (len === 9) throw fail();
+        sep = len > 10 && isDigit(at(10)) ? 8 : 10;
+      } else sep = 8;
+    } else sep = 10;
+  } else if (at(4) === W) {
+    let idx = 7;
+    while (idx < len && isDigit(at(idx))) idx++;
+    sep = idx < 9 ? idx : idx % 2 === 0 ? 7 : 8;
+  } else sep = 8;
+
+  // The date.
+  let year = 0, month = 0, day = 0;
+  let p = 0;
+  let r = digits(p, 4);
+  if (!r) throw fail();
+  [year, p] = r;
+  const dashed = at(p) === DASH;
+  if (dashed) p++;
+  if (at(p) === W) {
+    p++;
+    r = digits(p, 2);
+    if (!r) throw fail();
+    const week = r[0];
+    p = r[1];
+    let weekday = 1;
+    if (p < sep) {
+      if (dashed && at(p++) !== DASH) throw fail();
+      r = digits(p, 1);
+      if (!r) throw fail();
+      weekday = r[0];
+    }
+    if (year < 1 || year > 9999) throw fail();
+    const first = daysFromCivil(year, 1, 1);
+    const firstWeekday = (((first + 3) % 7) + 7) % 7; // 0 Monday
+    if (week <= 0 || week >= 53) {
+      if (!(week === 53 && (firstWeekday === 3 || (firstWeekday === 2 && isLeap(year))))) throw fail();
+    }
+    if (weekday <= 0 || weekday >= 8) throw fail();
+    const monday = first - firstWeekday + (firstWeekday > 3 ? 7 : 0);
+    ({ year, month, day } = civilFromDays(monday + (week - 1) * 7 + weekday - 1));
+  } else {
+    r = digits(p, 2);
+    if (!r) throw fail();
+    [month, p] = r;
+    if (dashed && at(p++) !== DASH) throw fail();
+    r = digits(p, 2);
+    if (!r) throw fail();
+    day = r[0];
+  }
+
+  // The time and its offset.
+  let hour = 0, minute = 0, second = 0, us = 0;
+  let offset: bigint | null = null;
+  if (len > sep) {
+    // The separator is one character, of as many bytes as its first one says.
+    const lead = at(sep);
+    const start = sep + ((lead & 0x80) === 0 ? 1 : (lead & 0xf0) === 0xe0 ? 3 : (lead & 0xf0) === 0xf0 ? 4 : 2);
+    const end = len;
+    // [HH[:?MM[:?SS[.ffffff]]]] up to `stop`: <0 an error, 0 the end of the string, 1 more after it.
+    const clock = (q: number, stop: number, out: number[]) => {
+      out.fill(0);
+      let colons = true;
+      for (let i = 0; i < 3; i++) {
+        const v = digits(q, 2);
+        if (!v) return -3;
+        out[i] = v[0];
+        q = v[1];
+        const c = at(q++);
+        if (i === 0) colons = c === 0x3a;
+        if (q >= stop) return c !== 0 ? 1 : 0;
+        if (colons && c === 0x3a) {
+          if (i === 2) return -4;
+          continue;
+        }
+        if (c === 0x2e || c === 0x2c) break; // 3.13 takes a fraction after the hour or minute too
+        if (!colons) q--;
+        else return -4;
+      }
+      const remains = stop - q;
+      const take = remains >= 6 || remains < 0 ? 6 : remains;
+      const v = digits(q, take);
+      if (!v) return -3;
+      out[3] = take === 0 ? 0 : v[0] * 10 ** (6 - take);
+      q = v[1];
+      while (isDigit(at(q))) q++;
+      return at(q) !== 0 ? 1 : 0;
+    };
+    let zone = start;
+    do {
+      const c = at(zone);
+      if (c === 0x5a || c === 0x2b || c === DASH) break;
+    } while (++zone < end);
+    const t = [0, 0, 0, 0];
+    const rv = clock(start, zone, t);
+    if (rv < 0) throw fail();
+    [hour = 0, minute = 0, second = 0, us = 0] = t;
+    if (zone === end) {
+      if (rv === 1) throw fail();
+    } else if (at(zone) === 0x5a) {
+      if (at(zone + 1) !== 0) throw fail();
+      offset = 0n;
+    } else {
+      const sign = at(zone) === DASH ? -1n : 1n;
+      const z = [0, 0, 0, 0];
+      const zr = clock(zone + 1, end, z);
+      const [zh = 0, zm = 0, zs = 0, zus = 0] = z;
+      if (zr) throw fail(); // 3.13 checks no field of the offset, only that it stays under 24 hours
+      offset = sign * (BigInt(zh * 3600 + zm * 60 + zs) * 1_000_000n + BigInt(zus));
+    }
+  }
+  return pyDatetime(year, month, day, hour, minute, second, us, offset);
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec', 'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const ZONES: Record<string, number> = { UT: 0, UTC: 0, GMT: 0, Z: 0, AST: -400, ADT: -300, EST: -500, EDT: -400, CST: -600, CDT: -500, MST: -700, MDT: -600, PST: -800, PDT: -700 };
+
+/** email.utils.parsedate_to_datetime: an RFC 2822 date (naive for -0000); PyValueError when it is none. */
+export function parsedateToDatetime(text: string): PyDatetime {
+  const none = () => new PyValueError(`Invalid date value or format "${text}"`);
+  let data = pySplit(text);
+  if (!data.length) throw none();
+  if (data[0]!.endsWith(',') || WEEKDAYS.includes(data[0]!.toLowerCase())) data.shift();
+  else {
+    const i = data[0]!.lastIndexOf(',');
+    if (i >= 0) data[0] = data[0]!.slice(i + 1);
+  }
+  if (data.length === 3) {
+    const stuff = data[0]!.split('-');
+    if (stuff.length === 3) data = [...stuff, ...data.slice(1)];
+  }
+  if (data.length === 4) {
+    const s = data[3]!;
+    let i = s.indexOf('+');
+    if (i === -1) i = s.indexOf('-');
+    if (i > 0) data.splice(3, 1, s.slice(0, i), s.slice(i));
+    else data.push('');
+  }
+  if (data.length < 5) throw none();
+  let [dd, mm, yy, tm, tz] = data.slice(0, 5) as [string, string, string, string, string];
+  if (!(dd && mm && yy)) throw none();
+  mm = mm.toLowerCase();
+  if (!MONTHS.includes(mm)) {
+    [dd, mm] = [mm, dd.toLowerCase()];
+    if (!MONTHS.includes(mm)) throw none();
+  }
+  let month = MONTHS.indexOf(mm) + 1;
+  if (month > 12) month -= 12;
+  if (dd.endsWith(',')) dd = dd.slice(0, -1);
+  if (yy.indexOf(':') > 0) [yy, tm] = [tm, yy];
+  if (yy.endsWith(',')) {
+    yy = yy.slice(0, -1);
+    if (!yy) throw none();
+  }
+  if (!pyIsdigit([...yy][0] ?? '')) [yy, tz] = [tz, yy];
+  if (tm.endsWith(',')) tm = tm.slice(0, -1);
+  let parts = tm.split(':');
+  let hh: string, mi: string, ss = '0';
+  if (parts.length === 2) [hh, mi] = parts as [string, string];
+  else if (parts.length === 3) [hh, mi, ss] = parts as [string, string, string];
+  else if (parts.length === 1 && parts[0]!.includes('.')) {
+    parts = parts[0]!.split('.');
+    if (parts.length === 2) [hh, mi] = parts as [string, string];
+    else if (parts.length === 3) [hh, mi, ss] = parts as [string, string, string];
+    else throw none();
+  } else throw none();
+  let year: number, dayN: number, hour: number, minute: number, second: number;
+  try {
+    [year, dayN, hour, minute, second] = [pyInt(yy), pyInt(dd), pyInt(hh), pyInt(mi), pyInt(ss)];
+  } catch {
+    throw none();
+  }
+  if (year < 100) year += year > 68 ? 1900 : 2000;
+  let offset: number | null = null;
+  const C_INT = (v: number) => {
+    if (v > 2147483647 || v < -2147483648) throw new PyOverflowError(`signed integer is ${v > 0 ? 'greater than maximum' : 'less than minimum'}`);
+  };
+  tz = tz.toUpperCase();
+  if (Object.hasOwn(ZONES, tz)) offset = ZONES[tz]!;
+  else {
+    try {
+      offset = pyInt(tz);
+    } catch {
+      /* no zone */
+    }
+    if (offset === 0 && tz.startsWith('-')) offset = null;
+  }
+  if (offset) {
+    const sign = offset < 0 ? -1 : 1;
+    const o = Math.abs(offset);
+    offset = sign * (Math.floor(o / 100) * 3600 + (o % 100) * 60);
+  }
+  // Python builds timezone(timedelta(seconds=offset)) first, then the datetime with C ints.
+  if (offset !== null && (offset > 86399999999999 || offset < -86399999913600)) throw new PyOverflowError('days must have magnitude <= 999999999');
+  if (offset !== null && Math.abs(offset) >= 86400) throw new PyValueError('offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24)');
+  for (const v of [year, dayN, hour, minute, second]) C_INT(v);
+  return pyDatetime(year, month, dayN, hour, minute, second, 0, offset === null ? null : BigInt(offset) * 1_000_000n);
+}
+
+// ------------------------------------------------------------------ dict
+
+const hashKey = (k: unknown) => (k === true ? 1 : k === false ? 0 : k);
+
+/** A dict keyed by JSON values the way Python hashes them: True is the key 1 and False 0, and a key keeps the spelling
+ *  it was first written with. (Lists and objects, which Python cannot hash, are told apart by identity.) */
+export class PyDict<V> {
+  private readonly m = new Map<unknown, [unknown, V]>();
+  constructor(entries: Iterable<readonly [unknown, V]> = []) {
+    for (const [k, v] of entries) this.set(k, v);
+  }
+  get size() {
+    return this.m.size;
+  }
+  has(k: unknown) {
+    return this.m.has(hashKey(k));
+  }
+  get(k: unknown) {
+    return this.m.get(hashKey(k))?.[1];
+  }
+  set(k: unknown, v: V) {
+    const h = hashKey(k);
+    const old = this.m.get(h);
+    this.m.set(h, [old ? old[0] : k, v]);
+    return this;
+  }
+  delete(k: unknown) {
+    return this.m.delete(hashKey(k));
+  }
+  *keys() {
+    for (const [k] of this.m.values()) yield k;
+  }
+  *values() {
+    for (const [, v] of this.m.values()) yield v;
+  }
+  *[Symbol.iterator](): IterableIterator<[unknown, V]> {
+    for (const [k, v] of this.m.values()) yield [k, v];
+  }
+}
+
+/** list(dict.fromkeys(xs)): each value once, first spelling and place kept. */
+export const pyUnique = (xs: Iterable<unknown>) => [...new PyDict(Array.from(xs, (x) => [x, null] as const)).keys()];

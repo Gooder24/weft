@@ -2,16 +2,18 @@
 // the edits Weft sends (ops), and the EduPage timetable put in. Moved from kalendar.py with Python's meaning of
 // equality, truth and str() (server/lib/py.ts), so a document comes out the same; overenie/prepis-faza1/kalendar-diff
 // compares the two on generated documents.
-import { isRecord, pyEq, pyIter, pyRepr, pyStr, pyStrip, sortedJson, truthy } from '../lib/py.ts';
+import { fromisoformat, isRecord, PyDict, pyDumps, pyEq, pyIter, pyRepr, pyStr, pyStrip, pyUnique, pyUtc, sortedJson, truthy } from '../lib/py.ts';
 
 export type Doc = Record<string, unknown>;
 type Obj = Record<string, unknown>;
 
 /** A refusal of an edit, answered as 400 with its text (Python's ValueError). */
-export class OpError extends Error {}
+export class OpError extends Error {
+  override name = 'ValueError';
+}
 
 /** The file as Python's json.dumps(indent=2, ensure_ascii=False) writes it. */
-export const dump = (doc: unknown) => JSON.stringify(doc, null, 2);
+export const dump = (doc: unknown) => pyDumps(doc);
 
 /** A calendars.json with nothing in it yet, in Kalendarix's current schema. */
 export const empty = (): Doc => ({ schema: 2, calendars: [] });
@@ -49,7 +51,7 @@ export function pick<T>(b: T, l: T, m: T): T {
 const field = (o: Obj, k: string): V => (has(o, k) ? o[k] : GONE);
 
 function byKey(items: unknown, key: string) {
-  const out = new Map<V, Obj>();
+  const out = new PyDict<Obj>();
   for (const x of pyIter(items)) if (isRecord(x) && has(x, key)) out.set(x[key], x);
   return out;
 }
@@ -71,7 +73,7 @@ export function merge(base0: Doc | null, local0: Doc | null, master0: Doc | null
     const v = pick(field(base, k), field(local, k), field(master, k));
     if (v !== GONE) set(out, k, v);
   }
-  const [bc, lc, mc] = [base, local, master].map((d) => byKey(d.calendars, 'id')) as [Map<V, Obj>, Map<V, Obj>, Map<V, Obj>];
+  const [bc, lc, mc] = [base, local, master].map((d) => byKey(d.calendars, 'id')) as [PyDict<Obj>, PyDict<Obj>, PyDict<Obj>];
   const meta = (c: Obj) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'events'));
 
   // A side that removed the calendar changes nothing about its name or colour.
@@ -87,10 +89,10 @@ export function merge(base0: Doc | null, local0: Doc | null, master0: Doc | null
     return cal;
   };
 
-  const order = [...new Set([...mc.keys(), ...lc.keys()])];
-  const kept = new Map<V, Obj>();
+  const order = pyUnique([...mc.keys(), ...lc.keys()]);
+  const kept = new PyDict<Obj>();
   for (const cid of order) if (pick(bc.has(cid), lc.has(cid), mc.has(cid))) kept.set(cid, mergedMeta(cid));
-  const placed = new Map<V, V[]>(order.map((cid) => [cid, []]));
+  const placed = new PyDict<V[]>(order.map((cid) => [cid, []] as const));
 
   // An event added or changed in a calendar the other side removed brings the calendar back.
   const place = (cid: V, event: V, changed: boolean) => {
@@ -111,8 +113,8 @@ export function merge(base0: Doc | null, local0: Doc | null, master0: Doc | null
   };
 
   type Spot = [V, Obj];
-  const where = (cals: Map<V, Obj>) => {
-    const found = new Map<V, Spot[]>();
+  const where = (cals: PyDict<Obj>) => {
+    const found = new PyDict<Spot[]>();
     for (const [cid, c] of cals) {
       for (const e of pyIter(c.events)) {
         if (!hasUid(e)) continue;
@@ -124,9 +126,9 @@ export function merge(base0: Doc | null, local0: Doc | null, master0: Doc | null
   };
   const [bw, lw, mw] = [where(bc), where(lc), where(mc)] as const;
   const single = (uid: V) => [bw, lw, mw].every((w) => (w.get(uid)?.length ?? 0) <= 1);
-  const uids = new Set<V>();
-  for (const cals of [mc, lc]) for (const c of cals.values()) for (const e of pyIter(c.events)) if (hasUid(e)) uids.add(e.uid);
-  for (const uid of uids) {
+  const uids: V[] = [];
+  for (const cals of [mc, lc]) for (const c of cals.values()) for (const e of pyIter(c.events)) if (hasUid(e)) uids.push(e.uid);
+  for (const uid of pyUnique(uids)) {
     if (single(uid)) {
       const [b, l, m] = [bw, lw, mw].map((w) => w.get(uid)?.[0] ?? null) as [Spot | null, Spot | null, Spot | null];
       if (l === null || m === null) {
@@ -153,7 +155,7 @@ export function merge(base0: Doc | null, local0: Doc | null, master0: Doc | null
   }
   // Events without a uid (none of Kalendarix's own) are told apart only by their content: each distinct one is kept
   // as many times as the three-way pick of its counts says.
-  const plain = (cals: Map<V, Obj>, cid: V) => pyIter(cals.get(cid)?.events).filter((e) => !hasUid(e));
+  const plain = (cals: PyDict<Obj>, cid: V) => pyIter(cals.get(cid)?.events).filter((e) => !hasUid(e));
   for (const cid of order) {
     const [bl, ll, ml] = [bc, lc, mc].map((cals) => plain(cals, cid).map(sortedJson)) as [string[], string[], string[]];
     const count = (xs: string[], x: string) => xs.filter((y) => y === x).length;
@@ -166,7 +168,7 @@ export function merge(base0: Doc | null, local0: Doc | null, master0: Doc | null
   // Each calendar keeps the order the computer's file had (then Weft's), whatever order events were merged in; the
   // n-th copy of a uid (or of a uid-less event) takes the n-th place of its kind.
   const keyOf = (e: V, seen: Map<string, number>) => {
-    const k = JSON.stringify(hasUid(e) ? e.uid : `\0${sortedJson(e)}`);
+    const k = JSON.stringify(hasUid(e) ? (e.uid === true ? 1 : e.uid === false ? 0 : e.uid) : `\0${sortedJson(e)}`);
     const n = seen.get(k) ?? 0;
     seen.set(k, n + 1);
     return `${k}\u0001${n}`;
@@ -443,29 +445,12 @@ export const TIMETABLE_CAL = 'lifeos-edupage';
 const TIMETABLE_OURS = '@lifeos';
 export const timetableOwned = owned;
 
-const ISO = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,]\d{1,6})?)?(Z|[+-]\d{2}(?::?\d{2}(?::\d{2})?)?)?)?$/;
-
-/** An ISO time as Kalendarix stores Date.toISOString(): UTC with milliseconds (Python's fromisoformat, astimezone
- *  and strftime; a time without an offset is this machine's local time). */
+/** An ISO time as Kalendarix stores Date.toISOString(): UTC with milliseconds (Python's fromisoformat, astimezone and
+ *  strftime: a time without an offset is this machine's local time, years before 1000 are not padded). */
 export function utcMs(iso: string) {
-  const m = ISO.exec(iso);
-  if (!m) throw new OpError(`Invalid isoformat string: ${pyRepr(iso)}`);
-  const [y, mo, d, h = 0, mi = 0, s = 0] = [m[1], m[2], m[3], m[4], m[5], m[6]].map((x) => (x === undefined ? undefined : Number(x))) as number[];
-  const days = new Date(Date.UTC(y!, mo!, 0)).getUTCDate();
-  if (mo! < 1 || mo! > 12 || d! < 1 || d! > days || h > 23 || mi > 59 || s > 59) throw new OpError(`Invalid isoformat string: ${pyRepr(iso)}`);
-  let at: number;
-  const zone = m[7];
-  if (zone === undefined) at = new Date(y!, mo! - 1, d!, h, mi, s).getTime();
-  else {
-    let offset = 0;
-    if (zone !== 'Z') {
-      const digits = zone.slice(1).replace(/:/g, '');
-      offset = (Number(digits.slice(0, 2)) * 3600 + Number(digits.slice(2, 4) || 0) * 60 + Number(digits.slice(4, 6) || 0)) * (zone[0] === '-' ? -1 : 1);
-      if (Number(digits.slice(0, 2)) > 23 || Number(digits.slice(2, 4) || 0) > 59) throw new OpError(`Invalid isoformat string: ${pyRepr(iso)}`);
-    }
-    at = Date.UTC(y!, mo! - 1, d!, h, mi, s) - offset * 1000;
-  }
-  return `${new Date(at).toISOString().slice(0, 19)}.000Z`;
+  const u = pyUtc(fromisoformat(iso));
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${u.year}-${p(u.month)}-${p(u.day)}T${p(u.hour)}:${p(u.minute)}:${p(u.second)}.000Z`;
 }
 
 export type BackendEvent = { uid: string; title: string; description: string; location: string; start: string; end: string; all_day: boolean; color?: string | null };
@@ -492,7 +477,8 @@ export function putTimetable(doc: Doc, events: BackendEvent[], today: string) {
     if (!Array.isArray(cals)) throw new TypeError("'calendars' has no attribute 'append'");
     cals.push(cal);
   }
-  const current = pyIter(cal.events);
+  const raw = truthy(cal.events) ? cal.events : []; // cal.get("events") or []
+  const current = pyIter(raw);
   // Days the backend sent, and today and later, are replaced whole. A past day it sent nothing for stays: it never
   // reads past days again, so such a day is one its store does not have (too old, or it was off), not an empty one.
   const day = (uid: string) => [...uid].slice(0, 10).join('');
@@ -500,7 +486,7 @@ export function putTimetable(doc: Doc, events: BackendEvent[], today: string) {
   const stays = (e: V) => owned(e) && day(pyStr((e as Obj).uid)) < today && !sent.has(day(pyStr((e as Obj).uid)));
   // Always in this order (hand-made, kept lessons, the backend's), the order timetableFrom gives a merge too.
   const updated = [...current.filter((e) => !owned(e)), ...current.filter(stays), ...events.map(timetableEvent)];
-  if (pyEq(updated, current) && has(cal, 'events')) return false;
+  if (pyEq(updated, raw) && has(cal, 'events')) return false;
   cal.events = updated;
   return true;
 }
