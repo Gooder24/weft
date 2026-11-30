@@ -33,7 +33,7 @@ ako samostatná binárka, ktorú Bun volá.
 
 Výnimky, ktoré ostávajú a prečo: Android appka Weft Telefón v Kotline (SMS a čítanie notifikácií vyžaduje
 platforma), shell na pár riadkov lepidla (`tools/browser-slot`, `tools/verify-on-asus`, `tools/deploy-app`,
-`setup.sh`), llama.cpp sudcu plánov (cudzia binárka) a záplaty mostov (`server/bridges/*.patch`, patria k Go mostom).
+`setup.sh`), inštalátory `install.sh` a `install.ps1` (bežia na stroji, kde Bun ešte nie je), llama.cpp sudcu plánov (cudzia binárka) a záplaty mostov (`server/bridges/*.patch`, patria k Go mostom).
 
 ## Čo sa prepisuje (súpis k 30. 11. 2026)
 
@@ -42,7 +42,7 @@ asuse 30. 11.
 
 | Časť | Dnes | Riadky | Pamäť | Kam |
 |---|---|---:|---:|---|
-| klient `app/` | vanilla JS bez buildu (`app.js` 16 732, `i18n-en.js` 1 688, ďalších 14 súborov ~3 000) | 21 400 | – | TS moduly, `bun build` |
+| klient `app/` | vanilla JS bez buildu (`app.js` 16 736, `i18n-en.js` 1 688, ďalších 14 súborov ~3 000) | ~21 400 | – | TS moduly, `bun build` |
 | `app/qrcode.js`, `app/chrono.js` | vložené kópie npm balíčkov | 2 246 | – | závislosti z npm (`qrcode-generator`, `chrono-node`) |
 | `app/automatizacie/` | malá stránka v JS | 261 | – | TS (backend je v karchi-skills, mimo tohto plánu) |
 | desktop `desktop/` | Electron v JS (`main.js`, `localsend.js`, `preload.js`, 3 selftesty) | 3 168 | – | TS, ten istý Electron |
@@ -51,14 +51,14 @@ asuse 30. 11.
 | feed `server/feed/feed.py` | Python | 874 | 111 MB | TS |
 | odkazy `server/links/links.py` | Python | 618 | 32 MB | TS |
 | poslať neskôr `server/sendlater/` | Python | 331 | 14 MB | TS |
-| štafeta `server/relay/` | Python + headless Chromium | 497 | 14 MB | TS |
+| štafeta `server/relay/` | Python + headless Chromium (`snap.html` s vloženým skriptom) | 497 | 14 MB | TS |
 | „píše…“ `server/typing/seen.py` | Python | 157 | 13 MB | TS |
 | sudca plánov `server/when/judge.py` | Python pred llama.cpp | 188 | 12 MB | TS (llama.cpp ostáva) |
 | mapa ľudí `server/people/` | Python, časovač | 218 | – | TS |
 | spoločné `server/common/` | `weft_users.py`, `public_net.py` | 167 | – | `server/lib/` v TS |
-| CLI `server/cli/weft.py` | Python | 1 339 | – | TS (obal `weft` v karchi-skills sa nemení, volá `ssh asus weft`) |
+| CLI `server/cli/weft.py` | Python | 1 340 | – | TS (obal `weft` v karchi-skills sa nemení, volá `ssh asus weft`) |
 | len na asuse, mimo repa | `setup/setup.py` (kľúče Telegramu, `forward_auth` hostí), `homeserver/mint-login-token.py`, `matrix-go/resend-after-login.py`, `setup/beeper-low-sync.py`, `setup/discord-bridge-channels.py` | ~480 | 11 MB | do repa v TS; jednorazové skripty, ktoré už dobehli, sa zmažú |
-| nástroje `tools/` | `release-app.py`, `make-emoji.py`, `i18n-check`, `ui-check`, `demo`, `.github/scripts/check-docs.py` | 873 | – | TS na Buni |
+| nástroje `tools/` | `release-app.py`, `make-emoji.py`, `i18n-check`, `ui-check`, `demo` (posledné tri sú Python bez prípony), `.github/scripts/check-docs.py`, nahrávanie ukážky `docs/navrhy/2026-11-onboarding/ukazky/record.cjs` | 873 | – | TS na Buni |
 | testy | Python (`tests/hostia`, `sendlater`, `edupage`, `estimate`), `.cjs`/`.mjs` (`localsend`, `accessibility`, `priamo`, `matrix`, `edupage`, `when`, `broadcast`, `demo`, `beeper`) | ~5 900 | – | `bun test` a Playwright v TS |
 | `overenie/` (mimo gitu) | `.cjs` a `.sh` kontroly | – | – | nové kontroly v TS; staré sa prepíšu, až keď sa ich časť mení |
 
@@ -68,7 +68,7 @@ Weftove vlastné mosty v Pythone, nie mautrix.
 
 **Mŕtvy kód, ktorý sa len zmaže:** `server/edupage/bridge.py` (2 431; od 28. 11. ho nahradil Go most, záloha a
 cesta späť ostávajú na asuse), `server/matrix/bridge.py` (1 066; od 27. 11. Go most) s testom `tests/matrix/run.py`,
-`next/` (Svelte demo, nerozvíja sa od 11. 11.) a `server/calendar/x270/` (synchronizácia, ktorej časovač nikdy nebežal;
+`next/` (Svelte demo, nerozvíja sa od 11. 11.) aj s jeho nasadenou kópiou na asuse `~/matrix-spike/spravy-next/` a `server/calendar/x270/` (synchronizácia, ktorej časovač nikdy nebežal;
 keď ju bude treba, napíše sa v TS). `server/archive/collect_history.py` číta starý stav Python mostu EduPage:
 pri prepise archívu sa táto vetva zmaže, ak ju už import do Go mostu nepotrebuje.
 
@@ -159,10 +159,12 @@ sa prepisom nemenia, takže návrat nič nestratí. V repe vráti zmenu `git rev
 
 ## Hotové keď
 
-1. `git ls-files '*.py' '*.js' '*.cjs' '*.mjs' ':!android'` nič nevypíše (pri R2 = nie okrem `server/gmail/` a
-   `server/microsoft/`).
-2. Na asuse žiadny unit `matrix-spike-*` okrem `.bak` nemá v `ExecStart` `python3`
-   (`systemctl --user show -p ExecStart 'matrix-spike-*'`), pri R2 = nie okrem `gmail*` a `microsoft`.
+1. `git ls-files '*.py' '*.js' '*.cjs' '*.mjs' ':!android'` ani
+   `git ls-files -z ':!android' | xargs -0 grep -lE '^#!.*(python|node)'` nič nevypíšu (pri R2 = nie okrem
+   `server/gmail/` a `server/microsoft/`), a `grep -l '<script>' server/relay/snap.html` tiež nič.
+2. Na asuse `grep -lE 'python|\.py' ~/.config/systemd/user/matrix-spike-*.service` nič nevypíše (súbory
+   `.bak-python` maska nezachytí; berie aj units, ktoré práve nebežia, a skripty spúšťané cez shebang), pri R2 = nie
+   okrem `gmail*` a `microsoft`.
 3. `bun run check` v koreni prejde lokálne aj v CI.
 4. Kontroly z CLAUDE.md dávajú aspoň to, čo pred prepisom (zoznam výsledkov sa uloží vo fáze 0), a staré Python
    testy každej služby prejdú proti jej novej verzii, kým sa nezmažú.
@@ -183,6 +185,6 @@ To isté ako pri každej práci na Wefte: nič neposlať skutočným ľuďom, ne
 - Stack-bench, asus `~/stack-bench/REPORT.md` (4.–5. 11. 2026): framework v Electrone rýchlosť nerozhoduje, Tauri na
   Linuxe 2× pomalší.
 - `matrix-sdk-crypto-wasm`: https://github.com/matrix-org/matrix-rust-sdk-crypto-wasm
-- Rust SDK v prehliadači, FOSDEM 2025: https://fosdem.org/schedule/event/fosdem-2025-5031-getting-the-rust-sdk-running-on-webassembly
+- Rust SDK v prehliadači, FOSDEM 2025: https://fosdem.org/2025/schedule/event/fosdem-2025-5031-getting-the-rust-sdk-running-on-webassembly/
 - Element Web a Rust SDK, FOSDEM 2026: https://fosdem.org/2026/events/attachments/DZJVTS-an-element-web-client-for-the-future/slides/267347/fosdem_20_qomzgfn.pdf
 - ImapFlow na Buni: https://cdn.jsdelivr.net/npm/imapflow@2.9.1/README.md
