@@ -108,6 +108,12 @@ describe('users', () => {
     ['@pup_.{,3}', '@pup_1', 'unreadable'],
     ['(?i)(?m)@pup_.*', '@pup_1', 'unreadable'],
     ['@(?P<n>pup)_.*', '@pup_1', 'unreadable'],
+    ['@(?:a*)*b|@a.*', '@aaa', 'unreadable'],
+    ['@whatsapp_(?:[0-9]+)+x', '@whatsapp_1x', 'unreadable'],
+    ['@a.*b.*c.*', '@abc', 'unreadable'],
+    ['@pup_a{0,4294967295}', '@pup_a', 'unreadable'],
+    ['@a|b|c|d|e|f|g|h|i|j', '@a', 'unreadable'],
+    ['^@whatsapp_.*:example\\.org$', '@whatsapp_1:example.org', true],
     ['@whatsapp_[0-9a-z\\-]+:example\\.org', '@whatsapp_421-x:example.org', true],
     ['@(?:discord|discordg)_[0-9]{5,20}:example\\.org', '@discord_123456:example.org', true],
   ])('pythonRegex(%s)', (source, user, expected) => {

@@ -53,13 +53,19 @@ const CLASS_ESCAPABLE = new Set([...'.-]^\\[_:@=/', 'd', 'w', 's']);
 
 /** Whether a pattern uses only syntax Python's re and JS RegExp read alike for the printable-ASCII user ids a homeserver
  *  allows: literals, escaped punctuation, \d \w \s, classes without a leading ], groups, alternation, greedy and lazy
- *  quantifiers (not possessive, not {,n}), ^ and $. */
+ *  quantifiers (not possessive, not {,n}), ^ and $.
+ *  It also keeps the match small: JS gives up on a long backtrack and answers "no match" (a puppet would pass as a
+ *  person), so a group is never quantified and a pattern has at most 2 quantifiers, counts up to 255 (an id's length)
+ *  and 8 alternatives. A registration's `@net_.*:server` needs one. */
 function plainSyntax(source: string) {
   let i = 0;
   const lead = /^\(\?[ims]+\)/.exec(source);
   if (lead) i = lead[0].length;
   let depth = 0;
   let quantifiable = false;
+  let afterGroup = false;
+  let quantifiers = 0;
+  let bars = 0;
   while (i < source.length) {
     const c = source[i]!;
     const code = c.charCodeAt(0);
@@ -69,6 +75,7 @@ function plainSyntax(source: string) {
       if (next === undefined || !ESCAPABLE.has(next)) return false;
       i += 2;
       quantifiable = true;
+      afterGroup = false;
     } else if (c === '[') {
       i++;
       if (source[i] === '^') i++;
@@ -85,6 +92,7 @@ function plainSyntax(source: string) {
       }
       i++;
       quantifiable = true;
+      afterGroup = false;
     } else if (c === '(') {
       if (source.startsWith('(?:', i)) i += 3;
       else if (source[i + 1] === '?') return false;
@@ -95,22 +103,25 @@ function plainSyntax(source: string) {
       if (--depth < 0) return false;
       i++;
       quantifiable = true;
+      afterGroup = true;
     } else if (c === '*' || c === '+' || c === '?' || c === '{') {
-      if (!quantifiable) return false;
+      if (!quantifiable || afterGroup || ++quantifiers > 2) return false;
       if (c === '{') {
-        const m = /^\{\d+(,\d*)?\}/.exec(source.slice(i));
-        if (!m) return false;
+        const m = /^\{(\d+)(?:,(\d*))?\}/.exec(source.slice(i));
+        if (!m || Number(m[1]) > 255 || Number(m[2] || 0) > 255) return false;
         i += m[0].length;
       } else i++;
       if (source[i] === '?') i++;
       if (source[i] === '+' || source[i] === '*' || source[i] === '{') return false; // possessive or stacked
       quantifiable = false;
     } else if (c === '|' || c === '^' || c === '$') {
+      if (c === '|' && ++bars > 8) return false;
       i++;
       quantifiable = false;
     } else {
       i++;
       quantifiable = true;
+      afterGroup = false;
     }
   }
   return depth === 0;
