@@ -61,6 +61,16 @@ test.each([
   ['<rss xmlns:a="u" xmlns:xmlns="v" xmlns:b=""/>', 'reserved prefix (xmlns) must not be declared or undeclared'],
   ['<rss xmlns:a="urn:x" xmlns:b="urn:x"><s a:k="1" b:k="2"/></rss>', 'duplicate attribute'],
   ['<rss xmlns:a="u" xmlns:b="u" a:k="1" c:z="1" b:k="2"/>', 'unbound prefix'],
+  ['<rss xmlns:xmlns="u}x"/>', 'reserved prefix (xmlns) must not be declared or undeclared'],
+  ['<rss xmlns:a="u}x"/>', 'syntax error'],
+  ['<rss k="1" k="2"/>', 'duplicate attribute'],
+  ['<rss xmlns:="urn:x"><channel/></rss>', 'not well-formed (invalid token)'],
+  ['<rss xmlns:a="urn:x" a:b:c="1"/>', 'not well-formed (invalid token)'],
+  ['<:rss xmlns="urn:x"/>', 'not well-formed (invalid token)'],
+  // Text after a child is dropped, yet expat reads its references.
+  ['<rss><channel><title>x</title>&nbsp;</channel></rss>', 'undefined entity'],
+  ['<rss><a/>&#xD800;</rss>', 'reference to invalid character number'],
+  ['<rss><a/>x]]>y</rss>', 'not well-formed (invalid token)'],
 ])('%s is refused: %s', (doc, message) => {
   expect(() => parseFeed(new TextEncoder().encode(doc), { url: 'https://example.org/', name: 'x' })).toThrow(message);
 });

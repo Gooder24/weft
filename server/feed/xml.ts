@@ -40,12 +40,15 @@ function references(s: string) {
 type Node = Record<string, unknown>;
 type Scope = Map<string, string>;
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+const QNAME = /^[^:]+(?::[^:]+)?$/;
 const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 
 /** What expat's addBinding refuses in a namespace declaration (ElementTree's parser never allows XML 1.1 undeclaring). */
 function bind(prefix: string, uri: string) {
   if (!uri && prefix) throw new XmlError('must not undeclare prefix');
   if (prefix === 'xmlns') throw new XmlError('reserved prefix (xmlns) must not be declared or undeclared');
+  // ElementTree's parser separates namespace and name with "}", so expat refuses a namespace containing one.
+  if (uri.includes('}')) throw new XmlError('syntax error');
   if (prefix === 'xml' && uri !== XML_NS) throw new XmlError('reserved prefix (xml) must not be undeclared or bound to another namespace name');
   if ((prefix !== 'xml' && uri === XML_NS) || uri === XMLNS_NS) throw new XmlError('prefix must not be bound to one of the reserved namespace names');
 }
@@ -53,14 +56,14 @@ function bind(prefix: string, uri: string) {
 function element(node: Node, scope: Scope): El {
   const name = Object.keys(node).find((k) => k !== ':@')!;
   const raw = (node[':@'] ?? {}) as Record<string, string>;
+  // With namespaces on, expat's names are QNames: at most one colon, with something on both sides.
+  for (const qname of [name, ...Object.keys(raw)]) if (!QNAME.test(qname)) throw new XmlError('not well-formed (invalid token)');
   const inner = new Map(scope);
   const attrs: [string, string][] = [];
   for (const [k, v] of Object.entries(raw)) {
     if (v.includes('<')) throw new XmlError('not well-formed (invalid token)');
     // End-of-line handling, then tabs and newlines in an attribute become spaces (before references: &#10; stays).
     const value = references(v.replace(/[\t\n]/g, ' '));
-    // ElementTree's parser separates namespace and name with "}", so expat refuses a namespace containing one.
-    if ((k === 'xmlns' || k.startsWith('xmlns:')) && value.includes('}')) throw new XmlError('syntax error');
     if (k === 'xmlns' || k.startsWith('xmlns:')) {
       const prefix = k === 'xmlns' ? '' : k.slice(6);
       bind(prefix, value);
@@ -90,9 +93,11 @@ function element(node: Node, scope: Scope): El {
   let text: string | null = null;
   for (const child of node[name] as Node[]) {
     if ('#text' in child) {
+      // Text after a child (ElementTree's tail) is dropped, but expat reads its references all the same.
       const t = String(child['#text']);
       if (t.includes(']]>')) throw new XmlError('not well-formed (invalid token)');
-      if (!children.length) text = (text ?? '') + references(t);
+      const read = references(t);
+      if (!children.length) text = (text ?? '') + read;
     } else if ('#cdata' in child) {
       if (!children.length) text = (text ?? '') + (child['#cdata'] as Node[]).map((c) => String(c['#text'] ?? '')).join('');
     } else if (!('#comment' in child)) children.push(element(child, inner));
@@ -217,7 +222,8 @@ export function parseXml(data: Uint8Array): El {
   let text = decodeDocument(data).replace(/\r\n?/g, '\n');
   for (const ch of text) if (!allowed(ch.codePointAt(0)!)) throw new XmlError('not well-formed (invalid token)');
   checkMarkup(text);
-  if (XMLValidator.validate(text) !== true) throw new XmlError('not well-formed (invalid token)');
+  const valid = XMLValidator.validate(text);
+  if (valid !== true) throw new XmlError(/is repeated/.test(valid.err.msg) ? 'duplicate attribute' : 'not well-formed (invalid token)');
   let top: Node[];
   try {
     top = parser.parse(text) as Node[];
