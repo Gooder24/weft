@@ -273,7 +273,8 @@ class Rooms:
             else: it["members"].pop(who, None)
         elif t in MESSAGE_TYPES and "state_key" not in ev:
             rel = c.get("m.relates_to") or {}
-            if rel.get("rel_type") == "m.replace" or not c: return
+            # A bridge's state notice („State update for …“, its management room) is no message, as in Weft.
+            if rel.get("rel_type") == "m.replace" or not c or c.get("fi.mau.bridge_state"): return
             if not it["last"] or ev["origin_server_ts"] >= it["last"]["ts"]:
                 it["last"] = {"ts": ev["origin_server_ts"], "sender": ev["sender"], "text": summary(c)[:300]}
 
@@ -608,7 +609,7 @@ def matrix_messages(mx, rooms, rid, limit, before=None):
     hidden = edu_hidden(mx) if room_net(rooms, rid) == "edupage" else (lambda c: False)
     for ev in out[:limit]:
         c = edits.get(ev["event_id"]) or ev.get("content") or {}
-        if hidden(c): continue
+        if hidden(c) or c.get("fi.mau.bridge_state"): continue
         msgs.append({"id": ev["event_id"], "ts": ev["origin_server_ts"], "sender": rooms.sender(rid, ev["sender"]),
                      "me": ev["sender"] == mx.user, "text": summary(c), "edited": ev["event_id"] in edits,
                      "links": link_cards(mx, c, room_net(rooms, rid)) if c and mx.links else []})

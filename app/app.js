@@ -1175,7 +1175,8 @@ const FILTER = JSON.stringify({
   presence: { not_types: ['*'] },
   room: {
     timeline: { limit: 40, types: TIMELINE_TYPES },
-    state: { types: ['m.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.bridge', ROOM_FEATURES] },
+    // m.room.topic: the only mark of a bridge's management room (its topic „<Network> bridge management room“).
+    state: { types: ['m.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.room.topic', 'm.bridge', ROOM_FEATURES] },
     ephemeral: { types: ['m.receipt', 'm.typing'] },
     account_data: { not_types: ['*'] },
   },
@@ -1221,7 +1222,9 @@ function applySync(data, first = false) {
     const all = [...(room.state?.events || []), ...(room.timeline?.events || [])];
     const create = all.find((ev) => ev.type === 'm.room.create');
     const creator = create && (create.content?.creator || create.sender);
-    if (creator && creator.slice(1).split(':')[0] === BOT_LOCALPART && (!S.roomId || S.eduKept)) {
+    // The bridge's management room (its state notices, „State update for …“) is the bot's too, and also named EduPage.
+    const management = all.some((ev) => ev.type === 'm.room.topic' && / bridge management room$/.test(ev.content?.topic || ''));
+    if (creator && creator.slice(1).split(':')[0] === BOT_LOCALPART && !management && (!S.roomId || S.eduKept)) {
       if (S.eduKept && S.roomId && S.roomId !== roomId) S.events.clear(); // the kept copy's were another room's
       S.eduKept = false;
       S.roomId = roomId;
@@ -4819,7 +4822,8 @@ async function loadHistory(from) {
 const eduTimeline = () => eduAll().filter((ev) => noticeShow(ev) !== 'hidden');
 /** Resolve EduPage edits before grouping: a changed announcement stays in its original thread. */
 function eduAll() {
-  const events = [...S.events.values()].sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+  // A bridge's state notice is no message: the accounts' bar says when EduPage is down.
+  const events = [...S.events.values()].filter((ev) => !ev.content['fi.mau.bridge_state']).sort((a, b) => a.origin_server_ts - b.origin_server_ts);
   const originals = new Map(events.filter((ev) => ev.content['m.relates_to']?.rel_type !== 'm.replace').map((ev) => [ev.event_id, ev]));
   for (const edit of events) {
     const rel = edit.content['m.relates_to'];
