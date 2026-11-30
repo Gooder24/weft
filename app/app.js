@@ -1360,17 +1360,12 @@ function takeArchiveChats(chats) {
   for (const [id, r] of S.rooms) if (r.archiveOnly && !current.has(id)) { S.rooms.delete(id); S.archiveGen++; }
 }
 
-/** The account a mail thread came to, only while there are threads of more than one account of its network: with
- *  one, the network's name says it all (Ctrl+K's rows). */
-let mailMany = null;
-function mailAccountNote(r) {
-  if (!r?.mailAddress) return '';
-  if (mailMany?.gen !== S.archiveGen) {
-    const of = new Map();
-    for (const x of S.rooms.values()) if (x.mailAddress) of.set(x.app, (of.get(x.app) || new Set()).add(x.mailAddress.toLowerCase()));
-    mailMany = { gen: S.archiveGen, apps: new Set([...of].filter(([, set]) => set.size > 1).map(([app]) => app)) };
-  }
-  return mailMany.apps.has(r.app) ? r.mailAddress : '';
+/** The networks whose mail threads among `rooms` came to more than one account: only there a row names its account
+ *  (Ctrl+K's rows); when they all came to the same one, the network's name says it all. */
+function mixedMail(rooms) {
+  const of = new Map();
+  for (const r of rooms) if (r?.mailAddress) of.set(r.app, (of.get(r.app) || new Set()).add(r.mailAddress.toLowerCase()));
+  return new Set([...of].filter(([, set]) => set.size > 1).map(([app]) => app));
 }
 
 // ------------------------------------------------------------------ bridged chats
@@ -10784,19 +10779,21 @@ function cmdInput(o, placeholder) {
   });
 }
 
-/** The first rows of a list (`first`, then `step` more each time): going down past the last one or scrolling to the
+/** The first rows of a list (`first`, then `step` more each time): going down past the last one or the wheel at the
  *  end shows more (o.grow), so a long list never stops short and never builds every row at once. */
 function shownPart(o, all, first, step = first) {
   const shown = o.shown || first;
   o.grow = all.length > shown ? () => { o.shown = shown + step; return true; } : null;
   return all.slice(0, shown);
 }
+// Only the wheel: the scrolls Weft makes itself (the keyboard's choice coming into sight, a redraw keeping its place,
+// a new query at the top) must not show more on their own.
 function growAtEnd(o, e) {
   const b = e.currentTarget;
-  if (o.grow && S.overlay === o && b.scrollTop + b.clientHeight > b.scrollHeight - 40 && o.grow()) render();
+  if (e.deltaY > 0 && o.grow && S.overlay === o && !(searchRest?.box === b) && b.scrollTop + b.clientHeight > b.scrollHeight - 40 && o.grow()) render();
 }
 /** A picker's list of chats; more of them come as it is scrolled. */
-const pickResults = (o, body) => h('div', { class: 'results', ...listScroll(o), onscroll: (e) => growAtEnd(o, e) }, body);
+const pickResults = (o, body) => h('div', { class: 'results', ...listScroll(o), onwheel: (e) => growAtEnd(o, e) }, body);
 
 // Results past the first screenful are drawn only when they are reached: a keystroke lays out one screenful.
 const SEARCH_FIRST_ROWS = 16;
@@ -10813,11 +10810,13 @@ function searchView(o) {
   const body = [];
   const later = [];
   const put = (make) => { if (o.flat.length <= SEARCH_FIRST_ROWS) body.push(make()); else later.push(make); };
+  const mixed = mixedMail(sections.flatMap(([, rows]) => rows.filter((x) => !x.ev && !x.who && !x.e.merged).map((x) => x.e.room)));
   for (const [title, rows] of sections) {
     if (!rows.length) continue;
     const recent = title === T('Nedávne');
     put(() => h('div', { class: 'rsec' }, title,
-      recent && o.grow ? h('button', { class: 'more', onclick: () => o.grow?.() }, T('Ukáž viac')) : null));
+      // The field keeps the focus, so ↓ and typing go on after a click.
+      recent && o.grow ? h('button', { class: 'more', onmousedown: (e) => e.preventDefault(), onclick: () => o.grow?.() }, T('Ukáž viac')) : null));
     for (const x of rows) {
       const i = o.flat.length;
       o.flat.push(() => openResult(x));
@@ -10825,11 +10824,11 @@ function searchView(o) {
       // in bold), the network, or the person's own name when that matched instead, and the network's icon.
       if (recent || (!x.ev && !x.who && x.e.kind === 'room')) {
         const apps = (x.e.apps || [x.e.app]).map((id) => APPS.find((a) => a.id === id)).filter(Boolean);
-        const account = x.e.merged ? '' : mailAccountNote(x.e.room);
+        const account = !x.e.merged && mixed.has(x.e.app) ? x.e.room.mailAddress : '';
         put(() => resultRow(o, x, i, [
           x.e.kind === 'thread' ? iconOf(x.e.thread) : avatar(roomAvatar(x.e.merged ? x.e.rooms.find(roomAvatar) || x.e.room : x.e.room), x.e.title, 28),
           h('div', { class: 'rmeta' }, h('b', recent ? {} : { class: 'hit' }, recent ? x.e.title : highlighted(x.e.title, o.query),
-            h('small', {}, x.person ? highlighted(x.person, o.query) : [apps.map((a) => a.name).join(', '), account ? [' · ', highlighted(account, o.query)] : null]))),
+            h('small', {}, x.person ? highlighted(x.person, o.query) : [apps.map((a) => a.name).join(', '), account ? ` · ${account}` : null]))),
           apps.map((a) => h('img', { class: 'rnet', src: a.icon, alt: '' })),
         ], ' mini'));
         continue;
@@ -10845,7 +10844,7 @@ function searchView(o) {
   }
   if (o.index >= o.flat.length) o.index = 0;
   // The rest comes when the list is scrolled towards its end or the highlight moves past the first screenful.
-  const box = h('div', { class: 'results', onscroll: (e) => { const b = e.currentTarget; if (searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 300) searchDrawRest(); growAtEnd(o, e); } },
+  const box = h('div', { class: 'results', onscroll: (e) => { const b = e.currentTarget; if (searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 300) searchDrawRest(); }, onwheel: (e) => growAtEnd(o, e) },
     body.length ? body : h('div', { class: 'empty' }, T('Nič sa nenašlo.')));
   searchRest = later.length ? { box, make: later } : null;
   return [cmdInput(o, T('Hľadať chaty, ľudí a správy')), box];
