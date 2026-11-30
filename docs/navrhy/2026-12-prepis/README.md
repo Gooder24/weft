@@ -20,7 +20,7 @@ Cieľový stav je **jeden jazyk, TypeScript (strict), jeden runtime, Bun**, a je
 | HTTP server | `Bun.serve` s `routes`, bez frameworku | `ThreadingHTTPServer` v každej službe zvlášť |
 | databáza | `bun:sqlite` (tie isté súbory, napr. `archive.db`) | `sqlite3` |
 | Matrix | jeden vlastný typovaný modul pre klienta, služby aj CLI | ručné volania v app.js, `matrix.ts` v connect, `urllib` v každej službe |
-| balíčky | jeden `package.json`, `tsconfig.json`, `bun.lock` v koreni repa | `server/connect`, `server/priamo`, `desktop`, `tests/accessibility` každý zvlášť |
+| balíčky | jeden `package.json`, `tsconfig.json`, `bun.lock` v koreni repa; navyše ostane len `desktop/package.json` s `package-lock.json`, ktoré balí `electron-builder` na Node (výnimka buildu pre Windows) | `server/connect`, `server/priamo`, `desktop`, `tests/accessibility` každý zvlášť |
 | kontrola | `bun run check` = `tsc` + `bun test` (aj v CI) | rôzne skripty v Pythone a Node |
 | testy v prehliadači | Playwright v TypeScripte cez `tools/browser-slot`, `/usr/bin/chromium` | `.cjs` skripty |
 | build klienta | `bun build` v `tools/deploy-app` (nemenné releasy ostávajú) | žiadny build, `release-app.py` |
@@ -89,12 +89,14 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 | YAML appservisov | `yaml` | `server/lib` |
 | RSS, Atom, YouTube | `fast-xml-parser` | feed |
 | HTML stránky pri čítaní odkazov | `htmlparser2` | links |
-| zip importy (Messenger, Beeper, Instagram) | `fflate` | archív |
+| zip importy (Messenger, Instagram; exporty môžu mať gigabajty) | `@zip.js/zip.js` nad `Bun.file` (číta len potrebné časti, nie celý súbor do pamäte) | archív |
+| obrázky: náhľady s otočením podľa EXIF, orezanie snímky štafety (dnes Pillow) | `sharp` | archív, relay |
 | testy v prehliadači | `playwright-core` | testy |
-| IMAP s IDLE, SMTP, čítanie mailu (len ak R2 = áno) | `imapflow`, `nodemailer`, `postal-mime` | Gmail, Outlook |
-| Web Push (len ak R2 = áno) | `web-push` (pred použitím overiť na Buni) | Gmail |
+| kontrola prístupnosti | `axe-core` (už dnes v `tests/accessibility`) | testy |
+| IMAP s IDLE, SMTP, čítanie mailu (len ak R2 = áno) | `imapflow`, `nodemailer`, `postal-mime` | Gmail (Outlook a Teams idú cez Microsoft Graph, stačí `fetch`) |
 
-Zvyšok robí Bun sám (`fetch`, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`).
+Zvyšok robí Bun sám (`fetch`, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Prázdny Web Push kódov z Gmailu
+(len VAPID podpis ES256, bez šifrovaného obsahu) zvládne `crypto` a `fetch` bez knižnice.
 
 ### Prečo nie hotová Matrix knižnica v klientovi
 
@@ -146,7 +148,8 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 3. **Archív (2 kolá):** API a importy, aj shell `server/archive/import-messenger-from-x270`, ktorý volá ich Python. Nový proces najprv beží vedľa na inom porte len na čítanie a jeho odpovede
    sa porovnajú so starými na kópii `archive.db`; až potom výmena.
 4. **Klient (~4 kolá):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
-   výsledku (namiesto dnešného `python3 tools/release-app.py`). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
+   výsledku (namiesto dnešného `python3 tools/release-app.py`) a do každého releasu zapíše `build.json` s commitom,
+   z ktorého vznikol (pre kontrolu 8). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
 5. **Desktop (1 kolo):** `main`, `localsend`, `preload` a selftesty v TS, build pre Windows z CI.
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
    (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `setup-node`, `npm`, `node` a `python3`). Aj
@@ -155,7 +158,7 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
    spúšťa test cez Node alebo Electron (`ELECTRON_RUN_AS_NODE`), ktorý TS nevie: dostane výstup `bun build`.
 7. **Mosty Gmail a Microsoft (2–3 kolá, len ak R2 = áno).**
 8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
-   `install.sh` inštaluje Bun namiesto `python3` a `python3-pil`; prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
+   `install.sh` inštaluje Bun namiesto `python3` a `python3-pil` (obrázky robí `sharp`); prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
 
 Spolu odhadom 15–18 behov po ~3 hodiny. Odhad, nie meranie.
 
@@ -172,7 +175,10 @@ Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovac
 
 1. `git ls-files '*.py' '*.js' '*.cjs' '*.mjs' ':!android'` ani
    `git ls-files -z ':!android' | xargs -0 grep -lE '^#!.*(python|node)'` nič nevypíšu (pri R2 = nie okrem
-   `server/gmail/` a `server/microsoft/`), `grep -nE 'node|npm|python' .github/workflows/*.y*ml | grep -v windows-app.yml` nič a v `snap.html` nie je vložený skript (JSON dáta
+   `server/gmail/` a `server/microsoft/`), `grep -nE 'node|npm|python' .github/workflows/*.y*ml | grep -v windows-app.yml` nič, nič v repe už Python nevolá ani
+   nespomína (`git grep -lE '\bpython3?\b|\.py\b' -- ':!android' ':!docs' ':!*.patch' ':!*.md'` nič; dnes ho chytí
+   napr. `install.sh`, `tools/deploy-app`, units `server/*/matrix-spike-*.service`; pri R2 = nie okrem `server/gmail/` a
+   `server/microsoft/`) a v `snap.html` nie je vložený skript (JSON dáta
    `type="application/json"` smú ostať); toto vypíše 0 (dnes 1):
    `bun -e 'let n=0;await new HTMLRewriter().on("script",{element(e){if(!e.hasAttribute("src")&&e.getAttribute("type")!=="application/json")n++}}).transform(new Response(Bun.file("server/relay/snap.html"))).text();console.log(n)'`.
 2. Na asuse `grep -lE 'python|\.py' ~/.config/systemd/user/matrix-spike-*.service` nič nevypíše (súbory
