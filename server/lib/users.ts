@@ -46,23 +46,92 @@ const yamlFiles = (folder: string) => {
 const YAML_TRUE = new Set(['yes', 'Yes', 'YES', 'true', 'True', 'TRUE', 'on', 'On', 'ON']);
 const yamlTrue = (v: unknown) => v === true || (typeof v === 'string' && YAML_TRUE.has(v));
 
-// Python-only syntax JS would read differently or not at all: verbose mode, \A \Z, comments, conditionals.
-const PYTHON_ONLY = /\(\?[aLux]*x|\\[AZ]|\(\?#|\(\?\(/;
-
 export class UnreadablePattern extends Error {}
 
-/** A registration's regex as Python's re.match reads it: anchored at the start, leading inline flags and (?P<…>).
- *  Throws UnreadablePattern for a pattern Python reads but JS would read differently; any other error is a pattern
- *  Python refuses too, which it skips. */
+const ESCAPABLE = new Set([...'.^$|()[]{}*+?\\/-:@_=#!~&%,;<>\'"`', 'd', 'D', 'w', 'W', 's', 'S']);
+const CLASS_ESCAPABLE = new Set([...'.-]^\\[_:@=/', 'd', 'w', 's']);
+
+/** Whether a pattern uses only syntax Python's re and JS RegExp read alike for the printable-ASCII user ids a homeserver
+ *  allows: literals, escaped punctuation, \d \w \s, classes without a leading ], groups, alternation, greedy and lazy
+ *  quantifiers (not possessive, not {,n}), ^ and $. */
+function plainSyntax(source: string) {
+  let i = 0;
+  const lead = /^\(\?[ims]+\)/.exec(source);
+  if (lead) i = lead[0].length;
+  let depth = 0;
+  let quantifiable = false;
+  while (i < source.length) {
+    const c = source[i]!;
+    const code = c.charCodeAt(0);
+    if (code < 0x20 || code > 0x7e) return false;
+    if (c === '\\') {
+      const next = source[i + 1];
+      if (next === undefined || !ESCAPABLE.has(next)) return false;
+      i += 2;
+      quantifiable = true;
+    } else if (c === '[') {
+      i++;
+      if (source[i] === '^') i++;
+      if (source[i] === ']') return false; // Python: a literal ]; JS: an empty class
+      for (;;) {
+        const k = source[i];
+        if (k === undefined) return false;
+        if (k === ']') break;
+        if (k === '[' || k.charCodeAt(0) < 0x20 || k.charCodeAt(0) > 0x7e) return false;
+        if (k === '\\') {
+          if (!CLASS_ESCAPABLE.has(source[i + 1] ?? '')) return false;
+          i += 2;
+        } else i++;
+      }
+      i++;
+      quantifiable = true;
+    } else if (c === '(') {
+      if (source.startsWith('(?:', i)) i += 3;
+      else if (source[i + 1] === '?') return false;
+      else i++;
+      depth++;
+      quantifiable = false;
+    } else if (c === ')') {
+      if (--depth < 0) return false;
+      i++;
+      quantifiable = true;
+    } else if (c === '*' || c === '+' || c === '?' || c === '{') {
+      if (!quantifiable) return false;
+      if (c === '{') {
+        const m = /^\{\d+(,\d*)?\}/.exec(source.slice(i));
+        if (!m) return false;
+        i += m[0].length;
+      } else i++;
+      if (source[i] === '?') i++;
+      if (source[i] === '+' || source[i] === '*' || source[i] === '{') return false; // possessive or stacked
+      quantifiable = false;
+    } else if (c === '|' || c === '^' || c === '$') {
+      i++;
+      quantifiable = false;
+    } else {
+      i++;
+      quantifiable = true;
+    }
+  }
+  return depth === 0;
+}
+
+/** A registration's regex as Python's re.match reads it (anchored at the start, a leading (?i) and the like as flags).
+ *  Throws UnreadablePattern for anything outside the syntax both engines read alike, also for a pattern Python itself
+ *  would refuse: such a registration makes the answer unknown, the safe side. */
 export function pythonRegex(source: string) {
-  if (PYTHON_ONLY.test(source)) throw new UnreadablePattern(source);
+  if (!plainSyntax(source)) throw new UnreadablePattern(source);
   let flags = '';
-  const lead = /^\(\?([aiLmsu]+)\)/.exec(source);
+  const lead = /^\(\?([ims]+)\)/.exec(source);
   if (lead) {
-    for (const f of lead[1]!) if ('ims'.includes(f) && !flags.includes(f)) flags += f;
+    for (const f of lead[1]!) if (!flags.includes(f)) flags += f;
     source = source.slice(lead[0].length);
   }
-  return new RegExp(`^(?:${source.replace(/\(\?P</g, '(?<').replace(/\(\?P=(\w+)\)/g, '\\k<$1>')})`, flags);
+  try {
+    return new RegExp(`^(?:${source})`, flags);
+  } catch {
+    throw new UnreadablePattern(source);
+  }
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -71,8 +140,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 export function namespaces(folder: string) {
   const patterns: RegExp[] = [];
   const bots = new Set<string>();
-  // A pattern Python reads but this would read differently makes the answer unknown: then nobody but the owner is a
-  // person. A pattern neither reads is skipped, as Python skips it.
+  // A pattern outside the syntax both engines read alike makes the answer unknown: then nobody but the owner is a person.
   let unreadable = false;
   for (const file of yamlFiles(folder)) {
     // A file that is not a registration (half written, a note) is skipped: the homeserver ignores it too.
@@ -90,8 +158,8 @@ export function namespaces(folder: string) {
       if (!isRecord(ns) || !yamlTrue(ns.exclusive) || !ns.regex) continue;
       try {
         patterns.push(pythonRegex(String(ns.regex)));
-      } catch (e) {
-        if (e instanceof UnreadablePattern) unreadable = true;
+      } catch {
+        unreadable = true;
       }
     }
   }

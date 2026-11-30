@@ -98,8 +98,18 @@ describe('users', () => {
     ['(?x) @pup_ .* ', '@pup_1:example.org', 'unreadable'],
     ['@pup_[a-z]+:example\\.org\\Z', '@pup_a:example.org', 'unreadable'],
     ['(?i)@PUP_.*', '@pup_1:example.org', true],
-    ['@(?P<n>pup)_(?P=n)', '@pup_pup', true],
-    ['@pup_(', '@pup_1', 'skipped'],
+    ['@pup_(', '@pup_1', 'unreadable'],
+    ['(?ix)@pup_.*', '@pup_1', 'unreadable'],
+    ['@pup(?>_)1', '@pup_1', 'unreadable'],
+    ['@pup_.*+', '@pup_1', 'unreadable'],
+    ['@[]a]pup_.*', '@apup_1', 'unreadable'],
+    ['\\N{COMMERCIAL AT}pup_.*', '@pup_1', 'unreadable'],
+    ['\\U00000040pup_.*', '@pup_1', 'unreadable'],
+    ['@pup_.{,3}', '@pup_1', 'unreadable'],
+    ['(?i)(?m)@pup_.*', '@pup_1', 'unreadable'],
+    ['@(?P<n>pup)_.*', '@pup_1', 'unreadable'],
+    ['@whatsapp_[0-9a-z\\-]+:example\\.org', '@whatsapp_421-x:example.org', true],
+    ['@(?:discord|discordg)_[0-9]{5,20}:example\\.org', '@discord_123456:example.org', true],
   ])('pythonRegex(%s)', (source, user, expected) => {
     let got: boolean | string;
     try {
