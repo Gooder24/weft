@@ -204,10 +204,12 @@ v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy Tauri nast
 pre celé prostredie (jeden prehliadačový proces na úložisko), takže zmena proxy znamená zavrieť všetky okná tej siete
 (hovor, sledovanie, vyskakovacie), počkať na koniec ich procesu a postaviť ich znova nad tým istým trvalým úložiskom;
 vlastné argumenty prostredia nahradia tie, ktoré wry vygeneruje z `proxy_url`, takže shell dá oba naraz:
-`--proxy-server=socks5://…` aj `--proxy-bypass-list=<-loopback>` (wry pravidlo `<-loopback>` samo nedáva). Tauri chybu pri stavbe okna len
-zapíše do logu, preto shell najprv sám vytvorí prostredie s proxy (WebView2 `CreateCoreWebView2EnvironmentWithOptions`,
+`--proxy-server=socks5://…` aj `--proxy-bypass-list=<-loopback>` (wry pravidlo `<-loopback>` samo nedáva). Nie každá verzia Tauri chybu pri stavbe
+okna vráti (niektoré ju len zapíšu do logu), preto shell najprv sám vytvorí prostredie s proxy (WebView2 `CreateCoreWebView2EnvironmentWithOptions`,
 v CEF kontext požiadaviek) a okno postaví až nad ním; keď sa prostredie nevytvorí, okno nevznikne a chybu s
-„Opakovať“ ukáže hlavné okno Weftu. CEF aj WebView2 pri chybe proxy len zapíšu
+„Opakovať“ ukáže hlavné okno Weftu. `tauri-runtime-cef` 3.0.0-alpha.7 si kontext
+požiadaviek stavia sám a pravidlo `<-loopback>` nedáva: fáza 5 to na Linuxe vyrieši príspevkom do Tauri (skill
+`oss-prispevky`) alebo záplatou runtime; kým to nie je, Linux s CEF nejde. CEF aj WebView2 pri chybe proxy len zapíšu
 varovanie a pokračujú, preto shell nenačíta stránku siete, kým sa neoverí izolácia: skúšobná požiadavka cez proxy
 prejde, priama a na `127.0.0.1` nie (proxy dostane aj pravidlo `<-loopback>` ako dnes). Pri páde tunela okno ostane s
 mŕtvou proxy (pevná proxy v Chromiu nikdy nejde priamo), ukáže chybu a „Opakovať“ postaví okná znova s novým tunelom.
@@ -299,7 +301,7 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
    `install.sh` inštaluje Bun namiesto `python3` a `python3-pil` (obrázky robí `sharp`); prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
 
-Spolu odhadom 18–21 behov po ~3 hodiny (bez mostov v Go 15–18). Odhad, nie meranie.
+Spolu odhadom 18–21 behov po ~3 hodiny pri R1 A (bez mostov v Go 15–18; pri R1 B o ~6+ viac). Odhad, nie meranie.
 
 ## Cesta späť
 
@@ -326,7 +328,8 @@ Ak Karchi výklad R2 nepotvrdí, mosty Gmail a Microsoft ostávajú v Pythone: k
    `type="application/json"` smú ostať); toto vypíše 0 (dnes 1):
    `bun -e 'let n=0;await new HTMLRewriter().on("script",{element(e){if(!e.hasAttribute("src")&&e.getAttribute("type")!=="application/json")n++}}).transform(new Response(Bun.file("server/relay/snap.html"))).text();console.log(n)'`.
 2. Na asuse `grep -lE 'python|\.py' ~/.config/systemd/user/matrix-spike-*.service` nič nevypíše (súbory
-   `.bak-python` maska nezachytí; berie aj units, ktoré práve nebežia, a skripty spúšťané cez shebang).
+   `.bak-python` maska nezachytí; berie aj units, ktoré práve nebežia) a nič nevypíše ani kontrola shebangov
+   spúšťaných súborov: `grep -hoP '^ExecStart=-?\K[^ ]+' ~/.config/systemd/user/matrix-spike-*.service | sed "s#%h#$HOME#" | xargs -r head -qn1 2>/dev/null | grep -i python`.
 3. `bun run check` v koreni a `cargo test` v `desktop/` prejdú lokálne aj v CI.
 4. Kontroly z CLAUDE.md dávajú aspoň to, čo pred prepisom (zoznam výsledkov sa uloží vo fáze 0), a staré Python
    testy každej služby prejdú proti jej novej verzii, kým sa nezmažú.
