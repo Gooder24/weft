@@ -121,6 +121,13 @@ describe('the reader: per person, cached, limited', () => {
     expect(r.imageOk('https://i.org/a.png')).toBe(true);
     expect(r.imageOk('https://i.org/a.png', '@anna:weft.test')).toBe(false);
   });
+  test('broken brackets cost no fetch and no limit; a broken og:image leaves the card without a picture', async () => {
+    let fetched = 0;
+    const r = new Reader(async (url) => (fetched++, [url, 200, 'text/html', new TextEncoder().encode('<meta property="og:title" content="t"><meta property="og:image" content="//">')]));
+    expect(await r.get('http://[::1')).toMatchObject({ status: 'error', reason: 'Neplatná adresa.' });
+    expect(fetched).toBe(0);
+    expect(await r.get('https://p.org/x')).toMatchObject({ status: 'ok', title: 't', image: '' });
+  });
   test('an image a new card names again stays allowed when older ones go', async () => {
     const imgs: Record<string, string> = { a: 'https://i.org/x.png', b: 'https://i.org/y.png', c: 'https://i.org/x.png', d: 'https://i.org/z.png' };
     const r = new Reader(async (url) => [url, 200, 'text/html', new TextEncoder().encode(`<meta property="og:title" content="t"><meta property="og:image" content="${imgs[url.slice(-1)]}">`)]);

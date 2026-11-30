@@ -307,7 +307,7 @@ async function fromPage(url: string, fetcher: Fetcher, source = 'opengraph') {
   const desc = meta['og:description'] || meta['twitter:description'] || meta.description || '';
   const picture = meta['og:image'] || meta['twitter:image'];
   // An absolute address stays as written (Python's urljoin), a relative one is resolved like a browser does.
-  const image = !picture ? '' : /^https?:\/\//i.test(picture) ? picture : new URL(picture, final).href;
+  const image = !picture ? '' : /^https?:\/\//i.test(picture) ? picture : (URL.parse(picture, final)?.href ?? '');
   const out = result(url, { final_url: final, title, description: desc, image, source });
   out.platform = platform;
   out.kind = kind !== 'short_link' ? kind : out.kind;
@@ -486,6 +486,8 @@ export class Reader {
       if (!wait) break;
       await Promise.race([wait, Bun.sleep(DEADLINE * 3)]);
     }
+    // An address with broken brackets ("http://[::1") is answered at once, without a fetch, a limit or the cache.
+    if (!parse(url) && /^https?:\/\/[^/?#]*\[/i.test(url)) return result(url, { status: 'error', reason: 'Neplatná adresa.' });
     const host = parse(url)?.hostname.toLowerCase() ?? '';
     if (!this.allowed(host, person)) return result(url, { status: 'limited', reason: 'Weft teraz číta priveľa odkazov naraz; skús o minútu.' });
     const run = (async () => {
