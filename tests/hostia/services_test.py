@@ -1,21 +1,10 @@
-"""Links, the plan judge and „píše…“ answer every person of the server, each only about their own:
+"""Links answer every person of the server, each only about their own:
 python3 -I tests/hostia/services_test.py"""
 import importlib.util, json, os, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import Server, call, ok, done, free_port
 from services_test_lib import load, serve
-
-class FakeModel(BaseHTTPRequestHandler):
-    asked, delay = 0, 0
-    def log_message(self, *a): pass
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        FakeModel.asked += 1
-        time.sleep(FakeModel.delay)
-        body = json.dumps({"choices": [{"message": {"content": json.dumps({"plan": True, "title": "Tréning"})}}]}).encode()
-        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-
 
 with Server() as hs:
     common = {"APPSERVICE_DIR": str(hs.appservices), "OWNER": hs.owner[0]}
@@ -61,43 +50,7 @@ with Server() as hs:
     links.CACHE_MAX = keep
     ok("links: an image a new card names again stays allowed", r.image_ok("https://i.org/x.png") and not r.image_ok("https://i.org/y.png"))
 
-    # ---- the plan judge
-    mport = free_port()
-    threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", mport), FakeModel).serve_forever, daemon=True).start()
-    when = load("judge", "server/when/judge.py", {**common, "WHEN_HS": hs.url, "WHEN_LLM": f"http://127.0.0.1:{mport}", "WHEN_STATE": str(hs.base / "when")})
-    when.JUDGE = when.Judge()
-    port = serve(when)
-    judge = lambda who, t="zajtra o 17:00 tréning": call("POST", f"http://127.0.0.1:{port}/_when/judge", {"text": t, "when": "2026-11-27T17:00"}, token=who)
-    s, b = judge(hs.anna[1])
-    ok("when: anna gets a verdict", s == 200 and b.get("plan") is True, (s, b))
-    before = FakeModel.asked
-    s, b = judge(hs.boris[1])
-    ok("when: boris's same text is judged for him, not answered from anna's verdict", s == 200 and FakeModel.asked == before + 1, FakeModel.asked)
-    s, b = judge(hs.owner[1])
-    ok("when: the owner's too", s == 200 and FakeModel.asked == before + 2, FakeModel.asked)
-    s, b = judge(hs.owner[1])
-    ok("when: the owner's second ask comes from his kept verdict", s == 200 and FakeModel.asked == before + 2, FakeModel.asked)
-    s, _ = judge("nope")
-    ok("when: a bad token gets nothing", s == 401, s)
-    # A slow model (7–12 s on asus): friends' questions never make the owner's wait past his limit.
-    FakeModel.delay = 1.5
-    when.WAIT = 2.5
-    results = {}
-    def ask_as(name, who, t):
-        results[name] = judge(who, t)[0]
-    threads = [threading.Thread(target=ask_as, args=(f"b{i}", hs.boris[1], f"piatok {i} o 18:00")) for i in range(4)]
-    for t in threads: t.start()
-    time.sleep(0.2)
-    ask_as("owner", hs.owner[1], "sobota o 9:00 výlet")
-    for t in threads: t.join()
-    ok("when: the owner is answered while a friend's questions are asked", results["owner"] == 200, results)
-    ok("when: only one friend question at a time reaches the model", sum(1 for k, v in results.items() if k != "owner" and v == 200) <= 1, results)
-    FakeModel.delay = 0
-    when.PER_MINUTE, when.JUDGE.asked = 3, []
-    friend = [judge(hs.anna[1], f"nedeľa {i} o 10:00")[0] for i in range(3)]
-    ok("when: friends' questions never use up the owner's minute", friend == [200, 200, 503] and judge(hs.owner[1], "pondelok o 8:00 test")[0] == 200, friend)
-
-    # „píše…“ moved to weft-api: server/typing/typing.test.ts
+    # The plan judge and „píše…“ moved to weft-api: server/when/when.test.ts, server/typing/typing.test.ts
 
 # ---- who is a person, and their folders (no server needed)
 import tempfile

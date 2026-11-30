@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # service folder:old unit
-SERVICES=(typing:matrix-spike-typing)
+SERVICES=(typing:matrix-spike-typing when:matrix-spike-when)
 bun run check
 stamp=$(date +%Y%m%d-%H%M%S)
 dirs=(server/api server/lib)

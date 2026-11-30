@@ -21,7 +21,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`). `server/api/main.ts` is weft-api (unit `matrix-spike-weft-api`):
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
   deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
-  the way back for one is `WEFT_API_OFF=<name>` in a drop-in and that unit started). Moved so far: typing.
+  the way back for one is `WEFT_API_OFF=<name>` in a drop-in and that unit started). Moved so far: typing, when.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -181,8 +181,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   („zajtra o 17:00 tréning“, „v piatok test z mat“) gets „Pridať do kalendára“ under it: on the device chrono-node
   (`app/chrono.js`, vendored) reads English and `app/when-sk.js` is its Slovak, and `app/when.js` judges what they
   found (rather none than a wrong one; corpus `tests/when/`); whether a doubted one („nemôžem“, „presúva sa“) is a
-  plan the judge on asus decides (`server/when/judge.py`, POST `/_when/judge`, a small model in llama.cpp, units
-  `matrix-spike-when` and `matrix-spike-when-llm`, set up by `server/when/setup.sh`; without it Weft offers only the
+  plan the judge on asus decides (`server/when/` in weft-api, POST `/_when/judge`, a small model in llama.cpp, unit
+  `matrix-spike-when-llm`, set up by `server/when/setup.sh`; without it Weft offers only the
   undoubted ones); the click opens the editor filled over the chat, ✕ and Settings → Kalendár turn it off (`sk.karchi.calendar` `dismissed`, `suggest`); check `overenie/kalendar-navrh/run.sh`. `weft cal-*` reads and writes
   the same rules. Checks: `overenie/calendar-repeat/` (`ui.cjs`, `check_ops.py`, `parity.py`, `cli_rules.py`, `live.cjs`). Offline: `app/sw.js` keeps the app's files,
   app.js keeps the inbox in IndexedDB; check: `overenie/offline/offline.cjs`.

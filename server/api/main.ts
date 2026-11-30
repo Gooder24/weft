@@ -8,9 +8,11 @@
 // logged and started again after RETRY; the process itself is restarted by systemd.
 import { fail } from '../lib/http.ts';
 import typing from '../typing/index.ts';
+import when from '../when/index.ts';
 import { logger, type Service } from './service.ts';
 
-export const SERVICES: (() => Service)[] = [typing];
+/** Each service by its name, the name WEFT_API_OFF and --only use. Created only when it runs. */
+export const SERVICES: Record<string, () => Service> = { typing, when };
 const RETRY = 5_000;
 
 function option(name: string) {
@@ -54,15 +56,15 @@ if (import.meta.main) {
   const port = Number(option('--port')) || undefined;
   const off = new Set((process.env.WEFT_API_OFF ?? '').split(',').map((s) => s.trim()).filter(Boolean));
   let started = 0;
-  for (const make of SERVICES) {
+  for (const [name, make] of Object.entries(SERVICES)) {
+    if ((only && name !== only) || off.has(name)) continue;
     let service: Service;
     try {
       service = make();
     } catch (e) {
-      console.error(`[${make.name}] not started:`, e instanceof Error ? e.message : e);
+      console.error(`[${name}] not started:`, e instanceof Error ? e.message : e);
       continue;
     }
-    if ((only && service.name !== only) || off.has(service.name)) continue;
     serve(service, only ? port : undefined);
     logger(service.name).info('listening on 127.0.0.1:' + (only && port ? port : service.port));
     started++;
