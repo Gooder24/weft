@@ -34,7 +34,8 @@ ako samostatná binárka, ktorú Bun volá.
 Výnimky, ktoré ostávajú a prečo: Android appka Weft Telefón v Kotline (SMS a čítanie notifikácií vyžaduje
 platforma), shell na pár riadkov lepidla (`tools/browser-slot`, `tools/verify-on-asus`, `tools/deploy-app`,
 `setup.sh`), ukážky v `docs/navrhy/*/` (samostatné HTML stránky so skriptom, skill `ukazka`), inštalátory `install.sh` a `install.ps1` (bežia na stroji, kde Bun ešte nie je), build pre Windows v CI (`electron-builder` beží na Node, ako ho Electron vyžaduje), zálohy na asuse (`app-bak/`, `.backup/`, `backups/`, kópie `*.bak*` vedľa živých súborov, ktoré vznikajú pred každým
-zápisom, staré nemenné releasy v `app/releases/` a cesta späť pre EduPage `~/matrix-spike/edupage/`: nie sú živý kód,
+zápisom, staršie nemenné releasy v `app/releases/` pre okná otvorené pred posledným nasadením (živý je len ten, na ktorý
+ukazuje `app/index.html`) a cesta späť pre EduPage `~/matrix-spike/edupage/`: nie sú živý kód,
 prepis ich nemení), llama.cpp sudcu plánov (cudzia binárka) a záplaty mostov (`server/bridges/*.patch`, patria k Go mostom).
 
 ## Čo sa prepisuje (súpis k 30. 11. 2026)
@@ -185,7 +186,10 @@ Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovac
 6. Súčet pamäte Weftových služieb na asuse (PSS + swap) nie je vyšší ako 30. 11. (~510 MB vrátane archívu a mostov
    Gmail a Microsoft).
 7. Build pre Windows z CI prejde a `SPRAVY_SELFTEST=board`, selftesty hovorov a sledovania a `tests/localsend/` prejdú.
-8. Overovateľ (`tools/verify-on-asus`) uzná každú fázu.
+8. Živý klient je z TypeScriptu: release, na ktorý ukazuje asus `~/matrix-spike/app/index.html`, má `build.json`
+   (od fázy 4 ho zapíše `tools/deploy-app`) s commitom `main` z fázy 4 alebo novším; staršie releasy ostávajú pre
+   otvorené okná.
+9. Overovateľ (`tools/verify-on-asus`) uzná každú fázu.
 
 ## Nesmie sa
 
