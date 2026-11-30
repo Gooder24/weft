@@ -50,3 +50,22 @@ describe('feeds', () => {
     expect(youtubeAddress('https://example.org/')).toBeNull();
   });
 });
+
+// Namespace declarations expat (ElementTree, Python 3.13) refuses, and the message it gave.
+test.each([
+  ['<rss xmlns:xmlns="urn:x"/>', 'reserved prefix (xmlns) must not be declared or undeclared'],
+  ['<rss xmlns:xml="http://e.com"/>', 'reserved prefix (xml) must not be undeclared or bound to another namespace name'],
+  ['<rss xmlns:a="http://www.w3.org/XML/1998/namespace"/>', 'prefix must not be bound to one of the reserved namespace names'],
+  ['<rss xmlns="http://www.w3.org/2000/xmlns/"/>', 'prefix must not be bound to one of the reserved namespace names'],
+  ['<rss xmlns:a="u"><s xmlns:a=""/></rss>', 'must not undeclare prefix'],
+  ['<rss xmlns:a="u" xmlns:xmlns="v" xmlns:b=""/>', 'reserved prefix (xmlns) must not be declared or undeclared'],
+  ['<rss xmlns:a="urn:x" xmlns:b="urn:x"><s a:k="1" b:k="2"/></rss>', 'duplicate attribute'],
+  ['<rss xmlns:a="u" xmlns:b="u" a:k="1" c:z="1" b:k="2"/>', 'unbound prefix'],
+])('%s is refused: %s', (doc, message) => {
+  expect(() => parseFeed(new TextEncoder().encode(doc), { url: 'https://example.org/', name: 'x' })).toThrow(message);
+});
+
+test('the default namespace may be undeclared, and xml may be bound to its own name', () => {
+  const doc = '<rss xmlns="" xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns:a="urn:x" a:k="1" k="2"><channel/></rss>';
+  expect(parseFeed(new TextEncoder().encode(doc), { url: 'https://example.org/', name: 'x' })).toEqual([]);
+});

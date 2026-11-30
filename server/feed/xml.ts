@@ -39,6 +39,16 @@ function references(s: string) {
 
 type Node = Record<string, unknown>;
 type Scope = Map<string, string>;
+const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+
+/** What expat's addBinding refuses in a namespace declaration (ElementTree's parser never allows XML 1.1 undeclaring). */
+function bind(prefix: string, uri: string) {
+  if (!uri && prefix) throw new XmlError('must not undeclare prefix');
+  if (prefix === 'xmlns') throw new XmlError('reserved prefix (xmlns) must not be declared or undeclared');
+  if (prefix === 'xml' && uri !== XML_NS) throw new XmlError('reserved prefix (xml) must not be undeclared or bound to another namespace name');
+  if ((prefix !== 'xml' && uri === XML_NS) || uri === XMLNS_NS) throw new XmlError('prefix must not be bound to one of the reserved namespace names');
+}
 
 function element(node: Node, scope: Scope): El {
   const name = Object.keys(node).find((k) => k !== ':@')!;
@@ -51,9 +61,11 @@ function element(node: Node, scope: Scope): El {
     const value = references(v.replace(/[\t\n]/g, ' '));
     // ElementTree's parser separates namespace and name with "}", so expat refuses a namespace containing one.
     if ((k === 'xmlns' || k.startsWith('xmlns:')) && value.includes('}')) throw new XmlError('syntax error');
-    if (k === 'xmlns') inner.set('', value);
-    else if (k.startsWith('xmlns:')) inner.set(k.slice(6), value);
-    else attrs.push([k, value]);
+    if (k === 'xmlns' || k.startsWith('xmlns:')) {
+      const prefix = k === 'xmlns' ? '' : k.slice(6);
+      bind(prefix, value);
+      inner.set(prefix, value);
+    } else attrs.push([k, value]);
   }
   const local = (qname: string, attribute: boolean) => {
     const at = qname.indexOf(':');
@@ -65,7 +77,12 @@ function element(node: Node, scope: Scope): El {
     return `{${uri}}${qname.slice(at + 1)}`;
   };
   const attrib: Record<string, string> = {};
-  for (const [k, v] of attrs) Object.defineProperty(attrib, local(k, true), { value: v, enumerable: true, writable: true, configurable: true });
+  for (const [k, v] of attrs) {
+    const key = local(k, true);
+    // Two prefixes of one namespace name the same attribute (unprefixed ones are told apart by the validator).
+    if (Object.hasOwn(attrib, key)) throw new XmlError('duplicate attribute');
+    Object.defineProperty(attrib, key, { value: v, enumerable: true, writable: true, configurable: true });
+  }
   // feed.py strips the namespace of every tag (rsplit('}')); attribute names keep theirs. The prefix must be bound.
   local(name, false);
   const tag = name.includes(':') ? name.slice(name.indexOf(':') + 1) : name;

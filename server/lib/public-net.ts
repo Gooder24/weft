@@ -107,6 +107,9 @@ export async function publicGet(
 /** One GET of a public address, not following a redirect (every connection checked like publicGet's). */
 export function publicOnce(url: URL, headers: Record<string, string>, timeoutMs: number, maxBytes: number) {
   return new Promise<Omit<PublicResponse, 'url'>>((resolve, reject) => {
+    // An address written as an IP never goes through `lookup`, so it is checked here.
+    const literal = url.hostname.replace(/^\[|\]$/g, '');
+    if (isIP(literal) && !isGlobal(literal)) return reject(new Error('that address is not on the internet'));
     const lib = url.protocol === 'https:' ? https : http;
     // No proxy: the agent is per request, so nothing from the environment routes it elsewhere.
     const req = lib.request(url, { method: 'GET', headers, lookup: publicLookup, timeout: timeoutMs, agent: false }, (res) => {

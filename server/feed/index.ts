@@ -402,7 +402,7 @@ export function feedService(opts: FeedOptions): Service {
     const u = urlsplit(url);
     if ((u.scheme !== 'https' && u.scheme !== 'http') || !u.hostname || u.username || u.password) throw new PyValueError('Použi verejnú HTTP alebo HTTPS adresu.');
     const port = u.port();
-    if (port && port !== 80 && port !== 443) throw new PyValueError('RSS používa port 80 alebo 443.');
+    if (port !== null && port !== 80 && port !== 443) throw new PyValueError('RSS používa port 80 alebo 443.'); // feed.py let :0 through
     const addresses = await net.lookup(u.hostname);
     if (!addresses.length || addresses.some((a) => !isGlobal(a))) throw new PyValueError('Zdroj musí byť na verejnej adrese.');
     return url;
