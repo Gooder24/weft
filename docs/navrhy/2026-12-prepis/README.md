@@ -33,7 +33,9 @@ ako samostatná binárka, ktorú Bun volá.
 
 Výnimky, ktoré ostávajú a prečo: Android appka Weft Telefón v Kotline (SMS a čítanie notifikácií vyžaduje
 platforma), shell na pár riadkov lepidla (`tools/browser-slot`, `tools/verify-on-asus`, `tools/deploy-app`,
-`setup.sh`), ukážky v `docs/navrhy/*/` (samostatné HTML stránky so skriptom, skill `ukazka`), inštalátory `install.sh` a `install.ps1` (bežia na stroji, kde Bun ešte nie je), build pre Windows v CI (`electron-builder` beží na Node, ako ho Electron vyžaduje), zálohy na asuse (`app-bak/`, `.backup/`, `backups/`: nie sú kód, prepis ich nemení), llama.cpp sudcu plánov (cudzia binárka) a záplaty mostov (`server/bridges/*.patch`, patria k Go mostom).
+`setup.sh`), ukážky v `docs/navrhy/*/` (samostatné HTML stránky so skriptom, skill `ukazka`), inštalátory `install.sh` a `install.ps1` (bežia na stroji, kde Bun ešte nie je), build pre Windows v CI (`electron-builder` beží na Node, ako ho Electron vyžaduje), zálohy na asuse (`app-bak/`, `.backup/`, `backups/`, kópie `*.bak*` vedľa živých súborov, ktoré vznikajú pred každým
+zápisom, staré nemenné releasy v `app/releases/` a cesta späť pre EduPage `~/matrix-spike/edupage/`: nie sú živý kód,
+prepis ich nemení), llama.cpp sudcu plánov (cudzia binárka) a záplaty mostov (`server/bridges/*.patch`, patria k Go mostom).
 
 ## Čo sa prepisuje (súpis k 30. 11. 2026)
 
@@ -68,7 +70,7 @@ Weftove vlastné mosty v Pythone, nie mautrix.
 
 **Mŕtvy kód, ktorý sa len zmaže:** `server/edupage/bridge.py` (2 431; od 28. 11. ho nahradil Go most, záloha a
 cesta späť ostávajú na asuse), `server/matrix/bridge.py` (1 066; od 27. 11. Go most) s testom `tests/matrix/run.py` a jeho nasadenou kópiou na asuse `~/matrix-spike/matrix/` (cesta späť je v `backups/matrix-python-20261127/`),
-`next/` (Svelte demo, nerozvíja sa od 11. 11.) aj s jeho kópiami na asuse `~/matrix-spike/spravy-next/` a servírovanými `~/matrix-spike/app/next/` a `~/matrix-spike/app/next.bak-20261104-weft/`, starý pokus s Cinny `~/matrix-spike/cinny/` (Caddy ho neservíruje) a `server/calendar/x270/` (synchronizácia, ktorej časovač nikdy nebežal;
+`next/` (Svelte demo, nerozvíja sa od 11. 11.) aj s jeho kópiami na asuse `~/matrix-spike/spravy-next/` a servírovanými `~/matrix-spike/app/next/` a `~/matrix-spike/app/next.bak-20261104-weft/`, starý pokus s Cinny `~/matrix-spike/cinny/` (Caddy ho neservíruje), nepoužívaný Node v `~/matrix-spike/node/` a `server/calendar/x270/` aj s kópiou na asuse `~/matrix-spike/calendar/x270/` (synchronizácia, ktorej časovač nikdy nebežal;
 keď ju bude treba, napíše sa v TS). `server/archive/collect_history.py` číta starý stav Python mostu EduPage:
 pri prepise archívu sa táto vetva zmaže, ak ju už import do Go mostu nepotrebuje.
 
@@ -146,7 +148,9 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
    výsledku (namiesto dnešného `python3 tools/release-app.py`). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
 5. **Desktop (1 kolo):** `main`, `localsend`, `preload` a selftesty v TS, build pre Windows z CI.
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
-   (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `node` a `python3`). `tests/localsend/cli.sh`
+   (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `setup-node`, `npm`, `node` a `python3`). Aj
+   meranie `overenie/rewrite/run.sh` (dnes Python na prihlasovací token a `.cjs` cez Node) prejde na Bun, aby kontrola 5
+   ostala spustiteľná. `tests/localsend/cli.sh`
    spúšťa test cez Node alebo Electron (`ELECTRON_RUN_AS_NODE`), ktorý TS nevie: dostane výstup `bun build`.
 7. **Mosty Gmail a Microsoft (2–3 kolá, len ak R2 = áno).**
 8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
@@ -162,9 +166,12 @@ sa prepisom nemenia, takže návrat nič nestratí. V repe vráti zmenu `git rev
 
 ## Hotové keď
 
+Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovacom shelli, `bash -lc`, kde je Bun na PATH).
+
+
 1. `git ls-files '*.py' '*.js' '*.cjs' '*.mjs' ':!android'` ani
    `git ls-files -z ':!android' | xargs -0 grep -lE '^#!.*(python|node)'` nič nevypíšu (pri R2 = nie okrem
-   `server/gmail/` a `server/microsoft/`), `grep -nE 'node |python3 ' .github/workflows/*.yml` nič a v `snap.html` nie je vložený skript (JSON dáta
+   `server/gmail/` a `server/microsoft/`), `grep -nE 'node|npm|python' .github/workflows/*.y*ml | grep -v windows-app.yml` nič a v `snap.html` nie je vložený skript (JSON dáta
    `type="application/json"` smú ostať); toto vypíše 0 (dnes 1):
    `bun -e 'let n=0;await new HTMLRewriter().on("script",{element(e){if(!e.hasAttribute("src")&&e.getAttribute("type")!=="application/json")n++}}).transform(new Response(Bun.file("server/relay/snap.html"))).text();console.log(n)'`.
 2. Na asuse `grep -lE 'python|\.py' ~/.config/systemd/user/matrix-spike-*.service` nič nevypíše (súbory
