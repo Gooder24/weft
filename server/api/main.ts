@@ -69,8 +69,9 @@ if (import.meta.main) {
     logger(service.name).info('listening on 127.0.0.1:' + (only && port ? port : service.port));
     started++;
   }
+  // With every service off (the way back for the last one) it stays idle: exiting would only restart it in a loop.
   if (!started) {
-    console.error('[api] no service to start');
-    process.exit(1);
+    console.error('[api] no service to start, idle');
+    setInterval(() => {}, 2 ** 30);
   }
 }

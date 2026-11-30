@@ -5,9 +5,9 @@ After=matrix-spike-homeserver.service
 [Service]
 WorkingDirectory=%h/matrix-spike/api
 EnvironmentFile=%h/.config/weft/weft.env
-# A service to leave out (the way back for it: its *.service.bak-python unit) goes into a drop-in:
+# A service to leave out goes into a drop-in, then restart this unit (the whole way back for one: tools/deploy-api):
 #   [Service]
-#   Environment=WEFT_API_OFF=typing
+#   Environment=WEFT_API_OFF=typing,when
 ExecStart=%h/.local/share/vite-plus/bin/bun run %h/matrix-spike/api/server/api/main.ts
 Restart=always
 RestartSec=1

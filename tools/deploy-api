@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Deploy weft-api to asus: server/api, server/lib and the services in SERVICES (their .ts files, no tests), then one
 # restart. A service still running as its old Python unit is stopped there and its unit kept as *.service.bak-python.
-# Way back for one service: WEFT_API_OFF in a drop-in of matrix-spike-weft-api, then start its .bak-python unit
-# (copy it over the .service, daemon-reload, enable --now). The previous deployment is in ~/matrix-spike/backups/api-*.
+# Way back for one service (it frees its port first, then the old unit takes it):
+#   mkdir -p ~/.config/systemd/user/matrix-spike-weft-api.service.d
+#   printf '[Service]\nEnvironment=WEFT_API_OFF=<name>\n' > ~/.config/systemd/user/matrix-spike-weft-api.service.d/off.conf
+#   cp ~/.config/systemd/user/<unit>.service.bak-python ~/.config/systemd/user/<unit>.service
+#   systemctl --user daemon-reload; systemctl --user restart matrix-spike-weft-api; systemctl --user enable --now <unit>
+# With every service off weft-api stays idle. The previous deployment is in ~/matrix-spike/backups/api-*.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # service folder:old unit
