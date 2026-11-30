@@ -35,6 +35,10 @@ describe('feeds', () => {
     expect(refusal('<?xml version="1.0" encoding="shift_jis"?><rss/>')).toEqual(['ValueError', 'multi-byte encodings are not supported']);
     expect(refusal('<html/>')).toEqual(['ValueError', 'Adresa neobsahuje RSS alebo Atom.']);
     expect(refusal('<rss><channel></channel></rss> x')?.[0]).toBe('ParseError');
+    // Python's codec lookup: a dot is "_" only for an alias, never for a module; no name is an object's property.
+    expect(refusal('<?xml version="1.0" encoding="latin.1"?><rss/>')).toEqual(['LookupError', 'unknown encoding: latin.1']);
+    expect(refusal('<?xml version="1.0" encoding="constructor"?><rss/>')).toEqual(['LookupError', 'unknown encoding: constructor']);
+    expect(refusal('<?xml version="1.0" encoding="iso.8859.2"?><rss/>')).toEqual(['ValueError', 'Adresa neobsahuje RSS alebo Atom.']);
   });
 
   test('dates, text and addresses', () => {

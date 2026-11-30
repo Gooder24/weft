@@ -98,10 +98,25 @@ const onDefault = new JSCallback(
   { args: [FFIType.ptr, FFIType.ptr, FFIType.i32], returns: FFIType.void },
 );
 
-const { names, maps }: { names: Record<string, number | string[]>; maps: string[] } = CHARSETS;
+const charsets: { aliases: Record<string, string>; modules: Record<string, number | string[]>; maps: string[] } = CHARSETS;
+const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 
-/** The codec lookup's name: lower case, runs of other characters than letters, digits and dots one "_". */
+/** The codec lookup's name (encodings.normalize_encoding): lower case, runs of other characters than letters, digits
+ * and dots one "_" (expat lets only ASCII letters, digits, ".", "_" and "-" into an encoding name). */
 const normalize = (name: string) => name.toLowerCase().replace(/[^a-z0-9.]+/g, '_').replace(/^_+|_+$/g, '');
+
+/** encodings.search_function: the alias of the name (or of it with "." as "_"), then the name itself; a name with a
+ * dot is never a module. */
+function codec(declared: string): number | string[] {
+  const norm = normalize(declared);
+  const alias = own(charsets.aliases, norm) || own(charsets.aliases, norm.replace(/\./g, '_'));
+  for (const name of alias ? [alias, norm] : [norm]) {
+    if (!name || name.includes('.')) continue;
+    const found = own(charsets.modules, name);
+    if (found !== undefined) return found;
+  }
+  return ['LookupError', 'unknown encoding: {name}'];
+}
 
 // pyexpat's PyUnknownEncodingHandler: Python decodes bytes 0–255 with "replace"; a result of another length is
 // ValueError, an unknown or non-text codec LookupError; U+FFFD marks a byte that is no character. Expat itself then
@@ -109,14 +124,13 @@ const normalize = (name: string) => name.toLowerCase().replace(/[^a-z0-9.]+/g, '
 const onEncoding = new JSCallback(
   (_data: Pointer, name: Pointer, info: Pointer) => {
     const declared = new CString(name).toString();
-    const norm = normalize(declared);
-    const found = names[norm] ?? names[norm.replace(/\./g, '_')] ?? ['LookupError', 'unknown encoding: {name}'];
+    const found = codec(declared);
     if (Array.isArray(found)) {
       const [kind = 'LookupError', message = ''] = found;
       state.error ??= new NamedError(kind === 'UnicodeError' ? 'ValueError' : kind, message.replace('{name}', declared));
       return 0;
     }
-    const chars = [...maps[found]!];
+    const chars = [...charsets.maps[found]!];
     const map = new Int32Array(toArrayBuffer(info, 0, 256 * 4));
     for (let i = 0; i < 256; i++) map[i] = chars[i] === '�' ? -1 : chars[i]!.codePointAt(0)!;
     // data, convert and release stay NULL: every byte is one character.
