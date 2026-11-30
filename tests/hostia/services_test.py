@@ -1,56 +1,10 @@
-"""Links answer every person of the server, each only about their own:
-python3 -I tests/hostia/services_test.py"""
-import importlib.util, json, os, sys, threading, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+"""Who is a person, and downloads that reach only the internet: python3 -I tests/hostia/services_test.py"""
+# Links, the plan judge and „píše…“ moved to weft-api: server/links/links.test.ts, server/when/when.test.ts,
+# server/typing/typing.test.ts
+import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import Server, call, ok, done, free_port
-from services_test_lib import load, serve
-
-with Server() as hs:
-    common = {"APPSERVICE_DIR": str(hs.appservices), "OWNER": hs.owner[0]}
-
-    # ---- links
-    links = load("links", "server/links/links.py", {**common, "LINKS_HS": hs.url, "LINKS_OWNER": hs.owner[0]})
-    fetched = []
-    def fake(url, cap=None, accept=None, connect=None):
-        fetched.append(url)
-        return url, 200, "text/html", b'<html><head><meta property="og:title" content="Titulok"><meta property="og:image" content="https://example.org/a.png"></head></html>'
-    links.READER = links.Reader(fetcher=fake)
-    port = serve(links)
-    res = lambda who, u="https://example.org/x": call("GET", f"http://127.0.0.1:{port}/_links/resolve?url={u}", token=who)
-    s, b = res(hs.anna[1])
-    ok("links: anna gets a card", s == 200 and b.get("title") == "Titulok", (s, b))
-    n = len(fetched)
-    s, b = res(hs.boris[1])
-    ok("links: boris's card is read for him, not taken from anna's", s == 200 and len(fetched) == n + 1, (len(fetched), n))
-    s, b = res(hs.anna[1])
-    ok("links: anna's second ask comes from her cache", len(fetched) == n + 1, len(fetched))
-    s, _ = call("GET", f"http://127.0.0.1:{port}/_links/image?url=https://example.org/a.png", token=hs.owner[1])
-    ok("links: the owner may not fetch an image only friends' cards named", s == 404, s)
-    s, _ = res(hs.puppet[1] + "x")
-    ok("links: a bad token gets nothing", s == 401, s)
-    ghost_tok = call("POST", f"{hs.url}/_matrix/client/v3/login", {"type": "m.login.application_service", "identifier": {"type": "m.id.user", "user": "net_ghost"}}, token=hs.as_token)[1].get("access_token")
-    s, _ = res(ghost_tok) if ghost_tok else (401, None)
-    ok("links: a bridge's ghost gets nothing", s == 401, s)
-    same = [res(hs.boris[1], f"https://same.org/{i}")[1].get("status") for i in range(9)]
-    ok("links: a friend's links of one site never limit the owner's of it", same.count("limited") >= 1 and res(hs.owner[1], "https://same.org/owner")[1].get("status") == "ok", same)
-    many = [res(hs.boris[1], f"https://ex{i}.org/")[1].get("status") for i in range(12)]
-    ok("links: one friend cannot use up the reading of all", many.count("limited") >= 2 and res(hs.owner[1], "https://owner.org/o")[1].get("status") == "ok", many)
-
-    import urllib.request
-    r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/_links/resolve?url=https://example.org/x", headers={"Authorization": f"Bearer {hs.anna[1]}"}))
-    ok("links: answers vary by account, so a shared browser never shows one account another's", r.headers.get("Vary") == "Authorization")
-
-    imgs = {"a": "https://i.org/x.png", "b": "https://i.org/y.png", "c": "https://i.org/x.png", "d": "https://i.org/z.png"}
-    def pic(url, cap=None, accept=None, connect=None):
-        return url, 200, "text/html", f'<meta property="og:title" content="t"><meta property="og:image" content="{imgs[url.rstrip("/").rsplit("/", 1)[-1]]}">'.encode()
-    keep, links.CACHE_MAX = links.CACHE_MAX, 2
-    r = links.Reader(fetcher=pic)
-    for k in "abcd": r.get(f"https://p.org/{k}")
-    links.CACHE_MAX = keep
-    ok("links: an image a new card names again stays allowed", r.image_ok("https://i.org/x.png") and not r.image_ok("https://i.org/y.png"))
-
-    # The plan judge and „píše…“ moved to weft-api: server/when/when.test.ts, server/typing/typing.test.ts
+from harness import ok, done
+from services_test_lib import load
 
 # ---- who is a person, and their folders (no server needed)
 import tempfile

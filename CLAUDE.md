@@ -21,7 +21,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`). `server/api/main.ts` is weft-api (unit `matrix-spike-weft-api`):
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
   deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
-  the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater.
+  the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater, links. Its npm packages
+  (`entities`) come from `bun.lock`, installed on asus by the deploy.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -344,13 +345,13 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   opens) switches each server on or off himself: on bridges a server the bridge does not have yet (provisioning
   `POST /v1/guilds/<id>`, all channels, no channel history), off only hides it in Weft and `weft`
   (`sk.karchi.discord.servers`; the bridge keeps it). Checks: `overenie/discord-servers/` (`run.sh`, `cli.py`).
-- `server/links/links.py` reads shared links (asus `~/matrix-spike/links/`, unit `matrix-spike-links`,
-  127.0.0.1:29329 behind Caddy's `/_links/`, Karchi's token only): one normalized card for IG/YouTube/TikTok/X/web
+- `server/links/` reads shared links (in weft-api, 127.0.0.1:29329 behind Caddy's `/_links/`; every person of the
+  server, each with a cache and limits of their own, so friends never use up Karchi's): one normalized card for IG/YouTube/TikTok/X/web
   from public pages only (no logins), refusing inside addresses and re-checking each redirect, with cache, dedup
   and its own rate limit. Weft asks for a card when it comes into sight (`app/links.js`), `weft read/search` print
   the same lines, `weft link <url>` reads one. A mail's generic links are read only on purpose (click tracking).
-  Cards say plainly whether a transcript was read (TikTok subtitles) or only listed (YouTube). Checks:
-  `overenie/shared-links/` (`cards.mjs`, `resolver_test.py`, `ui.cjs`, `live.txt`).
+  Cards say plainly whether a transcript was read (TikTok subtitles) or only listed (YouTube). Check:
+  `server/links/links.test.ts`.
 - `server/connect/` is the connector host (TypeScript on Bun; asus `~/matrix-spike/connect/`, unit
   `matrix-spike-connect`, 127.0.0.1:29335 behind Caddy's `/_connect/`, appservice `appservices/connect.yaml`, ghosts
   `@cx_*`): chats made from the mails a platform already sends (Vinted: one chat per item; Packeta: one per parcel

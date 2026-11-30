@@ -6916,7 +6916,7 @@ function bubbleBody(r, m, ev) {
 // ------------------------------------------------------------------ shared links
 
 /* Under a message, each link it carries (at most three) as a card: what the bridge said about it at once, then what
- * the reader on asus found (server/links/links.py). A card is asked for when it comes into sight, never for history
+ * the reader on asus found (server/links/index.ts). A card is asked for when it comes into sight, never for history
  * nobody looks at. The text and its link stay as they were above the card. */
 const linkReader = createLinkReader({
   request: (url) => call('GET', `/resolve?url=${q(url)}`, undefined, '/_links', AbortSignal.timeout(30000)),

@@ -31,6 +31,16 @@ function v6Words(ip: string): number[] | null {
   return words.length === 8 && words.every((w) => w >= 0 && w <= 0xffff) ? words : null;
 }
 
+/** The IPv4 address a NAT64 address (64:ff9b::/96) carries, "local" for the local-use 64:ff9b:1::/48, else null. */
+export function nat64(ip: string): string | 'local' | null {
+  if (isIP(ip.split('%')[0] ?? '') !== 6) return null;
+  const w = v6Words(ip);
+  if (!w || w[0] !== 0x64 || w[1] !== 0xff9b) return null;
+  if (w[2] === 1) return 'local';
+  if (w.slice(2, 6).some((x) => x !== 0)) return null;
+  return `${w[6]! >> 8}.${w[6]! & 255}.${w[7]! >> 8}.${w[7]! & 255}`;
+}
+
 /** Only addresses on the internet: no loopback, private, shared, link-local, documentation, multicast or reserved. */
 export function isGlobal(ip: string): boolean {
   const kind = isIP(ip.split('%')[0] ?? '');

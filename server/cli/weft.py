@@ -54,7 +54,7 @@ SPIKE = os.path.expanduser("~/matrix-spike")
 HS = os.environ.get("HS", "http://127.0.0.1:8008")
 ARCHIVE = os.environ.get("ARCHIVE", "http://127.0.0.1:29324")
 CALENDAR = os.environ.get("CALENDAR", "http://127.0.0.1:29327")
-LINKS = os.environ.get("LINKS", "http://127.0.0.1:29329")  # server/links/links.py: what a shared link points to
+LINKS = os.environ.get("LINKS", "http://127.0.0.1:29329")  # server/links/index.ts (weft-api): what a shared link points to
 BRIDGES = os.environ.get("BRIDGES", "http://127.0.0.1:8080/_bridges")  # Caddy: /_bridges/<net>/_matrix/provision/...
 TOKEN_FILE = os.environ.get("TOKEN_FILE", os.path.join(HERE, "token"))
 MINT = os.path.join(SPIKE, "homeserver", "mint-login-token.py")
@@ -124,7 +124,7 @@ def http(base, method, path, body=None, token=None, timeout=60):
 class Matrix:
     def __init__(self):
         self.token, self.user = self.login()
-        self.links = True  # read and search also say what shared links point to (server/links/links.py)
+        self.links = True  # read and search also say what shared links point to (server/links/index.ts)
 
     @staticmethod
     def login():
