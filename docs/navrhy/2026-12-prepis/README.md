@@ -33,7 +33,8 @@ ako samostatná binárka, ktorú Bun volá.
 
 Výnimky, ktoré ostávajú a prečo: Android appka Weft Telefón v Kotline (SMS a čítanie notifikácií vyžaduje
 platforma), shell na pár riadkov lepidla (`tools/browser-slot`, `tools/verify-on-asus`, `tools/deploy-app`,
-`setup.sh`), ukážky v `docs/navrhy/*/` (samostatné HTML stránky so skriptom, skill `ukazka`), inštalátory `install.sh` a `install.ps1` (bežia na stroji, kde Bun ešte nie je), build pre Windows v CI (`electron-builder` beží na Node, ako ho Electron vyžaduje), zálohy na asuse (`app-bak/`, `.backup/`, `backups/`, kópie `*.bak*` vedľa živých súborov, ktoré vznikajú pred každým
+`setup.sh`), ukážky v `docs/navrhy/*/` (samostatné HTML stránky so skriptom, skill `ukazka`), inštalátory `install.sh` a `install.ps1` (bežia na stroji, kde Bun ešte nie je), `server/archive/x270/weft-spravy.*`
+(rsync kópie správ na x270; ostáva, len jeho komentár prestane menovať `archive.py`), build pre Windows v CI (`electron-builder` beží na Node, ako ho Electron vyžaduje), zálohy na asuse (`app-bak/`, `.backup/`, `backups/`, kópie `*.bak*` vedľa živých súborov, ktoré vznikajú pred každým
 zápisom, staršie nemenné releasy v `app/releases/` pre okná otvorené pred posledným nasadením (živý je len ten, na ktorý
 ukazuje `app/index.html`) a cesta späť pre EduPage `~/matrix-spike/edupage/`: nie sú živý kód,
 prepis ich nemení), llama.cpp sudcu plánov (cudzia binárka) a záplaty mostov (`server/bridges/*.patch`, patria k Go mostom).
@@ -86,9 +87,8 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 |---|---|---|
 | čas v texte („zajtra o 17:00“) | `chrono-node` (dnes vložený minifikovaný) | klient |
 | QR prihlásenie mostov | `qrcode-generator` (dnes vložený) | klient |
-| emoji pre výber so slovenskými menami a hľadaním | `cldr-annotations-full`, `cldr-annotations-derived-full` (CLDR má `sk`; `emojibase-data` slovenčinu nemá), z nich `make-emoji` v TS postaví `emoji.json` ako dnes | nástroje |
+| emoji pre výber so slovenskými menami a hľadaním | `cldr-annotations-full`, `cldr-annotations-derived-full` (CLDR má `sk`; `emojibase-data` slovenčinu nemá), z nich a z Unicode `emoji-test.txt` (poradie, skupiny, verzie; stiahne sa z unicode.org ako dnes) `make-emoji` v TS postaví `emoji.json` ako dnes | nástroje |
 | RSS, Atom, YouTube | `fast-xml-parser` | feed |
-| HTML stránky pri čítaní odkazov | `htmlparser2` | links |
 | zip importy (Messenger, Instagram; exporty môžu mať gigabajty) | `@zip.js/zip.js` nad `Bun.file` (číta len potrebné časti, nie celý súbor do pamäte) | archív, mapa ľudí |
 | obrázky: náhľady s otočením podľa EXIF, orezanie snímky štafety (dnes Pillow) | `sharp` | archív, relay |
 | testy v prehliadači | `playwright-core` | testy |
@@ -96,7 +96,7 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 | IMAP | `imapflow` | archív (`estimate.py` počíta Gmail cez IMAP vždy); pri R2 = áno aj most Gmail s IDLE |
 | SMTP, čítanie mailu (len ak R2 = áno) | `nodemailer`, `postal-mime` | Gmail (Outlook a Teams idú cez Microsoft Graph, stačí `fetch`) |
 
-Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Prázdny Web Push kódov z Gmailu
+Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `HTMLRewriter` pre `<meta>` a `<title>` pri čítaní odkazov, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Prázdny Web Push kódov z Gmailu
 (len VAPID podpis ES256, bez šifrovaného obsahu) zvládne `crypto` a `fetch` bez knižnice.
 
 ### Prečo nie hotová Matrix knižnica v klientovi
@@ -142,8 +142,8 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
    `matrix.ts`). Zmerať východisko: `overenie/rewrite/run.sh` pri CPU 4×, pamäť služieb. Vyňať Weft z výnimky
    „Existujúci projekt v JavaScripte alebo Pythone…“ v AGENTS.md (karchi-skills).
 1. **Malé služby (2 kolá):** „píše…“, sudca plánov, mapa ľudí, poslať neskôr, štafeta, odkazy, kalendár, feed,
-   nastavenie mostov. Kalendár začne z vetvy `t3/kalendar-ts-postgres` (22.–23. 11. už prepísaný do TS s testami), len
-   s dnešným súborom `calendars.json` namiesto Postgresu.
+   nastavenie mostov. Kalendár začne z vetvy `t3/kalendar-ts-postgres` (22.–23. 11. už prepísaný do TS s testami); ten beží
+   na Node (`node:http`, `node:test`, Postgres), takže sa prevedie na `Bun.serve`, `bun test` a dnešný súbor `calendars.json`.
 2. **CLI `weft` (1 kolo):** tie isté príkazy a výstup; výstup starého a nového `weft` na tých istých príkazoch na
    čítanie sa porovná (`diff`), zápisy idú proti podvrhnutému serveru ako dnes v `overenie/weft-cli/`.
 3. **Archív (2 kolá):** API a importy, aj shell `server/archive/import-messenger-from-x270`, ktorý volá ich Python. Nový proces najprv beží vedľa na inom porte len na čítanie a jeho odpovede
