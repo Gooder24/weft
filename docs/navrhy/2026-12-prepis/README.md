@@ -204,8 +204,10 @@ v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy Tauri nast
 pre celé prostredie (jeden prehliadačový proces na úložisko), takže zmena proxy znamená zavrieť všetky okná tej siete
 (hovor, sledovanie, vyskakovacie), počkať na koniec ich procesu a postaviť ich znova nad tým istým trvalým úložiskom;
 vlastné argumenty prostredia nahradia tie, ktoré wry vygeneruje z `proxy_url`, takže shell dá oba naraz:
-`--proxy-server=socks5://…` aj `--proxy-bypass-list=<-loopback>` (wry pravidlo `<-loopback>` samo nedáva). Keď WebView2 alebo CEF
-prostredie s proxy vôbec nevytvorí, okno nevznikne a chybu s „Opakovať“ ukáže hlavné okno Weftu. CEF aj WebView2 pri chybe proxy len zapíšu
+`--proxy-server=socks5://…` aj `--proxy-bypass-list=<-loopback>` (wry pravidlo `<-loopback>` samo nedáva). Tauri chybu pri stavbe okna len
+zapíše do logu, preto shell najprv sám vytvorí prostredie s proxy (WebView2 `CreateCoreWebView2EnvironmentWithOptions`,
+v CEF kontext požiadaviek) a okno postaví až nad ním; keď sa prostredie nevytvorí, okno nevznikne a chybu s
+„Opakovať“ ukáže hlavné okno Weftu. CEF aj WebView2 pri chybe proxy len zapíšu
 varovanie a pokračujú, preto shell nenačíta stránku siete, kým sa neoverí izolácia: skúšobná požiadavka cez proxy
 prejde, priama a na `127.0.0.1` nie (proxy dostane aj pravidlo `<-loopback>` ako dnes). Pri páde tunela okno ostane s
 mŕtvou proxy (pevná proxy v Chromiu nikdy nejde priamo), ukáže chybu a „Opakovať“ postaví okná znova s novým tunelom.
@@ -240,7 +242,8 @@ Kontroly fázy 5, každá na svojej platforme:
 - Prihlásenie cez proxy proti podvrhnutej prihlasovacej stránke: vráti cookies, localStorage aj hlavičku
   `Authorization` aj pod prísnym CSP, ako má Discord; stránka aj jej rámec inej domény vidia ten istý user agent a client hints v `navigator.userAgentData`
   aj v hlavičkách, ktoré prídu na server; IPC z iného okna alebo rámca shell odmietne.
-- Tunel: nenaštartuje, prostredie s proxy sa nevytvorí, proxy sa nedá nastaviť, tunel spadne počas hovoru pri otvorenom okne sledovania, stránka skúsi
+- Prostredie s proxy sa nevytvorí: chybu ukáže hlavné okno a žiadne okno siete nevznikne.
+- Tunel: nenaštartuje, proxy sa nedá nastaviť, tunel spadne počas hovoru pri otvorenom okne sledovania, stránka skúsi
   miestnu službu: HTTP nikdy nejde priamo, okno ukáže chybu a opakovanie postaví všetky okná siete znova (dnes `desktop/selftest-call.js` a
   `desktop/selftest-follow.js`).
 - Nástenku vidí oficiálny LocalSend: `tests/localsend/` (na Linuxe) dnes načíta `desktop/localsend.js`, vo fáze 5 sa
@@ -280,7 +283,7 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
    čítanie sa porovná (`diff`), zápisy idú proti podvrhnutému serveru ako dnes v `overenie/weft-cli/`.
 3. **Archív (2 kolá):** API a importy, aj shell `server/archive/import-messenger-from-x270`, ktorý volá ich Python. Nový proces najprv beží vedľa na inom porte len na čítanie a jeho odpovede
    sa porovnajú so starými na kópii `archive.db`; až potom výmena.
-4. **Klient (~4 kolá):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
+4. **Klient (~4 kolá pri R1 A; pri R1 B ~10+ kôl a táto fáza sa pred začatím prepíše):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
    výsledku (namiesto dnešného `python3 tools/release-app.py`) a do každého releasu zapíše `build.json` s commitom,
    z ktorého vznikol (pre kontrolu 8). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
 5. **Desktop v Tauri (4 kolá, R4):** doplniť súpis z R4 podľa kódu, potom shell v Ruste podľa neho, kontroly z R4,
