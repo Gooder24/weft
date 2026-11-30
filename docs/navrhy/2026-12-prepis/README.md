@@ -2,7 +2,8 @@
 
 Plán, ako prepísať samotný Weft (klienta, desktopovú appku, služby na serveri, CLI, nástroje a testy) do čo
 najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (Karchi, 30. 11.): mautrix, `matrix-edupage`,
-`matrix-matrix`, a do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a Outlook s Teams (R2). Napísané 30. 11. 2026
+`matrix-matrix`, a podľa výkladu R2, ktorý čaká na Karchiho potvrdenie, do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a
+Outlook s Teams. Napísané 30. 11. 2026
 ako podklad na schválenie; **nič sa zatiaľ neprepisuje**. Prepis začne až po schválení, najskôr 16. 12. 2026.
 
 ## Hlavná myšlienka
@@ -67,8 +68,8 @@ asuse 30. 11.
 | nástroje `tools/` | `release-app.py`, `make-emoji.py`, `i18n-check`, `ui-check`, `demo` (posledné tri sú Python bez prípony), `.github/scripts/check-docs.py`, nahrávanie ukážky `docs/navrhy/2026-11-onboarding/ukazky/record.cjs` | 922 | – | TS na Buni |
 | testy | Python (`tests/hostia`, `sendlater`, `estimate`; `tests/edupage/*_test.py` testujú mŕtvy Python most, zmažú sa s ním), `.cjs`/`.mjs` (`localsend`, `accessibility`, `priamo`, `matrix`, `edupage`, `when`, `broadcast`, `demo`, `beeper`) | ~5 900 | – | `bun test` a Playwright v TS |
 | `overenie/` (mimo gitu) | `.cjs` a `.sh` kontroly | – | – | nové kontroly v TS; staré sa prepíšu, až keď sa ich časť mení |
-| most Gmail `server/gmail/` | Python: most, import do archívu, kódy, Web Push, čistenie | 1 830 | 39 MB | Go, vlastné repo `matrix-gmail` (R2) |
-| most Outlook a Teams `server/microsoft/bridge.py` | Python | 2 454 | 23 MB | Go, vlastné repo `matrix-microsoft` (R2) |
+| most Gmail `server/gmail/` | Python: most, import do archívu, kódy, Web Push, čistenie | 1 830 | 39 MB | Go, vlastné repo `matrix-gmail` (R2, čaká na potvrdenie) |
+| most Outlook a Teams `server/microsoft/bridge.py` | Python | 2 454 | 23 MB | Go, vlastné repo `matrix-microsoft` (R2, čaká na potvrdenie) |
 
 **Mŕtvy kód, ktorý sa len zmaže:** `server/edupage/bridge.py` (2 431, s testami `tests/edupage/attachment_test.py` a `reply_test.py`; od 28. 11. ho nahradil Go most, záloha a
 cesta späť ostávajú na asuse), celý `server/matrix/` (`bridge.py` 1 066 a `requirements.txt`; od 27. 11. Go most) s testom `tests/matrix/run.py` a jeho nasadenou kópiou na asuse `~/matrix-spike/matrix/` (cesta späť je v `backups/matrix-python-20261127/`),
@@ -184,41 +185,58 @@ Pamäť: prázdny Bun má ~28 MB, takže jeden proces môže ušetriť väčšin
 
 ### R4: desktop bez Electronu
 
-Desktop potrebuje od shellu: okná prihlásenia s vlastným úložiskom pre každú službu (drží ID zariadenia, aby Meta
-prihláseniu verila), proxy cez `ssh -D`, čítanie cookies a hlavičiek požiadaviek (Discord dáva token len v hlavičke
-`Authorization`, dnes `webRequest.onBeforeSendHeaders`); okná hovorov Messengera a Discordu (WebRTC, kamera, mikrofón,
-povolenia); okno sledovania; Nástenku (LocalSend server cez HTTPS s vlastným certifikátom); „Prejsť z Beeperu“ (nájde a
-prečíta `index.db` a médiá Beeper Desktopu na disku, `beeper-*` v `main.js`, test `tests/beeper/desktop.cjs` v CI na
-Windows, macOS a Linuxe); zásobník, notifikácie, skratky. Na Windowse ju používajú hostia (`Weft.exe`), na Linuxe len x270.
+Prepis shellu musí zachovať všetko, čo `desktop/main.js` a `desktop/preload.js` dnes robia. Fáza 5 začne tým, že tento
+súpis doplní o každý `ipcMain` kanál, okno a volanie CDP, ktoré v ňom ešte chýba, a každý riadok dostane test.
 
-Hlavičky: Tauri ich mimo vlastného protokolu čítať nevie. Login okno preto dostane skript pri štarte stránky
+| Časť | Čo musí shell vedieť (dnes v kóde) |
+|---|---|
+| hlavné okno | API `window.desktop` pre stránku: `collect`, `cancelCollect`, `focus` (klik na notifikáciu), `callNetworks` a `followNetworks` ako hodnoty hneď pri štarte (dnes `sendSync`), `call`, `forgetCalls`, `follow`, `beeper*`, `board`; volať ich smie len stránka Weftu v hlavnom okne; odkazy von do systémového prehliadača; druhé spustenie len vytiahne okno; Super+W a ✕ appku ukončia |
+| okná prihlásenia | vlastné trvalé úložisko pre každú službu (`persist:login-<host>`), jedna súdržná identita prehliadača: user agent od mosta a k nemu client hints (`Sec-CH-UA`, `navigator.userAgentData`) aj v rámcoch iných domén (dnes CDP `Emulation.setUserAgentOverride` s `Target.setAutoAttach`; bez toho Meta dáva nekonečné captchy); proxy cez tunel `ssh -D`; počiatočné cookies a localStorage od mosta; polia zo zdrojov `cookie`, `local_storage` a `request_header`; vyskakovacie okná prihlásenia v tej istej relácii; zrušenie a zatvorenie; pri odhlásení ostanú len cookies zariadenia (`datr`, `sb`, `mid`, `ig_did`) |
+| okná hovorov | Messenger, Instagram a Discord, každá sieť jedno trvalé úložisko (`persist:call-<sieť>`), ktoré zdieľa aj okno sledovania; kamera a mikrofón len pre presný pôvod siete; okno zamknuté na chat a hovor (vyskakovacie okno hovoru žije, kým hovor); Discord beta s automatickým začatím; odhlásenie hovorov; tunel cez asus bez priameho spojenia, keď spadne; rovnaká identita prehliadača ako pri prihlásení |
+| okno sledovania | profil na Instagrame alebo Facebooku, skryté všetko okrem mena a tlačidla, zamknuté na profil, tunel a prihlásenie okna hovorov |
+| Nástenka | LocalSend server cez HTTPS s certifikátom z `board.json`; súbor sa posiela podľa cesty, ktorú stránka nevie zmeniť: v Tauri cestu dáva udalosť pustenia súboru na okno a výber cez dialóg shellu (stránka dostane len značku súboru), vložený obrázok ide ako bajty; udalosti Nástenky do stránky |
+| Prejsť z Beeperu | nájde, skopíruje a po kúskoch číta `index.db` a médiá Beeper Desktopu, kópiu na konci zmaže |
+
+Ako to Tauri spraví: identitu prehliadača cez natívny webview, ktorý Tauri dáva (`with_webview`): vo WebView2
+`CallDevToolsProtocolMethod`, v CEF `ExecuteDevToolsMethod`, oboje sú to isté CDP ako dnes; WebKitGTK to nevie.
+Hlavičky Tauri mimo vlastného protokolu čítať nevie, preto login okno dostane skript pri štarte stránky
 (`initialization_script`), ktorý obalí jej `fetch` a `XMLHttpRequest.setRequestHeader` a hlavičku z mostovej
 špecifikácie (`request_header` s `request_url_regex`) pošle shellu; IPC smie len to okno a len z adresy prihlásenia
-(Tauri capability `remote`). Discord token nastavuje práve jeho JavaScript, takže ho skript vidí. Beeper: čítanie
-súborov a SQLite v Ruste (`rusqlite`), to isté IPC pre stránku.
+(Tauri capability `remote`), práva hlavného okna sa tým nerozšíria. Discord token nastavuje jeho JavaScript, takže ho
+skript vidí; či to prejde pod jeho CSP, overí prvá kontrola. Beeper: súbory a SQLite v Ruste (`rusqlite`).
 
 | Možnosť | Za | Proti |
 |---|---|---|
-| **Tauri 2 v Ruste** (odporúčam) | malá natívna appka (~10 MB); vie `proxy_url`, cookies (čítať, zapísať, zmazať), vlastné úložisko na okno a povolenia kamery a mikrofónu; na Windowse je to WebView2, teda Chromium, ktoré už vo Windowse je | na Linuxe je systémový webview WebKitGTK: v stack-bench 2× pomalší a WebRTC je v ňom voliteľné pri builde, nie je isté, že hovory Messengera a Discordu na x270 pôjdu |
-| Tauri s Chromiom (`tauri-runtime-cef`) | rýchlosť ako dnes aj na Linuxe, hovory idú | v novembri 2026 alfa (3.0.0-alpha.7), API sa môže meniť; Chromium sa pribalí (~100+ MB) |
+| **Tauri v Ruste** (odporúčam) | malá natívna appka (~10 MB); vie `proxy_url`, cookies (čítať, zapísať, zmazať), vlastné úložisko na okno a povolenia kamery a mikrofónu; na Windowse je to WebView2, teda Chromium, ktoré už vo Windowse je | na Linuxe je systémový webview WebKitGTK: v stack-bench 2× pomalší, bez CDP (identita prehliadača pre Metu nejde) a WebRTC je v ňom voliteľné pri builde; na Linuxe preto treba Chromium cez CEF |
+| Tauri s Chromiom (`tauri-runtime-cef`) | rýchlosť ako dnes aj na Linuxe, CDP, hovory idú | v novembri 2026 alfa (3.0.0-alpha.7), API sa môže meniť; Chromium sa pribalí (~100+ MB) |
 | Electrobun | TS na Buni ako služby, bez Rustu | s Chromiom je to zase pribalené Chromium (~100–175 MB) ako Electron; proxy na okno a povolenia v dokumentácii nie sú |
 
-Odporúčam **Tauri**: na Windowse so systémovým WebView2, na Linuxe s Chromiom cez `tauri-runtime-cef`, keď vyjde
-stabilné Tauri 3 (jeden kód shellu, runtime je len voľba buildu). Windows ide na Tauri hneď vo fáze 5 (WebView2
-netreba čakať). Fáza 5 začne kontrolou: Weft v Tauri na asuse pri CPU 4× nie horší ako v Electrone o viac než 10 %
-(`overenie/rewrite/bench.cjs` sa pripojí k oknu appky cez CDP, CEF aj WebView2 ho majú, namiesto spustenia
-`/usr/bin/chromium`); hovor medzi dvoma oknami appky na miestnej testovacej stránke WebRTC s falošnou kamerou
-(`--use-fake-device-for-media-stream`) prejde, žiadny skutočný účet; prihlásenie cez proxy proti podvrhnutej
-prihlasovacej stránke vráti cookies aj hlavičku `Authorization`; Nástenku vidí oficiálny LocalSend; `tests/beeper/desktop.cjs`
-prejde proti shellu Tauri. Kým Tauri 3 s CEF nie je stabilné, ostáva na x270 otázka pre Karchiho: dovtedy starý Electron,
-alebo Tauri s WebKitGTK (pomalší, hovory neisté).
+Odporúčam **Tauri**: na Windowse so systémovým WebView2 hneď vo fáze 5, na Linuxe s Chromiom cez `tauri-runtime-cef`,
+keď vyjde stabilné Tauri 3 (jeden kód shellu, runtime je len voľba buildu). Kým nevyjde, ostáva na x270 otázka pre
+Karchiho: dovtedy starý Electron, alebo Tauri s WebKitGTK (pomalší, bez identity prehliadača pre Metu, hovory neisté).
+
+Kontroly fázy 5, každá na svojej platforme:
+
+- Rýchlosť: Windows na runneri CI, Tauri (WebView2) proti Electronu na tom istom runneri; Linux na asuse, Tauri s CEF
+  proti Electronu pri CPU 4×. Oboje `overenie/rewrite/bench.cjs` pripojený k oknu appky cez CDP namiesto spustenia
+  `/usr/bin/chromium`, nie horšie o viac než 10 %.
+- Hovor medzi dvoma oknami appky na miestnej testovacej stránke WebRTC s falošnou kamerou
+  (`--use-fake-device-for-media-stream`), žiadny skutočný účet; povolenie kamery len pre pôvod siete, zámok na chat.
+- Prihlásenie cez proxy proti podvrhnutej prihlasovacej stránke: vráti cookies, localStorage aj hlavičku
+  `Authorization`, stránka a jej rámec inej domény vidia ten istý user agent a client hints.
+- Nástenku vidí oficiálny LocalSend (`tests/localsend/`), pustený súbor ide podľa cesty, vložený ako bajty.
+- Prejsť z Beeperu: `tests/beeper/desktop.cjs` dnes podvrhuje modul Electronu a načíta `main.js`, takže sa prepíše
+  na test Beeper modulu shellu (`cargo test` s tým istým vymysleným priečinkom Beeperu) na Windowse, macOS a Linuxe;
+  filtre ciest v `beeper-desktop.yml` dostanú celý `desktop/**`.
 
 Čo sa pri výmene prenesie: `board.json` (certifikát Nástenky, ktorý už poznajú zariadenia) Tauri číta z toho istého
-miesta; posledná verzia Electronu zapíše do jedného súboru (práva 600) localStorage hlavného okna (koncepty, výbery
-mien, Priamo na Nástenke, `ep_*`) a cookies každej relácie prihlásenia a hovorov (`persist:login-<host>`,
-`persist:call-<sieť>`; v nich sú ID zariadení, ktorým Meta verí) a Tauri ich pri prvom štarte vloží späť
-(`set_cookie` do úložiska toho istého okna) a súbor zmaže; priečinok profilu ostáva `Správy`. Ostatné úložisko
-stránok (IndexedDB Messengera a Discordu v oknách hovorov) sa neprenáša: tam sa Karchi a hostia raz prihlásia sami.
+miesta; posledná verzia Electronu zapíše localStorage hlavného okna (koncepty, výbery mien, Priamo na Nástenke, `ep_*`)
+a cookies každej relácie prihlásenia a hovorov (`persist:login-<host>`, `persist:call-<sieť>`; v nich sú ID zariadení,
+ktorým Meta verí) do jedného súboru v priečinku profilu `Správy` (na Linuxe práva 600, na Windowse v `%APPDATA%`,
+kam smie len používateľ) a Tauri ich pri prvom štarte vloží späť (`set_cookie` do úložiska toho istého okna) a súbor
+zmaže. Offline cache hlavného okna v IndexedDB sa neprenáša: je to len kópia zo servera a pri prvom štarte sa naplní
+znova. Ostatné úložisko stránok (IndexedDB Messengera a Discordu v oknách hovorov) sa tiež neprenáša: tam sa Karchi a
+hostia raz prihlásia sami.
 
 ## Poradie
 
@@ -242,21 +260,20 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 4. **Klient (~4 kolá):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
    výsledku (namiesto dnešného `python3 tools/release-app.py`) a do každého releasu zapíše `build.json` s commitom,
    z ktorého vznikol (pre kontrolu 8). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
-5. **Desktop v Tauri (3 kolá, R4):** kontrola z R4, potom shell v Ruste (okná, prihlásenie cez proxy s cookies a
-   hlavičkami, hovory, sledovanie, Nástenka s LocalSend, Prejsť z Beeperu), selftesty ako `cargo test` a pod Xvfb,
-   build pre Windows z CI cez `cargo`, prenos localStorage, cookies a `board.json`. Linux s CEF až keď je stabilné
-   Tauri 3 (pozri R4).
+5. **Desktop v Tauri (4 kolá, R4):** doplniť súpis z R4 podľa kódu, potom shell v Ruste podľa neho, kontroly z R4,
+   selftesty ako `cargo test` a pod Xvfb, build pre Windows z CI cez `cargo`, prenos localStorage, cookies a
+   `board.json`. Windows hneď, Linux s CEF až keď je stabilné Tauri 3.
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
    (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `setup-node`, `npm`, `node` a `python3`). Aj
    meranie `overenie/rewrite/run.sh` (dnes Python na prihlasovací token a `.cjs` cez Node) prejde na Bun, aby kontrola 5
    ostala spustiteľná. `tests/localsend/` prejde na Bun a kontroluje Nástenku Tauri.
-7. **Mosty Gmail a Microsoft v Go (3 kolá, R2):** repá `matrix-gmail` a `matrix-microsoft`, každý most najprv vedľa
+7. **Mosty Gmail a Microsoft v Go (3 kolá, R2; len ak Karchi potvrdí výklad, inak ostávajú v Pythone a kontroly 1 a 2 ich vynechajú):** repá `matrix-gmail` a `matrix-microsoft`, každý most najprv vedľa
    starého na inom porte proti podvrhnutému Googlu a Microsoftu (`overenie/microsoft/check.py` a `overenie/gmail-*`
    ako čierna skrinka), potom výmena s `.bak-python` unitom ako pri EduPage.
 8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
    `install.sh` inštaluje Bun namiesto `python3` a `python3-pil` (obrázky robí `sharp`); prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
 
-Spolu odhadom 17–20 behov po ~3 hodiny. Odhad, nie meranie.
+Spolu odhadom 18–21 behov po ~3 hodiny. Odhad, nie meranie.
 
 ## Cesta späť
 
@@ -285,11 +302,11 @@ Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovac
 4. Kontroly z CLAUDE.md dávajú aspoň to, čo pred prepisom (zoznam výsledkov sa uloží vo fáze 0), a staré Python
    testy každej služby prejdú proti jej novej verzii, kým sa nezmažú.
 5. `overenie/rewrite/run.sh` pri CPU 4×: prepnutie chatu, klávesa v hľadaní a v composeri nie horšie ako východisko
-   z fázy 0 o viac než 10 %, v prehliadači aj v desktopovej appke (`bench.cjs` pripojený k jej oknu cez CDP, pozri R4); `noop-mutations.cjs` dá 0 zmien; `behave.cjs` prejde celé.
+   z fázy 0 o viac než 10 %, v prehliadači aj v desktopovej appke (Windows na runneri CI proti Electronu, Linux s CEF na asuse; pozri R4); `noop-mutations.cjs` dá 0 zmien; `behave.cjs` prejde celé.
 6. Súčet pamäte Weftových služieb na asuse (PSS + swap) nie je vyšší ako 30. 11. (~510 MB vrátane archívu a mostov
    Gmail a Microsoft).
-7. Build pre Windows z CI prejde a selftesty desktopu (Nástenka, hovory, sledovanie, prihlásenie s hlavičkou), `tests/localsend/`
-   a `tests/beeper/desktop.cjs` proti shellu Tauri prejdú na Windowse, macOS aj Linuxe.
+7. Build pre Windows z CI prejde a kontroly fázy 5 z R4 prejdú (hovor, prihlásenie s cookies, hlavičkou a identitou
+   prehliadača, Nástenka s `tests/localsend/`, Beeper ako `cargo test` na Windowse, macOS aj Linuxe).
 8. Živý klient je z TypeScriptu: `tools/deploy-app --check` (pridá ho fáza 4) postaví klienta z TS na commite, ktorý
    živý release uvádza vo svojom `build.json` (commit z fázy 4 alebo novší), a porovná s tým buildom hash **každého
    súboru**, ktorý Caddy servíruje z asus `~/matrix-spike/app/` (HTML aj so vloženými skriptmi, JS, `.mjs`, CSS, obrázky),
