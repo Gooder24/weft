@@ -99,7 +99,7 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 | desktop | `tauri` 2 (okná, zásobník, notifikácie, `proxy_url`, cookies, povolenia kamery a mikrofónu), na LocalSend `axum` s `rustls` a `rcgen`, na Beeper `rusqlite` | desktop (Rust) |
 | mosty Gmail a Microsoft | `mautrix-go` bridgev2 ako `matrix-edupage`, IMAP `emersion/go-imap/v2` s IDLE, mail `emersion/go-message`, SMTP `emersion/go-smtp`; Microsoft Graph cez `net/http` | Go repá |
 
-Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Odkazy čítajú `<meta>` a `<title>` tými istými regulárnymi výrazmi ako Python (nie `HTMLRewriter`), aby karty ostali tie isté; snímku štafety reže `server/relay/png.ts` (čítanie a zápis PNG, pár desiatok riadkov), takže štafeta `sharp` nepotrebuje.
+Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Odkazy čítajú `<meta>` a `<title>` tými istými regulárnymi výrazmi ako Python (nie `HTMLRewriter`), aby karty ostali tie isté; snímku štafety reže `server/relay/png.ts` (čítanie a zápis PNG, pár desiatok riadkov), takže štafeta `sharp` nepotrebuje. Zámok súboru kalendára je `flock` cez `bun:ffi` (`server/lib/lock.ts`, ten istý zámok ako Pythonov `fcntl.flock`), Pythonov význam `==`, `str()` a `strip()` na JSON je v `server/lib/py.ts`.
 
 ### Prečo nie hotová Matrix knižnica v klientovi
 
@@ -282,7 +282,8 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript (R1
 1. **Malé služby do `weft-api` (2 kolá):** najprv `server/api/main.ts` s „píše…“, potom po jednej sudca plánov,
    poslať neskôr, štafeta, odkazy, kalendár, feed, nastavenie mostov (R3); mapa ľudí ako samostatný unit s časovačom. Kalendár začne z vetvy
    `t3/kalendar-ts-postgres` (22.–23. 11. už prepísaný do TS s testami); ten beží na Node (`node:http`, `node:test`,
-   Postgres), takže sa prevedie na `Bun.serve`, `bun test` a dnešný súbor `calendars.json`.
+   Postgres), takže sa prevedie na `Bun.serve`, `bun test` a dnešný súbor `calendars.json`. (Pilot bol za `kalendar.py`
+   o osobné kalendáre, kategórie, odbery a `fetch`; kalendár sa preto prepísal priamo z `kalendar.py`.)
 2. **CLI `weft` (1 kolo):** tie isté príkazy a výstup; výstup starého a nového `weft` na tých istých príkazoch na
    čítanie sa porovná (`diff`), zápisy idú proti podvrhnutému serveru ako dnes v `overenie/weft-cli/`.
 3. **Archív (2 kolá):** API a importy, aj shell `server/archive/import-messenger-from-x270`, ktorý volá ich Python. Nový proces najprv beží vedľa na inom porte len na čítanie a jeho odpovede

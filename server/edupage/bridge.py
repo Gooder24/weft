@@ -131,7 +131,7 @@ EDUPAGE_FILES = re.compile(r"cloud-([0-9]+|[a-z])\.edupage\.org")
 WEEKDAYS = ["pondelok", "utorok", "streda", "štvrtok", "piatok", "sobota", "nedeľa"]
 # Content key on everything the bridge posts, so its own events are never sent back to EduPage.
 MARK = "sk.karchi.edupage"
-# Tests go into Weft's calendar (server/calendar/kalendar.py) under this calendar name.
+# Tests go into Weft's calendar (server/calendar/, in weft-api) under this calendar name.
 CALENDAR_URL = os.environ.get("CALENDAR_URL", "http://127.0.0.1:29327")
 TESTS_CALENDAR = "Testy"
 TIMETABLE_CALENDAR = "lifeos-edupage"

@@ -1,13 +1,14 @@
 """Each person of the server has a calendar of their own: python3 -I tests/hostia/calendar_test.py"""
 import http.client, os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import Server, call, ok, done
+from harness import Server, call, free_port, ok, done
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 
 with Server() as hs:
     data = tempfile.mkdtemp(prefix="cal-", dir=hs.base)
-    port = hs.service(["python3", "-I", "-u", os.path.join(ROOT, "server/calendar/kalendar.py")], {"CALENDAR_DATA": data})
+    port = free_port()  # weft-api with the calendar alone
+    hs.service(["bun", os.path.join(ROOT, "server/api/main.ts"), "--only", "calendar", "--port", str(port)], {"CALENDAR_DATA": data, "CALENDAR_HS": hs.url}, port)
     url = f"http://127.0.0.1:{port}/_calendar"
     def doc(who, query=""): return call("GET", f"{url}/doc{query}", token=who)
     def ops(who, body, query=""): return call("POST", f"{url}/ops{query}", {"ops": body}, token=who)

@@ -12324,7 +12324,7 @@ function homeView() {
 }
 
 // ------------------------------------------------------------------ calendar
-// Weft's own calendars, kept on asus (server/calendar/kalendar.py) in Kalendarix's calendars.json layout, with all
+// Weft's own calendars, kept on asus (server/calendar/ in weft-api) in Kalendarix's calendars.json layout, with all
 // Kalendarix does, no Kalendarix needed: Settings → Kalendár adds, edits and deletes calendars and categories, imports,
 // exports and subscribes to .ics files and exports to a feature phone; a click on an event shows it (Upraviť edits
 // it), R shows the year and / finds events. Ctrl+D opens it on the view chosen in Settings (a week unless changed).
@@ -12416,9 +12416,9 @@ function setCalDoc(res, keep = true) {
   calRemindCheck();
 }
 
-/** The same change kalendar.py makes, done here first. */
+/** The same change the calendar service makes (server/calendar/core.ts), done here first. */
 const CAL_FRESH = { description: '', notes: '', location: '', allDay: false, rrule: null, exdates: [], alarmMinutes: '' };
-/** name, category, colour and autoAccent of addcal and updcal, as kalendar.py's calendar_fields keeps them. */
+/** name, category, colour and autoAccent of addcal and updcal, as the calendar service's calendarFields keeps them. */
 function calFieldsOf(op, add) {
   const out = {};
   if (add || 'name' in op) out.name = op.name.trim();
@@ -12458,7 +12458,7 @@ function calApply(doc, op) {
   else c.events.push({ ...CAL_FRESH, ...op.event });
 }
 
-/** Categories of Karchi's own (Kalendarix's addCategory, updateCategory, deleteCategory; same as kalendar.py's cat_op). */
+/** Categories of Karchi's own (Kalendarix's addCategory, updateCategory, deleteCategory; same as the calendar service's catOp). */
 function calApplyCategory(doc, op) {
   const stored = (doc.categories || []).filter((c) => c && typeof c === 'object');
   if (op.op === 'addcat') {
@@ -13642,7 +13642,7 @@ const calOnDay = (day) => (e, d) => { const s = new Date(d.i.start); return new 
 
 const calNewCal = { name: '', color: '', asking: null, editing: null, url: '', busy: false, note: '' }; // the new calendar being named, the one whose removal is asked, the one being edited, a subscription's address
 
-/** Why a calendar cannot be removed here (a program fills it and would fail or bring it back), else ''. Same rule as kalendar.py. */
+/** Why a calendar cannot be removed here (a program fills it and would fail or bring it back), else ''. Same rule as the calendar service (undeletable). */
 function calKeep(c) {
   if (c.id === TIMETABLE_CAL) return T('plní ho rozvrh');
   if (c.sourceUrl) return ''; // a subscription may go: only a calendar that is there is refreshed

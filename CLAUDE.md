@@ -23,7 +23,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
   the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater,
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
-  server/relay/tuwunel-check.ts`). Its npm packages (`entities`) come from `bun.lock`, installed on asus by the deploy.
+  server/relay/tuwunel-check.ts`), calendar. Its npm packages (`entities`) come from `bun.lock`, installed on asus by the deploy.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -171,9 +171,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Gmail Promotions and Social categories to Trash every five minutes on asus, including old mail.
   Policy: `gmail/state/cleanup-policy.json`; private audit/status alongside it. Never empty Trash or
   expunge; connecting a new account does not enable cleanup. This runs without x270 and does not import mail into rooms.
-- `server/calendar/kalendar.py` is Weft's calendar (asus `~/matrix-spike/calendar/`, unit `matrix-spike-calendar`,
-  127.0.0.1:29327 behind Caddy's `/_calendar/`): Kalendarix's `calendars.json` layout, kept on asus on its own (Weft needs no Kalendarix; the first change or timetable round starts an empty file). The merge code in `server/calendar/x270/` is tested but its timer is not installed:
-  ongoing two-way sync is still pending. The timetable calendar `lifeos-edupage` (uids `…@lifeos`) is not Karchi's to edit: the service mirrors it every 2 minutes from Kalendarix EduPage's backend on dell (`TIMETABLE_URL`, github.com/Gooder24/kalendarix-edupage, the same source x270's Kalendarix reads), substitutions („Suplovanie:“ with the substitute), cancelled („Odpadlo:“, not drawn: Karchi, 2026-11-23) and moved lessons included, and in a merge asus's copy of it wins; an open Weft rechecks `/_calendar/doc?have=<version>` every 2 minutes. Checks: `overenie/timetable/` (`mirror_test.py`, `notice_test.py`, `ui.cjs`). The shared workspace shows the message list and calendar at startup, and retains the calendar beside an open conversation (stacked in narrow windows); Ctrl+D focuses it (`app/calendar.js` +
+- `server/calendar/` is Weft's calendar (in weft-api, its data in asus `~/matrix-spike/calendar/data/`,
+  127.0.0.1:29327 behind Caddy's `/_calendar/`; `core.ts` merge and edits, `index.ts` the file, its lock, the timetable
+  and HTTP): Kalendarix's `calendars.json` layout, kept on asus on its own (Weft needs no Kalendarix; the first change or timetable round starts an empty file). The merge code in `server/calendar/x270/` is tested but its timer is not installed:
+  ongoing two-way sync is still pending. The timetable calendar `lifeos-edupage` (uids `…@lifeos`) is not Karchi's to edit: the service mirrors it every 2 minutes from Kalendarix EduPage's backend on dell (`TIMETABLE_URL`, github.com/Gooder24/kalendarix-edupage, the same source x270's Kalendarix reads), substitutions („Suplovanie:“ with the substitute), cancelled („Odpadlo:“, not drawn: Karchi, 2026-11-23) and moved lessons included, and in a merge asus's copy of it wins; an open Weft rechecks `/_calendar/doc?have=<version>` every 2 minutes. Checks: `server/calendar/calendar.test.ts`, `tests/hostia/calendar_test.py` (each person's own), `overenie/timetable/ui.cjs`. The shared workspace shows the message list and calendar at startup, and retains the calendar beside an open conversation (stacked in narrow windows); Ctrl+D focuses it (`app/calendar.js` +
   the calendar section of app.js); checks: `overenie/kalendar/run.sh`. Its editor does what Kalendarix's does: repetition
   (weekdays, nth/last weekday of the month, count or end date), reminder, category and second colour, and changing or
   deleting only one occurrence, it and the following, or the whole series; events move by dragging (a series moves

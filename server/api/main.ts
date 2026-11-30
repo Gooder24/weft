@@ -7,6 +7,7 @@
 // Each service answers on 127.0.0.1 only. A request that throws gets a 500 alone; background work that throws is
 // logged and started again after RETRY; the process itself is restarted by systemd.
 import { fail } from '../lib/http.ts';
+import calendar from '../calendar/index.ts';
 import links from '../links/index.ts';
 import relay from '../relay/index.ts';
 import typing from '../typing/index.ts';
@@ -15,7 +16,7 @@ import when from '../when/index.ts';
 import { logger, type Service } from './service.ts';
 
 /** Each service by its name, the name WEFT_API_OFF and --only use. Created only when it runs. */
-export const SERVICES: Record<string, () => Service> = { typing, when, sendlater, links, relay };
+export const SERVICES: Record<string, () => Service> = { typing, when, sendlater, links, relay, calendar };
 const RETRY = 5_000;
 
 function option(name: string) {

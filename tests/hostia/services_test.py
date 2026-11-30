@@ -1,10 +1,9 @@
 """Who is a person, and downloads that reach only the internet: python3 -I tests/hostia/services_test.py"""
 # Links, the plan judge and „píše…“ moved to weft-api: server/links/links.test.ts, server/when/when.test.ts,
-# server/typing/typing.test.ts
+# server/typing/typing.test.ts; the calendar too (server/calendar/calendar.test.ts, its own people: tests/hostia/calendar_test.py)
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import ok, done
-from services_test_lib import load
 
 # ---- who is a person, and their folders (no server needed)
 import tempfile
@@ -29,9 +28,8 @@ import socket
 real = socket.getaddrinfo
 answers = iter([[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))], [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]])
 socket.getaddrinfo = lambda *a, **k: next(answers)
-kal = load("kalendar", "server/calendar/kalendar.py", {"OWNER": "@owner:x.test"})
 try:
-    try: kal.fetch_ics("https://rebind.example/cal.ics"); refused = False  # checked public, then asus at the connection
+    try: public_net.opener().open("https://rebind.example/cal.ics", timeout=5); refused = False  # checked public, then asus at the connection
     except ValueError: refused = True
     except Exception as e: refused = "not on the internet" in str(e)  # urllib wraps it
 finally:
