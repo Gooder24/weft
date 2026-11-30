@@ -112,7 +112,8 @@ export function pyIter(v: unknown): unknown[] {
   throw new TypeError(`'${typeof v}' object is not iterable`);
 }
 
-const byCodePoint = (a: string, b: string) => {
+/** Python's order of two strings (code points; JS compares UTF-16 units). */
+export const byCodePoint = (a: string, b: string) => {
   const x = [...a];
   const y = [...b];
   for (let i = 0; i < Math.min(x.length, y.length); i++) {

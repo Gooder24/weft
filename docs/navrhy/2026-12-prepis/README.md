@@ -154,7 +154,7 @@ by jej pád pre pamäť zhodil všetky služby. Ostáva samostatný jednorazový
 | sudca plánov | 29331 | nič (volá llama.cpp na 29332, ten ostáva vlastný unit) |
 | „píše…“ | 29334 | číta žurnál mostov (`journalctl -f` cez `Bun.spawn`) |
 | poslať neskôr | 29336 | posiela, keď príde čas |
-| nastavenie mostov | 29399 | nič |
+| nastavenie mostov (`bridgeauth`: z `setup.py` ostal len `forward_auth` pre Discord; jeho formulár na kľúče Telegramu už nikto nevolal) | 29399 | nič |
 | štafeta | – | sleduje account data, fotí cez Chromium |
 
 Ako to funguje:

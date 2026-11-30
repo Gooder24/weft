@@ -23,7 +23,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
   the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater,
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
-  server/relay/tuwunel-check.ts`), calendar, feed. Its npm packages (`entities`, `fast-xml-parser`) come from `bun.lock`, installed on asus by the deploy.
+  server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`). The people map (`server/people/people.ts`, Ctrl+M's
+  data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm packages (`entities`, `fast-xml-parser`) come from `bun.lock`, installed on asus by the deploy.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -51,7 +52,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (units `matrix-spike-<net>-guests`, appservices `<net>-guests.yaml`, ports 29350–29353), the same binaries with their
   own database, puppets (`whatsappg_`, `facebookg_`, `instagramg_`, `discordg_`) and `split_portals: true`, so a friend
   in one of Karchi's groups gets a room of their own, not his room with its history. Their permissions refuse Karchi,
-  and Karchi's bridges admit only him. Discord gets the caller's own user id from setup.py's forward_auth
+  and Karchi's bridges admit only him. Discord gets the caller's own user id from weft-api's forward_auth (`server/bridgeauth/`, 127.0.0.1:29399)
   (`/_bridges/auth-guest`, header `X-Weft-User`). Weft leaves out what the server refuses an account (`notOffered` in
   app.js: 404 only, as the owner's services answer 401/403 for a moment; kept per account in localStorage `ep_absent:<user>`).
   Every account is a whole Weft with data of its own (Karchi, 2026-11-26: „celý weft pre každého a oddelené dáta“;

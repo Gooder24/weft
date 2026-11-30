@@ -14844,7 +14844,7 @@ function toggleBranch(p, ref) {
   if (!b.length) return editPerson(p, { hide: true });
   editPerson(p, { b, was: was.filter((r) => b.includes(r)) });
 }
-/** "Jana Nováková", not "janka_n", "Janka" or "𝒥𝒶𝓃𝓀𝒶": two words of plain letters (as people.py's full()). */
+/** "Jana Nováková", not "janka_n", "Janka" or "𝒥𝒶𝓃𝓀𝒶": two words of plain letters (as server/people's full()). */
 const fullName = (n) => (n.match(/\p{L}{2,}/gu) || []).length >= 2 && !/[\d_.@]/.test(n) && n.normalize('NFKC') === n
   && [...n.trim()].every((ch) => /[\p{L}\s'-]/u.test(ch));
 /** People on the map known only by a nickname, the ones he writes with most first. */

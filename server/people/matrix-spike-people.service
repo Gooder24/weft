@@ -1,4 +1,5 @@
-# Rebuilds the people map (sk.karchi.friends) from the history. Installed on asus in ~/.config/systemd/user/.
+# Rebuilds the people map (sk.karchi.friends) from the history. Installed on asus by tools/deploy-api (the Python one
+# before it: matrix-spike-people.service.bak-python, with ~/matrix-spike/people/people.py).
 [Unit]
 Description=Weft people map
 After=matrix-spike-homeserver.service
@@ -6,6 +7,6 @@ After=matrix-spike-homeserver.service
 [Service]
 Type=oneshot
 WorkingDirectory=%h/matrix-spike/people
-ExecStart=/usr/bin/python3 %h/matrix-spike/people/people.py
+ExecStart=%h/.local/share/vite-plus/bin/bun run %h/matrix-spike/api/server/people/people.ts
 MemoryMax=512M
 Nice=10
