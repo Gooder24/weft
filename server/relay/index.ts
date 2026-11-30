@@ -23,6 +23,7 @@ import { logger, type Service } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
 import { type Call, HttpError, homeserver, homeserverRaw, q, type Raw, tokenLogin } from '../lib/hs.ts';
 import { colours, crop, decode, encode, type Image, pixel } from './png.ts';
+import { pyStrip } from '../lib/py.ts';
 
 const KEY = 'sk.karchi.relay';
 const DRAFTS = 'sk.karchi.drafts';
@@ -59,8 +60,7 @@ const pyRound = (x: number) => {
   const r = Math.round(x);
   return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
 };
-const PY_SPACE = '[\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]';
-const strip = (s: string) => s.replace(new RegExp(`^${PY_SPACE}+|${PY_SPACE}+$`, 'g'), '');
+const strip = pyStrip;
 const status = (it: Json) => ('status' in it ? it.status : 'waiting');
 
 /** An answer no window holds: drawing it again cannot help, so the item fails at once with this reason. */
@@ -329,9 +329,14 @@ async function browserSlot(lock: string) {
   };
 }
 
+// Errors named as Python's relay.py named them: the name is what a failed item says in Weft („obrázok sa nepodaril: …“).
 class ChromiumFailed extends Error {
   override name = 'CalledProcessError';
 }
+class ChromiumTimeout extends Error {
+  override name = 'TimeoutExpired';
+}
+const named = (name: string, message: string) => Object.assign(new Error(message), { name });
 
 async function chromium(draw: Draw, args: string[]) {
   const unit = `weft-relay-${process.pid}-${Date.now()}`;
@@ -340,12 +345,15 @@ async function chromium(draw: Draw, args: string[]) {
     ? ['systemd-run', '--user', '--scope', '--quiet', '--collect', `--unit=${unit}`, '-p', 'MemoryMax=800M', '--', draw.chromium, ...args]
     : [draw.chromium, ...args];
   const proc = Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
+  let late = false;
   const timer = setTimeout(() => {
+    late = true;
     if (draw.scope) Bun.spawnSync(['systemctl', '--user', 'stop', `${unit}.scope`]);
     proc.kill('SIGKILL');
   }, 120_000);
   const code = await proc.exited;
   clearTimeout(timer);
+  if (late) throw new ChromiumTimeout('chromium timed out after 120 s');
   if (code !== 0) throw new ChromiumFailed(`chromium exited ${code}`);
 }
 
@@ -354,9 +362,10 @@ async function chromium(draw: Draw, args: string[]) {
  *  the last window fails rather than giving a cut picture. */
 export async function render(html: string, draw: Draw): Promise<[Uint8Array, number, number]> {
   const work = mkdtempSync(join(tmpdir(), 'weft-relay-'));
-  // Inside tools/browser-slot (a test) the slot is ours already: taking it again would wait on ourselves.
-  const release = draw.slot ? await browserSlot(draw.slot) : () => {};
+  let release = () => {};
   try {
+    // Inside tools/browser-slot (a test) the slot is ours already: taking it again would wait on ourselves.
+    if (draw.slot) release = await browserSlot(draw.slot);
     const src = join(work, 'snap.html');
     const out = join(work, 'snap.png');
     writeFileSync(src, html);
@@ -377,6 +386,7 @@ export async function render(html: string, draw: Draw): Promise<[Uint8Array, num
         ]);
         if (await Bun.file(out).exists()) break;
       }
+      if (!(await Bun.file(out).exists())) throw named('FileNotFoundError', `no picture at ${out}`);
       const shot = decode(new Uint8Array(await Bun.file(out).arrayBuffer()));
       img = shot;
       const bar = (y: number) => {
@@ -401,7 +411,7 @@ export async function render(html: string, draw: Draw): Promise<[Uint8Array, num
     if (!img || end === null) throw new TooLong('odpoveď je na obrázok príliš dlhá');
     const cut = crop(img, end);
     // A page that did not draw (a broken template, Chromium without fonts) is not sent on as a picture.
-    if (cut.height < 60 * scale || colours(cut, 8) < 8) throw new Error('prázdny obrázok');
+    if (cut.height < 60 * scale || colours(cut, 8) < 8) throw named('ValueError', 'prázdny obrázok');
     return [encode(cut), cut.width, cut.height];
   } finally {
     release();
@@ -491,7 +501,10 @@ export async function processItems(mx: Mx, s: Settings, now = Date.now()) {
     const rooms = (t(it.rooms) ? it.rooms : [it.room]) as string[];
     try {
       const since = Number(it.from_ts || it.at || now);
-      const events = (await Promise.all(rooms.map((rid) => messagesSince(mx, rid, since)))).flat().sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+      // One room after another, as relay.py: the first that fails decides what happens to the item.
+      const all = [];
+      for (const rid of rooms) all.push(...(await messagesSince(mx, rid, since)));
+      const events = all.sort((a, b) => a.origin_server_ts - b.origin_server_ts);
       const [anchor, reply, later] = answer(events, mx.user, now, s.settle);
       if (!anchor || !reply) {
         if (later) soon(later);

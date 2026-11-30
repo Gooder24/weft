@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../api/main.ts';
 import { bearer, json } from '../lib/http.ts';
-import { type Answer, classify, type Connect, type Fetcher, fetchPage, limits, linksService, once, parseMeta, Reader, Refused, resolve, Timeout, TooBig, vttText } from './index.ts';
+import { type Answer, classify, type Connect, type Fetcher, fetchPage, limits, linksService, once, parseMeta, Reader, Refused, resolve, splitRefuses, Timeout, TooBig, vttText } from './index.ts';
 
 const page = (html: string, status = 200, ctype = 'text/html'): Answer => ({ status, headers: { 'content-type': ctype }, body: new TextEncoder().encode(html) });
 const site = (pages: Record<string, Answer>): Connect => async (url) => pages[url] ?? page('', 404);
@@ -124,8 +124,11 @@ describe('the reader: per person, cached, limited', () => {
   test('broken brackets cost no fetch and no limit; a broken og:image leaves the card without a picture', async () => {
     let fetched = 0;
     const r = new Reader(async (url) => (fetched++, [url, 200, 'text/html', new TextEncoder().encode('<meta property="og:title" content="t"><meta property="og:image" content="//">')]));
-    expect(await r.get('http://[::1')).toMatchObject({ status: 'error', reason: 'Neplatná adresa.' });
+    for (const bad of ['http://[::1', 'http://example.com]', 'http://[127.0.0.1]/', 'http://x[::1]/', 'http://[::1]]/']) {
+      expect(await r.get(bad)).toMatchObject({ status: 'error', reason: 'Neplatná adresa.' });
+    }
     expect(fetched).toBe(0);
+    expect(splitRefuses('http://[::1]:8080/')).toBe(false);
     expect(await r.get('https://p.org/x')).toMatchObject({ status: 'ok', title: 't', image: '' });
   });
   test('an image a new card names again stays allowed when older ones go', async () => {
