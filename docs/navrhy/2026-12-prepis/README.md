@@ -204,7 +204,8 @@ v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy Tauri nast
 pre celé prostredie (jeden prehliadačový proces na úložisko), takže zmena proxy znamená zavrieť všetky okná tej siete
 (hovor, sledovanie, vyskakovacie), počkať na koniec ich procesu a postaviť ich znova nad tým istým trvalým úložiskom;
 vlastné argumenty prostredia nahradia tie, ktoré wry vygeneruje z `proxy_url`, takže shell dá oba naraz:
-`--proxy-server=socks5://…` aj `--proxy-bypass-list=<-loopback>` (wry pravidlo `<-loopback>` samo nedáva). CEF aj WebView2 pri chybe proxy len zapíšu
+`--proxy-server=socks5://…` aj `--proxy-bypass-list=<-loopback>` (wry pravidlo `<-loopback>` samo nedáva). Keď WebView2 alebo CEF
+prostredie s proxy vôbec nevytvorí, okno nevznikne a chybu s „Opakovať“ ukáže hlavné okno Weftu. CEF aj WebView2 pri chybe proxy len zapíšu
 varovanie a pokračujú, preto shell nenačíta stránku siete, kým sa neoverí izolácia: skúšobná požiadavka cez proxy
 prejde, priama a na `127.0.0.1` nie (proxy dostane aj pravidlo `<-loopback>` ako dnes). Pri páde tunela okno ostane s
 mŕtvou proxy (pevná proxy v Chromiu nikdy nejde priamo), ukáže chybu a „Opakovať“ postaví okná znova s novým tunelom.
@@ -239,7 +240,7 @@ Kontroly fázy 5, každá na svojej platforme:
 - Prihlásenie cez proxy proti podvrhnutej prihlasovacej stránke: vráti cookies, localStorage aj hlavičku
   `Authorization` aj pod prísnym CSP, ako má Discord; stránka aj jej rámec inej domény vidia ten istý user agent a client hints v `navigator.userAgentData`
   aj v hlavičkách, ktoré prídu na server; IPC z iného okna alebo rámca shell odmietne.
-- Tunel: nenaštartuje, proxy sa nedá nastaviť, tunel spadne počas hovoru pri otvorenom okne sledovania, stránka skúsi
+- Tunel: nenaštartuje, prostredie s proxy sa nevytvorí, proxy sa nedá nastaviť, tunel spadne počas hovoru pri otvorenom okne sledovania, stránka skúsi
   miestnu službu: HTTP nikdy nejde priamo, okno ukáže chybu a opakovanie postaví všetky okná siete znova (dnes `desktop/selftest-call.js` a
   `desktop/selftest-follow.js`).
 - Nástenku vidí oficiálny LocalSend: `tests/localsend/` (na Linuxe) dnes načíta `desktop/localsend.js`, vo fáze 5 sa
