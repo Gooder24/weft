@@ -10795,12 +10795,15 @@ function shownPart(o, all, first, step = first) {
 // sight, a redraw keeping its place, a new query at the top) must not show more on their own.
 function growAtEnd(o, e) {
   const b = e.currentTarget;
-  const down = e.type === 'wheel' ? e.deltaY > 0 : !!o.touched;
+  if (!b.isConnected || !b.clientHeight) return; // a list a redraw already took away (its late scroll reads as the end)
+  // A finger pushing a list that does not scroll (five rows) up by 30 px counts as going down too.
+  const down = e.type === 'wheel' ? e.deltaY > 0 : e.type === 'touchmove' ? o.touchY - (e.touches[0]?.clientY ?? o.touchY) > 30 : !!o.touched;
   if (down && searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 40) searchDrawRest(); // rows not drawn yet come first
   if (down && o.grow && S.overlay === o && !(searchRest?.box === b) && b.scrollTop + b.clientHeight > b.scrollHeight - 40 && o.grow()) render();
 }
 /** A picker's list of chats; more of them come as it is scrolled. */
-const growsAtEnd = (o) => ({ onwheel: (e) => growAtEnd(o, e), ontouchstart: () => { o.touched = true; }, onscroll: (e) => growAtEnd(o, e) });
+const growsAtEnd = (o) => ({ onwheel: (e) => growAtEnd(o, e), ontouchstart: (e) => { o.touched = true; o.touchY = e.touches[0]?.clientY ?? 0; },
+  ontouchmove: (e) => growAtEnd(o, e), onscroll: (e) => growAtEnd(o, e) });
 const pickResults = (o, body) => h('div', { class: 'results', ...listScroll(o), ...growsAtEnd(o) }, body);
 
 // Results past the first screenful are drawn only when they are reached: a keystroke lays out one screenful.
@@ -10852,7 +10855,7 @@ function searchView(o) {
   }
   if (o.index >= o.flat.length) o.index = 0;
   // The rest comes when the list is scrolled towards its end or the highlight moves past the first screenful.
-  const box = h('div', { class: 'results', onscroll: (e) => { const b = e.currentTarget; if (searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 300) searchDrawRest(); if (o.touched) growAtEnd(o, e); }, onwheel: (e) => growAtEnd(o, e), ontouchstart: () => { o.touched = true; } },
+  const box = h('div', { class: 'results', ...growsAtEnd(o), onscroll: (e) => { const b = e.currentTarget; if (searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 300) searchDrawRest(); growAtEnd(o, e); } },
     body.length ? body : h('div', { class: 'empty' }, T('Nič sa nenašlo.')));
   searchRest = later.length ? { box, make: later } : null;
   return [cmdInput(o, T('Hľadať chaty, ľudí a správy')), box];
