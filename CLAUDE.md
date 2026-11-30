@@ -24,7 +24,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater,
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
   server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`). The people map (`server/people/people.ts`, Ctrl+M's
-  data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm packages (`entities`, `fast-xml-parser`) come from `bun.lock`, installed on asus by the deploy.
+  data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm package (`entities`) comes from `bun.lock`, installed on asus by the deploy.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -278,7 +278,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   over the open chat, not the inbox. Check: `overenie/forward/run.sh`.
 - `server/feed/` serves explicit daily reading on asus (in weft-api, its data in asus `~/matrix-spike/feed/data/`,
   localhost 29328 behind `/_feed/`; `core.ts` what it makes of RSS, Atom, X and Instagram, `xml.ts` reads XML the way
-  Python's expat did, `index.ts` windows, sources, Instagram and HTTP). Calendar occupies the unused message area and fits the full week/day without scrolling. Inbox, an open
+  Python did, through the same system libexpat over `bun:ffi`, `index.ts` windows, sources, Instagram and HTTP). Calendar occupies the unused message area and fits the full week/day without scrolling. Inbox, an open
   conversation and calendar share one workspace, without Calendar/Messages tabs. Feed opens through its
   bottom button or Ctrl+Shift+F without closing the conversation or discarding its draft.
   Feed and held messages share reading windows (`feed/data/window.json`, mirrored to account data

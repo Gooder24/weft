@@ -89,7 +89,7 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 | čas v texte („zajtra o 17:00“) | `chrono-node` (dnes vložený minifikovaný) | klient |
 | QR prihlásenie mostov | `qrcode-generator` (dnes vložený) | klient |
 | emoji pre výber so slovenskými menami a hľadaním | `cldr-annotations-full`, `cldr-annotations-derived-full` (CLDR má `sk`; `emojibase-data` slovenčinu nemá), z nich a z Unicode `emoji-test.txt` (poradie, skupiny, verzie; stiahne sa z unicode.org ako dnes) `make-emoji` v TS postaví `emoji.json` ako dnes | nástroje |
-| RSS, Atom, YouTube | `fast-xml-parser` | feed |
+| RSS, Atom, YouTube | systémový `libexpat` cez `bun:ffi` (ten, ktorý používa Python) | feed |
 | zip importy (Messenger, Instagram; exporty môžu mať gigabajty) | `@zip.js/zip.js` nad `Bun.file` (číta len potrebné časti, nie celý súbor do pamäte) | archív, mapa ľudí |
 | obrázky: náhľady s otočením podľa EXIF (dnes Pillow) | `sharp` | archív |
 | HTML entity v `<meta>` odkazov (Pythonov `html.unescape`) | `entities` | odkazy |
@@ -99,7 +99,7 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 | desktop | `tauri` 2 (okná, zásobník, notifikácie, `proxy_url`, cookies, povolenia kamery a mikrofónu), na LocalSend `axum` s `rustls` a `rcgen`, na Beeper `rusqlite` | desktop (Rust) |
 | mosty Gmail a Microsoft | `mautrix-go` bridgev2 ako `matrix-edupage`, IMAP `emersion/go-imap/v2` s IDLE, mail `emersion/go-message`, SMTP `emersion/go-smtp`; Microsoft Graph cez `net/http` | Go repá |
 
-Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Odkazy čítajú `<meta>` a `<title>` tými istými regulárnymi výrazmi ako Python (nie `HTMLRewriter`), aby karty ostali tie isté; snímku štafety reže `server/relay/png.ts` (čítanie a zápis PNG, pár desiatok riadkov), takže štafeta `sharp` nepotrebuje. Zámok súboru kalendára je `flock` cez `bun:ffi` (`server/lib/lock.ts`, ten istý zámok ako Pythonov `fcntl.flock`), Pythonov význam `==`, `str()` a `strip()` na JSON je v `server/lib/py.ts`. Feed číta XML cez `fast-xml-parser` a `server/feed/xml.ts` k nemu pridáva, čo kontroloval Pythonov expat (deklarácia, kódovania, menné priestory, čo smie stáť mimo koreňa), aby zdroj, ktorý Python odmietol, odmietol aj TS.
+Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Odkazy čítajú `<meta>` a `<title>` tými istými regulárnymi výrazmi ako Python (nie `HTMLRewriter`), aby karty ostali tie isté; snímku štafety reže `server/relay/png.ts` (čítanie a zápis PNG, pár desiatok riadkov), takže štafeta `sharp` nepotrebuje. Zámok súboru kalendára je `flock` cez `bun:ffi` (`server/lib/lock.ts`, ten istý zámok ako Pythonov `fcntl.flock`), Pythonov význam `==`, `str()` a `strip()` na JSON je v `server/lib/py.ts`. Feed číta XML tou istou knižnicou ako Python, systémovým `libexpat.so.1` cez `bun:ffi` (`server/feed/xml.ts`, nastavený ako ElementTree, s Pythonovými jednobajtovými kódovaniami z `charsets.json`), takže prijme, odmietne a postaví presne to, čo `feed.py`; napodobenina nad `fast-xml-parser` sa v kolách overenia 6 až 8 ukázala ako nekonečná.
 
 ### Prečo nie hotová Matrix knižnica v klientovi
 
