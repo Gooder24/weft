@@ -28,7 +28,7 @@ appku, **Go** len v mostoch. Jedna sada nástrojov:
 | testy v prehliadači | Playwright v TypeScripte cez `tools/browser-slot`, `/usr/bin/chromium` | `.cjs` skripty |
 | build klienta | `bun build` v `tools/deploy-app` (nemenné releasy ostávajú) | žiadny build, `release-app.py` |
 | desktop | Tauri v Ruste (R4) | Electron v JS |
-| vlastné mosty | Go, mautrix-go bridgev2 ako `matrix-edupage` (R2) | Python |
+| vlastné mosty | Go, mautrix-go bridgev2 ako `matrix-edupage` (R2, čaká na potvrdenie; inak ostávajú v Pythone) | Python |
 
 **Rust:** len desktopová appka (R4): natívny shell s malou binárkou, presne na čo ho Karchiho pravidlá berú. Inde nový
 Rust nebude; Bun stačí na všetko merané nižšie. Ak meranie po prepise ukáže, že niečo v Buni nestačí (kandidát:
@@ -190,15 +190,19 @@ súpis doplní o každý `ipcMain` kanál, okno a volanie CDP, ktoré v ňom eš
 
 | Časť | Čo musí shell vedieť (dnes v kóde) |
 |---|---|
-| hlavné okno | API `window.desktop` pre stránku: `collect`, `cancelCollect`, `focus` (klik na notifikáciu), `callNetworks` a `followNetworks` ako hodnoty hneď pri štarte (dnes `sendSync`), `call`, `forgetCalls`, `follow`, `beeper*`, `board`; volať ich smie len stránka Weftu v hlavnom okne; odkazy von do systémového prehliadača; druhé spustenie len vytiahne okno; Super+W a ✕ appku ukončia |
-| okná prihlásenia | vlastné trvalé úložisko pre každú službu (`persist:login-<host>`), jedna súdržná identita prehliadača: user agent od mosta a k nemu client hints (`Sec-CH-UA`, `navigator.userAgentData`) aj v rámcoch iných domén (dnes CDP `Emulation.setUserAgentOverride` s `Target.setAutoAttach`; bez toho Meta dáva nekonečné captchy); proxy cez tunel `ssh -D`; počiatočné cookies a localStorage od mosta; polia zo zdrojov `cookie`, `local_storage` a `request_header`; vyskakovacie okná prihlásenia v tej istej relácii; zrušenie a zatvorenie; pri odhlásení ostanú len cookies zariadenia (`datr`, `sb`, `mid`, `ig_did`) |
-| okná hovorov | Messenger, Instagram a Discord, každá sieť jedno trvalé úložisko (`persist:call-<sieť>`), ktoré zdieľa aj okno sledovania; kamera a mikrofón len pre presný pôvod siete; okno zamknuté na chat a hovor (vyskakovacie okno hovoru žije, kým hovor); Discord beta s automatickým začatím; odhlásenie hovorov; tunel cez asus bez priameho spojenia, keď spadne; rovnaká identita prehliadača ako pri prihlásení |
+| hlavné okno | API `window.desktop` pre stránku: `collect`, `cancelCollect`, `focus` (klik na notifikáciu), `callNetworks` a `followNetworks` ako hodnoty hneď pri štarte (dnes `sendSync`), `call`, `forgetCalls`, `follow`, `beeper*`, `board`; volať ich smie len stránka Weftu v hlavnom okne; odkazy von do systémového prehliadača; druhé spustenie len vytiahne okno; Super+W, ✕ a Ctrl+Q appku ukončia; adresa servera z `SPRAVY_URL`, `~/.config/weft/url` alebo `server.json` (`WEFT_SERVER` vo `Weft.exe`) a chybové okno bez nej; okno sa nespomalí na pozadí (kódy) |
+| okná prihlásenia | vlastné trvalé úložisko pre každú službu (`persist:login-<host>`), jedna súdržná identita prehliadača: user agent od mosta a k nemu client hints (`Sec-CH-UA`, `navigator.userAgentData`) aj v rámcoch iných domén (dnes CDP `Emulation.setUserAgentOverride` s `Target.setAutoAttach`; bez toho Meta dáva nekonečné captchy); proxy cez tunel `ssh -D`; počiatočné cookies a localStorage od mosta; polia zo zdrojov `cookie`, `local_storage` a `request_header`; vyskakovacie okná prihlásenia v tej istej relácii; zrušenie a zatvorenie; pri odhlásení ostanú len cookies zariadenia (`datr`, `sb`, `mid`, `ig_did`); čaká za stránkami kontroly Mety; `login.log` bez hodnôt |
+| okná hovorov | Messenger, Instagram a Discord, každá sieť jedno trvalé úložisko (`persist:call-<sieť>`), ktoré zdieľa aj okno sledovania; kamera a mikrofón len pre presný pôvod siete; okno zamknuté na chat a hovor (vyskakovacie okno hovoru žije, kým hovor); Discord beta s automatickým začatím; odhlásenie hovorov; tunel cez asus a kým nebeží alebo keď spadne, proxy do prázdna (`NO_ROUTE`), nikdy priame spojenie ani prístup na miestne služby; Discord klikne sám pohybom ako človek a číta stránku v izolovanom svete (dnes `sendInputEvent`, izolovaný svet); rovnaká identita prehliadača ako pri prihlásení |
 | okno sledovania | profil na Instagrame alebo Facebooku, skryté všetko okrem mena a tlačidla, zamknuté na profil, tunel a prihlásenie okna hovorov |
-| Nástenka | LocalSend server cez HTTPS s certifikátom z `board.json`; súbor sa posiela podľa cesty, ktorú stránka nevie zmeniť: v Tauri cestu dáva udalosť pustenia súboru na okno a výber cez dialóg shellu (stránka dostane len značku súboru), vložený obrázok ide ako bajty; udalosti Nástenky do stránky |
-| Prejsť z Beeperu | nájde, skopíruje a po kúskoch číta `index.db` a médiá Beeper Desktopu, kópiu na konci zmaže |
+| Nástenka | LocalSend server cez HTTPS s certifikátom z `board.json`; súbor sa posiela podľa cesty, ktorú stránka nevie zmeniť: pustenie súboru ostáva HTML5 (na Windowse vlastné pustenie Tauri a HTML5 naraz nejdú, a Weft púšťa súbory aj do chatu a kalendára), takže pustený súbor ide na Nástenku ako bajty a cestu dá len výber cez dialóg shellu (stránka dostane len značku súboru); vložený obrázok ide ako bajty; udalosti Nástenky do stránky; zobrazí `tailscale status`; pri ukončení počká, kým Nástenka zastaví |
+| Prejsť z Beeperu | nájde, skopíruje a po kúskoch číta `index.db` a médiá Beeper Desktopu, kópiu na konci zmaže, kópie po páde zmaže pri štarte |
 
-Ako to Tauri spraví: identitu prehliadača cez natívny webview, ktorý Tauri dáva (`with_webview`): vo WebView2
-`CallDevToolsProtocolMethod`, v CEF `ExecuteDevToolsMethod`, oboje sú to isté CDP ako dnes; WebKitGTK to nevie.
+Ako to Tauri spraví: všetko, čo dnes robí CDP alebo `webContents` (identita prehliadača aj v rámcoch iných domén,
+klikanie Discordu, izolovaný svet, zmena proxy za behu), ide cez natívny webview, ktorý Tauri dáva (`with_webview`),
+tým istým CDP ako dnes: vo WebView2 `CallDevToolsProtocolMethodForSession` (rámce iných domén sú vlastné relácie CDP),
+v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy, ktorú Tauri nastaví pri stavbe okna, sa za behu
+mení cez CDP alebo okno vznikne znova s novou; CEF pri chybe proxy len zapíše varovanie, preto shell spustí okno
+hovoru až keď tunel beží a pri jeho páde okno zavrie.
 Hlavičky Tauri mimo vlastného protokolu čítať nevie, preto login okno dostane skript pri štarte stránky
 (`initialization_script`), ktorý obalí jej `fetch` a `XMLHttpRequest.setRequestHeader` a hlavičku z mostovej
 špecifikácie (`request_header` s `request_url_regex`) pošle shellu; IPC smie len to okno a len z adresy prihlásenia
@@ -217,14 +221,20 @@ Karchiho: dovtedy starý Electron, alebo Tauri s WebKitGTK (pomalší, bez ident
 
 Kontroly fázy 5, každá na svojej platforme:
 
-- Rýchlosť: Windows na runneri CI, Tauri (WebView2) proti Electronu na tom istom runneri; Linux na asuse, Tauri s CEF
-  proti Electronu pri CPU 4×. Oboje `overenie/rewrite/bench.cjs` pripojený k oknu appky cez CDP namiesto spustenia
-  `/usr/bin/chromium`, nie horšie o viac než 10 %.
+- Rýchlosť: Linux na asuse, Tauri s CEF proti Electronu pri CPU 4× (`overenie/rewrite/bench.cjs` pripojený k oknu appky
+  cez CDP namiesto spustenia `/usr/bin/chromium`, so skutočnými dátami ako dnes), nie horšie o viac než 10 %. Windows
+  nemá Karchiho dáta ani stroj s Windowsom: tam beží v CI ten istý bench proti podvrhnutému homeserveru v repe
+  (`tests/fixtures/`, vymyslené chaty), Tauri proti Electronu na tom istom runneri.
 - Hovor medzi dvoma oknami appky na miestnej testovacej stránke WebRTC s falošnou kamerou
   (`--use-fake-device-for-media-stream`), žiadny skutočný účet; povolenie kamery len pre pôvod siete, zámok na chat.
 - Prihlásenie cez proxy proti podvrhnutej prihlasovacej stránke: vráti cookies, localStorage aj hlavičku
-  `Authorization`, stránka a jej rámec inej domény vidia ten istý user agent a client hints.
-- Nástenku vidí oficiálny LocalSend (`tests/localsend/`), pustený súbor ide podľa cesty, vložený ako bajty.
+  `Authorization`; stránka aj jej rámec inej domény vidia ten istý user agent a client hints v `navigator.userAgentData`
+  aj v hlavičkách, ktoré prídu na server; IPC z iného okna alebo rámca shell odmietne.
+- Tunel: nenaštartuje, spadne počas hovoru, stránka skúsi miestnu službu: nikdy nejde priamo (ako dnes
+  `desktop/selftest-call.js`).
+- Nástenku vidí oficiálny LocalSend (`tests/localsend/` na Linuxe), súbor z dialógu ide podľa cesty, pustený a vložený ako bajty.
+- Prvý štart po Electrone: z exportu vloží localStorage hlavného okna, cookies každej relácie a Nástenka má ten istý
+  certifikát; až potom sa export zmaže (test s vymysleným exportom).
 - Prejsť z Beeperu: `tests/beeper/desktop.cjs` dnes podvrhuje modul Electronu a načíta `main.js`, takže sa prepíše
   na test Beeper modulu shellu (`cargo test` s tým istým vymysleným priečinkom Beeperu) na Windowse, macOS a Linuxe;
   filtre ciest v `beeper-desktop.yml` dostanú celý `desktop/**`.
@@ -235,7 +245,7 @@ a cookies každej relácie prihlásenia a hovorov (`persist:login-<host>`, `pers
 ktorým Meta verí) do jedného súboru v priečinku profilu `Správy` (na Linuxe práva 600, na Windowse v `%APPDATA%`,
 kam smie len používateľ) a Tauri ich pri prvom štarte vloží späť (`set_cookie` do úložiska toho istého okna) a súbor
 zmaže. Offline cache hlavného okna v IndexedDB sa neprenáša: je to len kópia zo servera a pri prvom štarte sa naplní
-znova. Ostatné úložisko stránok (IndexedDB Messengera a Discordu v oknách hovorov) sa tiež neprenáša: tam sa Karchi a
+znova po prvej synchronizácii so serverom (dovtedy je Weft bez offline kópie). Ostatné úložisko stránok (IndexedDB Messengera a Discordu v oknách hovorov) sa tiež neprenáša: tam sa Karchi a
 hostia raz prihlásia sami.
 
 ## Poradie
@@ -273,7 +283,7 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
    `install.sh` inštaluje Bun namiesto `python3` a `python3-pil` (obrázky robí `sharp`); prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
 
-Spolu odhadom 18–21 behov po ~3 hodiny. Odhad, nie meranie.
+Spolu odhadom 18–21 behov po ~3 hodiny (bez mostov v Go 15–18). Odhad, nie meranie.
 
 ## Cesta späť
 
@@ -286,6 +296,9 @@ v starom release `windows-electron` na GitHube.
 ## Hotové keď
 
 Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovacom shelli, `bash -lc`, kde je Bun na PATH).
+Ak Karchi výklad R2 nepotvrdí, mosty Gmail a Microsoft ostávajú v Pythone: kontroly 1 a 2 vtedy vynechajú
+`server/gmail/` a `server/microsoft/` (v príkazoch git pridať `':!server/gmail' ':!server/microsoft'`, na asuse
+`grep -v -e gmail -e microsoft`) a `GOAL-prepis.md` fázu 7 preskočí.
 
 
 1. `git ls-files '*.py' '*.js' '*.cjs' '*.mjs' ':!android'` ani
