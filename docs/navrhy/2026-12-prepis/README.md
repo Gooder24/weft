@@ -68,7 +68,7 @@ Weftove vlastné mosty v Pythone, nie mautrix.
 
 **Mŕtvy kód, ktorý sa len zmaže:** `server/edupage/bridge.py` (2 431; od 28. 11. ho nahradil Go most, záloha a
 cesta späť ostávajú na asuse), `server/matrix/bridge.py` (1 066; od 27. 11. Go most) s testom `tests/matrix/run.py`,
-`next/` (Svelte demo, nerozvíja sa od 11. 11.) aj s jeho kópiami na asuse `~/matrix-spike/spravy-next/` a servírovanou `~/matrix-spike/app/next/` a `server/calendar/x270/` (synchronizácia, ktorej časovač nikdy nebežal;
+`next/` (Svelte demo, nerozvíja sa od 11. 11.) aj s jeho kópiami na asuse `~/matrix-spike/spravy-next/` a servírovanými `~/matrix-spike/app/next/` a `~/matrix-spike/app/next.bak-20261104-weft/` a `server/calendar/x270/` (synchronizácia, ktorej časovač nikdy nebežal;
 keď ju bude treba, napíše sa v TS). `server/archive/collect_history.py` číta starý stav Python mostu EduPage:
 pri prepise archívu sa táto vetva zmaže, ak ju už import do Go mostu nepotrebuje.
 
@@ -145,7 +145,8 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 4. **Klient (~4 kolá):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
    výsledku (namiesto dnešného `python3 tools/release-app.py`). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
 5. **Desktop (1 kolo):** `main`, `localsend`, `preload` a selftesty v TS, build pre Windows z CI.
-6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy. `tests/localsend/cli.sh`
+6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
+   (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `node` a `python3`). `tests/localsend/cli.sh`
    spúšťa test cez Node alebo Electron (`ELECTRON_RUN_AS_NODE`), ktorý TS nevie: dostane výstup `bun build`.
 7. **Mosty Gmail a Microsoft (2–3 kolá, len ak R2 = áno).**
 8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
@@ -163,7 +164,9 @@ sa prepisom nemenia, takže návrat nič nestratí. V repe vráti zmenu `git rev
 
 1. `git ls-files '*.py' '*.js' '*.cjs' '*.mjs' ':!android'` ani
    `git ls-files -z ':!android' | xargs -0 grep -lE '^#!.*(python|node)'` nič nevypíšu (pri R2 = nie okrem
-   `server/gmail/` a `server/microsoft/`), a `grep '<script' server/relay/snap.html | grep -v 'src='` tiež nič (žiadny vložený skript).
+   `server/gmail/` a `server/microsoft/`), `grep -nE 'node |python3 ' .github/workflows/*.yml` nič a v `snap.html` nie je vložený skript (JSON dáta
+   `type="application/json"` smú ostať); toto vypíše 0 (dnes 1):
+   `bun -e 'let n=0;await new HTMLRewriter().on("script",{element(e){if(!e.hasAttribute("src")&&e.getAttribute("type")!=="application/json")n++}}).transform(new Response(Bun.file("server/relay/snap.html"))).text();console.log(n)'`.
 2. Na asuse `grep -lE 'python|\.py' ~/.config/systemd/user/matrix-spike-*.service` nič nevypíše (súbory
    `.bak-python` maska nezachytí; berie aj units, ktoré práve nebežia, a skripty spúšťané cez shebang), pri R2 = nie
    okrem `gmail*` a `microsoft`.
