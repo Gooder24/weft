@@ -18,7 +18,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - TypeScript is moving in (plan `docs/navrhy/2026-12-prepis/`): one root `package.json`, `tsconfig.json` and
   `bun.lock`; `bun run check` (tsc strict and `bun test ./server`) here and in CI (`.github/workflows/check.yml`).
   `server/lib/` holds what the services share (`users.ts` and `public-net.ts` are the twins of `server/common/`, plus
-  `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`).
+  `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`). `server/api/main.ts` is weft-api (unit `matrix-spike-weft-api`):
+  the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
+  deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
+  the way back for one is `WEFT_API_OFF=<name>` in a drop-in and that unit started). Moved so far: typing.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -231,10 +234,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - Karchi's typing goes out like Beeper's (`typingNote` in app.js, Settings → Správy → Písanie, account data
   `sk.karchi.typing`): Messenger, Instagram, WhatsApp and Discord show „píše…“ (the Discord appservice needs
   `receive_ephemeral: true` for it). A 15 s pause ends it. Once the network took it, his side of the chat shows what they see: his
-  own bubble as a pill with hopping pixel dots (Weft's only running motion) and „Na Instagrame vidno, že píšeš“ in the status line over the message box (a refusal is said in words): `server/typing/seen.py` (asus `~/matrix-spike/typing/`, unit `matrix-spike-typing`,
+  own bubble as a pill with hopping pixel dots (Weft's only running motion) and „Na Instagrame vidno, že píšeš“ in the status line over the message box (a refusal is said in words): `server/typing/` (in weft-api,
   127.0.0.1:29334 behind Caddy's `/_typing/`) follows the bridgev2 bridges' journal for „Sent typing event“; legacy
-  Discord logs no success, so it shows nothing. Checks: `overenie/typing-out/run.sh`, `overenie/typing-seen/`
-  (`service_test.py`, `run.sh`).
+  Discord logs no success, so it shows nothing. Checks: `overenie/typing-out/run.sh`, `server/typing/typing.test.ts`.
 - How far Karchi's message got (`sendState`/`sendMark` in app.js), left of the time in each of his bubbles (12 px): paper plane = on its way
   to Weft's server, plane in a circle = on it but the network has not taken it, ✓ = the network took it, ✓ in a circle
   = delivered to the person's device, then the face of whoever read up to it (Messenger-like: only at the newest message

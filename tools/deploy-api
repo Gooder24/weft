@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Deploy weft-api to asus: server/api, server/lib and the services in SERVICES (their .ts files, no tests), then one
+# restart. A service still running as its old Python unit is stopped there and its unit kept as *.service.bak-python.
+# Way back for one service: WEFT_API_OFF in a drop-in of matrix-spike-weft-api, then start its .bak-python unit
+# (copy it over the .service, daemon-reload, enable --now). The previous deployment is in ~/matrix-spike/backups/api-*.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# service folder:old unit
+SERVICES=(typing:matrix-spike-typing)
+bun run check
+stamp=$(date +%Y%m%d-%H%M%S)
+dirs=(server/api server/lib)
+for s in "${SERVICES[@]}"; do dirs+=("server/${s%%:*}"); done
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+find "${dirs[@]}" -name '*.ts' ! -name '*.test.ts' -print0 | tar --null -T - -c -f "$work/api.tar"
+ssh asus "set -e; mkdir -p ~/matrix-spike/backups; [ -d ~/matrix-spike/api ] && cp -a ~/matrix-spike/api ~/matrix-spike/backups/api-$stamp; rm -rf ~/matrix-spike/api.next; mkdir -p ~/matrix-spike/api.next"
+ssh asus 'tar -x -C ~/matrix-spike/api.next' < "$work/api.tar"
+ssh asus 'rm -rf ~/matrix-spike/api && mv ~/matrix-spike/api.next ~/matrix-spike/api'
+scp -q server/api/matrix-spike-weft-api.service asus:.config/systemd/user/
+for s in "${SERVICES[@]}"; do
+  unit=${s#*:}
+  ssh asus "set -e; export XDG_RUNTIME_DIR=/run/user/\$(id -u); f=~/.config/systemd/user/$unit.service
+    if [ -f \$f ]; then systemctl --user disable --now $unit; mv \$f \$f.bak-python; echo 'stopped $unit (kept as .bak-python)'; fi"
+done
+ssh asus 'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemctl --user daemon-reload; systemctl --user enable -q matrix-spike-weft-api; systemctl --user restart matrix-spike-weft-api; sleep 2; systemctl --user is-active matrix-spike-weft-api; journalctl --user -u matrix-spike-weft-api -n 20 --no-pager -o cat --since "-10s"'

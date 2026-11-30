@@ -97,25 +97,7 @@ with Server() as hs:
     friend = [judge(hs.anna[1], f"nedeľa {i} o 10:00")[0] for i in range(3)]
     ok("when: friends' questions never use up the owner's minute", friend == [200, 200, 503] and judge(hs.owner[1], "pondelok o 8:00 test")[0] == 200, friend)
 
-    # ---- „píše…“
-    typing = load("seen", "server/typing/seen.py", {**common, "TYPING_HS": hs.url, "TYPING_OWNER": hs.owner[0]})
-    typing.WAIT = 1.0
-    port = serve(typing)
-    line = lambda user, room: f'INF Sent typing event portal_mxid="{room}" user_id="{user}" typing=true'
-    ok("typing: a guest bridge's line names its person", typing.parse(line(hs.anna[0], "!a:weft.test"))[:2] == (hs.anna[0], "!a:weft.test"))
-    def later():
-        time.sleep(0.2)
-        typing.REPORTS.add(*typing.parse(line(hs.anna[0], "!r:weft.test")), "whatsapp")
-    threading.Thread(target=later).start()
-    s, b = call("GET", f"http://127.0.0.1:{port}/_typing/wait?room=!r:weft.test", token=hs.anna[1])
-    ok("typing: anna hears about her own typing", s == 200 and b.get("state") == "shown", (s, b))
-    s, b = call("GET", f"http://127.0.0.1:{port}/_typing/wait?room=!r:weft.test", token=hs.owner[1])
-    ok("typing: the owner hears nothing about anna's", s == 200 and b.get("state") == "unknown", (s, b))
-    s, b = call("GET", f"http://127.0.0.1:{port}/_typing/wait?room=!r:weft.test", token=hs.boris[1])
-    ok("typing: nor does boris", s == 200 and b.get("state") == "unknown", (s, b))
-    s, _ = call("GET", f"http://127.0.0.1:{port}/_typing/wait?room=!r:weft.test", token="nope")
-    ok("typing: a bad token gets nothing", s == 401, s)
-    ok("typing: guest bridges are followed", "matrix-spike-whatsapp-guests" in typing.UNITS)
+    # „píše…“ moved to weft-api: server/typing/typing.test.ts
 
 # ---- who is a person, and their folders (no server needed)
 import tempfile

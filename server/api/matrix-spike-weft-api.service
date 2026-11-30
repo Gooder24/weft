@@ -1,0 +1,17 @@
+[Unit]
+Description=matrix-spike: weft-api, Weft's small services in one Bun process (server/api/main.ts)
+After=matrix-spike-homeserver.service
+
+[Service]
+WorkingDirectory=%h/matrix-spike/api
+EnvironmentFile=%h/.config/weft/weft.env
+# A service to leave out (the way back for it: its *.service.bak-python unit) goes into a drop-in:
+#   [Service]
+#   Environment=WEFT_API_OFF=typing
+ExecStart=%h/.local/share/vite-plus/bin/bun run %h/matrix-spike/api/server/api/main.ts
+Restart=always
+RestartSec=1
+MemoryMax=256M
+
+[Install]
+WantedBy=default.target
