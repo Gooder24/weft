@@ -1,0 +1,174 @@
+// Who is calling a Weft service, and where that person's data lives (the TS twin of server/common/weft_users.py).
+//
+// Every account of this homeserver is a Weft user with data of their own; only the bridges' puppets and bots are not.
+//
+//   const users = new Users({ hs: HS, owner: OWNER });
+//   const user = await users.who(token, asUser);   // the caller's Matrix ID, or null
+//   const dir = home(DATA, user, OWNER);           // DATA for the owner (his files never move), DATA/users/<localpart> for others
+//
+// `asUser` is the `user_id` query of an appservice token (a bridge's double puppet acting as someone); the homeserver
+// checks it. Who is a puppet comes from the exclusive user namespaces in the appservice registrations (APPSERVICE_DIR,
+// by default ~/matrix-spike/appservices), read again when that folder changes.
+import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+// What a homeserver may register (the spec's historical user id grammar: printable ASCII without a colon).
+const LOCALPART = /^[\x21-\x39\x3b-\x7e]+$/;
+
+export const localpart = (user: string | null | undefined) =>
+  user?.startsWith('@') ? (user.slice(1).split(':', 1)[0] ?? '') : '';
+
+/** The folder of this user's data. The owner keeps the service's own folder; anyone else gets users/<localpart>. */
+export function home(base: string, user: string, owner: string) {
+  if (user === owner) return base;
+  const lp = localpart(user);
+  if (!LOCALPART.test(lp)) throw new Error(`not a user id: ${JSON.stringify(user)}`);
+  // One folder name per localpart, never "." or "..": every character but a-z 0-9 _ = - is written as %xx.
+  const name = [...lp].map((c) => (/[a-z0-9_=-]/.test(c) ? c : `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`)).join('');
+  const path = join(base, 'users', name);
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  return path;
+}
+
+const yamlFiles = (folder: string) => {
+  try {
+    return readdirSync(folder).filter((f) => f.endsWith('.yaml')).sort().map((f) => join(folder, f));
+  } catch {
+    return [];
+  }
+};
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The exclusive user patterns and bot ids of every appservice registration in folder. */
+export function namespaces(folder: string) {
+  const patterns: RegExp[] = [];
+  const bots = new Set<string>();
+  for (const file of yamlFiles(folder)) {
+    // A file that is not a registration (half written, a note) is skipped: the homeserver ignores it too.
+    let reg: unknown;
+    try {
+      reg = Bun.YAML.parse(readFileSync(file, 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!isRecord(reg)) continue;
+    if (reg.sender_localpart) bots.add(String(reg.sender_localpart));
+    const users = isRecord(reg.namespaces) ? reg.namespaces.users : undefined;
+    // A registration without exclusive users (the double puppet's @.*) owns nobody.
+    for (const ns of Array.isArray(users) ? users : []) {
+      if (!isRecord(ns) || ns.exclusive !== true || !ns.regex) continue;
+      try {
+        // Python's re.match: anchored at the start only.
+        patterns.push(new RegExp(`^(?:${String(ns.regex)})`));
+      } catch {
+        continue;
+      }
+    }
+  }
+  return { patterns, bots };
+}
+
+type Homeserver = string | (() => string);
+
+export class Users {
+  readonly hs: Homeserver;
+  readonly owner: string;
+  readonly dir: string;
+  readonly ttl: number;
+  readonly server: string;
+  private cache = new Map<string, { user: string; at: number }>();
+  private seen: number | null = null;
+  private patterns: RegExp[] = [];
+  private bots = new Set<string>();
+
+  /** ttl in seconds, like the Python version. hs may be a function: the service may move its homeserver (tests). */
+  constructor(opts: { hs: Homeserver; owner: string; appserviceDir?: string; ttl?: number }) {
+    this.hs = opts.hs;
+    this.owner = opts.owner;
+    this.ttl = opts.ttl ?? 60;
+    this.dir = opts.appserviceDir || process.env.APPSERVICE_DIR || join(homedir(), 'matrix-spike', 'appservices');
+    this.server = opts.owner.includes(':') ? opts.owner.slice(opts.owner.indexOf(':') + 1) : '';
+  }
+
+  private current() {
+    let stamp = 0;
+    try {
+      for (const f of yamlFiles(this.dir)) stamp = Math.max(stamp, statSync(f).mtimeMs);
+    } catch {
+      stamp = 0;
+    }
+    if (stamp !== this.seen) {
+      ({ patterns: this.patterns, bots: this.bots } = namespaces(this.dir));
+      this.seen = stamp;
+    }
+    return { patterns: this.patterns, bots: this.bots };
+  }
+
+  /** A person's account of this server: not another server's, not a bridge's puppet or bot. */
+  human(user: string | null | undefined) {
+    if (!user?.startsWith('@') || user.slice(user.indexOf(':') + 1) !== this.server || !user.includes(':')) return false;
+    const lp = localpart(user);
+    if (!LOCALPART.test(lp)) return false;
+    const { patterns, bots } = this.current();
+    return !bots.has(lp) && !patterns.some((p) => p.test(user));
+  }
+
+  async whoami(token: string, asUser?: string | null) {
+    const query = asUser ? `?${new URLSearchParams({ user_id: asUser })}` : '';
+    const hs = typeof this.hs === 'function' ? this.hs() : this.hs;
+    const res = await fetch(`${hs}/_matrix/client/v3/account/whoami${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`whoami ${res.status}`);
+    const data: unknown = await res.json();
+    if (!isRecord(data) || typeof data.user_id !== 'string') throw new Error('whoami without user_id');
+    return data.user_id;
+  }
+
+  /** The caller's Matrix ID when the token is good and belongs to a person of this server, else null. */
+  async who(token: string | null | undefined, asUser?: string | null) {
+    if (!token) return null;
+    const key = JSON.stringify([token, asUser ?? null]);
+    const now = Date.now() / 1000;
+    for (const [k, v] of this.cache) if (now - v.at >= this.ttl) this.cache.delete(k);
+    const hit = this.cache.get(key);
+    if (hit) return hit.user;
+    let user: string;
+    try {
+      user = await this.whoami(token, asUser);
+    } catch {
+      return null;
+    }
+    // The owner never depends on the registrations being readable; anyone else is refused if they are not.
+    let person = false;
+    try {
+      person = user === this.owner || this.human(user);
+    } catch {
+      person = false;
+    }
+    if (!person) return null;
+    this.cache.set(key, { user, at: now });
+    return user;
+  }
+}
+
+/** At most `count` uses per `per` seconds for each key (a user), so no account can wear out a shared resource. */
+export class Limit {
+  private used = new Map<string, number[]>();
+  constructor(readonly count: number, readonly per: number) {}
+
+  take(key: string) {
+    const now = Date.now() / 1000;
+    const times = (this.used.get(key) ?? []).filter((t) => now - t < this.per);
+    if (times.length >= this.count) {
+      this.used.set(key, times);
+      return false;
+    }
+    times.push(now);
+    this.used.set(key, times);
+    return true;
+  }
+}

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "weft-priamo",
+      "name": "weft",
       "devDependencies": {
         "@types/bun": "1.3.3",
         "typescript": "5.9.3",

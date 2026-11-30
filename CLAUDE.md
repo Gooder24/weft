@@ -15,6 +15,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 
 ## Where things are
 
+- TypeScript is moving in (plan `docs/navrhy/2026-12-prepis/`): one root `package.json`, `tsconfig.json` and
+  `bun.lock`; `bun run check` (tsc strict and `bun test ./server`) here and in CI (`.github/workflows/check.yml`).
+  `server/lib/` holds what the services share (`users.ts` and `public-net.ts` are the twins of `server/common/`, plus
+  `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`).
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -360,7 +364,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`server/connect/outbox.ts`: the appservice hears it, the phone waits on `/_connect/phone/outbox` in a foreground
   service, each message goes at most once, what did not go is said under it). SMS codes in the corner window are not
   built yet. Design and the later steps (official APIs):
-  `docs/navrhy/2026-11-konektory/`. Checks: `bun run check` there, `bun dry-run.ts`, `TUWUNEL=~/matrix-spike/bin/tuwunel bun
+  `docs/navrhy/2026-11-konektory/`. Checks: `bun run check` (repo root), `bun dry-run.ts`, `TUWUNEL=~/matrix-spike/bin/tuwunel bun
   tuwunel-check.ts` (the way back against a throwaway Tuwunel), `overenie/telefon/run.sh`.
 - `server/sendlater/` is the send-later service (source of truth here, deployed to asus `~/matrix-spike/sendlater/`,
   unit `matrix-spike-sendlater`): it sends the messages Weft keeps in account data `sk.karchi.sendlater` when due.
@@ -384,7 +388,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `matrix-go/config.yaml`); a chat whose `m.bridge` receiver is on a 200::/7 server is `priamo` (`isPriamo` in app.js),
   merges like the other networks, and a merged chat writes through it while that account is connected, except on a
   network Karchi picked (kept until the person writes from another one). The bridge's device encrypts it, so both Priamo servers hold ciphertext only. The board
-  sends to Priamo contacts too (below). Checks: `bun run check` there, the local lab `overenie/prenos-lab/run.sh
+  sends to Priamo contacts too (below). Checks: `bun run check` (repo root), the local lab `overenie/prenos-lab/run.sh
   priamo`, `tests/priamo/ui.cjs` (three throwaway Tuwunels and the page), live `overenie/priamo7/check.ts` (dell's
   `overenie` with an encrypting app). Draft MSC: `docs/navrhy/2026-11-priamo/msc.md`.
 - Rozoslať (beta, Settings → Správy, account data `sk.karchi.broadcast` `beta`; off shows it nowhere): one message
