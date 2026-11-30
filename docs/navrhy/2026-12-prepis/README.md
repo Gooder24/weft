@@ -68,7 +68,7 @@ Weftove vlastné mosty v Pythone, nie mautrix.
 
 **Mŕtvy kód, ktorý sa len zmaže:** `server/edupage/bridge.py` (2 431; od 28. 11. ho nahradil Go most, záloha a
 cesta späť ostávajú na asuse), `server/matrix/bridge.py` (1 066; od 27. 11. Go most) s testom `tests/matrix/run.py`,
-`next/` (Svelte demo, nerozvíja sa od 11. 11.) aj s jeho nasadenou kópiou na asuse `~/matrix-spike/spravy-next/` a `server/calendar/x270/` (synchronizácia, ktorej časovač nikdy nebežal;
+`next/` (Svelte demo, nerozvíja sa od 11. 11.) aj s jeho kópiami na asuse `~/matrix-spike/spravy-next/` a servírovanou `~/matrix-spike/app/next/` a `server/calendar/x270/` (synchronizácia, ktorej časovač nikdy nebežal;
 keď ju bude treba, napíše sa v TS). `server/archive/collect_history.py` číta starý stav Python mostu EduPage:
 pri prepise archívu sa táto vetva zmaže, ak ju už import do Go mostu nepotrebuje.
 
@@ -140,10 +140,10 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
    s dnešným súborom `calendars.json` namiesto Postgresu.
 2. **CLI `weft` (1 kolo):** tie isté príkazy a výstup; výstup starého a nového `weft` na tých istých príkazoch na
    čítanie sa porovná (`diff`), zápisy idú proti podvrhnutému serveru ako dnes v `overenie/weft-cli/`.
-3. **Archív (2 kolá):** API a importy. Nový proces najprv beží vedľa na inom porte len na čítanie a jeho odpovede
+3. **Archív (2 kolá):** API a importy, aj shell `server/archive/import-messenger-from-x270`, ktorý volá ich Python. Nový proces najprv beží vedľa na inom porte len na čítanie a jeho odpovede
    sa porovnajú so starými na kópii `archive.db`; až potom výmena.
 4. **Klient (~4 kolá):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
-   výsledku. Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
+   výsledku (namiesto dnešného `python3 tools/release-app.py`). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
 5. **Desktop (1 kolo):** `main`, `localsend`, `preload` a selftesty v TS, build pre Windows z CI.
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy. `tests/localsend/cli.sh`
    spúšťa test cez Node alebo Electron (`ELECTRON_RUN_AS_NODE`), ktorý TS nevie: dostane výstup `bun build`.
@@ -163,7 +163,7 @@ sa prepisom nemenia, takže návrat nič nestratí. V repe vráti zmenu `git rev
 
 1. `git ls-files '*.py' '*.js' '*.cjs' '*.mjs' ':!android'` ani
    `git ls-files -z ':!android' | xargs -0 grep -lE '^#!.*(python|node)'` nič nevypíšu (pri R2 = nie okrem
-   `server/gmail/` a `server/microsoft/`), a `grep -l '<script>' server/relay/snap.html` tiež nič.
+   `server/gmail/` a `server/microsoft/`), a `grep '<script' server/relay/snap.html | grep -v 'src='` tiež nič (žiadny vložený skript).
 2. Na asuse `grep -lE 'python|\.py' ~/.config/systemd/user/matrix-spike-*.service` nič nevypíše (súbory
    `.bak-python` maska nezachytí; berie aj units, ktoré práve nebežia, a skripty spúšťané cez shebang), pri R2 = nie
    okrem `gmail*` a `microsoft`.
