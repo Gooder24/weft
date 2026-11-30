@@ -1,9 +1,9 @@
-# Weft len v TypeScripte (a Ruste)
+# Weft len v TypeScripte a Ruste
 
-Plán, ako prepísať samotný Weft (klienta, desktopovú appku, služby na serveri, CLI, nástroje a testy) do jedného
-jazyka, s čo najmenej variáciami. Mosty (mautrix, `matrix-edupage`, `matrix-matrix`) sú v Go a ostávajú. Napísané
-30. 11. 2026 ako podklad na schválenie; **nič sa zatiaľ neprepisuje**. Prepis začne až po schválení, najskôr
-16. 12. 2026.
+Plán, ako prepísať samotný Weft (klienta, desktopovú appku, služby na serveri, CLI, nástroje a testy) do čo
+najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (Karchi, 30. 11.): mautrix, `matrix-edupage`,
+`matrix-matrix`, a do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a Outlook s Teams (R2). Napísané 30. 11. 2026
+ako podklad na schválenie; **nič sa zatiaľ neprepisuje**. Prepis začne až po schválení, najskôr 16. 12. 2026.
 
 ## Hlavná myšlienka
 
@@ -11,30 +11,32 @@ Prepis mení jazyk, nie dáta, API ani vzhľad. Každá služba po prepise poč�
 isté cesty a číta tie isté súbory a account data. Preto sa dá meniť po jednej službe, každá výmena je jeden commit,
 staré testy ju overia ako čiernu skrinku a cesta späť je `git revert` a starý unit.
 
-Cieľový stav je **jeden jazyk, TypeScript (strict), jeden runtime, Bun**, a jedna sada nástrojov:
+Cieľový stav: **TypeScript (strict) na Buni** pre všetko na serveri a v prehliadači, **Rust** len pre desktopovú
+appku, **Go** len v mostoch. Jedna sada nástrojov:
 
 | Čo | Jedna voľba | Namiesto dnešného |
 |---|---|---|
 | jazyk | TypeScript `strict`, typy odvodené, žiadne `any` | JS, Python, CJS/MJS testy |
 | runtime služieb, CLI, nástrojov, testov | Bun | Python 3, Node |
 | HTTP server | `Bun.serve` s `routes`, bez frameworku | `ThreadingHTTPServer` v každej službe zvlášť |
+| malé služby | jeden proces `weft-api` (R3) | 8 Python unitov |
 | databáza | `bun:sqlite` (tie isté súbory, napr. `archive.db`) | `sqlite3` |
 | Matrix | jeden vlastný typovaný modul pre klienta, služby aj CLI | ručné volania v app.js, `matrix.ts` v connect, `urllib` v každej službe |
-| balíčky | jeden `package.json`, `tsconfig.json`, `bun.lock` v koreni repa; navyše ostane len `desktop/package.json` s `package-lock.json`, ktoré balí `electron-builder` na Node (výnimka buildu pre Windows) | `server/connect`, `server/priamo`, `desktop`, `tests/accessibility` každý zvlášť |
-| kontrola | `bun run check` = `tsc` + `bun test` (aj v CI) | rôzne skripty v Pythone a Node |
+| balíčky | jeden `package.json`, `tsconfig.json`, `bun.lock` v koreni repa; desktop má navyše `desktop/Cargo.toml` | `server/connect`, `server/priamo`, `desktop`, `tests/accessibility` každý zvlášť |
+| kontrola | `bun run check` = `tsc` + `bun test` (aj v CI); desktop `cargo test` | rôzne skripty v Pythone a Node |
 | testy v prehliadači | Playwright v TypeScripte cez `tools/browser-slot`, `/usr/bin/chromium` | `.cjs` skripty |
 | build klienta | `bun build` v `tools/deploy-app` (nemenné releasy ostávajú) | žiadny build, `release-app.py` |
-| desktop | Electron, kód v TypeScripte | Electron v JS |
+| desktop | Tauri v Ruste (R4) | Electron v JS |
+| vlastné mosty | Go, mautrix-go bridgev2 ako `matrix-edupage` (R2) | Python |
 
-**Rust:** v tomto pláne nikde nový. Ostáva len to, čo už Rust je (záplata Tuwunelu pre Priamo). Bun stačí na všetko
-merané nižšie a druhý jazyk by bol ďalšia variácia (toolchain, build, CI). Rust príde na rad len vtedy, keď meranie
-po prepise ukáže, že niečo v Buni nestačí (kandidát: import veľkých archívov alebo hľadanie v `archive.db`); vtedy
-ako samostatná binárka, ktorú Bun volá.
+**Rust:** len desktopová appka (R4): natívny shell s malou binárkou, presne na čo ho Karchiho pravidlá berú. Inde nový
+Rust nebude; Bun stačí na všetko merané nižšie. Ak meranie po prepise ukáže, že niečo v Buni nestačí (kandidát:
+import veľkých archívov alebo hľadanie v `archive.db`), príde ako samostatná binárka, ktorú Bun volá.
 
 Výnimky, ktoré ostávajú a prečo: Android appka Weft Telefón v Kotline (SMS a čítanie notifikácií vyžaduje
 platforma), shell na pár riadkov lepidla (`tools/browser-slot`, `tools/verify-on-asus`, `tools/deploy-app`,
 `setup.sh`), ukážky v `docs/navrhy/*/` (samostatné HTML stránky so skriptom, skill `ukazka`), inštalátory `install.sh` a `install.ps1` (bežia na stroji, kde Bun ešte nie je), `server/archive/x270/weft-spravy.*`
-(rsync kópie správ na x270; ostáva, len jeho komentár prestane menovať `archive.py`), build pre Windows v CI (`electron-builder` beží na Node, ako ho Electron vyžaduje), zálohy na asuse (`app-bak/`, `.backup/`, `backups/`, kópie `*.bak*` vedľa živých súborov, ktoré vznikajú pred každým
+(rsync kópie správ na x270; ostáva, len jeho komentár prestane menovať `archive.py`), zálohy na asuse (`app-bak/`, `.backup/`, `backups/`, kópie `*.bak*` vedľa živých súborov, ktoré vznikajú pred každým
 zápisom, staršie nemenné releasy v `app/releases/` pre okná otvorené pred posledným nasadením (živý je len ten, na ktorý
 ukazuje `app/index.html`) a cesta späť pre EduPage `~/matrix-spike/edupage/`: nie sú živý kód,
 prepis ich nemení), llama.cpp sudcu plánov (cudzia binárka) a záplaty mostov (`server/bridges/*.patch`, patria k Go mostom).
@@ -49,26 +51,24 @@ asuse 30. 11.
 | klient `app/` | vanilla JS bez buildu (`app.js` 16 736, `i18n-en.js` 1 688, ďalších 14 súborov ~3 000) | ~21 400 | – | TS moduly, `bun build` |
 | `app/qrcode.js`, `app/chrono.js` | vložené kópie npm balíčkov | 2 246 | – | závislosti z npm (`qrcode-generator`, `chrono-node`) |
 | `app/automatizacie/` | malá stránka v JS | 261 | – | TS (backend je v karchi-skills, mimo tohto plánu) |
-| desktop `desktop/` | Electron v JS (`main.js`, `localsend.js`, `preload.js`, 3 selftesty) | 3 168 | – | TS, ten istý Electron |
+| desktop `desktop/` | Electron v JS (`main.js`, `localsend.js`, `preload.js`, 3 selftesty) | 3 168 | – | Rust (Tauri); stránka v ňom je ten istý klient v TS |
 | archív `server/archive/` | Python, unit `matrix-spike-archive` | 3 632 | 206 MB | TS, samostatný unit |
-| kalendár `server/calendar/kalendar.py` | Python | 597 | 20 MB | TS (pilot už existuje, pozri nižšie) |
-| feed `server/feed/feed.py` | Python | 874 | 111 MB | TS |
-| odkazy `server/links/links.py` | Python | 618 | 32 MB | TS |
-| poslať neskôr `server/sendlater/` | Python | 331 | 14 MB | TS |
-| štafeta `server/relay/` | Python + headless Chromium (`snap.html` s vloženým skriptom) | 567 | 14 MB | TS |
-| „píše…“ `server/typing/seen.py` | Python | 157 | 13 MB | TS |
-| sudca plánov `server/when/judge.py` | Python pred llama.cpp | 188 | 12 MB | TS (llama.cpp ostáva) |
-| mapa ľudí `server/people/` | Python, časovač | 218 | – | TS |
+| kalendár `server/calendar/kalendar.py` | Python | 597 | 20 MB | TS v `weft-api` (pilot už existuje, pozri nižšie) |
+| feed `server/feed/feed.py` | Python | 874 | 111 MB | TS v `weft-api` |
+| odkazy `server/links/links.py` | Python | 618 | 32 MB | TS v `weft-api` |
+| poslať neskôr `server/sendlater/` | Python | 331 | 14 MB | TS v `weft-api` |
+| štafeta `server/relay/` | Python + headless Chromium (`snap.html` s vloženým skriptom) | 567 | 14 MB | TS v `weft-api` |
+| „píše…“ `server/typing/seen.py` | Python | 157 | 13 MB | TS v `weft-api` |
+| sudca plánov `server/when/judge.py` | Python pred llama.cpp | 188 | 12 MB | TS v `weft-api` (llama.cpp ostáva) |
+| mapa ľudí `server/people/` | Python, časovač | 218 | – | TS v `weft-api` |
 | spoločné `server/common/` | `weft_users.py`, `public_net.py` | 167 | – | `server/lib/` v TS |
 | CLI `server/cli/weft.py` | Python | 1 340 | – | TS (obal `weft` v karchi-skills sa nemení, volá `ssh asus weft`) |
-| len na asuse, mimo repa | `setup/setup.py` (kľúče Telegramu, `forward_auth` hostí), `homeserver/mint-login-token.py`, `matrix-go/resend-after-login.py`, `setup/beeper-low-sync.py`, `setup/discord-bridge-channels.py` | ~480 | 11 MB | do repa v TS; jednorazové skripty, ktoré už dobehli, sa zmažú |
+| len na asuse, mimo repa | `setup/setup.py` (kľúče Telegramu, `forward_auth` hostí; 11 MB), `homeserver/mint-login-token.py`, `matrix-go/resend-after-login.py`, `setup/beeper-low-sync.py`, `setup/discord-bridge-channels.py` | ~480 | 11 MB | do repa v TS (`setup.py` ako služba v `weft-api`); jednorazové skripty, ktoré už dobehli, sa zmažú |
 | nástroje `tools/` | `release-app.py`, `make-emoji.py`, `i18n-check`, `ui-check`, `demo` (posledné tri sú Python bez prípony), `.github/scripts/check-docs.py`, nahrávanie ukážky `docs/navrhy/2026-11-onboarding/ukazky/record.cjs` | 922 | – | TS na Buni |
 | testy | Python (`tests/hostia`, `sendlater`, `estimate`; `tests/edupage/*_test.py` testujú mŕtvy Python most, zmažú sa s ním), `.cjs`/`.mjs` (`localsend`, `accessibility`, `priamo`, `matrix`, `edupage`, `when`, `broadcast`, `demo`, `beeper`) | ~5 900 | – | `bun test` a Playwright v TS |
 | `overenie/` (mimo gitu) | `.cjs` a `.sh` kontroly | – | – | nové kontroly v TS; staré sa prepíšu, až keď sa ich časť mení |
-
-**Mosty, o ktorých rozhoduješ** (pozri Rozhodnutia, R2): Gmail `server/gmail/` (most, import, kódy, Web Push,
-čistenie; 1 830 riadkov, spolu 39 MB) a Outlook s Teams `server/microsoft/bridge.py` (2 454 riadkov, 23 MB). Sú to
-Weftove vlastné mosty v Pythone, nie mautrix.
+| most Gmail `server/gmail/` | Python: most, import do archívu, kódy, Web Push, čistenie | 1 830 | 39 MB | Go, vlastné repo `matrix-gmail` (R2) |
+| most Outlook a Teams `server/microsoft/bridge.py` | Python | 2 454 | 23 MB | Go, vlastné repo `matrix-microsoft` (R2) |
 
 **Mŕtvy kód, ktorý sa len zmaže:** `server/edupage/bridge.py` (2 431, s testami `tests/edupage/attachment_test.py` a `reply_test.py`; od 28. 11. ho nahradil Go most, záloha a
 cesta späť ostávajú na asuse), celý `server/matrix/` (`bridge.py` 1 066 a `requirements.txt`; od 27. 11. Go most) s testom `tests/matrix/run.py` a jeho nasadenou kópiou na asuse `~/matrix-spike/matrix/` (cesta späť je v `backups/matrix-python-20261127/`),
@@ -93,11 +93,11 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 | obrázky: náhľady s otočením podľa EXIF, orezanie snímky štafety (dnes Pillow) | `sharp` | archív, relay |
 | testy v prehliadači | `playwright-core` | testy |
 | kontrola prístupnosti | `axe-core` (už dnes v `tests/accessibility`) | testy |
-| IMAP | `imapflow` | archív (`estimate.py` počíta Gmail cez IMAP vždy); pri R2 = áno aj most Gmail s IDLE |
-| SMTP, čítanie mailu (len ak R2 = áno) | `nodemailer`, `postal-mime` | Gmail (Outlook a Teams idú cez Microsoft Graph, stačí `fetch`) |
+| IMAP | `imapflow` | archív (`estimate.py` počíta Gmail cez IMAP) |
+| desktop | `tauri` 2 (okná, zásobník, notifikácie, `proxy_url`, cookies, povolenia kamery a mikrofónu), na LocalSend `axum` s `rustls` a `rcgen` | desktop (Rust) |
+| mosty Gmail a Microsoft | `mautrix-go` bridgev2 ako `matrix-edupage`, IMAP `emersion/go-imap/v2` s IDLE, mail `emersion/go-message`, SMTP `emersion/go-smtp`; Microsoft Graph cez `net/http` | Go repá |
 
-Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `HTMLRewriter` pre `<meta>` a `<title>` pri čítaní odkazov, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Prázdny Web Push kódov z Gmailu
-(len VAPID podpis ES256, bez šifrovaného obsahu) zvládne `crypto` a `fetch` bez knižnice.
+Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `HTMLRewriter` pre `<meta>` a `<title>` pri čítaní odkazov, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`).
 
 ### Prečo nie hotová Matrix knižnica v klientovi
 
@@ -111,24 +111,97 @@ Keď `matrix-rust-sdk` vydá JS väzby pre celého klienta, oplatí sa to zmera�
 
 ## Rozhodnutia
 
-**R1, klient:** ako prepísať `app/`.
+**R1, klient:** ako prepísať `app/`. Otvorené.
 
 | Možnosť | Práca | Riziko |
 |---|---|---|
 | **A: ten istý kód v TS** (odporúčam): `app.js` sa skriptom rozdelí podľa jeho sekcií (`// ---- sync`, `inbox`, `view`…) na moduly `.ts`, `h()`/`render()`/`patchChildren()` ostáva | ~4 kolá | malé; skript sa dá pustiť znova na novší `main`, takže iné vlákna nemusia stáť |
 | B: Svelte 5 alebo Solid | ~10+ kôl, celé UI nanovo | veľké; stack-bench (4.–5. 11.) ukázal, že framework rýchlosť nezlepší, vanilla bola v niektorých akciách rýchlejšia |
 
-**R2, vlastné mosty Gmail a Outlook/Teams:** áno (posledná fáza, potom na asuse nebeží Weftov Python vôbec) alebo
-nie (ostanú v Pythone ako mosty). Odporúčam áno.
+Čo to znamená v praxi: pri **A** Weft vyzerá a správa sa presne ako dnes. Mení sa len to, že jeden súbor so 16 736
+riadkami sa rozdelí na menšie súbory a každá funkcia dostane typy, takže chybu ako „volám niečo, čo neexistuje“ alebo
+„posielam text tam, kde má byť číslo“ chytí `tsc` pred nasadením, nie Karchi pri klikaní. Weft si aj ďalej prekresľuje
+obrazovku vlastným malým kódom (`render()`). Pri **B** by sa celé UI napísalo znova vo frameworku, ktorý obrazovku
+prekresľuje sám podľa dát: menej vlastného kódu na prekresľovanie, ale každú obrazovku treba napísať nanovo, s novými
+chybami, a meranie ukázalo, že rýchlejšie to nebude. Starý pokus `next/` (Svelte) sa zastavil práve preto.
 
-**R3, malé služby v jednom procese:** kalendár, feed, odkazy, poslať neskôr, štafeta, „píše…“, sudca plánov, mapa
-ľudí a nastavenie mostov v jednom procese Bun `weft-api`, každá na svojom dnešnom porte (Caddy sa nemení), alebo
-každá vo vlastnom unite ako dnes. Dnes tieto služby zaberajú spolu ~230 MB (feed 111 MB); prázdny Bun má ~28 MB, takže
-jeden proces ušetrí najviac. Proti: pád jednej zhodí všetky naraz (systemd ich hneď spustí znova). Odporúčam jeden
-proces; archív a mosty ostávajú samostatné.
+**R2, vlastné mosty Gmail a Outlook/Teams:** v Go (Karchi, 30. 11.: „mosty zostanú v go“). Prejdú do vlastných rep
+`matrix-gmail` a `matrix-microsoft` ako `matrix-edupage`: mautrix-go bridgev2, binárka v asus `~/matrix-spike/bin/`,
+tie isté porty (29323, 29330), cesty za Caddy, appservis `teams.yaml`, ghosty `@teams_*`, súbory v `state/` a
+`archive.db`. Teams sú pravé miestnosti, takže bridgev2 sedí priamo; Gmail a Outlook mail píšu do archívu ako dnes.
+V repe Weftu po nich ostanú len ich kontroly cez HTTP (`overenie/gmail-*`, `overenie/microsoft/`), ktoré prejdú na
+TS. Až potom na asuse nebeží Weftov Python vôbec.
 
-**R4, desktop:** Electron ostáva, len kód v TS (odporúčam). Tauri nie: na Linuxe je to WebKitGTK, v stack-bench
-2× pomalší, a okná hovorov Messengera a Discordu potrebujú Chromium.
+**R3, malé služby v jednom procese:** áno (Karchi, 30. 11.: „znie to fajn“). Rozpísané nižšie.
+
+**R4, desktop:** nie Electron (Karchi, 30. 11.). Rozpísané nižšie.
+
+### R3: jeden proces `weft-api`
+
+Dnes beží 8 malých služieb, každá vo vlastnom Python procese a unite, spolu ~227 MB: kalendár, feed, odkazy, poslať
+neskôr, štafeta, „píše…“, sudca plánov a nastavenie mostov (`setup.py`), plus časovač mapy ľudí. Po prepise sú to
+moduly jedného procesu Bun.
+
+| Služba | Port (ostáva) | Čo robí mimo požiadaviek |
+|---|---|---|
+| kalendár | 29327 | zrkadlí rozvrh každé 2 minúty |
+| feed | 29328 | nič (zbiera len na žiadosť) |
+| odkazy | 29329 | nič |
+| sudca plánov | 29331 | nič (volá llama.cpp na 29332, ten ostáva vlastný unit) |
+| „píše…“ | 29334 | číta žurnál mostov (`journalctl -f` cez `Bun.spawn`) |
+| poslať neskôr | 29336 | posiela, keď príde čas |
+| nastavenie mostov | 29399 | nič |
+| štafeta | – | sleduje account data, fotí cez Chromium |
+| mapa ľudí | – | raz za čas prestavia mapu (dnes systemd časovač) |
+
+Ako to funguje:
+
+- `server/api/main.ts` spustí všetky moduly. Každý modul (`server/<služba>/index.ts`) vyváža jedno `{ name, port?,
+  routes, start }`: `routes` dostane vlastný `Bun.serve` na svojom dnešnom porte, takže Caddy, Weft ani `weft` sa
+  nemenia; `start` pustí jeho prácu na pozadí.
+- Dáta ostávajú oddelené: každá služba číta a zapisuje len svoj dnešný priečinok a súbory, nijaká spoločná databáza.
+  Spoločné je len `server/lib/` (prihlásenie cez `whoami`, ľudia servera ako `weft_users.py`, `public_net`, Matrix).
+- Chyba v jednej službe nezhodí ostatné: zlá požiadavka dostane 500 len sama (handler `error` jej servera), práca na
+  pozadí, ktorá spadne, sa zapíše do žurnálu s menom služby a po chvíli sa skúsi znova; `unhandledRejection` sa len
+  zapíše. Pád celého procesu (napr. pamäť) systemd hneď naštartuje znova (`Restart=always`, `RestartSec=1`); Weft
+  požiadavky opakuje a poslať neskôr posiela s ID transakcie, takže nič nepôjde dvakrát.
+- Chromium štafety beží cez `systemd-run --user --scope -p MemoryMax=800M`, vo vlastnej skupine, takže jeho pamäť sa
+  nepočíta do `weft-api` a ten má malý `MemoryMax` (súčet dnešných limitov bez štafety je 544 MB; cieľ 256 MB podľa merania).
+- Jeden unit `matrix-spike-weft-api`, jeden žurnál, každý riadok začína menom služby (`[feed] …`).
+- Jednu službu sa dá vypnúť bez ostatných: `WEFT_API_OFF=feed,links` v drop-ine unitu ju nespustí (nepočúva, nerobí
+  nič na pozadí). Tak sa služby prenášajú po jednej (pridať modul, zastaviť jej Python unit, reštart `weft-api`) a tak
+  vyzerá aj cesta späť pre jednu: vypnúť ju v `weft-api` a pustiť jej `.bak-python` unit na ten istý port.
+- Na testy sa dá pustiť jedna služba samostatne: `bun server/api/main.ts --only calendar --port <voľný>`.
+- Nasadenie je jedna kópia `server/` a jeden reštart; všetky služby na sekundu vypadnú naraz (Weft to prečká ako dnes
+  reštart jednej).
+- Archív, `connect` a mosty ostávajú samostatné procesy: archív je veľký a dlho importuje, `connect` a mosty sú
+  appservisy s vlastným registrom.
+
+Pamäť: prázdny Bun má ~28 MB, takže jeden proces môže ušetriť väčšinu z ~227 MB; koľko presne, ukáže meranie vo fáze 1
+(odhad, nie meranie).
+
+### R4: desktop bez Electronu
+
+Desktop potrebuje od shellu: okná prihlásenia s vlastným úložiskom, proxy cez `ssh -D` a čítaním cookies; okná hovorov
+Messengera a Discordu (WebRTC, kamera, mikrofón, povolenia); okno sledovania; Nástenku (LocalSend server cez HTTPS s
+vlastným certifikátom); zásobník, notifikácie, skratky. Na Windowse ju používajú hostia (`Weft.exe`), na Linuxe len x270.
+
+| Možnosť | Za | Proti |
+|---|---|---|
+| **Tauri 2 v Ruste** (odporúčam) | malá natívna appka (~10 MB); vie `proxy_url`, cookies (čítať, zapísať, zmazať), vlastné úložisko na okno a povolenia kamery a mikrofónu; na Windowse je to WebView2, teda Chromium, ktoré už vo Windowse je | na Linuxe je systémový webview WebKitGTK: v stack-bench 2× pomalší a WebRTC má vypnuté (WebKit bug 274711), takže hovory by na x270 nešli |
+| Tauri s Chromiom (`tauri-runtime-cef`) | rýchlosť ako dnes aj na Linuxe, hovory idú | v novembri 2026 alfa (3.0.0-alpha.7), API sa môže meniť; Chromium sa pribalí (~100+ MB) |
+| Electrobun | TS na Buni ako služby, bez Rustu | s Chromiom je to zase pribalené Chromium (~100–175 MB) ako Electron; proxy na okno a povolenia v dokumentácii nie sú |
+
+Odporúčam **Tauri**: na Windowse so systémovým WebView2, na Linuxe s Chromiom cez `tauri-runtime-cef`, keď vyjde
+stabilné Tauri 3 (jeden kód shellu, runtime je len voľba buildu). Fáza 5 preto začne kontrolou: Weft v Tauri na asuse
+pri CPU 4× nie horší ako v Electrone o viac než 10 % (`overenie/rewrite/run.sh`), hovor Messengera a Discordu medzi
+dvoma testovacími účtami prejde, prihlásenie cez proxy vráti cookies a Nástenku vidí oficiálny LocalSend. Ak CEF runtime
+ešte nie je stabilný, fáza 5 sa presunie na koniec a počká naň; WebKitGTK na x270 sa nedáva, lebo by bol pomalší a bez hovorov.
+
+Čo sa pri výmene prenesie: `board.json` (certifikát Nástenky, ktorý už poznajú zariadenia) Tauri číta z toho istého
+miesta; localStorage hlavného okna (koncepty, výbery mien, Priamo na Nástenke, `ep_*`) zapíše posledná verzia
+Electronu do súboru a Tauri ho pri prvom štarte vloží späť; priečinok profilu ostáva `Správy`. Prihlásenia v oknách
+hovorov sa raz zopakujú (Karchi a hostia sa prihlásia sami).
 
 ## Poradie
 
@@ -141,9 +214,10 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
    v CI, `server/lib/` (HTTP, prihlásenie cez `whoami` ako `weft_users.py`, `public_net`, sqlite, konfigurácia,
    `matrix.ts`). Zmerať východisko: `overenie/rewrite/run.sh` pri CPU 4×, pamäť služieb. Vyňať Weft z výnimky
    „Existujúci projekt v JavaScripte alebo Pythone…“ v AGENTS.md (karchi-skills).
-1. **Malé služby (2 kolá):** „píše…“, sudca plánov, mapa ľudí, poslať neskôr, štafeta, odkazy, kalendár, feed,
-   nastavenie mostov. Kalendár začne z vetvy `t3/kalendar-ts-postgres` (22.–23. 11. už prepísaný do TS s testami); ten beží
-   na Node (`node:http`, `node:test`, Postgres), takže sa prevedie na `Bun.serve`, `bun test` a dnešný súbor `calendars.json`.
+1. **Malé služby do `weft-api` (2 kolá):** najprv `server/api/main.ts` s „píše…“, potom po jednej sudca plánov, mapa
+   ľudí, poslať neskôr, štafeta, odkazy, kalendár, feed, nastavenie mostov (R3). Kalendár začne z vetvy
+   `t3/kalendar-ts-postgres` (22.–23. 11. už prepísaný do TS s testami); ten beží na Node (`node:http`, `node:test`,
+   Postgres), takže sa prevedie na `Bun.serve`, `bun test` a dnešný súbor `calendars.json`.
 2. **CLI `weft` (1 kolo):** tie isté príkazy a výstup; výstup starého a nového `weft` na tých istých príkazoch na
    čítanie sa porovná (`diff`), zápisy idú proti podvrhnutému serveru ako dnes v `overenie/weft-cli/`.
 3. **Archív (2 kolá):** API a importy, aj shell `server/archive/import-messenger-from-x270`, ktorý volá ich Python. Nový proces najprv beží vedľa na inom porte len na čítanie a jeho odpovede
@@ -151,23 +225,28 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 4. **Klient (~4 kolá):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
    výsledku (namiesto dnešného `python3 tools/release-app.py`) a do každého releasu zapíše `build.json` s commitom,
    z ktorého vznikol (pre kontrolu 8). Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
-5. **Desktop (1 kolo):** `main`, `localsend`, `preload` a selftesty v TS, build pre Windows z CI.
+5. **Desktop v Tauri (3 kolá, R4):** kontrola z R4, potom shell v Ruste (okná, prihlásenie cez proxy, hovory,
+   sledovanie, Nástenka s LocalSend), selftesty ako `cargo test` a pod Xvfb, build pre Windows z CI cez `cargo`, prenos
+   localStorage a `board.json`.
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
    (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `setup-node`, `npm`, `node` a `python3`). Aj
    meranie `overenie/rewrite/run.sh` (dnes Python na prihlasovací token a `.cjs` cez Node) prejde na Bun, aby kontrola 5
-   ostala spustiteľná. `tests/localsend/cli.sh`
-   spúšťa test cez Node alebo Electron (`ELECTRON_RUN_AS_NODE`), ktorý TS nevie: dostane výstup `bun build`.
-7. **Mosty Gmail a Microsoft (2–3 kolá, len ak R2 = áno).**
+   ostala spustiteľná. `tests/localsend/` prejde na Bun a kontroluje Nástenku Tauri.
+7. **Mosty Gmail a Microsoft v Go (3 kolá, R2):** repá `matrix-gmail` a `matrix-microsoft`, každý most najprv vedľa
+   starého na inom porte proti podvrhnutému Googlu a Microsoftu (`overenie/microsoft/check.py` a `overenie/gmail-*`
+   ako čierna skrinka), potom výmena s `.bak-python` unitom ako pri EduPage.
 8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
    `install.sh` inštaluje Bun namiesto `python3` a `python3-pil` (obrázky robí `sharp`); prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
 
-Spolu odhadom 15–18 behov po ~3 hodiny. Odhad, nie meranie.
+Spolu odhadom 17–20 behov po ~3 hodiny. Odhad, nie meranie.
 
 ## Cesta späť
 
 Pri každej výmene služby ostane na asuse jej Python súbor a unit `matrix-spike-<služba>.service.bak-python` (tak ako
-pri EduPage 28. 11.). Späť: zastaviť unit, skopírovať `.bak-python` na jeho miesto, `daemon-reload`, spustiť. Dáta
-sa prepisom nemenia, takže návrat nič nestratí. V repe vráti zmenu `git revert` jej commitu.
+pri EduPage 28. 11.). Späť: zastaviť unit (v `weft-api` ju vypnúť cez `WEFT_API_OFF`), skopírovať `.bak-python` na
+jeho miesto, `daemon-reload`, spustiť. Dáta sa prepisom nemenia, takže návrat nič nestratí. V repe vráti zmenu `git
+revert` jej commitu. Desktop: posledný Electron ostane na x270 v `~/.local/share/spravy.bak-electron` a jeho `Weft.exe`
+v starom release `windows-electron` na GitHube.
 
 ## Hotové keď
 
@@ -175,24 +254,23 @@ Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovac
 
 
 1. `git ls-files '*.py' '*.js' '*.cjs' '*.mjs' ':!android'` ani
-   `git ls-files -z ':!android' | xargs -0 grep -lE '^#!.*(python|node)'` nič nevypíšu (pri R2 = nie okrem
-   `server/gmail/` a `server/microsoft/`), `grep -nE 'node|npm|python' .github/workflows/*.y*ml | grep -v windows-app.yml` nič, nič v repe už Python nevolá ani
+   `git ls-files -z ':!android' | xargs -0 grep -lE '^#!.*(python|node)'` nič nevypíšu,
+   `grep -nE 'node|npm|python|electron' .github/workflows/*.y*ml` nič, nič v repe už Python nevolá ani
    nespomína (`git grep -lE '\bpython3?\b|\.py\b' -- ':!android' ':!docs' ':!*.patch' ':!*.md'` nič; dnes ho chytí
-   napr. `install.sh`, `tools/deploy-app`, units `server/*/matrix-spike-*.service`; pri R2 = nie okrem `server/gmail/` a
-   `server/microsoft/`) a v `snap.html` nie je vložený skript (JSON dáta
+   napr. `install.sh`, `tools/deploy-app`, units `server/*/matrix-spike-*.service`), `git grep -il electron -- desktop package.json`
+   nič a v `snap.html` nie je vložený skript (JSON dáta
    `type="application/json"` smú ostať); toto vypíše 0 (dnes 1):
    `bun -e 'let n=0;await new HTMLRewriter().on("script",{element(e){if(!e.hasAttribute("src")&&e.getAttribute("type")!=="application/json")n++}}).transform(new Response(Bun.file("server/relay/snap.html"))).text();console.log(n)'`.
 2. Na asuse `grep -lE 'python|\.py' ~/.config/systemd/user/matrix-spike-*.service` nič nevypíše (súbory
-   `.bak-python` maska nezachytí; berie aj units, ktoré práve nebežia, a skripty spúšťané cez shebang), pri R2 = nie
-   okrem `gmail*` a `microsoft`.
-3. `bun run check` v koreni prejde lokálne aj v CI.
+   `.bak-python` maska nezachytí; berie aj units, ktoré práve nebežia, a skripty spúšťané cez shebang).
+3. `bun run check` v koreni a `cargo test` v `desktop/` prejdú lokálne aj v CI.
 4. Kontroly z CLAUDE.md dávajú aspoň to, čo pred prepisom (zoznam výsledkov sa uloží vo fáze 0), a staré Python
    testy každej služby prejdú proti jej novej verzii, kým sa nezmažú.
 5. `overenie/rewrite/run.sh` pri CPU 4×: prepnutie chatu, klávesa v hľadaní a v composeri nie horšie ako východisko
-   z fázy 0 o viac než 10 %; `noop-mutations.cjs` dá 0 zmien; `behave.cjs` prejde celé.
+   z fázy 0 o viac než 10 %, v prehliadači aj v desktopovej appke; `noop-mutations.cjs` dá 0 zmien; `behave.cjs` prejde celé.
 6. Súčet pamäte Weftových služieb na asuse (PSS + swap) nie je vyšší ako 30. 11. (~510 MB vrátane archívu a mostov
    Gmail a Microsoft).
-7. Build pre Windows z CI prejde a `SPRAVY_SELFTEST=board`, selftesty hovorov a sledovania a `tests/localsend/` prejdú.
+7. Build pre Windows z CI prejde a selftesty desktopu (Nástenka, hovory, sledovanie) aj `tests/localsend/` prejdú.
 8. Živý klient je z TypeScriptu: `tools/deploy-app --check` (pridá ho fáza 4) postaví klienta z TS na commite, ktorý
    živý release uvádza vo svojom `build.json` (commit z fázy 4 alebo novší), a porovná s tým buildom hash **každého
    súboru**, ktorý Caddy servíruje z asus `~/matrix-spike/app/` (HTML aj so vloženými skriptmi, JS, `.mjs`, CSS, obrázky),
@@ -218,3 +296,7 @@ To isté ako pri každej práci na Wefte: nič neposlať skutočným ľuďom, ne
 - Rust SDK v prehliadači, FOSDEM 2025: https://fosdem.org/2025/schedule/event/fosdem-2025-5031-getting-the-rust-sdk-running-on-webassembly/
 - Element Web a Rust SDK, FOSDEM 2026: https://fosdem.org/2026/events/attachments/DZJVTS-an-element-web-client-for-the-future/slides/267347/fosdem_20_qomzgfn.pdf
 - ImapFlow na Buni: https://cdn.jsdelivr.net/npm/imapflow@2.9.1/README.md
+- Tauri s Chromiom (CEF): https://v3.tauri.app/develop/cef/ a verzie https://crates.io/crates/tauri-runtime-cef/versions
+- Tauri, cookies z webview: https://github.com/tauri-apps/tauri/pull/12665
+- WebRTC vo WebKitGTK vypnuté: https://bugs.webkit.org/show_bug.cgi?id=274711
+- Electrobun, veľkosť s CEF a session API: https://github.com/blackboardsh/electrobun/blob/main/BUILD.md, https://blackboard.sh/electrobun/docs/apis/utils
