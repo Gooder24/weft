@@ -187,11 +187,12 @@ Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovac
    Gmail a Microsoft).
 7. Build pre Windows z CI prejde a `SPRAVY_SELFTEST=board`, selftesty hovorov a sledovania a `tests/localsend/` prejdú.
 8. Živý klient je z TypeScriptu: `tools/deploy-app --check` (pridá ho fáza 4) postaví klienta z TS na commite, ktorý
-   živý release uvádza vo svojom `build.json` (commit z fázy 4 alebo novší), a porovná s tým buildom hash každého
-   súboru `*.js`, ktorý Caddy servíruje z asus `~/matrix-spike/app/`, okrem starších releasov a mŕtvych kópií dema
-   (`next*/`): živý release, na ktorý ukazuje `index.html`, koreňové stabilné kópie pre staré okná (`/app.js`,
-   `/i18n-en.js` a ďalšie; od fázy 4 ich `tools/deploy-app` berie z buildu, nie zo zdroja), `/sw.js` a
-   `/automatizacie/app.js`. Vypíše `OK` len keď sa všetky zhodujú. Staršie releasy ostávajú pre otvorené okná.
+   živý release uvádza vo svojom `build.json` (commit z fázy 4 alebo novší), a porovná s tým buildom hash **každého
+   súboru**, ktorý Caddy servíruje z asus `~/matrix-spike/app/` (HTML aj so vloženými skriptmi, JS, `.mjs`, CSS, obrázky),
+   okrem starších releasov, mŕtvych kópií dema (`next*/`) a `overenie/`; súbor navyše alebo s iným hashom je chyba.
+   Patrí sem `index.html`, živý release, koreňové stabilné kópie pre staré okná (`/app.js`, `/i18n-en.js` a ďalšie; od
+   fázy 4 ich `tools/deploy-app` berie z buildu, nie zo zdroja), `/sw.js` a `/automatizacie/`. Vypíše `OK` len keď
+   sedí všetko. Staršie releasy ostávajú pre otvorené okná.
 9. Overovateľ (`tools/verify-on-asus`) uzná každú fázu.
 
 ## Nesmie sa
