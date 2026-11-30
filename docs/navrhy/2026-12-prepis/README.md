@@ -192,7 +192,7 @@ súpis doplní o každý `ipcMain` kanál, okno a volanie CDP, ktoré v ňom eš
 |---|---|
 | hlavné okno | API `window.desktop` pre stránku: `collect`, `cancelCollect`, `focus` (klik na notifikáciu), `callNetworks` a `followNetworks` ako hodnoty hneď pri štarte (dnes `sendSync`), `call`, `forgetCalls`, `follow`, `beeper*`, `board`; volať ich smie len stránka Weftu v hlavnom okne; odkazy von do systémového prehliadača; druhé spustenie len vytiahne okno; Super+W, ✕ a Ctrl+Q appku ukončia; adresa servera z `SPRAVY_URL`, `~/.config/weft/url` alebo `server.json` (`WEFT_SERVER` vo `Weft.exe`) a chybové okno bez nej; okno sa nespomalí na pozadí (kódy) |
 | okná prihlásenia | vlastné trvalé úložisko pre každú službu (`persist:login-<host>`), jedna súdržná identita prehliadača: user agent od mosta a k nemu client hints (`Sec-CH-UA`, `navigator.userAgentData`) aj v rámcoch iných domén (dnes CDP `Emulation.setUserAgentOverride` s `Target.setAutoAttach`; bez toho Meta dáva nekonečné captchy); proxy cez tunel `ssh -D`; počiatočné cookies a localStorage od mosta; polia zo zdrojov `cookie`, `local_storage` a `request_header`; vyskakovacie okná prihlásenia v tej istej relácii; zrušenie a zatvorenie; pri odhlásení ostanú len cookies zariadenia (`datr`, `sb`, `mid`, `ig_did`); čaká za stránkami kontroly Mety; `login.log` bez hodnôt |
-| okná hovorov | Messenger, Instagram a Discord, každá sieť jedno trvalé úložisko (`persist:call-<sieť>`), ktoré zdieľa aj okno sledovania; kamera a mikrofón len pre presný pôvod siete; okno zamknuté na chat a hovor (vyskakovacie okno hovoru žije, kým hovor); Discord beta s automatickým začatím; odhlásenie hovorov; tunel cez asus a kým nebeží alebo keď spadne, proxy do prázdna (`NO_ROUTE`), nikdy priame spojenie ani prístup na miestne služby; Discord klikne sám pohybom ako človek a číta stránku v izolovanom svete (dnes `sendInputEvent`, izolovaný svet); rovnaká identita prehliadača ako pri prihlásení |
+| okná hovorov | Messenger, Instagram a Discord, každá sieť jedno trvalé úložisko (`persist:call-<sieť>`), ktoré zdieľa aj okno sledovania; kamera a mikrofón len pre presný pôvod siete; okno zamknuté na chat a hovor (vyskakovacie okno hovoru žije, kým hovor); Discord beta s automatickým začatím; odhlásenie hovorov; tunel cez asus, kým nebeží, proxy do prázdna (`NO_ROUTE`), keď spadne, ostane mŕtva proxy; HTTP nikdy priamo ani na miestne služby; Discord klikne sám pohybom ako človek a číta stránku v izolovanom svete (dnes `sendInputEvent`, izolovaný svet); rovnaká identita prehliadača ako pri prihlásení |
 | okno sledovania | profil na Instagrame alebo Facebooku, skryté všetko okrem mena a tlačidla, zamknuté na profil, tunel a prihlásenie okna hovorov |
 | Nástenka | LocalSend server cez HTTPS s certifikátom z `board.json`; súbor sa posiela podľa cesty, ktorú stránka nevie zmeniť: pustenie súboru ostáva HTML5 (na Windowse vlastné pustenie Tauri a HTML5 naraz nejdú, a Weft púšťa súbory aj do chatu a kalendára), takže pustený súbor ide na Nástenku ako bajty a cestu dá len výber cez dialóg shellu (stránka dostane len značku súboru): LocalSend ho pošle podľa cesty a do chatu Priamo ho shell podľa značky prečíta a dá stránke ako bajty na nahranie; vložený obrázok ide ako bajty; udalosti Nástenky do stránky; zobrazí `tailscale status`; pri ukončení počká, kým Nástenka zastaví |
 | Prejsť z Beeperu | nájde, skopíruje a po kúskoch číta `index.db` a médiá Beeper Desktopu, kópiu na konci zmaže, kópie po páde zmaže pri štarte |
@@ -203,7 +203,8 @@ tým istým CDP ako dnes: vo WebView2 `CallDevToolsProtocolMethodForSession` (r�
 v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy Tauri nastaví len pri stavbe okna a vo WebView2 platí
 pre celé prostredie (jeden prehliadačový proces na úložisko), takže zmena proxy znamená zavrieť všetky okná tej siete
 (hovor, sledovanie, vyskakovacie), počkať na koniec ich procesu a postaviť ich znova nad tým istým trvalým úložiskom;
-pravidlo `<-loopback>` dostane prostredie v argumentoch (`--proxy-bypass-list`), lebo wry ho samo nedáva. CEF aj WebView2 pri chybe proxy len zapíšu
+vlastné argumenty prostredia nahradia tie, ktoré wry vygeneruje z `proxy_url`, takže shell dá oba naraz:
+`--proxy-server=socks5://…` aj `--proxy-bypass-list=<-loopback>` (wry pravidlo `<-loopback>` samo nedáva). CEF aj WebView2 pri chybe proxy len zapíšu
 varovanie a pokračujú, preto shell nenačíta stránku siete, kým sa neoverí izolácia: skúšobná požiadavka cez proxy
 prejde, priama a na `127.0.0.1` nie (proxy dostane aj pravidlo `<-loopback>` ako dnes). Pri páde tunela okno ostane s
 mŕtvou proxy (pevná proxy v Chromiu nikdy nejde priamo), ukáže chybu a „Opakovať“ postaví okná znova s novým tunelom.
@@ -239,7 +240,8 @@ Kontroly fázy 5, každá na svojej platforme:
   `Authorization` aj pod prísnym CSP, ako má Discord; stránka aj jej rámec inej domény vidia ten istý user agent a client hints v `navigator.userAgentData`
   aj v hlavičkách, ktoré prídu na server; IPC z iného okna alebo rámca shell odmietne.
 - Tunel: nenaštartuje, proxy sa nedá nastaviť, tunel spadne počas hovoru pri otvorenom okne sledovania, stránka skúsi
-  miestnu službu: HTTP nikdy nejde priamo, okno ukáže chybu a opakovanie postaví všetky okná siete znova (ako dnes `desktop/selftest-call.js`).
+  miestnu službu: HTTP nikdy nejde priamo, okno ukáže chybu a opakovanie postaví všetky okná siete znova (dnes `desktop/selftest-call.js` a
+  `desktop/selftest-follow.js`).
 - Nástenku vidí oficiálny LocalSend: `tests/localsend/` (na Linuxe) dnes načíta `desktop/localsend.js`, vo fáze 5 sa
   prepne na Nástenku shellu; jeden výber z dialógu ide naraz zariadeniu LocalSend aj kontaktu Priamo, pustený a vložený
   súbor ako bajty.
@@ -325,7 +327,7 @@ Ak Karchi výklad R2 nepotvrdí, mosty Gmail a Microsoft ostávajú v Pythone: k
 4. Kontroly z CLAUDE.md dávajú aspoň to, čo pred prepisom (zoznam výsledkov sa uloží vo fáze 0), a staré Python
    testy každej služby prejdú proti jej novej verzii, kým sa nezmažú.
 5. `tests/bench/` (pred fázou 5 `overenie/rewrite/run.sh`) pri CPU 4×: prepnutie chatu, klávesa v hľadaní a v composeri nie horšie ako východisko
-   z fázy 0 o viac než 10 %, v prehliadači aj v desktopovej appke (Windows na runneri CI proti Electronu, Linux s CEF na asuse; pozri R4); `noop-mutations.cjs` dá 0 zmien; `behave.cjs` prejde celé.
+   z fázy 0 o viac než 10 %, v prehliadači aj v desktopovej appke (Windows na runneri CI proti Electronu, Linux s CEF na asuse; pozri R4); `noop-mutations` dá 0 zmien; `behave` prejde celé (po fáze 6 ich verzie v TS).
 6. Súčet pamäte Weftových služieb na asuse (PSS + swap) nie je vyšší ako 30. 11. (~510 MB vrátane archívu a mostov
    Gmail a Microsoft).
 7. Build pre Windows z CI prejde a kontroly fázy 5 z R4 prejdú (hovor, prihlásenie s cookies, hlavičkou a identitou
