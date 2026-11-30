@@ -13,6 +13,8 @@ export type Service = {
   fetch: (req: Request) => Response | Promise<Response>;
   /** Work in the background. It may run forever; if it throws, weft-api logs it and starts it again after a while. */
   start?: () => Promise<void>;
+  /** Ends the background work after its current wait (tests). */
+  stop?: () => void;
 };
 
 /** A line in the journal that says which service wrote it. */

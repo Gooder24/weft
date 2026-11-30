@@ -35,6 +35,10 @@ const t = (v: unknown) => (Array.isArray(v) ? v.length > 0 : isRecord(v) ? Objec
 /** `(v or {})` for a value that is an object or nothing. */
 const obj = (v: unknown): Json => (isRecord(v) ? v : {});
 const num = (v: unknown) => (typeof v === 'number' ? v : 0);
+const isNum = (v: unknown) => v === undefined || v === null || typeof v === 'number';
+/** An item Weft could have written: its content an object, `at` a number, `gap` and `seq` numbers when given. Any
+ *  other is never sent (Python's service stopped at it). */
+const wellFormed = (it: Item) => isRecord(it.content) && typeof it.at === 'number' && isNum(it.gap) && isNum(it.seq);
 /** Python's urllib.parse.quote(s, safe=""): also ! ' ( ) * are escaped, so ids and paths come out the same. */
 export const q = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 /** Python's == on JSON values (key order does not matter). */
@@ -184,7 +188,7 @@ function paced(every: Item[], it: Item, results: Results, now: number) {
 export async function sendDue(call: Call, token: Token, user: string, now: number, clock: () => number = () => now) {
   const every = await items(call, token, user);
   const due = every
-    .filter((it) => !t(it.sent) && !t(it.failed) && num(it.at) <= now)
+    .filter((it) => wellFormed(it) && !t(it.sent) && !t(it.failed) && num(it.at) <= now)
     .sort((a, b) => num(a.at) - num(b.at) || num(a.seq) - num(b.seq));
   const results: Results = {};
   // The files and text scheduled together with a held reply stay with it: one `batch` (Weft writes it; older items:
@@ -249,7 +253,7 @@ export async function sendDue(call: Call, token: Token, user: string, now: numbe
 
 export async function nextDue(call: Call, token: Token, user: string) {
   const every = await items(call, token, user);
-  const open = every.filter((it) => !t(it.sent) && !t(it.failed));
+  const open = every.filter((it) => wellFormed(it) && !t(it.sent) && !t(it.failed));
   // A part waiting for its reply is due when that reply is.
   const when = (it: Item): number => {
     const at = Math.max(num(it.at), ...carriers(it, every).filter((c) => !t(c.sent) && !t(c.failed)).map((c) => num(c.at)));
@@ -264,11 +268,11 @@ export async function nextDue(call: Call, token: Token, user: string) {
 }
 
 /** Sends one person's scheduled messages for as long as the service runs. */
-async function watch(call: Call, token: Token, user: string, relogin: () => Promise<{ token: Token; user: string }>) {
+async function watch(call: Call, token: Token, user: string, relogin: () => Promise<{ token: Token; user: string }>, life: Life) {
   const flt = q(JSON.stringify({ presence: { not_types: ['*'] }, account_data: { types: [KEY] }, room: { rooms: [] } }));
   let since: string | null = null;
   log.info(`waiting for scheduled messages of ${user}`);
-  for (;;) {
+  while (!life.stopped) {
     try {
       await sendDue(call, token, user, Date.now(), () => Date.now());
       const due = await nextDue(call, token, user);
@@ -279,6 +283,7 @@ async function watch(call: Call, token: Token, user: string, relogin: () => Prom
       const r = obj(await call('GET', `/_matrix/client/v3/sync?filter=${flt}&timeout=${wait}${since ? `&since=${q(since)}` : ''}`, undefined, token, wait + 30_000));
       if (typeof r.next_batch === 'string') since = r.next_batch;
     } catch (e) {
+      if (life.stopped) return;
       if (e instanceof HttpError && e.status === 401) {
         try {
           ({ token, user } = await relogin());
@@ -293,6 +298,9 @@ async function watch(call: Call, token: Token, user: string, relogin: () => Prom
     }
   }
 }
+
+/** Set `stopped` and every loop ends after its current wait (tests). */
+type Life = { stopped: boolean };
 
 type Paths = { hs: string; tokenFile: string; peopleFile: string; doublepuppet: string; mint: string };
 
@@ -319,7 +327,7 @@ async function login(call: Call, paths: Paths) {
 class People {
   known: Set<string>;
   private running = new Set<string>();
-  constructor(readonly owner: string, readonly call: Call, readonly paths: Paths) {
+  constructor(readonly owner: string, readonly call: Call, readonly paths: Paths, readonly life: Life) {
     try {
       const list: unknown = JSON.parse(readFileSync(paths.peopleFile, 'utf8'));
       this.known = new Set(Array.isArray(list) ? list.map(String) : []);
@@ -348,12 +356,13 @@ class People {
       await Bun.sleep(60_000);
       return { token: this.puppet(user), user };
     };
-    void watch(this.call, token, user, again);
+    void watch(this.call, token, user, again, this.life);
   }
 }
 
 export function sendlaterService(opts: Paths & { port: number }): Service {
   const call = homeserver(opts.hs);
+  const life: Life = { stopped: false };
   let people: People | null = null;
   let users: Users | null = null;
   return {
@@ -375,7 +384,7 @@ export function sendlaterService(opts: Paths & { port: number }): Service {
     async start() {
       const me = await login(call, opts);
       if (existsSync(opts.doublepuppet)) {
-        people = new People(me.user, call, opts);
+        people = new People(me.user, call, opts, life);
         for (const other of [...people.known].sort()) {
           try {
             people.start(other);
@@ -385,7 +394,10 @@ export function sendlaterService(opts: Paths & { port: number }): Service {
         }
         users = new Users({ hs: opts.hs, owner: me.user });
       }
-      await watch(call, me.token, me.user, () => login(call, opts));
+      await watch(call, me.token, me.user, () => login(call, opts), life);
+    },
+    stop() {
+      life.stopped = true;
     },
   };
 }

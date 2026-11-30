@@ -118,6 +118,18 @@ describe('pacing (gap, Rozoslať), the clock passed in', () => {
     expect(hs.data.items[0]!.failed).toBeUndefined();
   });
 
+  test('an item Weft could not have written never goes: no content, a time or gap that is not a number', async () => {
+    const hs = new FakeHS([
+      { id: 'no-content', room: '!a', at: T0 } as Item,
+      { id: 'text-at', room: '!a', at: String(T0), content: { body: 'x' } } as unknown as Item,
+      { id: 'text-gap', room: '!a', at: T0, gap: '5', content: { body: 'x' } } as unknown as Item,
+      { id: 'fine', room: '!a', at: T0, content: { body: 'y' } },
+    ]);
+    await sendDue(hs.call, 'tok', USER, T0 + 1000);
+    expect(hs.ids()).toEqual(['fine']);
+    expect(await nextDue(hs.call, 'tok', USER)).toBeNull();
+  });
+
   test('ids and rooms are escaped as Python quote() escapes them', () => {
     expect(q("!a:b.c_d-e~f*g'h(i)")).toBe('%21a%3Ab.c_d-e~f%2Ag%27h%28i%29');
   });
@@ -179,8 +191,11 @@ describe('the service: the owner and the people who said hello, each as themselv
   lists.set(OWNER, item('owner', '!o:weft.test'));
   lists.set('@anna:weft.test', item('anna', '!a:weft.test'));
   lists.set('@boris:weft.test', item('boris', '!b:weft.test'));
-  const server = serve(sendlaterService({ ...files, hs: `http://127.0.0.1:${hs.port}`, port: 0, mint: '/nonexistent' }));
-  afterAll(() => {
+  const service = sendlaterService({ ...files, hs: `http://127.0.0.1:${hs.port}`, port: 0, mint: '/nonexistent' });
+  const server = serve(service);
+  afterAll(async () => {
+    service.stop?.();
+    await Bun.sleep(200); // the loops' current /sync (50 ms here) ends before the homeserver goes
     server.stop(true);
     hs.stop(true);
     rmSync(dir, { recursive: true, force: true });
