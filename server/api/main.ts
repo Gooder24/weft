@@ -8,13 +8,14 @@
 // logged and started again after RETRY; the process itself is restarted by systemd.
 import { fail } from '../lib/http.ts';
 import links from '../links/index.ts';
+import relay from '../relay/index.ts';
 import typing from '../typing/index.ts';
 import sendlater from '../sendlater/index.ts';
 import when from '../when/index.ts';
 import { logger, type Service } from './service.ts';
 
 /** Each service by its name, the name WEFT_API_OFF and --only use. Created only when it runs. */
-export const SERVICES: Record<string, () => Service> = { typing, when, sendlater, links };
+export const SERVICES: Record<string, () => Service> = { typing, when, sendlater, links, relay };
 const RETRY = 5_000;
 
 function option(name: string) {
@@ -35,8 +36,10 @@ async function keepRunning(service: Service) {
   }
 }
 
+/** Answers the service's requests on 127.0.0.1:`port` and starts its background work. */
 export function serve(service: Service, port = service.port) {
   const log = logger(service.name);
+  if (!service.fetch) throw new Error(`${service.name} answers no requests`);
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port,
@@ -67,8 +70,13 @@ if (import.meta.main) {
       console.error(`[${name}] not started:`, e instanceof Error ? e.message : e);
       continue;
     }
-    serve(service, only ? port : undefined);
-    logger(service.name).info('listening on 127.0.0.1:' + (only && port ? port : service.port));
+    if (service.fetch) {
+      serve(service, only ? port : service.port);
+      logger(service.name).info('listening on 127.0.0.1:' + (only && port ? port : service.port));
+    } else {
+      void keepRunning(service);
+      logger(service.name).info('running');
+    }
     started++;
   }
   // With every service off (the way back for the last one) it stays idle: exiting would only restart it in a loop.

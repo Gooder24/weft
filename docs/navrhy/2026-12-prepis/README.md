@@ -91,14 +91,15 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 | emoji pre výber so slovenskými menami a hľadaním | `cldr-annotations-full`, `cldr-annotations-derived-full` (CLDR má `sk`; `emojibase-data` slovenčinu nemá), z nich a z Unicode `emoji-test.txt` (poradie, skupiny, verzie; stiahne sa z unicode.org ako dnes) `make-emoji` v TS postaví `emoji.json` ako dnes | nástroje |
 | RSS, Atom, YouTube | `fast-xml-parser` | feed |
 | zip importy (Messenger, Instagram; exporty môžu mať gigabajty) | `@zip.js/zip.js` nad `Bun.file` (číta len potrebné časti, nie celý súbor do pamäte) | archív, mapa ľudí |
-| obrázky: náhľady s otočením podľa EXIF, orezanie snímky štafety (dnes Pillow) | `sharp` | archív, relay |
+| obrázky: náhľady s otočením podľa EXIF (dnes Pillow) | `sharp` | archív |
+| HTML entity v `<meta>` odkazov (Pythonov `html.unescape`) | `entities` | odkazy |
 | testy v prehliadači | `playwright-core` | testy |
 | kontrola prístupnosti | `axe-core` (už dnes v `tests/accessibility`) | testy |
 | IMAP | `imapflow` | archív (`estimate.py` počíta Gmail cez IMAP) |
 | desktop | `tauri` 2 (okná, zásobník, notifikácie, `proxy_url`, cookies, povolenia kamery a mikrofónu), na LocalSend `axum` s `rustls` a `rcgen`, na Beeper `rusqlite` | desktop (Rust) |
 | mosty Gmail a Microsoft | `mautrix-go` bridgev2 ako `matrix-edupage`, IMAP `emersion/go-imap/v2` s IDLE, mail `emersion/go-message`, SMTP `emersion/go-smtp`; Microsoft Graph cez `net/http` | Go repá |
 
-Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `HTMLRewriter` pre `<meta>` a `<title>` pri čítaní odkazov, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`).
+Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Odkazy čítajú `<meta>` a `<title>` tými istými regulárnymi výrazmi ako Python (nie `HTMLRewriter`), aby karty ostali tie isté; snímku štafety reže `server/relay/png.ts` (čítanie a zápis PNG, pár desiatok riadkov), takže štafeta `sharp` nepotrebuje.
 
 ### Prečo nie hotová Matrix knižnica v klientovi
 

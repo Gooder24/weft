@@ -59,7 +59,7 @@ const LATER = 'sk.karchi.sendlater';
 // { items: [{ id, room, body, files?, at, by }] }: drafts agents write with `weft draft`; each goes into the chat's stash once
 const AGENT_DRAFTS = 'sk.karchi.drafts';
 // { items: [{ id, room, rooms?, from_event, from_ts, to_room, at, expires, status }] }: answers Karchi waits for; once one
-// comes, server/relay/relay.py draws it and puts the picture into to_room as an agent draft.
+// comes, the relay in weft-api (server/relay/) draws it and puts the picture into to_room as an agent draft.
 const RELAY = 'sk.karchi.relay';
 // Messages from others (Settings → Nové správy): { mode: 'manual' | 'times' (old 'live' is migrated), times: ['07:00', ...], edupage: held too, since,
 //   pending: { mode, times, from: 'YYYY-MM-DD' } (a change waiting for its day) }.
@@ -4168,7 +4168,7 @@ function bcSettings() {
 // ------------------------------------------------------------------ relay: an awaited answer, as a picture for a friend
 
 const relayItems = () => S.account[RELAY]?.items || [];
-/** Changes the list as it is on asus now: relay.py marks items there while Weft is open. */
+/** Changes the list as it is on asus now: the relay marks items there while Weft is open. */
 async function saveRelay(change) {
   const now = await call('GET', `/user/${q(S.userId)}/account_data/${RELAY}`).catch((err) => (err.status === 404 || isNetErr(err) ? {} : Promise.reject(err)));
   const there = now.items || [];

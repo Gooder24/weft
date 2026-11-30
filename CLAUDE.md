@@ -21,8 +21,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`). `server/api/main.ts` is weft-api (unit `matrix-spike-weft-api`):
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
   deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
-  the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater, links. Its npm packages
-  (`entities`) come from `bun.lock`, installed on asus by the deploy.
+  the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater,
+  links, relay (its Chromium runs in a systemd scope of its own, 800 MB). Its npm packages (`entities`) come from
+  `bun.lock`, installed on asus by the deploy.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release

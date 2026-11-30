@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy weft-api to asus: server/api, server/lib and the services in SERVICES (their .ts files, no tests) with the
+# Deploy weft-api to asus: server/api, server/lib and the services in SERVICES (their .ts and .html files, no tests) with the
 # packages of bun.lock (without the dev ones), then one restart. A service still running as its old Python unit is stopped there and its unit kept as *.service.bak-python.
 # Way back for one service (it frees its port first, then the old unit takes it):
 #   mkdir -p ~/.config/systemd/user/matrix-spike-weft-api.service.d
@@ -10,14 +10,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # service folder:old unit
-SERVICES=(typing:matrix-spike-typing when:matrix-spike-when sendlater:matrix-spike-sendlater links:matrix-spike-links)
+SERVICES=(typing:matrix-spike-typing when:matrix-spike-when sendlater:matrix-spike-sendlater links:matrix-spike-links relay:matrix-spike-relay)
 bun run check
 stamp=$(date +%Y%m%d-%H%M%S)
 dirs=(server/api server/lib)
 for s in "${SERVICES[@]}"; do dirs+=("server/${s%%:*}"); done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-{ find "${dirs[@]}" -name '*.ts' ! -name '*.test.ts' -print0; printf '%s\0' package.json bun.lock; } | tar --null -T - -c -f "$work/api.tar"
+{ find "${dirs[@]}" \( -name '*.ts' -o -name '*.html' \) ! -name '*.test.ts' -print0; printf '%s\0' package.json bun.lock; } | tar --null -T - -c -f "$work/api.tar"
 ssh asus "set -e; mkdir -p ~/matrix-spike/backups; [ -d ~/matrix-spike/api ] && cp -a ~/matrix-spike/api ~/matrix-spike/backups/api-$stamp; rm -rf ~/matrix-spike/api.next; mkdir -p ~/matrix-spike/api.next"
 ssh asus 'tar -x -C ~/matrix-spike/api.next' < "$work/api.tar"
 ssh asus 'cd ~/matrix-spike/api.next && ~/.local/share/vite-plus/bin/bun install --production --frozen-lockfile --silent'

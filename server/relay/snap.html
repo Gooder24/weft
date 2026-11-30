@@ -1,6 +1,7 @@
 <!doctype html>
-<!-- A cut of a chat as Weft draws it, for relay.py's screenshot. relay.py fills in APP (the served app/ folder)
-     and the JSON below; the bubbles take Weft's own classes from its app.css, so the picture follows Weft's look. -->
+<!-- A cut of a chat as Weft draws it, for the relay's screenshot (server/relay/index.ts). The relay fills in APP (the
+     served app/ folder) and the JSON below and puts snap.ts beside it as snap.js; the bubbles take Weft's own classes
+     from its app.css, so the picture follows Weft's look. -->
 <html lang="sk">
 <head>
 <meta charset="utf-8">
@@ -17,7 +18,7 @@
   .snap .msgs { overflow: visible; flex: none; }
   .snap .mimg { cursor: default; }
   .snap .mlabel { color: inherit; opacity: .85; }
-  /* relay.py cuts the picture where this bar starts: the chat ended inside the window only when the bar is in it. */
+  /* The relay cuts the picture where this bar starts: the chat ended inside the window only when the bar is in it. */
   #end { height: 4px; background: rgb(255, 0, 255); }
 </style>
 </head>
@@ -25,46 +26,6 @@
 <div class="detail chat snap" id="snap"></div>
 <div id="end"></div>
 <script type="application/json" id="data">{{DATA}}</script>
-<script>
-  const d = JSON.parse(document.getElementById('data').textContent);
-  const el = (tag, cls, ...kids) => {
-    const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    for (const k of kids) if (k != null) n.append(k);
-    return n;
-  };
-  // Weft's avatar: the picture, else initials on a colour of their own (app.js hue/initialsOf).
-  const hue = (t) => [...String(t)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7);
-  const initials = (t) => String(t).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('') || '?';
-  // A hidden person keeps a colour of their own (apart from the others in a group) but no letters.
-  const avatar = (src, name, cls) => {
-    if (src) { const i = el('img', cls); i.src = src; i.alt = ''; return i; }
-    const n = el('div', `${cls} initials`, d.hidden ? '' : initials(name));
-    n.style.background = `hsl(${hue(name)} 45% 64%)`;
-    return n;
-  };
-  const root = document.getElementById('snap');
-  const icon = d.net?.icon && !d.hidden ? Object.assign(el('img'), { src: d.net.icon, alt: d.net.name }) : null;
-  // Hidden, the head shows only the network: its icon in the avatar's place and its name.
-  const head = d.hidden && d.net?.icon ? avatar(d.net.icon, d.title, 'av') : avatar(d.avatar, d.title, 'av');
-  root.append(el('div', 'chead', head, el('span', 'ctitle', el('b', null, d.title), icon)));
-  const msgs = el('div', 'msgs');
-  for (const m of d.messages) {
-    if (m.day) msgs.append(el('div', 'cday', m.day));
-    let body;
-    if (m.kind === 'image') {
-      body = el('div', 'mimg');
-      Object.assign(body.style, { width: `${m.w}px`, height: `${m.h}px` });
-      body.append(Object.assign(el('img'), { src: m.src, alt: '' }));
-    } else {
-      body = el('div', m.kind === 'label' ? 'mtext mlabel' : 'mtext', m.text);
-    }
-    const bubble = el('div', 'bubble', body, m.caption ? el('div', 'mtext', m.caption) : null, el('span', 'mtime', m.time));
-    const row = el('div', 'mrow', m.mine ? null : m.grouped ? el('div', 'mav') : avatar(m.avatar, m.name, 'mav'), bubble);
-    msgs.append(el('div', `msg${m.mine ? ' mine' : ''}${m.grouped ? ' grouped' : ''}`,
-      !m.mine && d.group && !m.grouped ? el('div', 'mname', m.name) : null, row));
-  }
-  root.append(msgs);
-</script>
+<script src="snap.js"></script>
 </body>
 </html>

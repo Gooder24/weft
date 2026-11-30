@@ -19,11 +19,13 @@ import type { Service } from '../api/service.ts';
 import { logger } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
 import { bearer, json } from '../lib/http.ts';
+import { type Call, HttpError, homeserver, q, type Token, tokenLogin } from '../lib/hs.ts';
 import { Users } from '../lib/users.ts';
 
 export const KEY = 'sk.karchi.sendlater';
 const KEEP_DONE_MS = 7 * 24 * 3600e3; // sent and failed items stay a week, so Weft can still say what happened
 const log = logger('sendlater');
+export { type Call, HttpError, q };
 
 type Json = Record<string, unknown>;
 export type Item = Json & { id: string; room: string };
@@ -39,8 +41,6 @@ const isNum = (v: unknown) => v === undefined || v === null || typeof v === 'num
 /** An item Weft could have written: its content an object, `at` a number, `gap` and `seq` numbers when given. Any
  *  other is never sent (Python's service stopped at it). */
 const wellFormed = (it: Item) => isRecord(it.content) && typeof it.at === 'number' && isNum(it.gap) && isNum(it.seq);
-/** Python's urllib.parse.quote(s, safe=""): also ! ' ( ) * are escaped, so ids and paths come out the same. */
-export const q = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 /** Python's == on JSON values (key order does not matter). */
 const same = (a: unknown, b: unknown): boolean => {
   if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]));
@@ -51,41 +51,6 @@ const same = (a: unknown, b: unknown): boolean => {
   }
   return a === b;
 };
-
-export class HttpError extends Error {
-  constructor(readonly status: number, readonly body: Json) {
-    super(`${status} ${String(body.errcode ?? '')}`);
-  }
-}
-
-/** A token, or an appservice token acting as one person: every request then carries ?user_id= (the homeserver checks it). */
-export type Token = string | { token: string; user: string };
-
-export type Call = (method: string, path: string, body?: unknown, token?: Token, timeoutMs?: number) => Promise<unknown>;
-
-export function homeserver(base: string): Call {
-  return async (method, path, body, token, timeoutMs = 60_000) => {
-    let bearerToken = typeof token === 'string' ? token : token?.token;
-    if (token && typeof token !== 'string') path += `${path.includes('?') ? '&' : '?'}user_id=${q(token.user)}`;
-    const res = await fetch(base + path, {
-      method,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      headers: { 'Content-Type': 'application/json', ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}) },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const text = await res.text();
-    if (!res.ok) {
-      let data: unknown = {};
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = {};
-      }
-      throw new HttpError(res.status, obj(data));
-    }
-    return JSON.parse(text);
-  };
-}
 
 export async function items(call: Call, token: Token, user: string): Promise<Item[]> {
   try {
@@ -304,24 +269,7 @@ type Life = { stopped: boolean };
 
 type Paths = { hs: string; tokenFile: string; peopleFile: string; doublepuppet: string; mint: string };
 
-async function login(call: Call, paths: Paths) {
-  if (existsSync(paths.tokenFile)) {
-    const token = readFileSync(paths.tokenFile, 'utf8').trim();
-    try {
-      const who = obj(await call('GET', '/_matrix/client/v3/account/whoami', undefined, token));
-      return { token: token as Token, user: String(who.user_id) };
-    } catch (e) {
-      if (!(e instanceof HttpError) || e.status !== 401) throw e;
-    }
-  }
-  const mint = Bun.spawnSync(['python3', paths.mint], { stderr: 'inherit' });
-  if (mint.exitCode !== 0) throw new Error(`mint-login-token.py exited ${mint.exitCode}`);
-  const r = obj(await call('POST', '/_matrix/client/v3/login', {
-    type: 'm.login.token', token: mint.stdout.toString().trim(), initial_device_display_name: 'Weft: odoslať neskôr',
-  }));
-  writeFileSync(paths.tokenFile, String(r.access_token), { mode: 0o600 });
-  return { token: String(r.access_token) as Token, user: String(r.user_id) };
-}
+const login = (call: Call, paths: Paths) => tokenLogin(call, { ...paths, device: 'Weft: odoslať neskôr' });
 
 /** The people besides the owner whose lists this watches, each in a loop of its own. */
 class People {

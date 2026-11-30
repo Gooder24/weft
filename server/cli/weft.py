@@ -79,7 +79,7 @@ def drafts_left(mx):
     lose a draft an agent wrote meanwhile), so it is pruned here, when an agent writes anyway."""
     stash = mx.account(STASH)
     return [x for x in mx.account(DRAFTS).get("items", []) if not adopted(stash, x)]
-RELAY = "sk.karchi.relay"         # {"items": [{id, room, from_ts, to_room, note, expires, status}]}; server/relay/relay.py
+RELAY = "sk.karchi.relay"         # {"items": [{id, room, from_ts, to_room, note, expires, status}]}; server/relay/index.ts (weft-api)
 RELAY_STATUS = {"waiting": "čaká na odpoveď", "captured": "odpoveď je v koncepte", "sent": "obrázok odpovede ide kamošovi", "cancelled": "zrušené", "expired": "vypršalo",
                 "failed": "nepodarilo sa"}
 NETWORKS = {"facebookgo": "messenger", "facebook": "messenger", "instagramgo": "instagram", "instagram": "instagram",
