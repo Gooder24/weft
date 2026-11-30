@@ -291,10 +291,11 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je pri R1 A s
 5. **Desktop v Tauri (4 kolá, R4), v dvoch častiach.** Obe: doplniť súpis z R4 podľa kódu, shell v Ruste podľa neho,
    prenos localStorage, cookies a `board.json`. Pred začatím sa posledný Electron označí tagom `electron-last`: z neho
    sa stavia porovnanie rýchlosti a z neho je cesta späť, aj keď ho fáza 8 z `main` zmaže.
-   - **5a Windows (WebView2), hneď:** build z CI cez `cargo`, kontroly z R4 na runneri Windows (rýchlosť proti Electronu
-     z `electron-last`, prihlásenie, prostredie s proxy, Beeper, prvý štart po Electrone, Nástenka: protokol LocalSend v2
-     v `cargo test` na Windowse a oficiálny LocalSend CLI na Linuxe proti tomu istému modulu Nástenky, ktorý nepotrebuje
-     webview). Uznaná bez linuxových kontrol.
+   - **5a Windows (WebView2), hneď:** build z CI cez `cargo`, všetky kontroly z R4 na runneri Windows: rýchlosť proti
+     Electronu z `electron-last`, hovor, prihlásenie, prostredie s proxy, tunel, Beeper, prvý štart po Electrone a
+     Nástenka (v okne appky cez CDP: pustený, vložený a z dialógu vybraný súbor a text idú testovaciemu partnerovi
+     LocalSend v2 z `cargo test`). K 5a patrí aj oficiálny LocalSend CLI na Linuxe proti tomu istému modulu Nástenky
+     (bez webview, beží bez CEF). Uznaná bez ostatných linuxových kontrol.
    - **5b Linux (CEF), až keď je stabilné Tauri 3 a vyriešený kontext s `<-loopback>`:** selftesty pod Xvfb na asuse,
      rýchlosť pri CPU 4× proti `electron-last`, ostatné kontroly z R4 pre Linux. Do 5b ostáva na x270 to, čo Karchi
      vyberie v R4.
@@ -336,7 +337,7 @@ Ak Karchi výklad R2 nepotvrdí, mosty Gmail a Microsoft ostávajú v Pythone: k
    `bun -e 'let n=0;await new HTMLRewriter().on("script",{element(e){if(!e.hasAttribute("src")&&e.getAttribute("type")!=="application/json")n++}}).transform(new Response(Bun.file("server/relay/snap.html"))).text();console.log(n)'`.
 2. Na asuse `grep -lE 'python|\.py' ~/.config/systemd/user/matrix-spike-*.service` nič nevypíše (súbory
    `.bak-python` maska nezachytí; berie aj units, ktoré práve nebežia) a nič nevypíše ani kontrola shebangov
-   spúšťaných súborov: `grep -hoP '^ExecStart=-?\K[^ ]+' ~/.config/systemd/user/matrix-spike-*.service | sed "s#%h#$HOME#" | xargs -r sh -c 'for f; do head -n1 "$f" | grep -q "^#!.*python" && echo "$f"; done' _`
+   spúšťaných súborov: `grep -hoP '^ExecStart=-?\K[^ ]+' ~/.config/systemd/user/matrix-spike-*.service | sed "s#%h#$HOME#" | xargs -r sh -c 'for f; do head -n1 "$f" | grep -q "^#!.*python" && echo "$f"; done; true' _`
    vypíše skripty, ktorých prvý riadok je shebang s Pythonom (dnes `matrix-go/resend-after-login.py`, cieľ nič).
 3. `bun run check` v koreni a `cargo test` v `desktop/` prejdú lokálne aj v CI.
 4. Kontroly z CLAUDE.md dávajú aspoň to, čo pred prepisom (zoznam výsledkov sa uloží vo fáze 0), a staré Python
