@@ -45,10 +45,12 @@ export function isGlobal(ip: string): boolean {
   if (w.slice(0, 5).every((x) => x === 0) && w[5] === 0xffff) {
     return isGlobal(`${w[6]! >> 8}.${w[6]! & 255}.${w[7]! >> 8}.${w[7]! & 255}`);
   }
-  // Global unicast only (2000::/3), without documentation 2001:db8::/32 and the IETF block 2001::/23.
+  // Global unicast only (2000::/3), without documentation (2001:db8::/32, 3fff::/20), the IETF block 2001::/23 and 6to4.
   if ((w[0]! & 0xe000) !== 0x2000) return false;
   if (w[0] === 0x2001 && w[1] === 0x0db8) return false;
   if (w[0] === 0x2001 && w[1]! < 0x200) return false;
+  if (w[0] === 0x2002) return false; // 6to4: an IPv4 address inside, possibly a private one
+  if (w[0] === 0x3fff && w[1]! < 0x1000) return false; // documentation 3fff::/20
   return true;
 }
 

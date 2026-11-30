@@ -27,6 +27,8 @@ export function home(base: string, user: string, owner: string) {
   // One folder name per localpart, never "." or "..": every character but a-z 0-9 _ = - is written as %xx.
   const name = [...lp].map((c) => (/[a-z0-9_=-]/.test(c) ? c : `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`)).join('');
   const path = join(base, 'users', name);
+  // Like os.makedirs(path, mode=0o700): only the person's own folder is 700, `users` keeps the umask's mode.
+  mkdirSync(join(base, 'users'), { recursive: true });
   mkdirSync(path, { recursive: true, mode: 0o700 });
   return path;
 }
@@ -39,12 +41,29 @@ const yamlFiles = (folder: string) => {
   }
 };
 
+// PyYAML reads YAML 1.1, where yes/on/true in any of their spellings are true; Bun.YAML reads 1.2.
+const YAML_TRUE = new Set(['y', 'Y', 'yes', 'Yes', 'YES', 'true', 'True', 'TRUE', 'on', 'On', 'ON']);
+const yamlTrue = (v: unknown) => v === true || (typeof v === 'string' && YAML_TRUE.has(v));
+
+/** A registration's regex as Python's re.match reads it: anchored at the start, leading inline flags and (?P<…>). */
+function pythonRegex(source: string) {
+  let flags = '';
+  const lead = /^\(\?([aiLmsux]+)\)/.exec(source);
+  if (lead) {
+    for (const f of lead[1]!) if ('ims'.includes(f) && !flags.includes(f)) flags += f;
+    source = source.slice(lead[0].length);
+  }
+  return new RegExp(`^(?:${source.replace(/\(\?P</g, '(?<').replace(/\(\?P=(\w+)\)/g, '\\k<$1>')})`, flags);
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** The exclusive user patterns and bot ids of every appservice registration in folder. */
 export function namespaces(folder: string) {
   const patterns: RegExp[] = [];
   const bots = new Set<string>();
+  // A pattern Python could read but this cannot makes the answer unknown: then nobody but the owner is a person.
+  let unreadable = false;
   for (const file of yamlFiles(folder)) {
     // A file that is not a registration (half written, a note) is skipped: the homeserver ignores it too.
     let reg: unknown;
@@ -58,16 +77,15 @@ export function namespaces(folder: string) {
     const users = isRecord(reg.namespaces) ? reg.namespaces.users : undefined;
     // A registration without exclusive users (the double puppet's @.*) owns nobody.
     for (const ns of Array.isArray(users) ? users : []) {
-      if (!isRecord(ns) || ns.exclusive !== true || !ns.regex) continue;
+      if (!isRecord(ns) || !yamlTrue(ns.exclusive) || !ns.regex) continue;
       try {
-        // Python's re.match: anchored at the start only.
-        patterns.push(new RegExp(`^(?:${String(ns.regex)})`));
+        patterns.push(pythonRegex(String(ns.regex)));
       } catch {
-        continue;
+        unreadable = true;
       }
     }
   }
-  return { patterns, bots };
+  return { patterns, bots, unreadable };
 }
 
 type Homeserver = string | (() => string);
@@ -82,6 +100,7 @@ export class Users {
   private seen: number | null = null;
   private patterns: RegExp[] = [];
   private bots = new Set<string>();
+  private unreadable = false;
 
   /** ttl in seconds, like the Python version. hs may be a function: the service may move its homeserver (tests). */
   constructor(opts: { hs: Homeserver; owner: string; appserviceDir?: string; ttl?: number }) {
@@ -100,7 +119,7 @@ export class Users {
       stamp = 0;
     }
     if (stamp !== this.seen) {
-      ({ patterns: this.patterns, bots: this.bots } = namespaces(this.dir));
+      ({ patterns: this.patterns, bots: this.bots, unreadable: this.unreadable } = namespaces(this.dir));
       this.seen = stamp;
     }
     return { patterns: this.patterns, bots: this.bots };
@@ -112,6 +131,7 @@ export class Users {
     const lp = localpart(user);
     if (!LOCALPART.test(lp)) return false;
     const { patterns, bots } = this.current();
+    if (this.unreadable) throw new Error('an appservice namespace cannot be read');
     return !bots.has(lp) && !patterns.some((p) => p.test(user));
   }
 

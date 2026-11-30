@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'weft-lib-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 // A homeserver that knows three tokens: the owner, a friend and a WhatsApp puppet.
-const TOKENS: Record<string, string> = { owner: '@karchi:example.org', friend: '@janka:example.org', puppet: '@whatsapp_421900:example.org', bot: '@whatsappbot:example.org', other: '@x:elsewhere.org' };
+const TOKENS: Record<string, string> = { owner: '@owner:example.org', friend: '@janka:example.org', puppet: '@whatsapp_421900:example.org', bot: '@whatsappbot:example.org', signal: '@signal_7:example.org', other: '@x:elsewhere.org' };
 let calls = 0;
 const hs = Bun.serve({
   port: 0,
@@ -39,32 +39,39 @@ beforeAll(() => {
     '    - regex: "@.*:example\\\\.org"', '      exclusive: false',
   ].join('\n'));
   writeFileSync(join(appservices, 'note.yaml'), ': not yaml [');
+  writeFileSync(join(appservices, 'signal.yaml'), [
+    'id: signal', 'sender_localpart: signalbot', 'namespaces:', '  users:',
+    '    - regex: "(?i)@SIGNAL_.*:example\\\\.org"', '      exclusive: yes',
+  ].join('\n'));
 });
 
 describe('users', () => {
   test('localpart and home folders match the Python version', () => {
     expect(localpart('@janka:example.org')).toBe('janka');
     expect(localpart('janka')).toBe('');
-    expect(home(dir, '@karchi:example.org', '@karchi:example.org')).toBe(dir);
+    expect(home(dir, '@owner:example.org', '@owner:example.org')).toBe(dir);
     // weft_users.home: every character but a-z 0-9 _ = - becomes %xx, so "." and ".." can never be a folder.
-    expect(home(dir, '@Jan.Ko:example.org', '@karchi:example.org')).toBe(join(dir, 'users', '%4aan%2e%4bo'));
-    expect(home(dir, '@..:example.org', '@karchi:example.org')).toBe(join(dir, 'users', '%2e%2e'));
+    expect(home(dir, '@Jan.Ko:example.org', '@owner:example.org')).toBe(join(dir, 'users', '%4aan%2e%4bo'));
+    expect(home(dir, '@..:example.org', '@owner:example.org')).toBe(join(dir, 'users', '%2e%2e'));
     expect(statSync(join(dir, 'users', '%2e%2e')).mode & 0o777).toBe(0o700);
-    expect(() => home(dir, '@a b:example.org', '@karchi:example.org')).toThrow();
+    expect(() => home(dir, '@a b:example.org', '@owner:example.org')).toThrow();
   });
 
   test('namespaces: exclusive users and bots, a broken file skipped', () => {
     const { patterns, bots } = namespaces(appservices);
-    expect([...bots]).toEqual(['whatsappbot']);
-    expect(patterns).toHaveLength(1);
+    expect([...bots].sort()).toEqual(['signalbot', 'whatsappbot']);
+    // PyYAML's `exclusive: yes` is true and Python's leading (?i) applies to the whole pattern.
+    expect(patterns).toHaveLength(2);
+    expect(patterns.some((p) => p.test('@signal_1:example.org'))).toBe(true);
   });
 
   test('who: people of this server only, cached', async () => {
-    const users = new Users({ hs: HS, owner: '@karchi:example.org', appserviceDir: appservices });
-    expect(await users.who('owner')).toBe('@karchi:example.org');
+    const users = new Users({ hs: HS, owner: '@owner:example.org', appserviceDir: appservices });
+    expect(await users.who('owner')).toBe('@owner:example.org');
     expect(await users.who('friend')).toBe('@janka:example.org');
     expect(await users.who('puppet')).toBeNull();
     expect(await users.who('bot')).toBeNull();
+    expect(await users.who('signal')).toBeNull();
     expect(await users.who('other')).toBeNull();
     expect(await users.who('bad')).toBeNull();
     expect(await users.who('')).toBeNull();
@@ -74,8 +81,21 @@ describe('users', () => {
   });
 
   test('the owner is a person even when the registrations cannot be read', async () => {
-    const users = new Users({ hs: () => HS, owner: '@karchi:example.org', appserviceDir: join(dir, 'missing') });
-    expect(await users.who('owner')).toBe('@karchi:example.org');
+    const users = new Users({ hs: () => HS, owner: '@owner:example.org', appserviceDir: join(dir, 'missing') });
+    expect(await users.who('owner')).toBe('@owner:example.org');
+  });
+
+  test('a pattern Python reads but JS cannot: nobody but the owner is a person', async () => {
+    const odd = join(dir, 'odd');
+    Bun.spawnSync(['mkdir', '-p', odd]);
+    writeFileSync(join(odd, 'x.yaml'), 'namespaces:\n  users:\n    - regex: "@x_(?#a comment).*"\n      exclusive: true\n');
+    const users = new Users({ hs: HS, owner: '@owner:example.org', appserviceDir: odd });
+    expect(await users.who('friend')).toBeNull();
+    expect(await users.who('owner')).toBe('@owner:example.org');
+  });
+
+  test('users/ keeps the umask mode, the person 700', () => {
+    expect(statSync(join(dir, 'users')).mode & 0o077).not.toBe(0);
   });
 
   test('Limit: count per window and key', () => {
@@ -91,7 +111,7 @@ describe('public-net', () => {
     ['8.8.8.8', true], ['1.1.1.1', true], ['127.0.0.1', false], ['10.1.2.3', false], ['172.16.0.1', false],
     ['192.168.1.1', false], ['100.64.0.1', false], ['169.254.1.1', false], ['0.0.0.0', false], ['224.0.0.1', false],
     ['192.0.2.1', false], ['2a00:1450:4001::1', true], ['::1', false], ['fe80::1', false], ['fd00::1', false],
-    ['::ffff:127.0.0.1', false], ['::ffff:8.8.8.8', true], ['2001:db8::1', false], ['fc00::1', false], ['ff02::1', false],
+    ['::ffff:127.0.0.1', false], ['2002:7f00:1::1', false], ['3fff::1', false], ['::ffff:8.8.8.8', true], ['2001:db8::1', false], ['fc00::1', false], ['ff02::1', false],
     ['not an ip', false],
   ])('isGlobal(%s) = %p', (ip, expected) => {
     expect(isGlobal(ip)).toBe(expected);
