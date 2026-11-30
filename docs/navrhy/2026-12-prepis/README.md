@@ -194,7 +194,9 @@ Príkazy sa spúšťajú v koreni repa na stroji s Bunom (na asuse v prihlasovac
    Patrí sem `index.html`, živý release, koreňové stabilné kópie pre staré okná (`/app.js`, `/i18n-en.js` a ďalšie; od
    fázy 4 ich `tools/deploy-app` berie z buildu, nie zo zdroja), `/sw.js` a `/automatizacie/`. Vypíše `OK` len keď
    sedí všetko. Staršie releasy ostávajú pre otvorené okná.
-9. Overovateľ (`tools/verify-on-asus`) uzná každú fázu.
+9. Mŕtvy kód je preč aj z asusu: `ls -d ~/matrix-spike/{spravy-next,cinny,matrix,node,calendar/x270,app/next,app/next.bak-20261104-weft} 2>/dev/null`
+   nič nevypíše.
+10. Overovateľ (`tools/verify-on-asus`) uzná každú fázu.
 
 ## Nesmie sa
 
