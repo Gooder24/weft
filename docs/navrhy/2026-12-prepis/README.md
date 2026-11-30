@@ -33,7 +33,7 @@ ako samostatná binárka, ktorú Bun volá.
 
 Výnimky, ktoré ostávajú a prečo: Android appka Weft Telefón v Kotline (SMS a čítanie notifikácií vyžaduje
 platforma), shell na pár riadkov lepidla (`tools/browser-slot`, `tools/verify-on-asus`, `tools/deploy-app`,
-`setup.sh`), inštalátory `install.sh` a `install.ps1` (bežia na stroji, kde Bun ešte nie je), llama.cpp sudcu plánov (cudzia binárka) a záplaty mostov (`server/bridges/*.patch`, patria k Go mostom).
+`setup.sh`), ukážky v `docs/navrhy/*/` (samostatné HTML stránky so skriptom, skill `ukazka`), inštalátory `install.sh` a `install.ps1` (bežia na stroji, kde Bun ešte nie je), llama.cpp sudcu plánov (cudzia binárka) a záplaty mostov (`server/bridges/*.patch`, patria k Go mostom).
 
 ## Čo sa prepisuje (súpis k 30. 11. 2026)
 
@@ -51,14 +51,14 @@ asuse 30. 11.
 | feed `server/feed/feed.py` | Python | 874 | 111 MB | TS |
 | odkazy `server/links/links.py` | Python | 618 | 32 MB | TS |
 | poslať neskôr `server/sendlater/` | Python | 331 | 14 MB | TS |
-| štafeta `server/relay/` | Python + headless Chromium (`snap.html` s vloženým skriptom) | 497 | 14 MB | TS |
+| štafeta `server/relay/` | Python + headless Chromium (`snap.html` s vloženým skriptom) | 567 | 14 MB | TS |
 | „píše…“ `server/typing/seen.py` | Python | 157 | 13 MB | TS |
 | sudca plánov `server/when/judge.py` | Python pred llama.cpp | 188 | 12 MB | TS (llama.cpp ostáva) |
 | mapa ľudí `server/people/` | Python, časovač | 218 | – | TS |
 | spoločné `server/common/` | `weft_users.py`, `public_net.py` | 167 | – | `server/lib/` v TS |
 | CLI `server/cli/weft.py` | Python | 1 340 | – | TS (obal `weft` v karchi-skills sa nemení, volá `ssh asus weft`) |
 | len na asuse, mimo repa | `setup/setup.py` (kľúče Telegramu, `forward_auth` hostí), `homeserver/mint-login-token.py`, `matrix-go/resend-after-login.py`, `setup/beeper-low-sync.py`, `setup/discord-bridge-channels.py` | ~480 | 11 MB | do repa v TS; jednorazové skripty, ktoré už dobehli, sa zmažú |
-| nástroje `tools/` | `release-app.py`, `make-emoji.py`, `i18n-check`, `ui-check`, `demo` (posledné tri sú Python bez prípony), `.github/scripts/check-docs.py`, nahrávanie ukážky `docs/navrhy/2026-11-onboarding/ukazky/record.cjs` | 873 | – | TS na Buni |
+| nástroje `tools/` | `release-app.py`, `make-emoji.py`, `i18n-check`, `ui-check`, `demo` (posledné tri sú Python bez prípony), `.github/scripts/check-docs.py`, nahrávanie ukážky `docs/navrhy/2026-11-onboarding/ukazky/record.cjs` | 922 | – | TS na Buni |
 | testy | Python (`tests/hostia`, `sendlater`, `edupage`, `estimate`), `.cjs`/`.mjs` (`localsend`, `accessibility`, `priamo`, `matrix`, `edupage`, `when`, `broadcast`, `demo`, `beeper`) | ~5 900 | – | `bun test` a Playwright v TS |
 | `overenie/` (mimo gitu) | `.cjs` a `.sh` kontroly | – | – | nové kontroly v TS; staré sa prepíšu, až keď sa ich časť mení |
 
@@ -127,7 +127,8 @@ proces; archív a mosty ostávajú samostatné.
 ## Poradie
 
 Každá fáza je samostatné zadanie (skill `zadanie`, súbor `GOAL-prepis.md` na asuse v `~/weft`). Každá končí
-overením cez `tools/verify-on-asus`, commitom do `main`, pushom a nasadením. Vlákna na nových funkciách medzitým
+overením cez `tools/verify-on-asus`, commitom do `main`, pushom a nasadením. Každá fáza upraví aj `install.sh`
+(Weft na inom stroji), aby spúšťal novú verziu. Vlákna na nových funkciách medzitým
 bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 
 0. **Príprava (1 kolo):** koreňový `package.json`/`tsconfig.json`/`bun.lock` s `connect` a `priamo`, `bun run check`
@@ -144,10 +145,11 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript.
 4. **Klient (~4 kolá):** skript rozdelí `app.js` na moduly `.ts`, `bun build` ich spojí, `tools/deploy-app` stavia z
    výsledku. Potom typy po moduloch, kým `tsc --strict` neprejde bez výnimiek. Vložené knižnice za npm.
 5. **Desktop (1 kolo):** `main`, `localsend`, `preload` a selftesty v TS, build pre Windows z CI.
-6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy.
+6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy. `tests/localsend/cli.sh`
+   spúšťa test cez Node alebo Electron (`ELECTRON_RUN_AS_NODE`), ktorý TS nevie: dostane výstup `bun build`.
 7. **Mosty Gmail a Microsoft (2–3 kolá, len ak R2 = áno).**
-8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu, prepísať
-   CLAUDE.md, README a CONTRIBUTING na nový stav.
+8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
+   `install.sh` inštaluje Bun namiesto `python3` a `python3-pil`; prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
 
 Spolu odhadom 15–18 behov po ~3 hodiny. Odhad, nie meranie.
 
