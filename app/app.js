@@ -10729,6 +10729,9 @@ function overlayRedraw(o) {
   input.after(...rest.flat().filter(Boolean));
   o.drawn = o.query;
   if (was) { if (searchRest) searchDrawRest(); box.querySelector('.results').scrollTop = was; }
+  // A list that does not reach past the window (a tall one) gets no scroll to draw the rest: it is drawn now.
+  const list = box.querySelector('.results');
+  if (searchRest?.box === list && list.scrollTop + list.clientHeight > list.scrollHeight - 300) searchDrawRest();
 }
 /** Moves the highlighted result: Ctrl+K's and Ctrl+J's rows without redrawing anything else, other lists by a render.
  *  The keyboard's choice comes into sight; the mouse's is under the pointer already, so the list never moves under it. */

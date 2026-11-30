@@ -684,6 +684,11 @@ a.rnote.rlink { color: var(--link); text-decoration: none; }
 .res.mini .rmeta b { display: flex; }
 .res.mini .rmeta .rname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .res.mini .rmeta b small { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; font-weight: 400; color: var(--muted); }
+/* A phone has no room for both on one line: the network and account go under the name. */
+@media (max-width: 700px) {
+  .res.mini .rmeta b { flex-direction: column; }
+  .res.mini .rmeta b small { max-width: 100%; margin-left: 0; white-space: normal; overflow-wrap: anywhere; }
+}
 .res.mini.on .rmeta b small { color: var(--accent-text); } /* the service name on the selected result */
 /* A found name reads as plain text with what matched in bold; bold on bold would hide the match. */
 .res.mini .rmeta b.hit { font-weight: 400; }
