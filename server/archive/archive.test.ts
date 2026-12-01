@@ -240,3 +240,16 @@ describe('query worker', () => {
     gone.stop();
   });
 });
+
+test('a stopped query worker starts again for the next ask', async () => {
+  const c = archive('restart');
+  const r = new Reader(join(dir, 'restart.db'));
+  try {
+    expect(await r.ask({ op: 'search', text: 'ahoj', limit: 1 })).toHaveLength(1);
+    r.stop();
+    expect(await r.ask({ op: 'search', text: 'ahoj', limit: 2 })).toHaveLength(2);
+  } finally {
+    r.stop();
+    c.close();
+  }
+});

@@ -10,10 +10,12 @@ export type Ask = { op: 'chats' } | { op: 'search'; text: string; limit: number 
 export type ChatsBody = { raw: Uint8Array<ArrayBuffer>; gz: Uint8Array<ArrayBuffer>; tag: string };
 type Answer = { id: number; value?: unknown; error?: string };
 
-/** One worker; asks run one after another in it. A worker that dies is started again for the next ask. */
+/** One worker; asks run one after another in it. It stops after two idle minutes, so an archive no one reads holds
+ *  no worker, and like one that died it starts again (in well under a second) for the next ask. */
 export class Reader {
   private worker: Worker | null = null;
   private next = 0;
+  private idle: ReturnType<typeof setTimeout> | null = null;
   private waiting = new Map<number, [(v: unknown) => void, (e: Error) => void]>();
 
   constructor(readonly db: string) {}
@@ -26,6 +28,10 @@ export class Reader {
       if (!p) return;
       if (e.data.error !== undefined) p[1](new Error(e.data.error));
       else p[0](e.data.value);
+      if (!this.waiting.size) {
+        this.idle = setTimeout(() => this.stop(), 120_000);
+        this.idle.unref();
+      }
     };
     const died = (why: string) => {
       if (this.worker !== w) return;
@@ -43,6 +49,8 @@ export class Reader {
   ask(a: { op: 'search'; text: string; limit: number }): Promise<Record<string, unknown>[]>;
   ask(a: { op: 'stats'; rooms: string[] }): Promise<Record<string, unknown>>;
   ask(a: Ask): Promise<unknown> {
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = null;
     const w = this.worker ?? this.start();
     const id = this.next++;
     return new Promise((resolve, reject) => {
@@ -52,8 +60,13 @@ export class Reader {
   }
 
   stop() {
-    void this.worker?.terminate();
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = null;
+    const w = this.worker;
     this.worker = null;
+    for (const [, [, reject]] of this.waiting) reject(new Error('archive reader: stopped'));
+    this.waiting.clear();
+    void w?.terminate();
   }
 }
 
