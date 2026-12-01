@@ -83,31 +83,31 @@ installs the homeserver and the app so far; `CLAUDE.md` describes how the owner'
 ## Requirements
 
 - To try it: Bun (`tools/demo` builds the client and serves it beside a pretend server, `tests/fixtures/homeserver.ts`).
-- To run the checks: Node.js 22.12 or newer, npm, and Chrome or Chromium. If it is not in `/usr/bin/chromium`,
+- To run the checks: Bun and Chrome or Chromium. If it is not in `/usr/bin/chromium`,
   `/usr/bin/chromium-browser`, `/usr/bin/google-chrome` or `/usr/bin/google-chrome-stable`, set `CHROME_PATH`.
 - The Matrix bridge test needs a Tuwunel binary and python3-olm (see `tests/matrix/run.py`).
 
 ## Tests
 
-Install the test dependencies and run the accessibility checks:
+Install the dependencies and run the accessibility checks:
 
 ```sh
-npm ci --prefix tests/accessibility && npm test --prefix tests/accessibility
+bun install && bun tests/accessibility/axe.ts && bun tests/accessibility/keyboard.ts
 ```
 
-- `bun install && bun run check` type-checks `server/` and `app/src/` (tsc strict), runs the server tests and builds
-  the client.
-- `npm test --prefix tests/accessibility` runs axe-core on the sign-in screens and a keyboard-only smoke test, in
-  headless Chromium. Requests that do not go to the local server are blocked.
-- `python3 .github/scripts/check-docs.py` checks the Markdown files for heading order, image alt text and link text.
-- `node tests/demo/demo.cjs` starts `tools/demo` and checks the inbox, a chat, search, Settings, Ctrl+N and Feed,
+- `bun install && bun run check` type-checks `server/`, `app/src/`, `tools/` and `tests/` (tsc strict), runs the
+  server tests and the client's own (`tests/when`, `tests/broadcast`) and builds the client.
+- `bun tests/accessibility/axe.ts` runs axe-core on the sign-in screens and `bun tests/accessibility/keyboard.ts` a
+  keyboard-only smoke test, in headless Chromium. Requests that do not go to the local server are blocked.
+- `bun tools/check-docs.ts` checks the Markdown files for heading order, image alt text and link text.
+- `bun tests/demo/demo.ts` starts `tools/demo` and checks the inbox, a chat, search, Settings, Ctrl+N and Feed,
   and that no request leaves 127.0.0.1.
 - `.github/workflows/accessibility.yml` runs these on every pull request; a push to `main` is checked locally.
 - `python3 tests/matrix/run.py` checks the Matrix bridge against two throwaway homeservers; it needs Tuwunel, so it
   runs by hand, not in CI.
 
 Known problems are recorded in `.github/a11y-baseline.json`, `tests/accessibility/axe-baseline.json` and the `KNOWN`
-list in `tests/accessibility/keyboard.cjs`. A new problem fails the checks.
+list in `tests/accessibility/keyboard.ts`. A new problem fails the checks.
 
 ## Accessibility
 

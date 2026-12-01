@@ -1,49 +1,54 @@
 // The demo works on a fresh clone: `tools/demo` starts, Weft shows the made-up inbox, opens a chat, the calendar and
 // Feed, Ctrl+K finds chats and messages without a filter bar, and Gmail and Matrix say beta in Settings and in Ctrl+N, which also starts Matrix chats.
 // Not one request may leave 127.0.0.1. Screenshots go to OUT (default tests/demo/out, ignored by git).
-//   npm ci --prefix tests/accessibility && node tests/demo/demo.cjs
+//   bun install && bun tests/demo/demo.ts
 // Env: CHROME_PATH (else the usual Chromium paths), OUT, PORT (default: a free one).
-const { spawn } = require('child_process');
-const fs = require('fs');
-const net = require('net');
-const path = require('path');
-const puppeteer = require(require.resolve('puppeteer-core', { paths: [path.join(__dirname, '../accessibility'), ...module.paths] }));
+import { existsSync, mkdirSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import puppeteer, { type ElementHandle } from 'puppeteer-core';
 
-const ROOT = path.join(__dirname, '../..');
-const OUT = process.env.OUT || path.join(__dirname, 'out');
-const CHROME = process.env.CHROME_PATH || ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find((p) => fs.existsSync(p));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const results = [];
-const ok = (name, pass, detail = '') => { results.push(pass); console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}${detail === '' ? '' : ` (${typeof detail === 'string' ? detail : JSON.stringify(detail)})`}`); };
+const ROOT = join(import.meta.dir, '../..');
+const OUT = process.env.OUT || join(import.meta.dir, 'out');
+const CHROME = process.env.CHROME_PATH || ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find((p) => existsSync(p));
+const sleep = (ms: number) => Bun.sleep(ms);
+const results: boolean[] = [];
+const ok = (name: string, pass: boolean, detail: unknown = '') => { results.push(pass); console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}${detail === '' ? '' : ` (${typeof detail === 'string' ? detail : JSON.stringify(detail)})`}`); };
 
-const freePort = () => new Promise((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
+const freePort = () => new Promise<number>((resolve) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => resolve(port)); }); });
+const inner = (e: Element) => (e as HTMLElement).innerText;
 
-async function main() {
-  fs.mkdirSync(OUT, { recursive: true });
+async function main(): Promise<never> {
+  mkdirSync(OUT, { recursive: true });
   const port = Number(process.env.PORT) || await freePort();
-  const demo = spawn('bun', [path.join(ROOT, 'tools/demo'), '--port', String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const base = await new Promise((resolve, reject) => {
-    demo.stdout.on('data', (d) => { const m = /http:\/\/127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) resolve(`http://127.0.0.1:${m[1]}`); });
-    demo.on('exit', (code) => reject(new Error(`tools/demo ended (${code})`)));
-  });
+  const demo = Bun.spawn(['bun', join(ROOT, 'tools/demo'), '--port', String(port)], { stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' });
+  const base = await (async () => {
+    let seen = '';
+    for await (const chunk of demo.stdout.pipeThrough(new TextDecoderStream())) {
+      seen += chunk;
+      const m = /http:\/\/127\.0\.0\.1:(\d+)/.exec(seen);
+      if (m) return `http://127.0.0.1:${m[1]}`;
+    }
+    throw new Error(`tools/demo ended (${await demo.exited})`);
+  })();
   ok('tools/demo starts and listens on 127.0.0.1', base.startsWith('http://127.0.0.1:'), base);
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'], defaultViewport: { width: 1366, height: 768 } });
-  const outside = [];
+  const outside: string[] = [];
   try {
     const p = await browser.newPage();
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
-    const errors = [];
+    const errors: string[] = [];
     p.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
     // Every request is watched; one to anywhere but the demo is stopped and counted.
     await p.setRequestInterception(true);
     p.on('request', (r) => {
       const u = r.url();
-      if (/^(data|blob):/.test(u) || u.startsWith(`${base}/`)) return r.continue();
+      if (/^(data|blob):/.test(u) || u.startsWith(`${base}/`)) return void r.continue();
       outside.push(u);
-      r.abort();
+      void r.abort();
     });
-    const shot = (name) => p.screenshot({ path: path.join(OUT, `${name}.png`) });
-    const text = (sel) => p.$$eval(sel, (els) => els.map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
+    const shot = (name: string) => p.screenshot({ path: join(OUT, `${name}.png`) as `${string}.png` });
+    const text = (sel: string) => p.$$eval(sel, (els) => els.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim()));
 
     await p.goto(`${base}/demo`);
     await p.waitForSelector('.side .item', { timeout: 20000 });
@@ -56,14 +61,14 @@ async function main() {
     await shot('01-inbox');
 
     // A chat opens with its messages; what you send comes back with an answer.
-    const target = await p.evaluateHandle(() => [...document.querySelectorAll('.side .item')].find((e) => e.innerText.includes('Výlet na Kriváň')));
-    await target.click();
+    const target = await p.evaluateHandle(() => [...document.querySelectorAll('.side .item')].find((e) => (e as HTMLElement).innerText.includes('Výlet na Kriváň')));
+    await (target as ElementHandle<Element>).click();
     await p.waitForSelector('[data-scroll=chat] [data-event]', { timeout: 10000 });
     const msgs = await text('[data-scroll=chat] [data-event]');
     ok('a chat opens with its messages', msgs.some((m) => m.includes('čelovku')), msgs.length);
     await p.type('.ccompose textarea', 'Beriem aj termosku');
     await p.keyboard.press('Enter');
-    await p.waitForFunction(() => [...document.querySelectorAll('[data-scroll=chat] [data-event]')].some((e) => e.innerText.includes('Beriem aj termosku')), { timeout: 8000 });
+    await p.waitForFunction(() => [...document.querySelectorAll('[data-scroll=chat] [data-event]')].some((e) => (e as HTMLElement).innerText.includes('Beriem aj termosku')), { timeout: 8000 });
     ok('a sent message shows in the chat', true);
     await sleep(4500);
     await shot('02-chat');
@@ -74,20 +79,20 @@ async function main() {
     await p.type('.cmdinput', 'kriv');
     await sleep(800);
     const found = await p.evaluate(() => {
-      const box = document.querySelector('.cmdinput').closest('.cmd') || document.body;
-      return { text: box.innerText, chips: box.querySelectorAll('.chips, .chip').length };
+      const box = document.querySelector('.cmdinput')?.closest('.cmd') || document.body;
+      return { text: (box as HTMLElement).innerText, chips: box.querySelectorAll('.chips, .chip').length };
     });
     ok('Ctrl+K finds the chat', found.text.includes('Výlet na Kriváň'));
     ok('Ctrl+K finds messages', /Správy/.test(found.text) && found.text.includes('Kriváň'), found.text.slice(0, 120).replace(/\s+/g, ' '));
     ok('no filter bar under the search field', found.chips === 0 && !/Typ správy|Obdobie|Médiá/.test(found.text), found.chips);
     await shot('03-search');
     // Mail lives in the archive: Ctrl+K finds Gmail and Outlook threads by their subject.
-    await p.$eval('.cmdinput', (e) => { e.value = ''; });
-    await p.click('.cmdinput', { clickCount: 3 });
+    await p.$eval('.cmdinput', (e) => { (e as HTMLInputElement).value = ''; });
+    await p.click('.cmdinput', { count: 3 });
     await p.keyboard.press('Backspace');
     await p.type('.cmdinput', 'fotky');
     await sleep(800);
-    const mail = await p.$eval('.results', (e) => [e.innerText, [...e.querySelectorAll('img')].map((i) => i.getAttribute('src'))]);
+    const mail = await p.$eval('.results', (e) => [(e as HTMLElement).innerText, [...e.querySelectorAll('img')].map((i) => i.getAttribute('src'))] as const);
     ok('Ctrl+K finds a Gmail thread', mail[0].includes('Fotky z kurzu') && mail[1].includes('/gmail.ico'), mail[0].slice(0, 80).replace(/\s+/g, ' '));
     await p.keyboard.press('Escape');
     await sleep(300);
@@ -95,13 +100,14 @@ async function main() {
     // Settings → Účty: Gmail (beta).
     await p.keyboard.down('Control'); await p.keyboard.press(','); await p.keyboard.up('Control');
     await p.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 5000 });
-    await p.click('.setnav [data-tab="accounts"]');
+    await p.locator('.setnav [data-tab="accounts"]').click(); // a render may replace the tab meanwhile: the locator finds it again
     await sleep(800);
     const accounts = await text('.panel .acct');
     ok('Settings → Účty says Gmail (beta)', accounts.some((a) => a.startsWith('Gmail (beta)')), accounts.filter((a) => a.includes('Gmail')));
     ok('Settings → Účty shows Matrix (beta) and its account', accounts.some((a) => a.startsWith('Matrix (beta)') && a.includes('@ty:example.org')), accounts.filter((a) => a.includes('Matrix')));
-    const gmailRow = await p.evaluateHandle(() => [...document.querySelectorAll('.panel .acct')].find((e) => e.innerText.startsWith('Gmail (beta)')));
-    if (gmailRow.asElement()) await gmailRow.asElement().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const gmailRow = await p.evaluateHandle(() => [...document.querySelectorAll('.panel .acct')].find((e) => (e as HTMLElement).innerText.startsWith('Gmail (beta)')));
+    const gmailEl = gmailRow.asElement() as ElementHandle<Element> | null;
+    if (gmailEl) await gmailEl.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await shot('04-settings-gmail-beta');
     await p.keyboard.down('Control'); await p.keyboard.press(','); await p.keyboard.up('Control');
     await sleep(300);
@@ -110,24 +116,25 @@ async function main() {
     await p.keyboard.down('Control'); await p.keyboard.press('n'); await p.keyboard.up('Control');
     await p.waitForSelector('.cmd.new .cmdinput', { timeout: 5000 });
     await sleep(500);
-    const newChat = await p.$eval('.cmd.new', (e) => e.innerText);
+    const newChat = await p.$eval('.cmd.new', inner);
     ok('Ctrl+N offers a new mail from Gmail', newChat.includes('Nový mail z Gmailu'), newChat.slice(0, 160).replace(/\s+/g, ' '));
     await shot('05-new-mail-gmail');
     // …and, with a Matrix account, a new chat by @name:server and a room by #alias:server.
     ok('Ctrl+N offers a new Matrix chat', newChat.includes('Nový chat na Matrixe'));
     // Choosing the row with nothing typed puts "@" in the field and the address is typed after it.
-    const mxRow = await p.evaluateHandle(() => [...document.querySelectorAll('.cmd.new .results > *')].find((e) => e.innerText.includes('Nový chat na Matrixe')));
-    if (mxRow.asElement()) await mxRow.asElement().click();
+    const mxRow = await p.evaluateHandle(() => [...document.querySelectorAll('.cmd.new .results > *')].find((e) => (e as HTMLElement).innerText.includes('Nový chat na Matrixe')));
+    const mxEl = mxRow.asElement() as ElementHandle<Element> | null;
+    if (mxEl) await mxEl.click();
     await sleep(300);
     await p.keyboard.type('ana:example.org');
     await sleep(300);
-    const typed = await p.$eval('.cmd.new .cmdinput', (e) => e.value);
-    ok('…with the @name:server typed', typed === '@ana:example.org' && (await p.$eval('.cmd.new', (e) => e.innerText)).includes('Nový chat na Matrixe s @ana:example.org'), typed);
+    const typed = await p.$eval('.cmd.new .cmdinput', (e) => (e as HTMLInputElement).value);
+    ok('…with the @name:server typed', typed === '@ana:example.org' && (await p.$eval('.cmd.new', inner)).includes('Nový chat na Matrixe s @ana:example.org'), typed);
     await p.focus('.cmd.new .cmdinput');
     await p.keyboard.down('Control'); await p.keyboard.press('a'); await p.keyboard.up('Control');
     await p.keyboard.type('#weft:example.org');
     await sleep(300);
-    ok('…and joins a room by #alias:server', (await p.$eval('.cmd.new', (e) => e.innerText)).includes('Vstúpiť do #weft:example.org'));
+    ok('…and joins a room by #alias:server', (await p.$eval('.cmd.new', inner)).includes('Vstúpiť do #weft:example.org'));
     await p.keyboard.press('Escape');
     await sleep(300);
 
@@ -150,4 +157,4 @@ async function main() {
   process.exit(failed ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+await main().catch((e) => { console.error(e); process.exit(1); });

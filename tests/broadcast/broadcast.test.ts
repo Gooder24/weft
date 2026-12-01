@@ -20,11 +20,11 @@ const bc = { id: 'b1', text: '{oslovenie}\n\noznam', files: [{ msgtype: 'm.image
 
 test('a confirmation writes a batch per person, 25–70 s apart, with ids that do not change', () => {
   const { items, at, gap } = laterItemsOf(bc, 1000, () => 0.5);
-  assert.deepEqual(items.map((x) => x.id), [`${batchOf(bc, bc.to[0])}-0`, `${batchOf(bc, bc.to[0])}-1`, `${batchOf(bc, bc.to[1])}-0`, `${batchOf(bc, bc.to[1])}-1`]);
+  assert.deepEqual(items.map((x) => x.id), [`${batchOf(bc, bc.to[0]!)}-0`, `${batchOf(bc, bc.to[0]!)}-1`, `${batchOf(bc, bc.to[1]!)}-0`, `${batchOf(bc, bc.to[1]!)}-1`]);
   assert.ok(items.every((x) => x.id.startsWith('bc-b1-') && x.gap === 47500), 'the pause is the gap the service keeps after an outage');
-  assert.equal(items[1].content.url, items[3].content.url, 'the same mxc for everyone');
-  assert.equal(at['merge:g'] - at['@a:x'], 47500);
-  assert.equal(items[0].content.body, 'Ahoj A,\n\noznam');
+  assert.equal(items[1]!.content.url, items[3]!.content.url, 'the same mxc for everyone');
+  assert.equal(at['merge:g']! - at['@a:x']!, 47500);
+  assert.equal(items[0]!.content.body, 'Ahoj A,\n\noznam');
   const again = laterItemsOf(bc, 99999, () => 0.9).items;
   const list = addOnce(addOnce([], items), again);
   assert.equal(list.length, 4, 'a second confirmation adds nothing');

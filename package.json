@@ -3,11 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "tsc -p . && bun test ./server && bun tools/build-app.ts --flat",
+    "check": "tsc -p . && bun test ./server ./tests/when ./tests/broadcast && bun tools/build-app.ts --flat",
     "build": "bun tools/build-app.ts --flat"
   },
   "devDependencies": {
     "@types/bun": "1.3.3",
+    "axe-core": "4.14.1",
+    "puppeteer-core": "25.17.0",
     "typescript": "5.9.3"
   },
   "dependencies": {

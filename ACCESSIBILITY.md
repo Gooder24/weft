@@ -19,15 +19,15 @@ what is not, and how to report a barrier.
 Changes are proposed as pull requests. The pull request template has an accessibility checklist; complete each item
 that applies.
 
-- **UI changes:** `npm test --prefix tests/accessibility` passes (axe-core and the keyboard test). Go through the
+- **UI changes:** `bun tests/accessibility/axe.ts` and `bun tests/accessibility/keyboard.ts` pass (axe-core and the keyboard test). Go through the
   changed flow with the keyboard only before merging.
 - **New controls and messages:** a visible label or accessible name; icon-only buttons have `aria-label`; new errors
   and status messages sit in an element with `role="alert"` or `aria-live`.
 - **Focus:** do not remove an outline without a visible replacement. `app/app.css` has `:focus-visible` rules to reuse.
-- **Documentation:** `python3 .github/scripts/check-docs.py` passes (heading order, image alt text, descriptive link text).
+- **Documentation:** `bun tools/check-docs.ts` passes (heading order, image alt text, descriptive link text).
 - **Continuous integration:** `.github/workflows/accessibility.yml` runs both checks on every pull request. A new
   problem fails the run. Known problems are listed in `.github/a11y-baseline.json`, `tests/accessibility/axe-baseline.json`
-  and the `KNOWN` list in `tests/accessibility/keyboard.cjs`; each one has an issue labelled `accessibility`.
+  and the `KNOWN` list in `tests/accessibility/keyboard.ts`; each one has an issue labelled `accessibility`.
 
 ## Reporting a barrier
 
@@ -79,9 +79,9 @@ These apply to new and changed screens in `app/`:
 
 | Check | How it runs | Status |
 |---|---|---|
-| axe-core on the login form and on the form after a refused login | `tests/accessibility/axe.cjs`, in CI | Passes, no known violations |
-| Keyboard-only smoke test of the login form | `tests/accessibility/keyboard.cjs`, in CI | 13 checks pass, no known problems |
-| Documentation checks | `.github/scripts/check-docs.py`, in CI | Passes, no known problems |
+| axe-core on the login form and on the form after a refused login | `tests/accessibility/axe.ts`, in CI | Passes, no known violations |
+| Keyboard-only smoke test of the login form | `tests/accessibility/keyboard.ts`, in CI | 13 checks pass, no known problems |
+| Documentation checks | `tools/check-docs.ts`, in CI | Passes, no known problems |
 | Screen reader spot check | Not run. Needs a person with NVDA, JAWS, VoiceOver, Orca or TalkBack | Not done |
 | Manual checks: zoom 200%, reflow 400%, plain language, colour use | Not run | Not done |
 | Inbox, conversation, calendar and feed | Not covered: they need the server side, which the checks do not run | Not tested |

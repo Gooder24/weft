@@ -7,10 +7,11 @@ import { findWhen } from '../../app/src/when.ts';
 
 // Wednesday 18 November 2026, 10:00: Thursday is the 19th, Friday the 20th, next week's Monday the 23rd.
 const REF = new Date(2026, 10, 18, 10, 0).getTime();
-const at = (d, h = null, m = 0) => (h == null ? new Date(2026, 10, d) : new Date(2026, 10, d, h, m));
+const at = (d: number, h: number | null = null, m = 0) => (h == null ? new Date(2026, 10, d) : new Date(2026, 10, d, h, m));
 
 // [text, start (day of November, or a Date), hour, minute, { end, allDay, title }]
-const YES = [
+type Yes = [text: string, day: number, h: number | null, m: number, o: { end?: [number, (number | null)?, number?]; allDay?: boolean; title?: string | null }];
+const YES: Yes[] = [
   ['zajtra o 17:00 tréning', 19, 17, 0, { title: 'Tréning' }],
   ['v piatok test z mat', 20, null, 0, { allDay: true, title: 'Test z mat' }],
   ['28. 11. o 9:00', 28, 9, 0, { title: null }],
@@ -332,7 +333,7 @@ for (const [text, day, h, m, o] of YES) {
 }
 
 // Without the judge on asus a doubted plan is not offered either.
-const offered = (w) => (w && !w.doubt ? w : null);
+const offered = (w: ReturnType<typeof findWhen>) => (w && !w.doubt ? w : null);
 for (const text of NO) test(`no: ${text}`, () => assert.equal(offered(findWhen(text, { ref: REF, now: REF })), null));
 
 // Says only when something ends or that it is still going: no suggestion, and the judge is not asked.
@@ -354,7 +355,7 @@ test('a place in a video is no time, not even for the judge', () => {
 test('relative words count from when the message was sent', () => {
   const sent = new Date(2026, 10, 16, 9, 0).getTime(); // Monday
   const w = findWhen('zajtra o 17:00 tréning', { ref: sent, now: sent });
-  assert.equal(w.start.getTime(), at(17, 17).getTime());
+  assert.equal(w!.start.getTime(), at(17, 17).getTime());
 });
 
 test('a time already over offers nothing', () => {
@@ -366,22 +367,22 @@ test('a time already over offers nothing', () => {
 test('a weekday said on that day is no guess, unless it says this one', () => {
   const friday = new Date(2026, 10, 20, 9, 0).getTime();
   assert.equal(findWhen('v piatok o 18:00 kino', { ref: friday, now: friday }), null);
-  assert.equal(findWhen('tento piatok o 18:00 kino', { ref: friday, now: friday }).start.getTime(), at(20, 18).getTime());
+  assert.equal(findWhen('tento piatok o 18:00 kino', { ref: friday, now: friday })!.start.getTime(), at(20, 18).getTime());
 });
 
 test('a date without a year counts from the message: 15. 1. in December is next January', () => {
   const dec = new Date(2026, 11, 20, 9, 0).getTime();
-  assert.equal(findWhen('skúška 15. 1. o 9:00', { ref: dec, now: dec }).start.getTime(), new Date(2027, 0, 15, 9).getTime());
+  assert.equal(findWhen('skúška 15. 1. o 9:00', { ref: dec, now: dec })!.start.getTime(), new Date(2027, 0, 15, 9).getTime());
 });
 
 test('a date long past without a year is next year\'s', () => {
   const w = findWhen('skúška 5. 1. o 8:00', { ref: REF, now: REF });
-  assert.equal(w.start.getTime(), new Date(2027, 0, 5, 8).getTime());
+  assert.equal(w!.start.getTime(), new Date(2027, 0, 5, 8).getTime());
 });
 
 test('29. 2. said in December is the next leap year\'s', () => {
   const dec = new Date(2023, 11, 20, 9, 0).getTime();
-  assert.equal(findWhen('skúška 29. 2. o 9:00', { ref: dec, now: dec }).start.getTime(), new Date(2024, 1, 29, 9).getTime());
+  assert.equal(findWhen('skúška 29. 2. o 9:00', { ref: dec, now: dec })!.start.getTime(), new Date(2024, 1, 29, 9).getTime());
 });
 
 test('29. 2. said in a December before a year without one is a slip', () => {
@@ -392,40 +393,40 @@ test('29. 2. said in a December before a year without one is a slip', () => {
 test('next week\'s weekday said on a Monday is not tomorrow', () => {
   const monday = new Date(2026, 10, 16, 9, 0).getTime();
   for (const text of ['budúci týždeň v utorok o 17:00 tréning', 'Tuesday next week at 9 meeting', 'budúci týždeň v utorok písomka']) {
-    assert.equal(findWhen(text, { ref: monday, now: monday }).start.getDate(), 24, text);
+    assert.equal(findWhen(text, { ref: monday, now: monday })!.start.getDate(), 24, text);
   }
-  assert.equal(findWhen('v utorok o 17:00 tréning', { ref: monday, now: monday }).start.getDate(), 17);
+  assert.equal(findWhen('v utorok o 17:00 tréning', { ref: monday, now: monday })!.start.getDate(), 17);
 });
 
 test('a weekend said on Saturday is this one, on Sunday what is left of it', () => {
   const sat = new Date(2026, 10, 21, 9, 0).getTime();
   const sun = new Date(2026, 10, 22, 9, 0).getTime();
   const w = findWhen('cez víkend ideme na výlet', { ref: sat, now: sat });
-  assert.deepEqual([+w.start, +w.end], [+at(21), +at(22)]);
+  assert.deepEqual([+w!.start, +w!.end!], [+at(21), +at(22)]);
   const v = findWhen('cez víkend ideme na výlet', { ref: sun, now: sun });
-  assert.deepEqual([+v.start, v.end], [+at(22), null]);
-  assert.deepEqual([+findWhen('budúci víkend turnaj', { ref: sat, now: sat }).start], [+at(28)]);
+  assert.deepEqual([+v!.start, v!.end], [+at(22), null]);
+  assert.deepEqual([+findWhen('budúci víkend turnaj', { ref: sat, now: sat })!.start], [+at(28)]);
 });
 
 test('a range of weekdays that ends today ends a week on', () => {
   // Said on Wednesday: "do stredy" is next week's Wednesday, after Monday.
   const w = findWhen('od pondelka do stredy sústredenie', { ref: REF, now: REF });
-  assert.deepEqual([+w.start, +w.end], [+at(23), +at(25)]);
+  assert.deepEqual([+w!.start, +w!.end!], [+at(23), +at(25)]);
 });
 
 test('an hour shown later in the day: "o 2 hodiny" at 23:00 is tomorrow', () => {
   const late = new Date(2026, 10, 18, 23, 0).getTime();
-  assert.equal(+findWhen('o 2 hodiny sa stretneme', { ref: late, now: late }).start, +new Date(2026, 10, 19, 1, 0));
+  assert.equal(+findWhen('o 2 hodiny sa stretneme', { ref: late, now: late })!.start, +new Date(2026, 10, 19, 1, 0));
 });
 
 // Karchi's clock is Europe/Bratislava (TZ above): the hour written is the hour on the wall, summer time or winter.
 test('summer time ending between the message and the day keeps the written hour', () => {
   const fri = new Date(2026, 9, 23, 10, 0).getTime(); // Friday; summer time ends on Sunday the 25th
   for (const text of ['v pondelok o 9:00 porada', 'Monday at 9am meeting']) {
-    assert.equal(findWhen(text, { ref: fri, now: fri }).start.toISOString(), '2026-10-26T08:00:00.000Z', text); // 9:00 CET
+    assert.equal(findWhen(text, { ref: fri, now: fri })!.start.toISOString(), '2026-10-26T08:00:00.000Z', text); // 9:00 CET
   }
   const thu = new Date(2026, 9, 22, 10, 0).getTime();
-  assert.equal(findWhen('v piatok o 9:00 porada', { ref: thu, now: thu }).start.toISOString(), '2026-10-23T07:00:00.000Z'); // 9:00 CEST
+  assert.equal(findWhen('v piatok o 9:00 porada', { ref: thu, now: thu })!.start.toISOString(), '2026-10-23T07:00:00.000Z'); // 9:00 CEST
 });
 
 test('a clock summer time skips is no guess', () => {
@@ -434,12 +435,12 @@ test('a clock summer time skips is no guess', () => {
   assert.equal(findWhen('Sunday at 2:30am flight', { ref: fri, now: fri }), null);
   assert.equal(findWhen('March 28, 2027 between 1:30am and 2:40am practice', { ref: fri, now: fri }), null); // an end it skips too
   assert.equal(findWhen('v nedeľu od 1:30 do 2:40 ráno tréning', { ref: fri, now: fri }), null);
-  assert.equal(findWhen('v nedeľu o 10:00 omša', { ref: fri, now: fri }).start.toISOString(), '2027-03-28T08:00:00.000Z'); // 10:00 CEST
+  assert.equal(findWhen('v nedeľu o 10:00 omša', { ref: fri, now: fri })!.start.toISOString(), '2027-03-28T08:00:00.000Z'); // 10:00 CEST
 });
 
 test('a cancellation said before the time is still for the judge only', () => {
   const early = new Date(2026, 10, 18, 7, 0).getTime();
-  assert.equal(findWhen('porada o 9:00 sa ruší', { ref: early, now: early }).doubt, true);
+  assert.equal(findWhen('porada o 9:00 sa ruší', { ref: early, now: early })!.doubt, true);
 });
 
 test('long texts are not read', () => assert.equal(findWhen(`zajtra o 17:00 tréning ${'x'.repeat(500)}`, { ref: REF, now: REF }), null));

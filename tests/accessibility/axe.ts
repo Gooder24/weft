@@ -1,24 +1,28 @@
 // axe-core on the screens that load without a server: the welcome screen, the login form and the form after a refused
-// login.
-// Known violations live in axe-baseline.json (node axe.cjs --update-baseline rewrites it); a new one fails the run.
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
-const { openApp } = require('./harness.cjs');
+// login. Usage: bun tests/accessibility/axe.ts [--update-baseline]
+// Known violations live in axe-baseline.json (--update-baseline rewrites it); a new one fails the run.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from 'puppeteer-core';
+import type { AxeResults, NodeResult, Result } from 'axe-core';
+import { openApp } from './harness.ts';
 
-const BASELINE = path.join(__dirname, 'axe-baseline.json');
+const BASELINE = join(import.meta.dir, 'axe-baseline.json');
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
-async function runAxe(page) {
+async function runAxe(page: Page): Promise<AxeResults> {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-  return page.evaluate(async (tags) => JSON.parse(JSON.stringify(await axe.run(document, { runOnly: { type: 'tag', values: tags } }))), TAGS);
+  return page.evaluate(async (tags) => {
+    const axe = (window as unknown as { axe: typeof import('axe-core') }).axe;
+    return JSON.parse(JSON.stringify(await axe.run(document, { runOnly: { type: 'tag', values: tags } }))) as AxeResults;
+  }, TAGS);
 }
 
-async function main() {
+async function main(): Promise<number> {
   const app = await openApp();
-  const errors = [];
-  app.page.on('pageerror', (err) => errors.push(String(err && err.message || err)));
-  const views = {};
+  const errors: string[] = [];
+  app.page.on('pageerror', (err) => errors.push(String((err as Error)?.message ?? err)));
+  const views: Record<string, AxeResults> = {};
   try {
     // A device that never chose a language starts on the welcome screen; one that did goes straight to the login.
     await app.page.goto(app.base + '/', { waitUntil: 'networkidle0' });
@@ -37,7 +41,7 @@ async function main() {
     await app.close();
   }
 
-  const found = [];
+  const found: { key: string; view: string; v: Result; node: NodeResult }[] = [];
   for (const [view, result] of Object.entries(views)) {
     for (const v of result.violations) {
       for (const node of v.nodes) found.push({ key: `${view} | ${v.id} | ${node.target.join(' ')}`, view, v, node });
@@ -46,11 +50,11 @@ async function main() {
   }
   const keys = [...new Set(found.map((f) => f.key))].sort();
   if (process.argv.includes('--update-baseline')) {
-    fs.writeFileSync(BASELINE, JSON.stringify(keys, null, 2) + '\n', 'utf8');
+    writeFileSync(BASELINE, JSON.stringify(keys, null, 2) + '\n', 'utf8');
     console.log(`baseline: ${keys.length} known problem(s) written to axe-baseline.json`);
     return 0;
   }
-  const known = new Set(fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : []);
+  const known = new Set<string>(existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')) : []);
   const fresh = found.filter((f) => !known.has(f.key));
   for (const f of found) {
     console.log(`${known.has(f.key) ? 'known' : 'NEW  '} ${f.view} ${f.v.impact || '-'} ${f.v.id}: ${f.v.help} [${f.node.target.join(' ')}]`);
@@ -63,4 +67,4 @@ async function main() {
   return fresh.length || app.blocked.length || errors.length ? 1 : 0;
 }
 
-main().then((code) => { process.exitCode = code; }, (err) => { console.error(err); process.exitCode = 2; });
+process.exitCode = await main().catch((err) => { console.error(err); return 2; });

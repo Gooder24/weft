@@ -18,30 +18,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Documentation checks (Testing 5)
-        run: python3 .github/scripts/check-docs.py
-
       # the client is built from app/src (tools/build-app.ts) before the checks serve it
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: tests/accessibility/package-lock.json
-
-      - name: Install test dependencies
-        working-directory: tests/accessibility
-        run: npm ci
+      - name: Documentation checks (Testing 5)
+        run: bun tools/check-docs.ts
 
       - name: Automated and keyboard checks (Testing 1 and 2)
-        working-directory: tests/accessibility
         env:
           CI: "true"
-        run: npm test
+        run: bun tests/accessibility/axe.ts && bun tests/accessibility/keyboard.ts
 
       - name: The demo runs without a server and asks only 127.0.0.1
-        run: node tests/demo/demo.cjs
+        run: bun tests/demo/demo.ts
