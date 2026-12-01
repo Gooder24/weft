@@ -7,10 +7,9 @@
 //
 // Bytes are latin1 strings (one character per byte). A row is a line, or [line, literal] when the line ended in one.
 
-import { lookup } from 'node:dns/promises';
-import net, { type Socket } from 'node:net';
 import { pyBytesRepr, pyIntDigits } from './py.ts';
-import { PySslSocket, TcpReset, TimeoutError } from './pyssl.ts';
+import { PySslSocket } from './pyssl.ts';
+import { PyError, PySocket, TimeoutError } from './pysocket.ts';
 
 export class ImapError extends Error {
   override name = 'error';
@@ -21,12 +20,8 @@ export class ImapAbort extends ImapError {
 export class ImapReadonly extends ImapAbort {
   override name = 'readonly';
 }
-export class PyNamed extends Error {
-  constructor(name: string, message: string) {
-    super(message);
-    this.name = name;
-  }
-}
+export { PyError as PyNamed };
+const PyNamed = PyError;
 
 export type Row = string | [string, string];
 export type Reply = [string, (Row | null)[]];
@@ -107,9 +102,9 @@ export function a2bBase64(s: string): string {
   throw new PyNamed('Error', 'Incorrect padding');
 }
 
-/** The socket's bytes as imaplib's buffered file reads them: readline(limit) and read(size), each raw read waiting
- *  up to the socket's timeout. A plain socket pushes its bytes in; a TLS one is asked (`pull`, SSLSocket.recv) only
- *  when the buffer needs more, as BufferedReader asks its raw socket. */
+/** The socket's bytes as imaplib's buffered file reads them: readline(limit) and read(size). The socket is asked
+ *  (`pull`: socket.recv or SSLSocket.recv, '' at the end) only when the buffer needs more, as BufferedReader asks
+ *  its raw socket. */
 export class Reader {
   private head = ''; // the bytes not read yet start at `at`; later chunks wait in `parts` until a line may be in them
   private at = 0;
@@ -117,25 +112,12 @@ export class Reader {
   private parts: string[] = [];
   private partsLen = 0;
   private newline = false; // a part holds "\n"
-  private ended = false;
-  private wake: (() => void) | null = null;
   private timedOut = false; // a timed-out socket file reads no more (Python's SocketIO)
-  constructor(
-    private timeoutMs: number,
-    private pull?: (timeoutMs: number) => Promise<string>,
-    private takeError?: () => Error | null, // a plain socket's reset, raised by the next raw read
-  ) {}
-  push(chunk: Uint8Array | string) {
-    if (this.timedOut) return;
-    const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('latin1');
+  constructor(private pull: () => Promise<string>) {}
+  private push(text: string) {
     this.parts.push(text);
     this.partsLen += text.length;
     this.newline ||= text.includes('\n');
-    this.wake?.();
-  }
-  end() {
-    this.ended = true;
-    this.wake?.();
   }
   private have() {
     return this.head.length - this.at + this.partsLen;
@@ -164,38 +146,17 @@ export class Reader {
     this.newline = false;
     throw e;
   }
-  /** One raw read: false when it found the end (a TLS socket's b''). */
+  /** One raw read: false when it found the end. */
   private async more(): Promise<boolean> {
     if (this.timedOut) throw new PyNamed('OSError', 'cannot read from timed out object');
-    if (this.pull) {
-      let chunk: string;
-      try {
-        chunk = await this.pull(this.timeoutMs);
-      } catch (e) {
-        this.fail(e);
-      }
-      if (!chunk) return false;
-      this.push(chunk);
-      return true;
-    }
-    const error = this.takeError?.();
-    if (error) this.fail(error);
-    if (this.ended) return false;
+    let chunk: string;
     try {
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          this.wake = null;
-          reject(new TimeoutError('timed out'));
-        }, this.timeoutMs);
-        this.wake = () => {
-          clearTimeout(timer);
-          this.wake = null;
-          resolve();
-        };
-      });
+      chunk = await this.pull();
     } catch (e) {
       this.fail(e);
     }
+    if (!chunk) return false;
+    this.push(chunk);
     return true;
   }
   /** At most `limit` bytes, up to and with the first "\n" (BufferedReader.readline(limit)). */
@@ -205,7 +166,7 @@ export class Reader {
       if (nl >= 0 && nl - this.at < limit) return this.take(nl + 1);
       if (nl < 0) this.scanned = this.head.length;
       if (this.head.length - this.at >= limit) return this.take(this.at + limit);
-      if (this.parts.length && (this.newline || this.have() >= limit || this.ended)) {
+      if (this.parts.length && (this.newline || this.have() >= limit)) {
         this.flatten();
         continue;
       }
@@ -223,7 +184,7 @@ export class Reader {
   }
 }
 
-type Transport = { send(bytes: Uint8Array): void; close(): void };
+type Transport = { recv(n: number): Promise<string>; sendall(bytes: Uint8Array): Promise<void>; shutdown(): void; close(): void };
 
 /** The idna codec's ASCII fast path, which socket.getaddrinfo and ssl apply to a host name. Non-ASCII names
  *  (nameprep, punycode) are not ported: the estimate's host is always imap.gmail.com. */
@@ -242,62 +203,6 @@ function idnaAscii(host: string): string {
   }
   return host;
 }
-/** socket.create_connection((host, port), timeout) through node:net: each address getaddrinfo gives, in its order,
- *  with the whole timeout; the last error if none connects. A connect still pending at its timeout is dropped, as
- *  Python closes its socket. */
-async function tcpConnect(host: string, port: number, timeoutMs: number): Promise<Socket> {
-  let addresses: { address: string }[];
-  try {
-    addresses = await lookup(idnaAscii(host), { all: true, order: 'verbatim' });
-  } catch (e) {
-    throw connectError(e);
-  }
-  if (!addresses.length) throw new PyNamed('OSError', 'getaddrinfo returns an empty list');
-  let last: unknown;
-  for (const { address } of addresses) {
-    try {
-      return await connectTo(address, port, timeoutMs);
-    } catch (e) {
-      last = e;
-    }
-  }
-  throw last;
-}
-function connectTo(address: string, port: number, timeoutMs: number): Promise<Socket> {
-  return new Promise((resolve, reject) => {
-    const sock = net.connect({ host: address, port });
-    const timer = setTimeout(() => {
-      sock.destroy();
-      reject(new TimeoutError('timed out'));
-    }, timeoutMs);
-    sock.once('connect', () => {
-      clearTimeout(timer);
-      sock.removeAllListeners('error');
-      sock.on('error', () => {}); // a reset is TcpReset's
-      resolve(sock);
-    });
-    sock.once('error', (e) => {
-      clearTimeout(timer);
-      sock.destroy();
-      reject(connectError(e));
-    });
-  });
-}
-/** What socket.create_connection raises for a connect error. */
-function connectError(e: unknown): unknown {
-  const said: Record<string, [string, string]> = {
-    ENOTFOUND: ['gaierror', '[Errno -2] Name or service not known'],
-    EAI_AGAIN: ['gaierror', '[Errno -3] Temporary failure in name resolution'],
-    ECONNREFUSED: ['ConnectionRefusedError', '[Errno 111] Connection refused'],
-    ECONNRESET: ['ConnectionResetError', '[Errno 104] Connection reset by peer'],
-    ENETUNREACH: ['OSError', '[Errno 101] Network is unreachable'],
-    EHOSTUNREACH: ['OSError', '[Errno 113] No route to host'],
-    ETIMEDOUT: ['TimeoutError', 'timed out'],
-  };
-  const hit = said[(e as { code?: string }).code ?? ''];
-  return hit ? new PyNamed(...hit) : e;
-}
-
 export class IMAP4 {
   state = 'LOGOUT';
   private literal: string | ((cont: string) => string) | null = null;
@@ -316,33 +221,21 @@ export class IMAP4 {
    *  CAPABILITY read, as imaplib does. */
   static async open(host: string, port: number, opts: { tls: boolean; timeoutMs?: number }): Promise<IMAP4> {
     const timeoutMs = opts.timeoutMs ?? 30_000;
-    const sock = await tcpConnect(host, port, timeoutMs);
-    let reader: Reader, transport: Transport;
+    const sock = await PySocket.createConnection(host ? idnaAscii(host) : null, port, timeoutMs);
+    let transport: Transport;
     if (opts.tls) {
-      const tls = await PySslSocket.wrap(sock, host, timeoutMs); // closes the socket when it fails
-      reader = new Reader(timeoutMs, (ms) => tls.recv(8192, ms));
-      transport = { send: (b) => tls.sendall(b), close: () => tls.close() };
+      if (!host) throw new PyNamed('ValueError', 'check_hostname requires server_hostname');
+      transport = await PySslSocket.wrap(sock, idnaAscii(host)); // closes the socket when it fails
     } else {
-      const plain = new Reader(timeoutMs, undefined, () => reset.take(false));
-      const reset = new TcpReset(sock, () => plain.end());
-      sock.on('data', (chunk: Buffer) => plain.push(chunk));
-      sock.on('end', () => plain.end());
-      sock.on('close', () => plain.end());
-      reader = plain;
-      transport = {
-        send: (b) => {
-          const e = reset.take(true);
-          if (e) throw e;
-          if (!sock.destroyed) sock.write(b);
-        },
-        close: () => sock.end(() => sock.destroy()),
-      };
+      transport = sock;
     }
-    const conn = new IMAP4(transport, reader);
+    const conn = new IMAP4(transport, new Reader(() => transport.recv(8192)));
     try {
       await conn.connect();
     } catch (e) {
-      conn.shutdown();
+      try {
+        conn.shutdown();
+      } catch {}
       throw e;
     }
     return conn;
@@ -362,8 +255,9 @@ export class IMAP4 {
     if (!['IMAP4REV1', 'IMAP4'].some((v) => this.capabilities.includes(v))) throw new ImapError('server not IMAP4 compliant');
   }
 
+  /** imaplib's shutdown(): shutdown(SHUT_RDWR) and close; an error other than ENOTCONN is raised. */
   shutdown() {
-    this.sock.close();
+    this.sock.shutdown();
   }
 
   // ---- commands
@@ -417,11 +311,15 @@ export class IMAP4 {
   }
   async logout(): Promise<Reply> {
     this.state = 'LOGOUT';
+    let reply: Reply;
     try {
-      return await this.simpleCommand('LOGOUT');
-    } finally {
-      this.shutdown(); // imaplib leaves the socket to the exiting process when LOGOUT fails
+      reply = await this.simpleCommand('LOGOUT');
+    } catch (e) {
+      this.sock.close(); // imaplib leaves it to the exiting process
+      throw e;
     }
+    this.shutdown();
+    return reply;
   }
 
   // ---- imaplib's private methods
@@ -452,14 +350,14 @@ export class IMAP4 {
     const literal = this.literal;
     this.literal = null;
     if (typeof literal === 'string') data += ` {${literal.length}}`;
-    this.send(`${data}\r\n`);
+    await this.send(`${data}\r\n`);
     if (literal === null) return tag;
     for (;;) {
       // the continuation, unless the command ends first (BAD/NO)
       while (await this.getResponse()) if (this.tagged.get(tag)) return tag;
       const out = typeof literal === 'function' ? literal(this.continuation) : literal;
-      this.send(out);
-      this.send('\r\n');
+      await this.send(out);
+      await this.send('\r\n');
       if (typeof literal !== 'function') break;
     }
     return tag;
@@ -549,9 +447,9 @@ export class IMAP4 {
     return [typ, data];
   }
   /** sendall; an error of the socket is imaplib's „socket error: …“. */
-  private send(data: string) {
+  private async send(data: string) {
     try {
-      this.sock.send(Buffer.from(data, 'latin1'));
+      await this.sock.sendall(Buffer.from(data, 'latin1'));
     } catch (e) {
       throw new ImapAbort(`socket error: ${(e as Error).message}`);
     }

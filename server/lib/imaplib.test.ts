@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { a2bBase64, IMAP4, Reader } from './imaplib.ts';
-import { TimeoutError } from './pyssl.ts';
+import { TimeoutError } from './pysocket.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'imaplib-test-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -12,40 +12,37 @@ const bytes = (s: string) => Buffer.from(s, 'latin1');
 const outcome = (p: Promise<unknown>) => p.then((v) => ['ok', v], (e: Error) => [e.name, e.message]);
 
 describe('imaplib', () => {
+  /** A socket that answers each raw read with the next of `answers` ('' is the end), or waits `ms` and times out. */
+  const socket = (answers: (string | Error)[], ms = 30) => async () => {
+    const a = answers.shift();
+    if (a === undefined) {
+      await Bun.sleep(ms);
+      throw new TimeoutError('timed out');
+    }
+    if (a instanceof Error) throw a;
+    return a;
+  };
+
   test('a line already read in comes out while a chunk without a newline waits behind it', async () => {
-    const r = new Reader(5_000);
-    r.push(bytes('A\r\nB\r\n'));
+    const r = new Reader(socket(['A\r\nB\r\npar', 'tial\r\n', 'x'.repeat(8), '', '']));
     expect(await r.readline(100)).toBe('A\r\n');
-    r.push(bytes('par'));
     expect(await r.readline(100)).toBe('B\r\n');
-    r.push(bytes('tial\r\n'));
     expect(await r.readline(100)).toBe('partial\r\n');
-    r.push(bytes('x'.repeat(8)));
     expect(await r.readline(5)).toBe('xxxxx'); // readline(limit): at most limit bytes
-    r.end();
     expect(await r.readline(5)).toBe('xxx');
     expect(await r.readline(5)).toBe('');
   });
 
-  test('a read that times out loses what it gathered, and the socket reads no more (SocketIO)', async () => {
-    const r = new Reader(30);
-    r.push(bytes('hello\r\n'));
+  test('a read that fails loses what it gathered; after a timeout the socket file reads no more (SocketIO)', async () => {
+    const r = new Reader(socket(['hello\r\n']));
     expect(await outcome(r.read(50))).toEqual(['TimeoutError', 'timed out']);
-    r.push(bytes('more\r\n'));
-    r.end(); // the peer's FIN changes nothing
     expect(await outcome(r.readline(100))).toEqual(['OSError', 'cannot read from timed out object']);
-    // a TLS socket is asked for each raw read: its errors drop the gathered bytes too, only a timeout ends reading
-    const answers: (string | Error)[] = ['par', new Error('boom'), 'tial\r\n', 'x', new TimeoutError('The read operation timed out')];
-    const tls = new Reader(30, async () => {
-      const a = answers.shift() ?? '';
-      if (a instanceof Error) throw a;
-      return a;
-    });
+    const tls = new Reader(socket(['par', new Error('boom'), 'tial\r\n', 'x', new TimeoutError('The read operation timed out')]));
     expect(await outcome(tls.readline(100))).toEqual(['Error', 'boom']);
     expect(await tls.readline(100)).toBe('tial\r\n');
     expect(await outcome(tls.readline(100))).toEqual(['TimeoutError', 'The read operation timed out']);
     expect(await outcome(tls.readline(100))).toEqual(['OSError', 'cannot read from timed out object']);
-    const eof = new Reader(30, async () => '');
+    const eof = new Reader(socket(['']));
     expect(await eof.readline(100)).toBe('');
   });
 
@@ -75,12 +72,21 @@ describe('imaplib', () => {
     const made = Bun.spawnSync(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1',
       '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { stderr: 'ignore' });
     expect(made.exitCode).toBe(0);
-    const servers = (['tls', 'plain', 'close', 'silent'] as const).map((mode) => Bun.listen({
-      hostname: '127.0.0.1', port: 0, tls: mode === 'tls' ? { cert: Bun.file(cert), key: Bun.file(key) } : undefined,
-      socket: { open(s) { if (mode === 'close') s.end(); else if (mode !== 'silent') s.write('* OK hi\r\n'); }, data() {} },
-    }));
+    // the servers run in a process of their own, as a real server does: in this one a server closing at once would
+    // find the ClientHello unread and reset the connection
+    const server = Bun.spawn(['bun', '-e', `
+      const tls = { cert: Bun.file(${JSON.stringify(cert)}), key: Bun.file(${JSON.stringify(key)}) };
+      const ports = ['tls', 'plain', 'close', 'silent'].map((mode) => Bun.listen({
+        hostname: '127.0.0.1', port: 0, tls: mode === 'tls' ? tls : undefined,
+        socket: { open(s) { if (mode === 'close') s.end(); else if (mode !== 'silent') s.write('* OK hi\\r\\n'); }, data() {} },
+      }).port);
+      console.log(ports.join(' '));
+      await Bun.sleep(60_000);
+    `], { stdout: 'pipe' });
     try {
-      const got = await Promise.all(servers.map((s) => outcome(IMAP4.open('localhost', s.port, { tls: true, timeoutMs: 300 }))));
+      const reader = server.stdout.getReader();
+      const ports = new TextDecoder().decode((await reader.read()).value).trim().split(' ').map(Number);
+      const got = await Promise.all(ports.map((port) => outcome(IMAP4.open('localhost', port, { tls: true, timeoutMs: 300 }))));
       // python3: imaplib.IMAP4_SSL('localhost', port, ssl_context=ssl.create_default_context(), timeout=…)
       expect(got).toEqual([
         ['SSLCertVerificationError', '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029)'],
@@ -93,7 +99,7 @@ describe('imaplib', () => {
       closed.stop(true);
       expect(await outcome(IMAP4.open('127.0.0.1', port, { tls: true }))).toEqual(['ConnectionRefusedError', '[Errno 111] Connection refused']);
     } finally {
-      for (const s of servers) s.stop(true);
+      server.kill();
     }
   });
 });
