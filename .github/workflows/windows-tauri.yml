@@ -61,6 +61,7 @@ jobs:
       # Speed: the same client against the pretend server of tests/fixtures (made-up chats), in the Electron shell of
       # tag electron-last and in this one, alternately, twice each at CPU 4x; this one may not be more than 10 % slower.
       - name: The Electron shell to compare with (tag electron-last)
+        if: ${{ !cancelled() }}
         working-directory: .
         run: |
           git fetch --depth=1 origin refs/tags/electron-last:refs/tags/electron-last
@@ -69,6 +70,7 @@ jobs:
           bun install --frozen-lockfile
 
       - name: Speed against Electron (tests/bench)
+        if: ${{ !cancelled() }}
         working-directory: .
         timeout-minutes: 25
         run: |
