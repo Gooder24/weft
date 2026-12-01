@@ -78,7 +78,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          bun tests/bench/bench.ts --window electron:../electron-last/desktop --label electron --window tauri:desktop/target/release/weft.exe --label tauri --cpu 4 --rounds 3 --idle 15000 --csv tests/bench/out/windows.csv
+          bun tests/bench/bench.ts --window electron:../electron-last/desktop --label electron --window tauri:desktop/target/release/weft.exe --label tauri --cpu 4 --rounds 5 --idle 15000 --csv tests/bench/out/windows.csv
           bun tests/bench/bench.ts compare tests/bench/out/windows.csv electron tauri
 
       - uses: actions/upload-artifact@v4

@@ -370,6 +370,7 @@ fn main() {
                     .permission("allow-board-send")
                     .permission("allow-collect")
                     .permission("allow-cancel-collect")
+                    .permission("allow-moved-done")
                     .permission("allow-call")
                     .permission("allow-forget-calls")
                     .permission("allow-follow"),
