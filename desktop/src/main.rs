@@ -14,6 +14,7 @@ mod board;
 mod calls;
 mod cdp;
 mod login;
+mod moved;
 mod route;
 mod web;
 
@@ -51,6 +52,7 @@ struct Shell {
     board: board::BoardShell,
     logins: login::Logins,
     calls: calls::Calls,
+    moved: moved::Moved,
     routes: web::Routes,
 }
 
@@ -216,6 +218,11 @@ fn finish_selftest(app: &AppHandle, shell: &Shell, result: Result<(), String>) {
 fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
     let origin = url.origin().ascii_serialization();
     let mut script = desktop_api(&origin);
+    // what the Electron shell left (its localStorage), once
+    if let Some(moved) = moved::take(app, &origin) {
+        script.push('\n');
+        script.push_str(&moved);
+    }
     // SPRAVY_SELFTEST=1: the page's load ends the self-test; =page: the page ends it itself (selftestDone, tests/shell.ts)
     match std::env::var("SPRAVY_SELFTEST").as_deref() {
         Ok("page") => script.push_str("\nif (window.top === window && window.desktop) window.selftestDone = () => window.__TAURI_INTERNALS__.invoke('selftest_ping');"),
@@ -225,6 +232,7 @@ fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
     let opener = app.clone();
     let links = app.clone();
     let own = origin.clone();
+    let loaded_origin = origin.clone();
     let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("Weft")
         .inner_size(1280.0, 820.0)
@@ -254,10 +262,12 @@ fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
             }
             NewWindowResponse::Deny
         })
-        .on_page_load(|win, payload| {
+        .on_page_load(move |win, payload| {
             if payload.event() == PageLoadEvent::Finished {
                 log_line(&format!("page {}", payload.url().host_str().unwrap_or("")));
-                let _ = win; // the self-test waits for the page's own call (selftest_ping)
+                if payload.url().origin().ascii_serialization() == loaded_origin {
+                    moved::loaded(win.app_handle());
+                }
             }
         })
         .build()?;
@@ -303,7 +313,7 @@ fn main() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false), beeper: Default::default(), board: Default::default(), logins: Default::default(), calls: Default::default(), routes: Default::default() })
+        .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false), beeper: Default::default(), board: Default::default(), logins: Default::default(), calls: Default::default(), moved: Default::default(), routes: Default::default() })
         .invoke_handler(tauri::generate_handler![
             focus_main,
             quit_app,

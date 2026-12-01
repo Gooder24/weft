@@ -787,6 +787,7 @@ async fn open_call(app: &AppHandle, network: &'static str, net: &'static CallNet
     shell.calls.entries.lock().unwrap().insert(network, entry.clone());
     let (route, up) = call_tunnel(app, network).await?;
     let (win, lock) = build_locked(app, network, net, entry.clone(), None, &route)?;
+    crate::moved::apply_cookies(&win, &web::profile_dir(app, &format!("call-{network}")));
     arm(&win, lock).await;
     if !up {
         entry.lock().unwrap().dead = true;
@@ -1240,6 +1241,7 @@ async fn open_follow(app: &AppHandle, network: &'static str, net: &'static Follo
         })
         .build()
         .map_err(|e| format!("Okno sa neotvorilo: {e}"))?;
+    crate::moved::apply_cookies(&win, &web::profile_dir(app, &format!("call-{}", net.session)));
     let closed = app.clone();
     let session = net.session;
     win.on_window_event(move |ev| {

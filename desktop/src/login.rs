@@ -239,6 +239,7 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
         b = b.proxy_url(Url::parse(&r.proxy()).unwrap());
     }
     let win = b.build().map_err(|e| format!("Prihlasovacie okno sa neotvorilo: {e}"))?;
+    crate::moved::apply_cookies(&win, &dir);
     {
         let close = close.clone();
         let by_hand = closed_by_hand.clone();

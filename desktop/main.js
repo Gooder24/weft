@@ -100,6 +100,37 @@ function openMain() {
   });
   // Closing the window (Super+W, ✕) quits Weft with its call, follow and login windows, like Ctrl+Q.
   main.on('closed', () => { main = null; if (!process.env.SPRAVY_SELFTEST) app.quit(); });
+  // Before it closes, what the Tauri shell takes over (below).
+  main.on('close', (event) => {
+    if (exportDone || process.env.SPRAVY_SELFTEST) return;
+    event.preventDefault();
+    exportForTauri().finally(() => { exportDone = true; if (main && !main.isDestroyed()) main.close(); });
+  });
+}
+
+// The Tauri shell takes over from this one (docs/navrhy/2026-12-prepis, R4): each time Weft quits, the main window's
+// localStorage (drafts, picks of names, Priamo on the board, ep_*) and the cookies of every login and call profile
+// (device ids Meta trusts) go to userData/weft-export.json, which only the user may read; the Tauri shell's next start
+// puts them back (never over what it has) and deletes the file.
+let exportDone = false;
+let exporting = null;
+function exportForTauri() {
+  exporting ||= (async () => {
+    const data = { version: 1, origin: APP_ORIGIN, localStorage: {}, cookies: {} };
+    if (main && !main.isDestroyed()) {
+      try { data.localStorage = JSON.parse(await main.webContents.executeJavaScript('JSON.stringify(Object.fromEntries(Object.entries(localStorage)))')); } catch {}
+    }
+    let names = [];
+    try { names = fs.readdirSync(path.join(app.getPath('userData'), 'Partitions')).filter((n) => /^(login|call)-/.test(n)); } catch {}
+    for (const name of names) {
+      try { data.cookies[name] = await session.fromPartition(`persist:${name}`).cookies.get({}); } catch {}
+    }
+    if (!Object.keys(data.localStorage).length && !Object.values(data.cookies).some((c) => c.length)) return;
+    const file = path.join(app.getPath('userData'), 'weft-export.json');
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(data), { mode: 0o600 });
+    fs.renameSync(`${file}.tmp`, file);
+  })().catch(() => {});
+  return Promise.race([exporting, new Promise((r) => setTimeout(r, 3000))]);
 }
 
 /**

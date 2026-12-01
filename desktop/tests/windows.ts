@@ -6,7 +6,7 @@
 //
 //   bun desktop/tests/windows.ts <path to weft.exe>      (needs openssl on PATH; runs only where CI is set)
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -136,6 +136,7 @@ const tryIt = (p) => p.then((v) => ({ ok: v }), (e) => ({ error: String(e && e.m
     let s = await state();
     const login = s.hits.filter((h) => h.host === 'login.weft.test' || h.host === 'frame.weft.test');
     await report('login: through the tunnel only', s.ssh.includes('login.weft.test:443') && s.ssh.includes('frame.weft.test:443'), s.ssh.join(' '));
+    await report('login: the cookies Electron\\'s profile had are there', s.hits.some((h) => h.path === '/start' && /(^|; )olddev=1/.test(h.cookie)));
     await report('login: the bridge\\'s cookies were there first', s.hits.some((h) => h.path === '/start' && /(^|; )pre=1/.test(h.cookie)));
     await report('login: one browser in the page, a frame of another site and their requests', login.length > 3 && login.every((h) => h.ua === UA && h.chua.includes('"Google Chrome";v="141"') && !/Edge|WebView/.test(h.chua))
       && [s.reports['login.weft.test/page'], s.reports['frame.weft.test/frame']].every((r) => r && r.ua === UA && r.platform === 'Windows' && r.brands.some((b) => b.brand === 'Google Chrome' && b.version === '141')),
@@ -234,7 +235,11 @@ async function run(via: string, checks: number) {
 }
 
 if (win) rmSync(appData(), { recursive: true, force: true });
-await run('asus', 18);
+// what Electron's last version left (main.js exportForTauri): a cookie of the login profile
+const electron = win ? join(process.env.APPDATA || '', 'Správy') : join(home, '.config', 'Správy');
+mkdirSync(electron, { recursive: true });
+writeFileSync(join(electron, 'weft-export.json'), JSON.stringify({ version: 1, origin: 'http://127.0.0.1:1', localStorage: {}, cookies: { 'login-login.weft.test': [{ name: 'olddev', value: '1', domain: 'login.weft.test', path: '/', secure: true }] } }));
+await run('asus', 19);
 mode = 'notunnel';
 hits.length = 0;
 await run('nowhere', 2);
@@ -245,6 +250,6 @@ for (const r of results) {
   console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail && !r.ok ? `: ${r.detail}` : ''}`);
 }
 console.log(fails ? `windows test failed: ${fails} of ${results.length}` : `windows test ok; ${results.length} checks, all good`);
-if (win) rmSync(appData(), { recursive: true, force: true });
+if (win) for (const d of [appData(), electron]) rmSync(d, { recursive: true, force: true });
 rmSync(home, { recursive: true, force: true });
 process.exit(fails ? 1 : 0);

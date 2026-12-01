@@ -31,6 +31,7 @@ mkdirSync(electronBoard, { recursive: true });
 writeFileSync(join(electronBoard, 'board.json'), JSON.stringify({ lan: false, lanChosen: true, devices: {}, items: [
   { id: 'stary', at: 1, dir: 'in', device: { fingerprint: 'x', alias: 'Starý' }, text: 'z Electronu', status: 'done' }] }));
 const downloads = join(home, 'Downloads');
+const exportFile = join(electronBoard, 'weft-export.json');
 
 // The phone: LocalSend over HTTP (as with its encryption off; HTTPS is cargo test -p weft-board), it takes everything.
 const API = '/api/localsend/v2';
@@ -96,6 +97,7 @@ const report = (name, ok, detail) => fetch('/report', { method: 'POST', body: JS
     const phone = st?.devices.find((d) => d.alias === 'Telefón');
     await report('the board finds LocalSend on a tailnet device and makes it a default', !!phone && phone.default && phone.online, JSON.stringify(phone));
     await report('it says where it listens and saves', st?.me.listening && st.me.port === ${boardPort} && st.me.dir === ${JSON.stringify(join(downloads, 'Weft'))}, JSON.stringify(st?.me));
+    await report("what Electron's main window kept is there", localStorage.getItem('ep_moved') === 'z Electronu', localStorage.getItem('ep_moved'));
     await report("what Electron's board had is there", !!st?.items.find((x) => x.id === 'stary' && x.text === 'z Electronu'), JSON.stringify(st?.items.map((x) => x.id)));
     const done = (id) => until(async () => (await desktop.board.call('state')).items.find((x) => x.id === id && x.status === 'done'));
     // picked in a file input
@@ -188,6 +190,8 @@ const server = Bun.serve({
   },
 });
 const out = join(home, 'selftest.txt');
+// Electron's export (main.js exportForTauri), made up: the page's localStorage and a login profile's cookie
+writeFileSync(exportFile, JSON.stringify({ version: 1, origin: `http://127.0.0.1:${server.port}`, localStorage: { ep_moved: 'z Electronu' }, cookies: { 'login-login.weft.test': [{ name: 'olddev', value: '1', domain: 'login.weft.test', path: '/', secure: true, httpOnly: false }] } }));
 const env: Record<string, string | undefined> = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: roaming, SPRAVY_URL: `http://127.0.0.1:${server.port}/`, SPRAVY_SELFTEST: 'page', SPRAVY_SELFTEST_OUT: out,
   SPRAVY_BOARD_TEST: JSON.stringify({ self: '127.0.0.2', peers: [{ ip: '127.0.0.1', online: true }], hosts: ['127.0.0.1'], port: boardPort, probePort: phone.port, downloads }) };
 for (const k of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_DOWNLOAD_DIR']) delete env[k];
@@ -203,6 +207,7 @@ try { ended = readFileSync(out, 'utf8').trim(); } catch {}
 results.push({ name: 'a frame of another origin cannot call the shell', ok: fromFrame === 'refused' || fromFrame === 'no ipc', detail: fromFrame });
 const same = (x: Uint8Array | undefined, y: Uint8Array) => !!x && x.length === y.length && x.every((v, i) => v === y[i]);
 results.push({ name: 'the phone has the picked, dropped and pasted files whole', ok: same(got.files['foto z výletu.jpg'], big()) && new TextDecoder().decode(got.files['dropnute.txt']) === 'dropnuté' && same(got.files['image.png'], new Uint8Array([1, 2, 3, 4])), detail: JSON.stringify(Object.fromEntries(Object.entries(got.files).map(([k, v]) => [k, v.length]))) });
+results.push({ name: 'Electron\'s export is gone once taken, its cookies wait for their profile', ok: !existsSync(exportFile) && existsSync(join(tauriData, 'profiles', 'login-login.weft.test', 'import-cookies.json')) });
 results.push({ name: 'the phone has the text', ok: got.texts[0] === 'kód 4821 https://example.com', detail: JSON.stringify(got.texts) });
 const landed = join(downloads, 'Weft', 'z mobilu.txt');
 results.push({ name: 'the phone\'s file is in Downloads/Weft', ok: existsSync(landed) && readFileSync(landed, 'utf8') === 'ahoj!' });
@@ -216,4 +221,4 @@ const copies = (await Array.fromAsync(new Bun.Glob('weft-beeper-*').scan({ cwd: 
 if (copies) { console.log(`FAIL ${copies} Beeper copies left in ${tmpdir()}`); fails++; }
 rmSync(home, { recursive: true, force: true });
 if (win) for (const d of [tauriData, electronBoard]) rmSync(d, { recursive: true, force: true });
-process.exit(fails || results.length < 23 ? 1 : 0);
+process.exit(fails || results.length < 25 ? 1 : 0);
