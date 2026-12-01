@@ -35,6 +35,7 @@ type Hit = { host: string; path: string; ua: string; chua: string; cookie: strin
 const hits: Hit[] = [];
 const reports: Record<string, unknown> = {};
 let leak = 0;
+const sig = new Map<string, string>();
 
 const html = (body: string, headers: Record<string, string> = {}) => new Response(`<!doctype html><meta charset="utf-8"><title>test</title>${body}`, { headers: { 'content-type': 'text/html', ...headers } });
 const js = (code: string) => new Response(code, { headers: { 'content-type': 'text/javascript' } });
@@ -74,7 +75,37 @@ async function site(req: Request): Promise<Response> {
     if (u.pathname === '/f.js') return js(`${say('frame')} say('/frame', ${uaReport});`);
   }
   if (host === 'www.messenger.com') {
-    const camera = `const cam = () => navigator.mediaDevices.getUserMedia({ audio: true, video: true }).then((s) => { s.getTracks().forEach((t) => t.stop()); return 'ok'; }, (e) => e.name);`;
+    // a signalling box for the call between the chat and its call window: each offer and answer is read once
+    if (u.pathname === '/sig') {
+      const k = u.searchParams.get('k') || '';
+      if (req.method === 'POST') { sig.set(k, await req.text()); return new Response('ok'); }
+      const v = sig.get(k);
+      if (v === undefined) return new Response(null, { status: 204 });
+      sig.delete(k);
+      return new Response(v, { headers: { 'content-type': 'application/json' } });
+    }
+    const camera = `const cam = () => navigator.mediaDevices.getUserMedia({ audio: true, video: true }).then((s) => { s.getTracks().forEach((t) => t.stop()); return 'ok'; }, (e) => e.name);
+      const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+      const call = async (offers) => {
+        const media = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        const pc = new RTCPeerConnection();
+        media.getTracks().forEach((t) => pc.addTrack(t, media));
+        const gathered = () => new Promise((ok) => { if (pc.iceGatheringState === 'complete') ok(); pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && ok()); setTimeout(ok, 5000); });
+        const put = (k, v) => fetch('/sig?k=' + k, { method: 'POST', body: JSON.stringify(v) });
+        const take = async (k) => { for (let i = 0; i < 150; i++) { const r = await fetch('/sig?k=' + k); if (r.status === 200) return r.json(); await wait(200); } throw new Error('no ' + k); };
+        if (offers) { await pc.setLocalDescription(await pc.createOffer()); await gathered(); await put('offer', pc.localDescription); await pc.setRemoteDescription(await take('answer')); }
+        else { await pc.setRemoteDescription(await take('offer')); await pc.setLocalDescription(await pc.createAnswer()); await gathered(); await put('answer', pc.localDescription); }
+        let got = {};
+        for (let i = 0; i < 40; i++) {
+          await wait(500);
+          got = { state: pc.connectionState, frames: 0, audio: 0 };
+          (await pc.getStats()).forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'video') got.frames = r.framesDecoded || 0; if (r.type === 'inbound-rtp' && r.kind === 'audio') got.audio = r.packetsReceived || 0; });
+          if (got.frames > 10 && got.audio > 10) break;
+        }
+        setTimeout(() => { pc.close(); media.getTracks().forEach((t) => t.stop()); }, 3000);
+        return got;
+      };
+      const rtc = (offers) => call(offers).then((r) => say('/rtc/' + NAME, r), (e) => say('/rtc/' + NAME, { error: String(e && e.message || e) }));`;
     if (u.pathname === '/t/123') return html(`<p>chat</p><script>${say('chat')} ${camera}
       (async () => {
         await say('/camera/chat', await cam());
@@ -85,8 +116,9 @@ async function site(req: Request): Promise<Response> {
         window.open('/groupcall/ROOM:1/');
         location.href = '/marketplace';
         setTimeout(() => say('/still', location.pathname), 3000);
+        rtc(true);
       })();</script>`);
-    if (u.pathname.startsWith('/groupcall/')) return html(`<p>call</p><script>${say('call')} ${camera} cam().then((r) => say('/camera/popup', r));</script>`);
+    if (u.pathname.startsWith('/groupcall/')) return html(`<p>call</p><script>${say('call')} ${camera} cam().then((r) => say('/camera/popup', r)).then(() => rtc(false));</script>`);
     return html('<p>elsewhere</p>');
   }
   if (host === 'discord.com' && u.pathname === '/channels/@me/555') {
@@ -163,6 +195,10 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     // what counts: the window stays on its chat without a reload, and a refused popup never loads
     await report('call: the window stays on its chat', s && s.reports['www.messenger.com/still'] === '/t/123' && !s.hits.some((h) => h.path === '/t/124') && s.hits.filter((h) => h.path === '/t/123').length === 1, s && JSON.stringify({ still: s.reports['www.messenger.com/still'], paths: s.hits.filter((h) => h.host === 'www.messenger.com').map((h) => [h.path, h.dest, h.purpose].filter(Boolean).join(' ')) }));
     await report('call: never this machine', s && s.leak === 0, s && s.leak);
+    // the two windows call each other (WebRTC, the fake camera and microphone), and each draws the other's picture
+    s = await until((s) => s.reports['www.messenger.com/rtc/chat'] && s.reports['www.messenger.com/rtc/call'] && s, 45000);
+    const rtc = (k) => s && s.reports['www.messenger.com/rtc/' + k];
+    await report('call: the chat and its call window hear and see each other', [rtc('chat'), rtc('call')].every((r) => r && r.state === 'connected' && r.frames > 10 && r.audio > 10), JSON.stringify({ chat: rtc('chat'), call: rtc('call') }));
     // the tunnel falls mid-call
     await fetch('/kill-ssh');
     s = await until((s) => /call messenger tunnel fell/.test(s.log) && s);
