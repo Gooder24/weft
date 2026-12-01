@@ -4276,6 +4276,16 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "url",
+ "weft-beeper",
+]
+
+[[package]]
+name = "weft-beeper"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tempfile",
+ "winapi-util",
 ]
 
 [[package]]

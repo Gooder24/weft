@@ -41,12 +41,9 @@ jobs:
           name: Weft-Setup-tauri
           path: desktop/target/release/bundle/nsis/*.exe
 
-      - name: The app starts and its page may call the shell (self-test against example.com)
-        shell: pwsh
+      - name: Beeper's copy and reading (made-up Beeper folder)
+        run: cargo test -p weft-beeper
+
+      - name: The page drives the shell (tests/shell.ts; a frame of another site cannot call it)
         timeout-minutes: 3
-        run: |
-          $env:SPRAVY_SELFTEST = '1'
-          $env:SPRAVY_SELFTEST_OUT = "$PWD\selftest.txt"
-          $p = Start-Process target\release\weft.exe -PassThru -Wait
-          if (Test-Path selftest.txt) { Get-Content selftest.txt }
-          if (-not (Test-Path selftest.txt) -or -not (Select-String -Quiet 'selftest ok' selftest.txt)) { throw "self-test failed ($($p.ExitCode))" }
+        run: bun tests/shell.ts target/release/weft.exe

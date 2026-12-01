@@ -1,13 +1,14 @@
 name: beeper-desktop
 
 # „Prejsť z Beeperu“ in the desktop app on each system Beeper Desktop runs on: where its folder is, how a running
-# Beeper is seen, what is copied and read (tests/beeper/desktop.cjs, a made-up Beeper folder, no Beeper needed).
+# Beeper is seen, what is copied and read (a made-up Beeper folder, no Beeper needed): the Electron shell by
+# tests/beeper/desktop.cjs, the Tauri shell's crate desktop/beeper by its own tests.
 on:
   pull_request:
-    paths: [desktop/main.js, tests/beeper/**, .github/workflows/beeper-desktop.yml]
+    paths: [desktop/main.js, desktop/beeper/**, tests/beeper/**, .github/workflows/beeper-desktop.yml]
   push:
     branches: [main]
-    paths: [desktop/main.js, tests/beeper/**, .github/workflows/beeper-desktop.yml]
+    paths: [desktop/main.js, desktop/beeper/**, tests/beeper/**, .github/workflows/beeper-desktop.yml]
   workflow_dispatch:
 
 permissions:
@@ -26,3 +27,13 @@ jobs:
         with:
           node-version: 22
       - run: node tests/beeper/desktop.cjs
+
+  tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --manifest-path desktop/beeper/Cargo.toml

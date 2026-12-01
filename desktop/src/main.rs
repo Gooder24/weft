@@ -6,7 +6,8 @@
 //                                      (WEFT_SERVER at build time, the repository variable in CI)
 //   SPRAVY_SELFTEST=1 SPRAVY_SELFTEST_OUT=<file> weft
 //                                      opens SPRAVY_URL or example.com (never the built-in server), lets the page call the shell once
-//                                      and writes "selftest ok" or "selftest failed: …" to the file, then quits
+//                                      and writes "selftest ok" or "selftest failed: …" to the file, then quits;
+//                                      SPRAVY_SELFTEST=page: the page calls selftestDone() when it is done (tests/shell.ts)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
@@ -39,6 +40,7 @@ struct Shell {
     origin: String,
     selftest: Option<PathBuf>,
     done: Mutex<bool>,
+    beeper: std::sync::Arc<Mutex<weft_beeper::Beeper>>,
 }
 
 /// The page's API (preload.js in Electron). It is made only in the main window's top frame and only on the server's
@@ -54,12 +56,27 @@ fn desktop_api(origin: &str) -> String {
     collect: notYet, cancelCollect: () => Promise.resolve(),
     callNetworks: [], call: notYet, forgetCalls: notYet,
     followNetworks: [], follow: notYet,
-    beeperFind: notYet, beeperPiece: notYet, beeperMedia: notYet, beeperDone: () => Promise.resolve(),
+    // „Prejsť z Beeperu“ (beeper/): a copy of Beeper Desktop's index.db and the cached files asked for, read in
+    // pieces; beeperDone deletes the copy.
+    beeperFind: () => invoke('beeper_find'),
+    beeperMedia: (ids) => invoke('beeper_media', {{ ids }}),
+    beeperPiece: (name, offset, length) => invoke('beeper_piece', {{ name, offset, length }}).then((b) => new Uint8Array(b)),
+    beeperDone: () => invoke('beeper_done'),
   }});
   // Ctrl+Q quits Weft, as in the Electron shell.
   addEventListener('keydown', (e) => {{
     if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === 'q') {{ e.preventDefault(); invoke('quit_app'); }}
   }}, true);
+  // A link to another site opens in the normal browser (on_new_window), also where the window cannot tell a link
+  // from a frame loading (WebKitGTK asks on_navigation for frames too).
+  addEventListener('click', (e) => {{
+    const a = e.target instanceof Element && e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || e.button !== 0) return;
+    const to = new URL(a.href, location.href);
+    if (to.origin === location.origin || !/^https?:$/.test(to.protocol)) return;
+    e.preventDefault();
+    window.open(to.href, '_blank', 'noopener');
+  }});
 }})();"#,
         origin = serde_json::to_string(origin).unwrap()
     )
@@ -77,6 +94,47 @@ fn focus_main(window: WebviewWindow, shell: tauri::State<Shell>) -> Result<(), S
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+async fn beeper_find(window: WebviewWindow, shell: tauri::State<'_, Shell>) -> Result<serde_json::Value, String> {
+    from_app(&window, &shell)?;
+    let beeper = shell.beeper.clone();
+    // a big index.db must not stall the window
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(match beeper.lock().unwrap().find(&weft_beeper::beeper_dir()).map_err(|e| e.to_string())? {
+            weft_beeper::Found::None => serde_json::json!({ "found": false }),
+            weft_beeper::Found::Running => serde_json::json!({ "found": true, "running": true }),
+            weft_beeper::Found::Copied(files) => serde_json::json!({ "found": true, "running": false, "files": files }),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn beeper_media(window: WebviewWindow, shell: tauri::State<'_, Shell>, ids: Vec<serde_json::Value>) -> Result<std::collections::BTreeMap<String, u64>, String> {
+    from_app(&window, &shell)?;
+    let ids: Vec<String> = ids.into_iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+    let beeper = shell.beeper.clone();
+    tauri::async_runtime::spawn_blocking(move || beeper.lock().unwrap().media(&ids).map_err(str::to_string)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn beeper_piece(window: WebviewWindow, shell: tauri::State<'_, Shell>, name: String, offset: u64, length: u64) -> Result<tauri::ipc::Response, String> {
+    from_app(&window, &shell)?;
+    let beeper = shell.beeper.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || beeper.lock().unwrap().piece(&name, offset, length).map_err(str::to_string))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn beeper_done(window: WebviewWindow, shell: tauri::State<Shell>) -> Result<(), String> {
+    from_app(&window, &shell)?;
+    shell.beeper.lock().unwrap().forget();
     Ok(())
 }
 
@@ -112,10 +170,12 @@ fn finish_selftest(app: &AppHandle, shell: &Shell, result: Result<(), String>) {
 
 fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
     let origin = url.origin().ascii_serialization();
-    let shell = app.state::<Shell>();
     let mut script = desktop_api(&origin);
-    if shell.selftest.is_some() {
-        script.push_str("\nif (window.top === window) addEventListener('load', () => window.desktop && window.__TAURI_INTERNALS__.invoke('selftest_ping'));");
+    // SPRAVY_SELFTEST=1: the page's load ends the self-test; =page: the page ends it itself (selftestDone, tests/shell.ts)
+    match std::env::var("SPRAVY_SELFTEST").as_deref() {
+        Ok("page") => script.push_str("\nif (window.top === window && window.desktop) window.selftestDone = () => window.__TAURI_INTERNALS__.invoke('selftest_ping');"),
+        Ok(_) => script.push_str("\nif (window.top === window) addEventListener('load', () => window.desktop && window.__TAURI_INTERNALS__.invoke('selftest_ping'));"),
+        Err(_) => {}
     }
     let opener = app.clone();
     let links = app.clone();
@@ -126,10 +186,15 @@ fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
         // Behind other windows it still hears of codes at once.
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .initialization_script(&script)
-        // Links in messages open in the normal browser; the window only ever shows the app.
+        // Links in messages open in the normal browser; the window only ever shows the app. WebView2 asks here for
+        // the top frame alone; WebKitGTK (Linux, a developer's build) asks for every frame too, so there frames of
+        // other sites load and the page's click handler (desktop_api) sends links out instead.
         .on_navigation(move |to| {
             if to.origin().ascii_serialization() == own {
                 return true;
+            }
+            if cfg!(target_os = "linux") {
+                return matches!(to.scheme(), "http" | "https" | "about" | "blob" | "data");
             }
             if matches!(to.scheme(), "http" | "https") {
                 let _ = opener.opener().open_url(to.as_str(), None::<&str>);
@@ -191,10 +256,12 @@ fn main() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false) })
-        .invoke_handler(tauri::generate_handler![focus_main, quit_app, selftest_ping])
+        .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false), beeper: Default::default() })
+        .invoke_handler(tauri::generate_handler![focus_main, quit_app, selftest_ping, beeper_find, beeper_media, beeper_piece, beeper_done])
         .setup(move |app| {
             let handle = app.handle().clone();
+            // copies an earlier run left behind (it crashed or was killed) hold decrypted chats
+            app.state::<Shell>().beeper.lock().unwrap().sweep();
             let Some(url) = url.clone() else {
                 handle
                     .dialog()
@@ -212,7 +279,11 @@ fn main() {
                     .window("main")
                     .permission("allow-focus-main")
                     .permission("allow-quit-app")
-                    .permission("allow-selftest-ping"),
+                    .permission("allow-selftest-ping")
+                    .permission("allow-beeper-find")
+                    .permission("allow-beeper-media")
+                    .permission("allow-beeper-piece")
+                    .permission("allow-beeper-done"),
             )?;
             open_main(&handle, url)?;
             if app.state::<Shell>().selftest.is_some() {
@@ -225,6 +296,11 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Weft");
+        .build(tauri::generate_context!())
+        .expect("Weft")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<Shell>().beeper.lock().unwrap().forget();
+            }
+        });
 }
