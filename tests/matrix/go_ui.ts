@@ -3,28 +3,52 @@
 // with Karchi's account there and a friend). Nothing federates and nothing leaves the machine.
 //
 //   BRIDGE_BIN=/path/to/matrix-matrix TUWUNEL=~/matrix-spike/bin/tuwunel \
-//     NODE_PATH=/tmp/acc-test/node_modules tools/browser-slot node tests/matrix/go_ui.cjs
+//     tools/browser-slot bun tests/matrix/go_ui.ts
 //
 // Without BRIDGE_BIN it builds MATRIX_MATRIX (default ~/matrix-matrix) with the `go` on PATH. Checks, all through
 // the page: the sign-in form in Slovak, signing in by password, the chat's network, joining a room by #alias, a
 // message there and back, a new DM by @name:server, and signing out ending the device on the other server.
-const { spawn, execFileSync } = require('child_process');
-const crypto = require('crypto');
-const fs = require('fs');
-const net = require('net');
-const os = require('os');
-const path = require('path');
-const puppeteer = require('puppeteer-core');
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as net from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import puppeteer, { type Browser } from 'puppeteer-core';
 
-const ROOT = path.resolve(__dirname, '../..');
+// Parsed JSON answers differ per endpoint; each check reads only the fields it names.
+type Body = any;
+// The page's test hook (window.__weft, appended to app.js below): only what these checks read.
+type Link = { id: string; state?: { state_event?: string } };
+type App = { id: string };
+type Room = { id: string; app?: string; name?: string; state?: Map<string, unknown> };
+type Group = { id: string; rooms: string[]; via?: string; viaAt?: number };
+type Weft = {
+  S: { selected: string | null; homeSynced?: boolean; links: Record<string, Link[]>; rooms: Map<string, Room> };
+  LINKS: App[];
+  startLink(app: App): unknown;
+  unlink(app: App, link: Link | undefined): unknown;
+  select(key: string): unknown;
+  render(): unknown;
+  mergeData(): { groups?: Group[] };
+  saveMerges(data: { groups?: Group[] }): unknown;
+  viaRoom(group: Group | undefined): Room | undefined;
+  roomModel(room: Room | undefined): { messages: { content?: { body?: string } }[] };
+  refreshLinks(): unknown;
+  downAccounts(): App[];
+};
+// window as the page has it here: a module declaration, so no runtime binding and no change to the global Window.
+declare const window: Window & { __weft: Weft };
+
+const ROOT = path.resolve(import.meta.dir, '../..');
 const TUWUNEL = (process.env.TUWUNEL || 'tuwunel').replace(/^~/, os.homedir());
-const secret = () => crypto.randomBytes(16).toString('hex');
+const secret = (): string => crypto.randomBytes(16).toString('hex');
 let failed = 0;
-const check = (name, ok, info = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? ` (${info})` : ''}`); };
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, seconds = 30) {
+const check = (name: string, ok: unknown, info: string = ''): void => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? ` (${info})` : ''}`); };
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+async function until<T>(fn: () => T | PromiseLike<T>, seconds: number = 30): Promise<Awaited<T> | undefined> {
   const end = Date.now() + seconds * 1e3;
-  let v;
+  let v: Awaited<T> | undefined;
   while (Date.now() < end) {
     try { v = await fn(); } catch { v = undefined; }
     if (v) return v;
@@ -32,20 +56,20 @@ async function until(fn, seconds = 30) {
   }
   return v;
 }
-const freePort = () => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+const freePort = (): Promise<number> => new Promise((resolve) => {
+  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
 });
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-matrix-go-'));
-const procs = [];
-function start(cmd, args, log) {
+const procs: ChildProcess[] = [];
+function start(cmd: string, args: string[], log: string): ChildProcess {
   const out = fs.openSync(path.join(base, log), 'a');
   const p = spawn(cmd, args, { stdio: ['ignore', out, out] });
   procs.push(p);
   return p;
 }
 
-function homeserver(name, port, token, appservices) {
+function homeserver(name: string, port: number, token: string, appservices: string | null): string {
   fs.mkdirSync(path.join(base, name));
   const conf = path.join(base, name, 'tuwunel.toml');
   fs.writeFileSync(conf, ['[global]', `server_name = "${name}"`, `database_path = "${path.join(base, name, 'db')}"`,
@@ -56,18 +80,19 @@ function homeserver(name, port, token, appservices) {
   return `http://127.0.0.1:${port}`;
 }
 
-async function api(url, method, p, body, token) {
+async function api(url: string, method: string, p: string, body?: unknown, token?: string): Promise<{ status: number; data: Body }> {
   const res = await fetch(url + p, {
     method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  let data;
+  let data: Body;
   try { data = JSON.parse(text); } catch { data = text; }
   return { status: res.status, data };
 }
 
-async function register(url, user, reg) {
+type Account = { id: string; token: string; password: string };
+async function register(url: string, user: string, reg: string): Promise<Account> {
   const body = { username: user, password: `pw-${user}-${reg}`, initial_device_display_name: 'test' };
   let r = await api(url, 'POST', '/_matrix/client/v3/register', body);
   if (r.status === 401) r = await api(url, 'POST', '/_matrix/client/v3/register', { ...body, auth: { type: 'm.login.registration_token', token: reg, session: r.data.session } });
@@ -75,7 +100,7 @@ async function register(url, user, reg) {
   return { id: r.data.user_id, token: r.data.access_token, password: body.password };
 }
 
-function bridgeBinary() {
+function bridgeBinary(): string {
   if (process.env.BRIDGE_BIN) return process.env.BRIDGE_BIN;
   const src = (process.env.MATRIX_MATRIX || '~/matrix-matrix').replace(/^~/, os.homedir());
   const bin = path.join(base, 'matrix-matrix');
@@ -83,10 +108,10 @@ function bridgeBinary() {
   return bin;
 }
 
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', json: 'application/json', png: 'image/png', ico: 'image/x-icon', webp: 'image/webp', woff2: 'font/woff2' };
+const TYPES: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', json: 'application/json', png: 'image/png', ico: 'image/x-icon', webp: 'image/webp', woff2: 'font/woff2' };
 
 (async () => {
-  let browser;
+  let browser: Browser | undefined;
   try {
     const bin = bridgeBinary();
     const [p1, p2, pb] = [await freePort(), await freePort(), await freePort()];
@@ -122,7 +147,7 @@ namespaces:
 `);
     const local = homeserver('weft.test', p1, reg, apps);
     const remote = homeserver('remote.test', p2, reg, null);
-    const up = (u) => until(async () => (await fetch(`${u}/_matrix/client/versions`)).ok);
+    const up = (u: string) => until(async () => (await fetch(`${u}/_matrix/client/versions`)).ok);
     check('both homeservers start', (await up(local)) && (await up(remote)));
     const karchi = await register(local, 'karchi', reg);
     const there = await register(remote, 'karchi', reg);
@@ -192,11 +217,11 @@ logging:
     fs.appendFileSync(path.join(stage, 'app.js'), '\nwindow.__weft = { S, LINKS, startLink, unlink };\n');
     browser = await puppeteer.launch({ executablePath: '/usr/bin/chromium', headless: true, args: ['--no-sandbox', '--lang=sk-SK'] });
     const page = await browser.newPage();
-    const errors = [];
+    const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('dialog', (d) => d.accept());
     await page.setViewport({ width: 1342, height: 800 });
-    await page.evaluateOnNewDocument((t, u) => {
+    await page.evaluateOnNewDocument((t: string, u: string) => {
       if (navigator.serviceWorker) navigator.serviceWorker.register = () => Promise.reject(new Error('test'));
       localStorage.setItem('ep_token', t); localStorage.setItem('ep_user', u); localStorage.setItem('ep_show_all', '1');
     }, karchi.token, karchi.id);
@@ -216,7 +241,7 @@ logging:
       if (u.pathname.startsWith('/_') || u.pathname === '/release.json') return r.respond({ status: 404, contentType: 'application/json', body: '{"errcode":"M_NOT_FOUND"}' });
       const file = path.join(stage, u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname.slice(1)));
       if (file.startsWith(stage) && fs.existsSync(file) && fs.statSync(file).isFile()) {
-        return r.respond({ status: 200, contentType: TYPES[file.split('.').pop()] || 'application/octet-stream', body: fs.readFileSync(file) });
+        return r.respond({ status: 200, contentType: TYPES[file.split('.').pop()!] || 'application/octet-stream', body: fs.readFileSync(file) });
       }
       return r.respond({ status: 404, body: '' });
     });
@@ -230,14 +255,14 @@ logging:
       if (!w) return false;
       const app = w.LINKS.find((a) => a.id === 'matrix');
       if (!w.S.links || !('matrix' in w.S.links)) return false;
-      w.startLink(app);
+      w.startLink(app!);
       return true;
     }), 30);
     check('the Matrix sign-in starts', !!opened);
     await until(() => page.$('input[name=username]'), 20);
     const form = await page.evaluate(() => ({
       labels: [...document.querySelectorAll('form.inpanel label')].map((l) => l.firstChild?.textContent?.trim()),
-      text: document.querySelector('form.inpanel')?.innerText || '',
+      text: (document.querySelector('form.inpanel') as HTMLElement | null)?.innerText || '',
     }));
     check('the sign-in form speaks Slovak', ['Server', 'Používateľ', 'Heslo'].every((x) => form.labels.includes(x)) && form.text.includes('Weft si pridá vlastné zariadenie'), JSON.stringify(form.labels));
     await page.type('input[name=homeserver]', remote);
@@ -249,7 +274,7 @@ logging:
       return l?.state?.state_event === 'CONNECTED' ? l : null;
     }), 60);
     check('signing in by password connects the account', !!login, JSON.stringify(login?.state?.state_event));
-    const devices = async () => (await api(remote, 'GET', '/_matrix/client/v3/devices', undefined, there.token)).data.devices || [];
+    const devices = async (): Promise<Body[]> => (await api(remote, 'GET', '/_matrix/client/v3/devices', undefined, there.token)).data.devices || [];
     check('the bridge has its own device "Weft" there', (await devices()).some((d) => d.display_name === 'Weft'));
 
     // Joining a room there by its #alias (Ctrl+N), a message each way.
@@ -259,12 +284,12 @@ logging:
     await page.type('.cmd.new .cmdinput', '#lobby:remote.test');
     await pause(300);
     await page.keyboard.press('Enter');
-    const joined = await until(() => page.evaluate(() => {
+    const joined = (await until(() => page.evaluate(() => {
       const { S } = window.__weft;
       const r = S.selected && S.rooms.get(S.selected);
       return r && r.app === 'matrix' && document.body.innerText.includes('Lobby') ? S.selected : null;
-    }), 45);
-    const seen = () => page.evaluate(() => {
+    }), 45)) as string;
+    const seen = (): Promise<string> => page.evaluate(() => {
       const { S } = window.__weft;
       return JSON.stringify({ selected: S.selected, rooms: [...S.rooms.values()].map((r) => [r.id, r.app, r.name]) });
     });
@@ -276,13 +301,13 @@ logging:
     await page.keyboard.press('Enter');
     const arrived = await until(async () => {
       const m = await api(remote, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(lobby)}/messages?dir=b&limit=20`, undefined, friend.token);
-      return (m.data.chunk || []).find((e) => e.content?.body === 'Odpoveď z Weftu' && e.sender === there.id);
+      return (m.data.chunk || []).find((e: Body) => e.content?.body === 'Odpoveď z Weftu' && e.sender === there.id);
     }, 30);
     check('a message from Weft arrives there as Karchi', !!arrived);
     // The bridge's send status turns the plane into ✓ beside it (sendMark in app.js).
-    const tick = await until(() => page.evaluate(() => [...document.querySelectorAll('.msg.mine')].some((m) => m.textContent.includes('Odpoveď z Weftu') && m.querySelector('.mstate.sent, .mstate.delivered, .mstate.seen'))), 30);
+    const tick = await until(() => page.evaluate(() => [...document.querySelectorAll('.msg.mine')].some((m) => m.textContent!.includes('Odpoveď z Weftu') && m.querySelector('.mstate.sent, .mstate.delivered, .mstate.seen'))), 30);
     check('the bridge\'s send status gives it ✓ in Weft', !!tick);
-    const features = await page.evaluate((room) => [...(window.__weft.S.rooms.get(room)?.state?.keys() || [])].some((k) => k.startsWith('com.beeper.room_features')), joined);
+    const features = await page.evaluate((room: string) => [...(window.__weft.S.rooms.get(room)?.state?.keys() || [])].some((k) => k.startsWith('com.beeper.room_features')), joined);
     check('the chat carries the bridge\'s room features', features);
 
     // A new DM by @name:server.
@@ -291,7 +316,7 @@ logging:
     await page.type('.cmd.new .cmdinput', friend.id);
     await pause(300);
     await page.keyboard.press('Enter');
-    const dm = await until(() => page.evaluate((lobbyRoom) => {
+    const dm = await until(() => page.evaluate((lobbyRoom: string) => {
       const { S } = window.__weft;
       return S.selected && S.selected !== lobbyRoom && S.rooms.get(S.selected)?.app === 'matrix' ? S.selected : null;
     }, joined), 45);
@@ -303,13 +328,13 @@ logging:
     check('the friend is invited there', !!invited);
 
     // Signing out ends the device there.
-    await page.evaluate(() => { const w = window.__weft; const app = w.LINKS.find((a) => a.id === 'matrix'); return w.unlink(app, w.S.links.matrix[0]); });
+    await page.evaluate(() => { const w = window.__weft; const app = w.LINKS.find((a) => a.id === 'matrix'); return w.unlink(app!, w.S.links.matrix![0]); });
     const out = await until(() => page.evaluate(() => window.__weft.S.links?.matrix?.length === 0), 30);
     check('signing out leaves no Matrix account in Weft', !!out);
     check('signing out ends the device "Weft" there', !!(await until(async () => !(await devices()).some((d) => d.display_name === 'Weft'), 40)));
     check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (err) {
-    check('the run finishes', false, err.stack || String(err));
+    check('the run finishes', false, (err as Error).stack || String(err));
   } finally {
     if (browser) await browser.close().catch(() => {});
     for (const p of procs) p.kill('SIGTERM');

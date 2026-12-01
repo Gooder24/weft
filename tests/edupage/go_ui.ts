@@ -2,30 +2,54 @@
 // Tuwunel "weft.test" and the bridge's own stand-in for edupage.org (its tests/fakeserve, made-up school and people).
 // Nothing leaves 127.0.0.1.
 //
-//   TUWUNEL=~/matrix-spike/bin/tuwunel NODE_PATH=/tmp/acc-test/node_modules tools/browser-slot node tests/edupage/go_ui.cjs
+//   TUWUNEL=~/matrix-spike/bin/tuwunel tools/browser-slot bun tests/edupage/go_ui.ts
 //
 // It builds MATRIX_EDUPAGE (default ~/matrix-edupage) with the `go` on PATH, or takes BRIDGE_BIN and FAKE_BIN. Checks,
 // through the page: the sign-in form in Slovak, signing in, the one EduPage room with the school's messages, „Komu“
 // from the bridge's /weft/contacts, a message to a subject group reaching EduPage with ✓ in Weft, and an attachment copied through /weft/attachment.
-const { spawn, execFileSync } = require('child_process');
-const crypto = require('crypto');
-const fs = require('fs');
-const net = require('net');
-const os = require('os');
-const path = require('path');
-const readline = require('readline');
-const puppeteer = require('puppeteer-core');
+import { execFileSync, spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as net from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as readline from 'node:readline';
+import puppeteer, { type Browser } from 'puppeteer-core';
 
-const ROOT = path.resolve(__dirname, '../..');
+// Parsed JSON answers (Matrix, the bridge, the fake) differ per endpoint; each check reads only the fields it names.
+type Body = any;
+type Fake = { control: string; template: string };
+type Ev = { event_id: string; sender: string; content?: { body?: string } };
+// The page's test hook (window.__weft, appended to app.js below): only what these checks read.
+type WeftHook = {
+  S: {
+    homeSynced: boolean; edupage: boolean; view: string; logins?: Body[]; roomId: string | null; userId: string | null;
+    events: Map<string, Ev>; selected: string | null; eduSent: Set<string>; overlay: Record<string, unknown>;
+    eduSchool: { role?: string; recipients: { id: string }[] }; eduNew: { to: { id: string }[] };
+  };
+  show(view: string): void;
+  render(): void;
+  openNewChat(): void;
+  threads(): { root: Ev; replies: Ev[] }[];
+  bridge(method: string, route: string, body?: unknown): Promise<Body>;
+  eduBridge(method: string, route: string, body?: unknown): Promise<Body>;
+};
+declare global {
+  interface Window {
+    __weft: WeftHook;
+  }
+}
+
+const ROOT = path.resolve(import.meta.dir, '../..');
 const TUWUNEL = (process.env.TUWUNEL || 'tuwunel').replace(/^~/, os.homedir());
 const SRC = (process.env.MATRIX_EDUPAGE || '~/matrix-edupage').replace(/^~/, os.homedir());
-const secret = () => crypto.randomBytes(16).toString('hex');
+const secret = (): string => crypto.randomBytes(16).toString('hex');
 let failed = 0;
-const check = (name, ok, info = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info && !ok ? ` (${String(info).slice(0, 400)})` : ''}`); };
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, seconds = 30) {
+const check = (name: string, ok: unknown, info: unknown = ''): void => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info && !ok ? ` (${String(info).slice(0, 400)})` : ''}`); };
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+async function until<T>(fn: () => T | PromiseLike<T>, seconds = 30): Promise<Awaited<T> | undefined> {
   const end = Date.now() + seconds * 1e3;
-  let v;
+  let v: Awaited<T> | undefined;
   while (Date.now() < end) {
     try { v = await fn(); } catch { v = undefined; }
     if (v) return v;
@@ -33,45 +57,45 @@ async function until(fn, seconds = 30) {
   }
   return v;
 }
-const freePort = () => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+const freePort = (): Promise<number> => new Promise((resolve) => {
+  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
 });
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-edupage-go-'));
-const procs = [];
-function start(cmd, args, log, stdio) {
+const procs: ChildProcess[] = [];
+function start(cmd: string, args: string[], log: string, stdio?: StdioOptions): ChildProcess {
   const out = fs.openSync(path.join(base, log), 'a');
   const p = spawn(cmd, args, { stdio: stdio || ['ignore', out, out] });
   procs.push(p);
   return p;
 }
-function build(what, pkg) {
+function build(what: string, pkg: string): string {
   const bin = path.join(base, what);
   execFileSync('go', ['build', '-o', bin, pkg], { cwd: SRC, stdio: 'inherit' });
   return bin;
 }
 
-async function api(url, method, p, body, token) {
+async function api(url: string, method: string, p: string, body: unknown, token?: string): Promise<{ status: number; data: Body }> {
   const res = await fetch(url + p, {
     method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  let data;
+  let data: Body;
   try { data = JSON.parse(text); } catch { data = text; }
   return { status: res.status, data };
 }
 
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', json: 'application/json', png: 'image/png', ico: 'image/x-icon', webp: 'image/webp', woff2: 'font/woff2' };
+const TYPES: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', json: 'application/json', png: 'image/png', ico: 'image/x-icon', webp: 'image/webp', woff2: 'font/woff2' };
 
 (async () => {
-  let browser;
+  let browser: Browser | undefined;
   try {
     const bin = process.env.BRIDGE_BIN || build('matrix-edupage', './cmd/matrix-edupage');
     const fakeBin = process.env.FAKE_BIN || build('fakeserve', './tests/fakeserve');
     const fakeProc = start(fakeBin, [], 'fake.log', ['pipe', 'pipe', 'inherit']);
-    const fake = JSON.parse(await new Promise((resolve) => readline.createInterface({ input: fakeProc.stdout }).once('line', resolve)));
-    const writes = async (part) => (await fetch(`${fake.control}/writes?part=${part}`)).json();
+    const fake: Fake = JSON.parse(await new Promise<string>((resolve) => readline.createInterface({ input: fakeProc.stdout! }).once('line', resolve)));
+    const writes = async (part: string): Promise<Body[]> => (await fetch(`${fake.control}/writes?part=${part}`)).json();
 
     const [hsPort, pb] = [await freePort(), await freePort()];
     const reg = secret();
@@ -117,7 +141,7 @@ namespaces:
     let r = await api(local, 'POST', '/_matrix/client/v3/register', body);
     if (r.status === 401) r = await api(local, 'POST', '/_matrix/client/v3/register', { ...body, auth: { type: 'm.login.registration_token', token: reg, session: r.data.session } });
     if (r.status !== 200) throw new Error(`register: ${JSON.stringify(r.data)}`);
-    const karchi = { id: r.data.user_id, token: r.data.access_token };
+    const karchi: { id: string; token: string } = { id: r.data.user_id, token: r.data.access_token };
 
     // The settings asus's config.yaml has for Weft's mode, with this test's servers and secrets.
     const config = path.join(base, 'config.yaml');
@@ -178,12 +202,12 @@ logging:
     fs.appendFileSync(path.join(stage, 'app.js'), '\nwindow.__weft = { S, show, render, bridge, eduBridge, openNewChat, threads };\n');
     browser = await puppeteer.launch({ executablePath: '/usr/bin/chromium', headless: true, args: ['--no-sandbox', '--lang=sk-SK'] });
     const page = await browser.newPage();
-    const errors = [];
-    const bridged = [];
+    const errors: string[] = [];
+    const bridged: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('dialog', (d) => d.accept());
     await page.setViewport({ width: 1342, height: 800 });
-    await page.evaluateOnNewDocument((t, u) => {
+    await page.evaluateOnNewDocument((t: string, u: string) => {
       if (navigator.serviceWorker) navigator.serviceWorker.register = () => Promise.reject(new Error('test'));
       localStorage.setItem('ep_token', t); localStorage.setItem('ep_user', u); localStorage.setItem('ep_show_all', '1');
     }, karchi.token, karchi.id);
@@ -203,7 +227,7 @@ logging:
       if (u.pathname.startsWith('/_') || u.pathname === '/release.json') return req.respond({ status: 404, contentType: 'application/json', body: '{"errcode":"M_NOT_FOUND"}' });
       const file = path.join(stage, u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname.slice(1)));
       if (file.startsWith(stage) && fs.existsSync(file) && fs.statSync(file).isFile()) {
-        return req.respond({ status: 200, contentType: TYPES[file.split('.').pop()] || 'application/octet-stream', body: fs.readFileSync(file) });
+        return req.respond({ status: 200, contentType: TYPES[file.split('.').pop()!] || 'application/octet-stream', body: fs.readFileSync(file) });
       }
       return req.respond({ status: 404, body: '' });
     });
@@ -216,16 +240,16 @@ logging:
     await until(() => page.$('form.form input[name=username]'), 20);
     const form = await page.evaluate(() => ({
       labels: [...document.querySelectorAll('form.form label')].map((l) => l.firstChild?.textContent?.trim()),
-      text: document.querySelector('form.form')?.innerText || '',
+      text: (document.querySelector('form.form') as HTMLElement | null)?.innerText || '',
     }));
     check('the sign-in form speaks Slovak', ['Meno alebo e-mail', 'Heslo', 'Škola'].every((x) => form.labels.includes(x)) && form.text.includes('Prihlás sa rovnako ako na edupage.org.'), JSON.stringify(form));
     await page.type('input[name=username]', 'alex.pupil');
     await page.type('input[name=password]', 'wrong');
     await page.type('input[name=school]', 'myschool');
     await page.keyboard.press('Enter');
-    const refused = await until(() => page.evaluate(() => document.querySelector('form.form .err')?.innerText || ''), 20);
+    const refused = await until(() => page.evaluate(() => (document.querySelector('form.form .err') as HTMLElement | null)?.innerText || ''), 20);
     check('a wrong password is said in Slovak', refused === 'EduPage neprijal meno alebo heslo.', refused);
-    await page.evaluate(() => { for (const n of ['username', 'password', 'school']) document.querySelector(`input[name=${n}]`).value = ''; });
+    await page.evaluate(() => { for (const n of ['username', 'password', 'school']) (document.querySelector(`input[name=${n}]`) as HTMLInputElement).value = ''; });
     await page.type('input[name=username]', 'alex.pupil');
     await page.type('input[name=password]', 'secret');
     await page.type('input[name=school]', 'myschool');
@@ -242,11 +266,11 @@ logging:
       return S.roomId && [...S.events.values()].some((e) => e.content?.body === 'Do you have the homework?') ? S.roomId : null;
     }), 60);
     check('the school comes as Weft\'s one EduPage room', !!room);
-    const joined = (await api(local, 'GET', '/_matrix/client/v3/joined_rooms', undefined, karchi.token)).data.joined_rooms || [];
-    const bridgeRooms = [];
+    const joined: string[] = (await api(local, 'GET', '/_matrix/client/v3/joined_rooms', undefined, karchi.token)).data.joined_rooms || [];
+    const bridgeRooms: string[] = [];
     for (const id of joined) {
       const create = await api(local, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(id)}/state/m.room.create/`, undefined, karchi.token);
-      if (/^@edupagebot:/.test(create.data?.creator || '') || (await api(local, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(id)}/members`, undefined, karchi.token)).data?.chunk?.some((m) => /^@edupagebot:/.test(m.state_key))) bridgeRooms.push(id);
+      if (/^@edupagebot:/.test(create.data?.creator || '') || (await api(local, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(id)}/members`, undefined, karchi.token)).data?.chunk?.some((m: { state_key: string }) => /^@edupagebot:/.test(m.state_key))) bridgeRooms.push(id);
     }
     check('…and no room per teacher', bridgeRooms.length === 1 && bridgeRooms[0] === room, JSON.stringify(bridgeRooms));
     // EduPage dated the replies of „Chain start“ before it; they are still its thread.
@@ -265,14 +289,14 @@ logging:
     check('…by the pupil\'s role, with the class and the subject group', school?.role === 'student' && school.recipients.some((x) => x.id === 'StudTrieda7') && school.recipients.some((x) => x.id === 'StudPlan31'), JSON.stringify(school));
     await page.evaluate(() => { const { S, render } = window.__weft; Object.assign(S.overlay, { only: 'edupage', index: 0 }); render(); });
     const picked = await until(() => page.evaluate(() => {
-      const row = [...document.querySelectorAll('.cmd.new .res')].find((x) => /Mathematics/.test(x.innerText));
+      const row = [...document.querySelectorAll<HTMLElement>('.cmd.new .res')].find((x) => /Mathematics/.test(x.innerText));
       row?.click();
       return !!row;
     }), 10);
     check('the subject group is a row of the EduPage list', !!picked);
     check('…and opens a new message to it', !!(await until(() => page.evaluate(() => {
       const { S } = window.__weft;
-      return S.selected === 'edu:new' && S.eduNew.to.length === 1 && S.eduNew.to[0].id === 'StudPlan31';
+      return S.selected === 'edu:new' && S.eduNew.to.length === 1 && S.eduNew.to[0]!.id === 'StudPlan31';
     }), 10)));
     const before = (await writes('createItem')).length;
     await page.focus('.workspace-message textarea');
@@ -300,7 +324,7 @@ logging:
 
     // An attachment of a message, copied into Matrix once through /weft/attachment.
     const src = `${fake.template.replace('{school}', 'myschool')}/files/trip.pdf`;
-    const file = await page.evaluate((u) => window.__weft.eduBridge('POST', 'attachment', { url: u }).catch((e) => ({ error: e.message })), src);
+    const file = await page.evaluate((u: string) => window.__weft.eduBridge('POST', 'attachment', { url: u }).catch((e: Error) => ({ error: e.message })), src);
     check('an attachment is copied through /weft/attachment', typeof file?.url === 'string' && file.url.startsWith('mxc://') && file.name === 'trip.pdf', JSON.stringify(file));
     check('…asking the bridge\'s Weft path, not the Python one', bridged.includes('POST /_matrix/provision/v3/weft/attachment') && !bridged.includes('POST /_matrix/provision/v3/attachment'));
 
@@ -309,12 +333,12 @@ logging:
       const { S, bridge } = window.__weft;
       const user = S.userId;
       S.userId = null;
-      try { return (await bridge('GET', '/whoami')).logins?.length; } catch (e) { return e.message; } finally { S.userId = user; }
+      try { return (await bridge('GET', '/whoami')).logins?.length; } catch (e) { return (e as Error).message; } finally { S.userId = user; }
     });
     check('the bridge learns the user from the homeserver when the window does not know it', unnamed === 1, unnamed);
     check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (err) {
-    check('the run finishes', false, err.stack || String(err));
+    check('the run finishes', false, (err as Error).stack || String(err));
   } finally {
     if (browser) await browser.close().catch(() => {});
     for (const p of procs) p.kill('SIGTERM');

@@ -128,7 +128,7 @@ zastavením oboch jednotiek a štartom samotného Yggdrasilu (skutočný reštar
   Priamo, kým je účet Priamo pripojený. Sieť, ktorú Karchi vyberie, platí, kým človek nenapíše z inej (odpoveď na
   tej istej ju nezruší). Bez Priamo píše ako doteraz, cez sieť, z ktorej človek písal naposledy.
 - **Nový chat:** Ctrl+N s adresou `@meno:[adresa]` otvorí chat cez účet Priamo, iná adresa ide cez ten druhý.
-- **Kontrola:** `tests/priamo/ui.cjs` (tri dočasné Tuwunely: Weft, „matrix.org“ a Priamo s menom `[201:db8::1]`).
+- **Kontrola:** `tests/priamo/ui.ts` (tri dočasné Tuwunely: Weft, „matrix.org“ a Priamo s menom `[201:db8::1]`).
   Pozvánka na Priamo sa prijme, na druhom serveri nie, chaty sa zlúčia podľa mena a správa ide cez Priamo, hoci
   človek písal naposledy z Matrixu. Keď server Priamo spadne, ide cez Matrix.
 
@@ -153,7 +153,7 @@ nich, zatiaľ čo v databáze hlavného homeservera asusu bol.
 Na nástenke ([návrh](../2026-11-nastenka/README.md)) pribudol riadok „Kontaktom:“ s ľuďmi, s ktorými má Karchi chat
 Priamo. Nikto z nich nie je predvolený: klik ho pridá, ďalší klik uberie. Text a súbory idú do jeho chatu Priamo
 ako Karchiho správy, takže prídu do Weftu kontaktu cez Yggdrasil a šifrované. Na nástenke ostanú (v úložisku okna,
-posledných 200) so stavom „odišlo cez Priamo“ alebo „neodišlo“. Kontrola: `tests/priamo/ui.cjs` s falošným shellom.
+posledných 200) so stavom „odišlo cez Priamo“ alebo „neodišlo“. Kontrola: `tests/priamo/ui.ts` s falošným shellom.
 
 ## Krok 6: návrh do špecifikácie Matrixu
 

@@ -5,30 +5,54 @@
 // federates and nothing leaves the machine.
 //
 //   BRIDGE_BIN=/path/to/matrix-matrix TUWUNEL=~/matrix-spike/bin/tuwunel \
-//     NODE_PATH=/tmp/acc-test/node_modules tools/browser-slot node tests/priamo/ui.cjs
+//     tools/browser-slot bun tests/priamo/ui.ts
 //
 // Checks, through the page: Bea's invitation on Priamo is taken (and the one on remote.test is not), her Priamo chat is
 // the network "Priamo", it merges with her Matrix chat by her name, a message from Weft goes through Priamo although she
 // last wrote on Matrix, with the Priamo server down it goes the other way, and Ctrl+N offers a Priamo address only
 // through the Priamo account.
-const { spawn, execFileSync } = require('child_process');
-const crypto = require('crypto');
-const fs = require('fs');
-const net = require('net');
-const os = require('os');
-const path = require('path');
-const puppeteer = require('puppeteer-core');
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as net from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import puppeteer, { type Browser } from 'puppeteer-core';
 
-const ROOT = path.resolve(__dirname, '../..');
+const ROOT = path.resolve(import.meta.dir, '../..');
 const TUWUNEL = (process.env.TUWUNEL || 'tuwunel').replace(/^~/, os.homedir());
 const PRIAMO = '[201:db8::1]';
-const secret = () => crypto.randomBytes(16).toString('hex');
+// Parsed JSON answers differ per endpoint; each check reads only the fields it names.
+type Body = any;
+// The page's test hook (window.__weft, appended to app.js below): only what these checks read.
+type Link = { id: string; state?: { state_event?: string } };
+type App = { id: string };
+type Room = { id: string; app?: string; name?: string; state?: Map<string, unknown> };
+type Group = { id: string; rooms: string[]; via?: string; viaAt?: number };
+type Weft = {
+  S: { selected: string | null; homeSynced?: boolean; links: Record<string, Link[]>; rooms: Map<string, Room> };
+  LINKS: App[];
+  startLink(app: App): unknown;
+  unlink(app: App, link: Link | undefined): unknown;
+  select(key: string): unknown;
+  render(): unknown;
+  mergeData(): { groups?: Group[] };
+  saveMerges(data: { groups?: Group[] }): unknown;
+  viaRoom(group: Group | undefined): Room | undefined;
+  roomModel(room: Room | undefined): { messages: { content?: { body?: string } }[] };
+  refreshLinks(): unknown;
+  downAccounts(): App[];
+};
+// window as the page has it here: a module declaration, so no runtime binding and no change to the global Window.
+declare const window: Window & { __weft: Weft; __shellSends: number };
+
+const secret = (): string => crypto.randomBytes(16).toString('hex');
 let failed = 0;
-const check = (name, ok, info = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? ` (${info})` : ''}`); };
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, seconds = 30) {
+const check = (name: string, ok: unknown, info: string = ''): void => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? ` (${info})` : ''}`); };
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+async function until<T>(fn: () => T | PromiseLike<T>, seconds: number = 30): Promise<Awaited<T> | undefined> {
   const end = Date.now() + seconds * 1e3;
-  let v;
+  let v: Awaited<T> | undefined;
   while (Date.now() < end) {
     try { v = await fn(); } catch { v = undefined; }
     if (v) return v;
@@ -36,20 +60,20 @@ async function until(fn, seconds = 30) {
   }
   return v;
 }
-const freePort = () => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+const freePort = (): Promise<number> => new Promise((resolve) => {
+  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
 });
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-priamo-'));
-const procs = [];
-function start(cmd, args, log) {
+const procs: ChildProcess[] = [];
+function start(cmd: string, args: string[], log: string): ChildProcess {
   const out = fs.openSync(path.join(base, log), 'a');
   const p = spawn(cmd, args, { stdio: ['ignore', out, out] });
   procs.push(p);
   return p;
 }
 
-function homeserver(name, port, token, appservices) {
+function homeserver(name: string, port: number, token: string, appservices: string | null): { url: string; proc: ChildProcess } {
   const dir = path.join(base, name.replace(/[^a-z0-9.]/gi, '_'));
   fs.mkdirSync(dir);
   const conf = path.join(dir, 'tuwunel.toml');
@@ -61,18 +85,19 @@ function homeserver(name, port, token, appservices) {
   return { url: `http://127.0.0.1:${port}`, proc };
 }
 
-async function api(url, method, p, body, token) {
+async function api(url: string, method: string, p: string, body?: unknown, token?: string): Promise<{ status: number; data: Body }> {
   const res = await fetch(url + p, {
     method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  let data;
+  let data: Body;
   try { data = JSON.parse(text); } catch { data = text; }
   return { status: res.status, data };
 }
 
-async function register(url, user, reg, name) {
+type Account = { id: string; token: string; password: string; url: string };
+async function register(url: string, user: string, reg: string, name?: string): Promise<Account> {
   const body = { username: user, password: `pw-${user}-${reg}`, initial_device_display_name: 'test' };
   let r = await api(url, 'POST', '/_matrix/client/v3/register', body);
   if (r.status === 401) r = await api(url, 'POST', '/_matrix/client/v3/register', { ...body, auth: { type: 'm.login.registration_token', token: reg, session: r.data.session } });
@@ -81,15 +106,15 @@ async function register(url, user, reg, name) {
   if (name) await api(url, 'PUT', `/_matrix/client/v3/profile/${encodeURIComponent(me.id)}/displayname`, { displayname: name }, me.token);
   return me;
 }
-const send = (who, room, body) => api(who.url, 'PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(room)}/send/m.room.message/${secret()}`, { msgtype: 'm.text', body }, who.token);
-const bodies = async (who, room) => ((await api(who.url, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(room)}/messages?dir=b&limit=50`, undefined, who.token)).data.chunk || [])
-  .filter((e) => e.type === 'm.room.message').map((e) => e.content.body);
+const send = (who: Account, room: string, body: string) => api(who.url, 'PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(room)}/send/m.room.message/${secret()}`, { msgtype: 'm.text', body }, who.token);
+const bodies = async (who: Account, room: string): Promise<string[]> => ((await api(who.url, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(room)}/messages?dir=b&limit=50`, undefined, who.token)).data.chunk || [])
+  .filter((e: Body) => e.type === 'm.room.message').map((e: Body) => e.content.body);
 // The bridge made her Matrix chat encrypted, and she reads it without keys: what counts there is that Karchi sent.
-const fromHim = async (who, room, him) => ((await api(who.url, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(room)}/messages?dir=b&limit=50`, undefined, who.token)).data.chunk || [])
-  .filter((e) => e.sender === him && (e.type === 'm.room.message' || e.type === 'm.room.encrypted')).length;
-const invites = async (who) => Object.keys((await api(who.url, 'GET', '/_matrix/client/v3/sync?timeout=0', undefined, who.token)).data.rooms?.invite || {});
+const fromHim = async (who: Account, room: string, him: string): Promise<number> => ((await api(who.url, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(room)}/messages?dir=b&limit=50`, undefined, who.token)).data.chunk || [])
+  .filter((e: Body) => e.sender === him && (e.type === 'm.room.message' || e.type === 'm.room.encrypted')).length;
+const invites = async (who: Account): Promise<string[]> => Object.keys((await api(who.url, 'GET', '/_matrix/client/v3/sync?timeout=0', undefined, who.token)).data.rooms?.invite || {});
 
-function bridgeBinary() {
+function bridgeBinary(): string {
   if (process.env.BRIDGE_BIN) return process.env.BRIDGE_BIN;
   const src = (process.env.MATRIX_MATRIX || '~/matrix-matrix').replace(/^~/, os.homedir());
   const bin = path.join(base, 'matrix-matrix');
@@ -97,10 +122,10 @@ function bridgeBinary() {
   return bin;
 }
 
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', json: 'application/json', png: 'image/png', ico: 'image/x-icon', webp: 'image/webp', woff2: 'font/woff2' };
+const TYPES: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', json: 'application/json', png: 'image/png', ico: 'image/x-icon', webp: 'image/webp', woff2: 'font/woff2' };
 
 (async () => {
-  let browser;
+  let browser: Browser | undefined;
   try {
     const bin = bridgeBinary();
     const [p1, p2, p3, pb] = [await freePort(), await freePort(), await freePort(), await freePort()];
@@ -138,7 +163,7 @@ namespaces:
     const remote = homeserver('remote.test', p2, reg, null).url;
     const priamoHs = homeserver(PRIAMO, p3, reg, null);
     const priamo = priamoHs.url;
-    const up = (u) => until(async () => (await fetch(`${u}/_matrix/client/versions`)).ok);
+    const up = (u: string) => until(async () => (await fetch(`${u}/_matrix/client/versions`)).ok);
     check('the three homeservers start', (await up(local)) && (await up(remote)) && (await up(priamo)));
     const karchi = await register(local, 'karchi', reg);
     const karchiThere = await register(remote, 'karchi', reg);
@@ -200,34 +225,34 @@ logging:
 `);
     start(bin, ['-c', config, '-n'], 'bridge.log');
     const PROV = `http://127.0.0.1:${pb}/_matrix/provision/v3`;
-    const prov = async (method, p, body) => {
+    const prov = async (method: string, p: string, body?: unknown): Promise<Body> => {
       const res = await fetch(`${PROV}${p}${p.includes('?') ? '&' : '?'}user_id=${encodeURIComponent(karchi.id)}`, {
         method, headers: { Authorization: `Bearer ${karchi.token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
       });
-      const data = await res.json().catch(() => ({}));
+      const data: Body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`${method} ${p}: ${res.status} ${JSON.stringify(data)}`);
       return data;
     };
     check('the bridge starts', await until(async () => !!(await prov('GET', '/whoami'))));
-    // Both accounts signed in the way Settings → Účty → Matrix does it (tests/matrix/go_ui.cjs checks that form).
-    for (const [hs, who] of [[remote, karchiThere], [priamo, karchiPriamo]]) {
+    // Both accounts signed in the way Settings → Účty → Matrix does it (tests/matrix/go_ui.ts checks that form).
+    for (const [hs, who] of [[remote, karchiThere], [priamo, karchiPriamo]] as const) {
       const first = await prov('POST', '/login/start/password', {});
       const done = await prov('POST', `/login/step/${first.login_id}/${first.step_id}/user_input`, { homeserver: hs, username: who.id, password: who.password });
       if (done.type !== 'complete') throw new Error(`sign-in ${who.id}: ${JSON.stringify(done)}`);
     }
     const connected = await until(async () => {
       const logins = (await prov('GET', '/whoami')).logins || [];
-      return logins.length === 2 && logins.every((l) => l.state?.state_event === 'CONNECTED') ? logins : null;
+      return logins.length === 2 && logins.every((l: Body) => l.state?.state_event === 'CONNECTED') ? logins : null;
     }, 60);
     check('both accounts connect', !!connected);
-    const priamoLoginId = connected?.find((l) => l.id.endsWith(`:${PRIAMO}`))?.id;
+    const priamoLoginId = connected?.find((l: Body) => l.id.endsWith(`:${PRIAMO}`))?.id;
 
     // Bea's chats: on remote.test the bridge starts it (an invitation there is never taken), on Priamo she invites.
     const strange = (await api(remote, 'POST', '/_matrix/client/v3/createRoom', { preset: 'trusted_private_chat', is_direct: true, invite: [karchiThere.id] }, bea.token)).data.room_id;
     const mxRoom = (await prov('POST', `/create_dm/${encodeURIComponent(bea.id)}?login_id=${encodeURIComponent(connected[0].id === priamoLoginId ? connected[1].id : connected[0].id)}`, {})).dm_room_mxid;
     const beaRooms = await until(async () => { const inv = await invites(bea); return inv.length ? inv : null; }, 30);
     for (const room of beaRooms || []) await api(remote, 'POST', `/_matrix/client/v3/join/${encodeURIComponent(room)}`, {}, bea.token);
-    const pRoom = (await api(priamo, 'POST', '/_matrix/client/v3/createRoom', { preset: 'trusted_private_chat', is_direct: true, invite: [karchiPriamo.id] }, beaPriamo.token)).data.room_id;
+    const pRoom: string = (await api(priamo, 'POST', '/_matrix/client/v3/createRoom', { preset: 'trusted_private_chat', is_direct: true, invite: [karchiPriamo.id] }, beaPriamo.token)).data.room_id;
     const joinedP = await until(async () => {
       const m = await api(priamo, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(pRoom)}/joined_members`, undefined, beaPriamo.token);
       return Object.keys(m.data.joined || {}).includes(karchiPriamo.id);
@@ -236,7 +261,7 @@ logging:
     await send(beaPriamo, pRoom, 'Ahoj cez Priamo');
     await pause(1500); // her Matrix message is the newer one: Weft must still answer through Priamo
     const thereRooms = (await api(remote, 'GET', '/_matrix/client/v3/joined_rooms', undefined, bea.token)).data.joined_rooms || [];
-    const beaMx = thereRooms.find((r) => r !== strange) || '';
+    const beaMx: string = thereRooms.find((r: string) => r !== strange) || '';
     await send(bea, beaMx, 'Ahoj z Matrixu');
     const strangeMembers = (await api(remote, 'GET', `/_matrix/client/v3/rooms/${encodeURIComponent(strange)}/joined_members`, undefined, bea.token)).data.joined || {};
     check('her invitation on remote.test is not taken', !(karchiThere.id in strangeMembers));
@@ -248,19 +273,19 @@ logging:
     fs.appendFileSync(path.join(stage, 'app.js'), '\nwindow.__weft = { S, select, mergeData, saveMerges, viaRoom, roomModel, refreshLinks, render, downAccounts };\n');
     browser = await puppeteer.launch({ executablePath: '/usr/bin/chromium', headless: true, args: ['--no-sandbox', '--lang=sk-SK'] });
     const page = await browser.newPage();
-    const errors = [];
+    const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('dialog', (d) => d.accept());
     await page.setViewport({ width: 1342, height: 800 });
-    await page.evaluateOnNewDocument((t, u) => {
+    await page.evaluateOnNewDocument((t: string, u: string) => {
       if (navigator.serviceWorker) navigator.serviceWorker.register = () => Promise.reject(new Error('test'));
       localStorage.setItem('ep_token', t); localStorage.setItem('ep_user', u); localStorage.setItem('ep_show_all', '1');
       // The desktop shell's board with no LocalSend device: what the board sends, it sends only to contacts.
       window.__shellSends = 0;
       window.desktop = { board: {
         on() {}, send: async () => { window.__shellSends++; return { error: 'no-device' }; },
-        call: async (m) => (m === 'state' ? { me: { listening: true, tailnet: true, lan: false, port: 53317, dir: '/tmp/Weft' }, items: [], devices: [] } : null),
-      } };
+        call: async (m: string) => (m === 'state' ? { me: { listening: true, tailnet: true, lan: false, port: 53317, dir: '/tmp/Weft' }, items: [], devices: [] } : null),
+      } } as unknown as DesktopBridge;
     }, karchi.token, karchi.id);
     await page.setRequestInterception(true);
     page.on('request', async (r) => {
@@ -278,7 +303,7 @@ logging:
       if (u.pathname.startsWith('/_') || u.pathname === '/release.json') return r.respond({ status: 404, contentType: 'application/json', body: '{"errcode":"M_NOT_FOUND"}' });
       const file = path.join(stage, u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname.slice(1)));
       if (file.startsWith(stage) && fs.existsSync(file) && fs.statSync(file).isFile()) {
-        return r.respond({ status: 200, contentType: TYPES[file.split('.').pop()] || 'application/octet-stream', body: fs.readFileSync(file) });
+        return r.respond({ status: 200, contentType: TYPES[file.split('.').pop()!] || 'application/octet-stream', body: fs.readFileSync(file) });
       }
       return r.respond({ status: 404, body: '' });
     });
@@ -289,17 +314,17 @@ logging:
       const nets = [...window.__weft.S.rooms.values()].filter((r) => r.app === 'priamo' || r.app === 'matrix').map((r) => [r.id, r.app]);
       return nets.length >= 2 ? nets : null;
     }), 45);
-    const pPortal = nets?.find(([, a]) => a === 'priamo')?.[0];
-    const mPortal = nets?.find(([, a]) => a === 'matrix')?.[0];
+    const pPortal = nets?.find(([, a]) => a === 'priamo')?.[0] as string;
+    const mPortal = nets?.find(([, a]) => a === 'matrix')?.[0] as string;
     check('her Priamo chat is the network Priamo, her other one Matrix', !!pPortal && !!mPortal, JSON.stringify(nets));
-    const group = await until(() => page.evaluate((a, b) => (window.__weft.mergeData().groups || []).find((g) => g.rooms.includes(a) && g.rooms.includes(b)) || null, pPortal, mPortal), 30);
+    const group = (await until(() => page.evaluate((a: string, b: string) => (window.__weft.mergeData().groups || []).find((g) => g.rooms.includes(a) && g.rooms.includes(b)) || null, pPortal, mPortal), 30)) as Group;
     check('the two merge into one chat by her name', !!group);
-    const row = await page.evaluate(() => [...document.querySelectorAll('[data-key^="merge:"]')].map((e) => e.innerText).join(' | '));
+    const row = await page.evaluate(() => [...document.querySelectorAll('[data-key^="merge:"]')].map((e) => (e as HTMLElement).innerText).join(' | '));
     check('the inbox row says Priamo', /Priamo/.test(row) || !!(await page.$('[data-key^="merge:"] img[src$="priamo.svg"]')), row.slice(0, 200));
 
     // Weft answers in the merged chat: through Priamo, though her newest message came on Matrix.
-    const say = async (text) => {
-      await page.evaluate((id) => { window.__weft.select(`merge:${id}`); window.__weft.render(); }, group.id);
+    const say = async (text: string): Promise<string | null | undefined> => {
+      await page.evaluate((id: string) => { window.__weft.select(`merge:${id}`); window.__weft.render(); }, group.id);
       const box = await until(() => page.evaluate(() => {
         const room = window.__weft.S.selected;
         return document.querySelector(`textarea[data-root="${room}"]`) ? room : null;
@@ -317,12 +342,12 @@ logging:
     check('and not through Matrix', (await fromHim(bea, beaMx, karchiThere.id)) === before);
 
     // Karchi picks Matrix: it holds when she answers there, and Priamo is back once she writes on Priamo.
-    const pickVia = (via) => page.evaluate((id, v) => {
+    const pickVia = (via: string | null) => page.evaluate((id: string, v: string | null) => {
       const w = window.__weft;
       w.saveMerges({ ...w.mergeData(), groups: (w.mergeData().groups || []).map((x) => (x.id === id ? { ...x, via: v || undefined, viaAt: v ? Date.now() : undefined } : x)) });
     }, group.id, via);
-    const seen = (room, text) => until(() => page.evaluate((r, t) => window.__weft.roomModel(window.__weft.S.rooms.get(r)).messages.some((ev) => ev.content?.body === t), room, text), 30);
-    const via = () => page.evaluate((id) => { const w = window.__weft; return w.viaRoom((w.mergeData().groups || []).find((g) => g.id === id))?.id; }, group.id);
+    const seen = (room: string, text: string) => until(() => page.evaluate((r: string, t: string) => window.__weft.roomModel(window.__weft.S.rooms.get(r)).messages.some((ev) => ev.content?.body === t), room, text), 30);
+    const via = () => page.evaluate((id: string) => { const w = window.__weft; return w.viaRoom((w.mergeData().groups || []).find((g) => g.id === id))?.id; }, group.id);
     await pickVia(mPortal);
     await pause(50);
     await send(bea, beaMx, 'Odpovedám na Matrixe');
@@ -338,32 +363,32 @@ logging:
     const beforeDown = await fromHim(bea, beaMx, karchiThere.id);
 
     // The board (Ctrl+B): Bea as a contact, by click only; a text and a file go into her Priamo chat.
-    await page.evaluate(() => { document.activeElement?.blur(); });
+    await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
     await page.keyboard.down('Control'); await page.keyboard.press('b'); await page.keyboard.up('Control');
     const chip = await until(() => page.$(`.board [data-key="priamo:${pPortal}"]`), 15);
-    check('the board lists Bea as a contact through Priamo, not picked', !!chip && (await page.evaluate((el) => el.getAttribute('aria-pressed'), chip)) === 'false');
-    await chip.click();
+    check('the board lists Bea as a contact through Priamo, not picked', !!chip && (await page.evaluate((el: Element) => el.getAttribute('aria-pressed'), chip)) === 'false');
+    await chip!.click();
     await page.focus('[data-root="__boardText"]');
     await page.keyboard.type('Z nástenky cez Priamo');
     await page.keyboard.press('Enter');
     await page.evaluate(() => {
       const dt = new DataTransfer();
       dt.items.add(new File(['obsah súboru z nástenky'], 'nastenka.txt', { type: 'text/plain' }));
-      document.querySelector('.board').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      (document.querySelector('.board') as HTMLElement).dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
     });
     const boardText = await until(async () => (await bodies(beaPriamo, pRoom)).includes('Z nástenky cez Priamo'), 30);
     check('the board\'s text comes into Bea\'s Priamo chat', !!boardText);
     const boardFile = await until(async () => (await bodies(beaPriamo, pRoom)).includes('nastenka.txt'), 30);
     check('the board\'s file comes into Bea\'s Priamo chat', !!boardFile);
     const rows = await until(() => page.evaluate(() => {
-      const t = [...document.querySelectorAll('.board-item')].map((e) => e.innerText);
+      const t = [...document.querySelectorAll('.board-item')].map((e) => (e as HTMLElement).innerText);
       return t.length >= 2 && t.every((x) => x.includes('odišlo cez Priamo')) ? t : null;
     }), 20);
     check('both stay on the board as sent through Priamo', !!rows, JSON.stringify(rows));
     check('nothing went to the shell (no device was picked)', (await page.evaluate(() => window.__shellSends)) === 0);
 
     // A send cut off by a reload: after it the item says so and can be deleted, and it is not sent again.
-    await page.evaluate((key, room) => {
+    await page.evaluate((key: string, room: string) => {
       const list = JSON.parse(localStorage.getItem(key) || '[]');
       list.unshift({ id: 'priamo-cut', priamo: true, dir: 'out', at: Date.now(), text: 'Prerušené posielanie', status: 'sending', targets: [{ alias: 'Bea Nová', room, status: 'sending' }] });
       localStorage.setItem(key, JSON.stringify(list));
@@ -372,12 +397,12 @@ logging:
     check('Weft opens again', !!(await until(() => page.evaluate(() => !!window.__weft?.S.homeSynced), 40)));
     await page.keyboard.down('Control'); await page.keyboard.press('b'); await page.keyboard.up('Control');
     const cut = await until(() => page.evaluate(() => {
-      const el = document.querySelector('.board-item[data-key="priamo-cut"]');
+      const el = document.querySelector('.board-item[data-key="priamo-cut"]') as HTMLElement | null;
       return el ? { text: el.innerText, trash: !!el.querySelector('button[aria-label="Zmazať z nástenky"]') } : null;
     }), 15);
     check('a send cut off by a reload says so and can be deleted', !!cut && cut.text.includes('prerušené, pozri chat') && cut.trash, JSON.stringify(cut));
     await page.click('.board-item[data-key="priamo-cut"] button[aria-label="Zmazať z nástenky"]');
-    const gone = await until(() => page.evaluate((key) => !document.querySelector('.board-item[data-key="priamo-cut"]') && !(localStorage.getItem(key) || '').includes('priamo-cut'), `ep_board_priamo:${karchi.id}`), 10);
+    const gone = await until(() => page.evaluate((key: string) => !document.querySelector('.board-item[data-key="priamo-cut"]') && !(localStorage.getItem(key) || '').includes('priamo-cut'), `ep_board_priamo:${karchi.id}`), 10);
     check('deleting it takes it off the board and out of storage', !!gone);
     check('and it was never sent again', !(await bodies(beaPriamo, pRoom)).includes('Prerušené posielanie'));
     await page.keyboard.down('Control'); await page.keyboard.press('b'); await page.keyboard.up('Control');
@@ -386,7 +411,7 @@ logging:
     priamoHs.proc.kill('SIGTERM');
     const down = await until(async () => {
       await page.evaluate(() => window.__weft.refreshLinks());
-      return page.evaluate((id) => window.__weft.S.links.matrix?.find((l) => l.id === id)?.state?.state_event !== 'CONNECTED', priamoLoginId);
+      return page.evaluate((id: string) => window.__weft.S.links.matrix?.find((l) => l.id === id)?.state?.state_event !== 'CONNECTED', priamoLoginId);
     }, 60);
     check('with the Priamo server down its account is not connected', !!down);
     await page.evaluate(() => { window.__weft.S.selected = null; });
@@ -398,11 +423,11 @@ logging:
     await page.keyboard.down('Control'); await page.keyboard.press('n'); await page.keyboard.up('Control');
     await until(() => page.$('.cmd.new .cmdinput'), 10);
     await page.type('.cmd.new .cmdinput', `@cyril:${PRIAMO}`);
-    const offer = await until(() => page.evaluate(() => document.querySelector('.cmd.new')?.innerText.includes('Nový chat cez Priamo s')), 10);
+    const offer = await until(() => page.evaluate(() => (document.querySelector('.cmd.new') as HTMLElement | null)?.innerText.includes('Nový chat cez Priamo s')), 10);
     check('Ctrl+N offers a chat through Priamo for a Priamo address', !!offer);
     check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (err) {
-    check('the run finishes', false, err.stack || String(err));
+    check('the run finishes', false, (err as Error).stack || String(err));
   } finally {
     if (browser) await browser.close().catch(() => {});
     for (const p of procs) p.kill('SIGTERM');

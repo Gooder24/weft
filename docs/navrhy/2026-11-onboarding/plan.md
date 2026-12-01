@@ -44,7 +44,7 @@ v [ukazky/](ukazky/). Ostatné je plán.
 ## Ako to vyzerá
 
 Ukážky sú nakreslené Weftovými farbami a písmom, s vymyslenými ľuďmi a číslami. Klikacia verzia všetkých ciest je
-[ukazky/onboarding.html](ukazky/onboarding.html) (šípky listujú). GIFy z nej robí `ukazky/record.cjs`.
+[ukazky/onboarding.html](ukazky/onboarding.html) (šípky listujú). GIFy z nej robí `ukazky/record.ts`.
 
 ### Privítanie a účet Weftu
 

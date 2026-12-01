@@ -131,7 +131,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `weft-import` (in that repo) took its state over: the login, the room as the portal, every message and notice by its
   EduPage id, people, kept items, attachments and the Testy and timetable records. The archive keeps the EduPage
   history it collected from the Python bridge before; it collects no more. Checks: the bridge's own tests in its repo (`go test ./...`,
-  `TUWUNEL=… go test ./tests/e2e`), Weft against it `tests/edupage/go_ui.cjs` (a throwaway Tuwunel and the bridge's
+  `TUWUNEL=… go test ./tests/e2e`), Weft against it `tests/edupage/go_ui.ts` (a throwaway Tuwunel and the bridge's
   stand-in for edupage.org), `overenie/edupage/edits.cjs`, `overenie/edupage-komu/`.
 - `server/gmail/` is the Gmail bridge (deployed to asus `~/matrix-spike/gmail/`, unit `matrix-spike-gmail`,
   provisioning on 127.0.0.1:29323 behind Caddy's `/_bridges/gmail/`). It connects any number of Gmail
@@ -172,7 +172,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Its `m.bridge` protocol id is `github.com/Gooder24/matrix-matrix` (`NETWORKS`); Weft shows its English sign-in fields
   in Slovak (`fields` of the Matrix entry in `LINKS`). Ctrl+N starts a DM by `@name:server` and joins `#alias:server`
   (`POST /v3/join`). Sign-out ends the device there and deletes its keys and rooms. Weft's homeserver keeps federation
-  off. Checks: the bridge's own tests in its repo, and Weft against it: `tests/matrix/go_ui.cjs` (two throwaway
+  off. Checks: the bridge's own tests in its repo, and Weft against it: `tests/matrix/go_ui.ts` (two throwaway
   Tuwunels, the page in a browser). Never restore an old `crypto/` file (old Olm/Megolm state breaks encryption): after
   a restore sign out and in again. The Python bridge before it (`server/matrix/bridge.py` on libolm, check
   `tests/matrix/run.py`) and its state are in asus `~/matrix-spike/backups/matrix-python-20261127/` for a way back;
@@ -262,7 +262,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   bridges; Teams, Matrix and EduPage send SUCCESS themselves), `delivered_to_users` only from WhatsApp and Messenger's
   encrypted chats and only one-to-one, read receipts. Weft's messages from before `SEND_STATUS_SINCE` have no mark.
   Checks: `overenie/stav-spravy/ui.cjs` (and `merged.cjs`, a merged chat), `tests/edupage/reply_test.py`,
-  `tests/matrix/go_ui.cjs`, `overenie/microsoft/check.py`.
+  `tests/matrix/go_ui.ts`, `overenie/microsoft/check.py`.
 - Mentions (like Beeper): „@“ in a Messenger, Instagram, WhatsApp or Discord chat lists its people; a picked or fully
   typed „@Name“ goes out as a Matrix mention (`formatted_body` matrix.to link + `m.mentions`), which the mautrix
   bridges turn into the network's own. A picked name stays that person (two of the same name, text typed after it,
@@ -410,7 +410,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   merges like the other networks, and a merged chat writes through it while that account is connected, except on a
   network Karchi picked (kept until the person writes from another one). The bridge's device encrypts it, so both Priamo servers hold ciphertext only. The board
   sends to Priamo contacts too (below). Checks: `bun run check` (repo root), the local lab `overenie/prenos-lab/run.sh
-  priamo`, `tests/priamo/ui.cjs` (three throwaway Tuwunels and the page), live `overenie/priamo7/check.ts` (dell's
+  priamo`, `tests/priamo/ui.ts` (three throwaway Tuwunels and the page), live `overenie/priamo7/check.ts` (dell's
   `overenie` with an encrypting app). Draft MSC: `docs/navrhy/2026-11-priamo/msc.md`.
 - Rozoslať (beta, Settings → Správy, account data `sk.karchi.broadcast` `beta`; off shows it nowhere): one message
   to many people in four steps (Komu, Správa, Náhľad, Rozoslané; Ctrl+J or chat menu), each in their own chat with
