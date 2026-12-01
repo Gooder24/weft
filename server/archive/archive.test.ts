@@ -1,0 +1,209 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Call } from '../lib/hs.ts';
+import { Beeper, BadPiece, OtherOffset } from './beeper.ts';
+import { BRIDGES, bridgeState, fetchMore } from './bridges.ts';
+import { acceptsGzip, conversations, etagMatches, linkChat, search, unlinkChat } from './core.ts';
+import { open, write } from './db.ts';
+import { Archive, config } from './index.ts';
+import { exportText } from './local.ts';
+import { draft, jpegOrientation, pillowFormat } from './media.ts';
+import { mirrorRoom } from './mirror.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'archive-test-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const ME = '@karchi:test';
+
+/** A fresh archive.db: one old Instagram chat (export) and one live room with an older export below it. */
+function archive(name: string) {
+  const c = open(join(dir, `${name}.db`));
+  c.exec('PRAGMA synchronous = OFF');
+  c.run("INSERT INTO chats VALUES ('ig1', 'instagram', 'Janka', NULL, 'instagram-export')");
+  c.run("INSERT INTO chats VALUES ('!room:test', 'messenger', 'Fero', '!room:test', 'matrix')");
+  c.run("INSERT INTO chats VALUES ('fb1', 'messenger', 'Fero', '!room:test', 'messenger-export')");
+  for (let i = 0; i < 30; i++) c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', [`ig1:${i}`, 'ig1', 1_700_000_000_000 + i * 60_000, 'Janka', i % 2, `ahoj ${i} čau`]);
+  c.run("INSERT INTO messages VALUES ('$a', '!room:test', 1700000100000, 'Fero', 0, 'zajtra o piatej')");
+  c.run("INSERT INTO messages VALUES ('fb1:1', 'fb1', 1690000000000, 'Fero', 0, 'stará správa')");
+  return c;
+}
+
+describe('search', () => {
+  test('words by their start, newest first, at most the limit; the homeserver\'s own rows left to Weft', () => {
+    const c = archive('search');
+    const hits = search(c, 'Ahoj ca', 5);
+    expect(hits.map((h) => h.id)).toEqual(['ig1:29', 'ig1:28', 'ig1:27', 'ig1:26', 'ig1:25']);
+    expect(hits[0]).toMatchObject({ room: 'archive:ig1', me: true, body: 'ahoj 29 čau' });
+    expect(search(c, 'zajtra', 10)).toEqual([]);
+    expect(search(c, 'stará', 10).map((h) => h.room)).toEqual(['!room:test']);
+    expect(search(c, '!!', 10)).toEqual([]);
+  });
+});
+
+describe('old chats', () => {
+  test('a link moves the conversation into the live room, unlink brings it back', () => {
+    const c = archive('link');
+    expect(conversations(c).map((x) => x.id)).toEqual(['archive:ig1']);
+    expect(write(c, () => linkChat(c, 'archive:ig1', '!ig:test'))).toBe(true);
+    expect(conversations(c)).toEqual([]);
+    expect(write(c, () => linkChat(c, 'archive:ig1', '!ig:test'))).toBe(false);
+    expect(unlinkChat(c, 'ig1')).toBe(true);
+    expect(conversations(c).map((x) => x.id)).toEqual(['archive:ig1']);
+    expect(write(c, () => linkChat(c, 'archive:ig1', '!ig:test'))).toBe(true); // unlinked by hand, linked again by Weft
+  });
+});
+
+describe('export', () => {
+  test('one file per conversation, a dot and slash in the name made safe, an unchanged file linked from the last copy', () => {
+    const c = archive('export');
+    c.run("UPDATE chats SET title = '.a/b' WHERE id = 'ig1'");
+    const first = exportText(c, join(dir, 'export1'));
+    expect([...first.values()].sort()).toEqual([['instagram', 'a_b'], ['messenger', 'Fero']]);
+    const text = readFileSync(join(dir, 'export1/messenger/Fero.txt'), 'utf8').split('\n');
+    expect(text[0]).toMatch(/^2023-07-22 \d\d:\d\d {2}Fero: stará správa$/);
+    expect(text[1]).toMatch(/ {2}Fero: zajtra o piatej$/);
+    exportText(c, join(dir, 'export2'), join(dir, 'export1'));
+    expect(statSync(join(dir, 'export2/messenger/Fero.txt')).ino).toBe(statSync(join(dir, 'export1/messenger/Fero.txt')).ino);
+  });
+});
+
+describe('HTTP', async () => {
+  const hs = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => {
+    const auth = req.headers.get('authorization');
+    if (new URL(req.url).pathname === '/_matrix/client/v3/account/whoami' && auth === 'Bearer good') return Response.json({ user_id: ME });
+    if (auth === 'Bearer other') return Response.json({ user_id: '@other:test' });
+    return Response.json({ errcode: 'M_UNKNOWN_TOKEN' }, { status: 401 });
+  } });
+  afterAll(() => hs.stop(true));
+  archive('http').close();
+  const a = new Archive({ ...config({}), home: dir, db: join(dir, 'http.db'), hs: `http://127.0.0.1:${hs.port}`, ownerFile: join(dir, 'owner'),
+    media: join(dir, 'media'), thumbs: join(dir, 'thumbs') });
+  const get = (path: string, headers: Record<string, string> = {}) => a.fetch(new Request(`http://archive${path}`, { headers: { Authorization: 'Bearer good', ...headers } }));
+
+  test('only the owner: the first account that calls it', async () => {
+    expect((await get('/_archive/chats', { Authorization: '' })).status).toBe(401);
+    expect((await get('/_archive/chats')).status).toBe(200);
+    expect(readFileSync(join(dir, 'owner'), 'utf8')).toBe(ME);
+    expect((await get('/_archive/chats', { Authorization: 'Bearer other' })).status).toBe(401);
+    expect((await get('/_archive/nothing')).status).toBe(404);
+  });
+
+  test('the old chats list: gzip when asked, 304 on its own ETag', async () => {
+    const plain = await get('/_archive/chats');
+    const tag = plain.headers.get('etag')!;
+    expect(tag).toMatch(/^W\/"[0-9a-f]{32}"$/);
+    expect(((await plain.json()) as { chats: unknown[] }).chats).toHaveLength(1);
+    const zipped = await get('/_archive/chats', { 'Accept-Encoding': 'gzip' });
+    expect(zipped.headers.get('content-encoding')).toBe('gzip');
+    expect((await get('/_archive/chats', { 'If-None-Match': `"x", ${tag}` })).status).toBe(304);
+    expect((await get('/_archive/chats', { 'If-None-Match': 'W/"x"' })).status).toBe(200);
+  });
+
+  test('a room\'s older messages page by time and id; the export below a live room', async () => {
+    const first = (await (await get('/_archive/rooms/archive%3Aig1/messages?limit=10')).json()) as { messages: { id: string; ts: number }[]; until: unknown };
+    expect(first.messages.map((m) => m.id).slice(0, 2)).toEqual(['ig1:29', 'ig1:28']);
+    const last = first.messages.at(-1)!;
+    const next = (await (await get(`/_archive/rooms/archive%3Aig1/messages?limit=10&before=${last.ts}&id=${last.id}`)).json()) as { messages: { id: string }[] };
+    expect(next.messages[0]!.id).toBe('ig1:19');
+    const live = (await (await get('/_archive/rooms/!room%3Atest/messages')).json()) as { messages: { body: string }[] };
+    expect(live.messages.map((m) => m.body)).toEqual(['stará správa']);
+    expect((await get('/_archive/rooms/x/messages?limit=nie')).status).toBe(400);
+    expect((await (await get('/_archive/search?q=ahoj&limit=2')).json())).toMatchObject({ results: [{ id: 'ig1:29' }, { id: 'ig1:28' }] });
+  });
+});
+
+describe('the homeserver copy', () => {
+  test('pages back until it meets a message it has; edits and redactions left out; the network from m.bridge', async () => {
+    const c = archive('mirror');
+    const pages: Record<string, unknown> = {
+      '': { chunk: [{ event_id: '$new', type: 'm.room.message', sender: '@x:test', origin_server_ts: 1700000200000, content: { msgtype: 'm.text', body: 'nová' } },
+        { event_id: '$edit', type: 'm.room.message', sender: ME, origin_server_ts: 1700000150000, content: { body: '* x', 'm.relates_to': { rel_type: 'm.replace' } } },
+        { event_id: '$gone', type: 'm.room.message', sender: ME, origin_server_ts: 1700000140000, content: {} },
+        { event_id: '$a', type: 'm.room.message', sender: '@x:test', origin_server_ts: 1700000100000, content: { body: 'zajtra o piatej' } }], end: 'p2' },
+      p2: { chunk: [{ event_id: '$never', type: 'm.room.message', sender: ME, origin_server_ts: 1, content: { body: 'x' } }] },
+    };
+    const call: Call = async (_m, path) => {
+      if (path.endsWith('/state')) return [{ type: 'm.bridge', content: { protocol: { id: 'facebookgo' } } }, { type: 'm.room.member', state_key: '@x:test', content: { displayname: 'Fero' } }];
+      return pages[new URL(`http://x${path}`).searchParams.get('from') ?? '']!;
+    };
+    expect(await mirrorRoom(c, call, 'token', ME, '!room:test')).toBe(1);
+    expect(c.query("SELECT sender, me, body FROM messages WHERE id = '$new'").values()).toEqual([['Fero', 0, 'nová']]);
+    expect(c.query("SELECT count(*) FROM messages WHERE id IN ('$edit', '$gone', '$never')").values()[0]![0]).toBe(0);
+  });
+});
+
+describe('older pages through a bridge', () => {
+  test('pages until one brings a message, then knows the chat\'s start', async () => {
+    const c = archive('bridge');
+    const tokenFile = join(dir, 'bridge-token');
+    writeFileSync(tokenFile, 'secret\n');
+    const seen: string[] = [];
+    const bridge = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => {
+      const u = new URL(req.url);
+      if (req.headers.get('authorization') !== 'Bearer secret') return new Response('no', { status: 401 });
+      seen.push(u.searchParams.get('cursor') ?? '');
+      if (!u.searchParams.get('cursor')) return Response.json({ messages: [], cursor: 'c1', has_more: true }); // only reactions
+      return Response.json({ messages: [{ id: 'm1', ts: 1600000000000, me: false, sender: 'Fero', parts: [{ kind: 'm.text', body: ' prvá ' }, { kind: 'm.image' }] }], cursor: 'c2', has_more: false });
+    } });
+    BRIDGES.messenger = `http://127.0.0.1:${bridge.port}`;
+    const cfg = { media: join(dir, 'media'), tokenFile };
+    try {
+      expect(bridgeState(c, cfg, '!room:test')).toEqual(['messenger', false, false]);
+      expect(await fetchMore(c, cfg, 'messenger', '!room:test', ME, () => false)).toBe(true);
+      expect(seen).toEqual(['', 'c1']);
+      expect(c.query("SELECT body FROM messages WHERE chat = 'bridge:!room:test'").values()).toEqual([['prvá [Fotka]']]);
+      expect(bridgeState(c, cfg, '!room:test')).toEqual(['messenger', true, true]);
+      expect(await fetchMore(c, cfg, 'messenger', '!room:test', ME, () => false)).toBe(false);
+    } finally {
+      bridge.stop(true);
+    }
+  });
+});
+
+describe('HTTP helpers', () => {
+  test('If-None-Match and Accept-Encoding as archive.py read them', () => {
+    expect(etagMatches(['W/"abc"'], 'W/"abc"')).toBe(true);
+    expect(etagMatches([' W/"x" , "abc"'], 'W/"abc"')).toBe(true);
+    expect(etagMatches(['*'], 'W/"abc"')).toBe(true);
+    expect(etagMatches(['abc'], 'W/"abc"')).toBe(false);
+    expect(etagMatches(['"ab\x01c"'], 'W/"ab\x01c"')).toBe(false);
+    expect(acceptsGzip('gzip;q=0, *')).toBe(false);
+    expect(acceptsGzip('br, *;q=0.5')).toBe(true);
+    expect(acceptsGzip(null)).toBe(false);
+  });
+});
+
+describe('pictures', () => {
+  test('a JPEG\'s EXIF orientation, Pillow\'s formats and its JPEG draft scale', () => {
+    // SOI, APP1 Exif (little endian) with one IFD entry: Orientation = 6
+    const tiff = [0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0];
+    const app1 = [...new TextEncoder().encode('Exif\0\0'), ...tiff];
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, (app1.length + 2) >> 8, (app1.length + 2) & 255, ...app1, 0xff, 0xda, 0, 2]);
+    expect(jpegOrientation(jpeg)).toBe(6);
+    expect(jpegOrientation(Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2]))).toBe(null);
+    expect(pillowFormat(jpeg)).toEqual({ format: 'JPEG', mime: 'image/jpeg' });
+    expect(pillowFormat(new TextEncoder().encode('GIF89a...'))).toEqual({ format: 'GIF', mime: 'image/gif' });
+    expect(pillowFormat(new TextEncoder().encode('<svg'))).toBe(null);
+    expect(draft(4032, 3024, 640)).toEqual({ scale: 4, w: 1008, h: 756 });
+    expect(draft(1000, 700, 640)).toEqual({ scale: 1, w: 1000, h: 700 });
+  });
+});
+
+describe('Beeper upload', () => {
+  test('index.db first, each piece at the end of what came, a wrong start refused', () => {
+    const b = new Beeper({ uploads: join(dir, 'uploads'), db: join(dir, 'b.db'), spike: dir, media: dir, importer: '/nonexistent', spare: 0, memory: '1G' });
+    const head = new Uint8Array(32);
+    head.set(new TextEncoder().encode('SQLite format 3\0'));
+    expect(() => b.checkPiece(null, 'index.db-wal', 0, 10)).toThrow(BadPiece);
+    b.checkPiece(null, 'index.db', 0, 32);
+    expect(() => b.writePiece(null, 'index.db', 0, new Uint8Array(32))).toThrow("not Beeper's index.db");
+    const [id, size] = b.writePiece(null, 'index.db', 0, head);
+    expect(size).toBe(32);
+    expect(() => b.writePiece(id, 'index.db', 0, head)).toThrow(OtherOffset);
+    expect(b.writePiece(id, 'index.db', 32, head)).toEqual([id, 64]);
+    expect(b.writePiece(id, 'media/abc.jpg', 0, head)).toEqual([id, 32]);
+    b.forget(b.folder(id)!);
+    expect(b.folder(id)).toBe(null);
+  });
+});

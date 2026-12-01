@@ -1,4 +1,4 @@
-# x270: pulls the copy of every Weft message that asus archive.py writes hourly to ~/matrix-spike/archive/local.
+# x270: pulls the copy of every Weft message that the asus archive (server/archive/main.ts) writes hourly to ~/matrix-spike/archive/local.
 # Install: ~/.config/systemd/user/, then `systemctl --user enable --now weft-spravy.timer`.
 [Unit]
 Description=Weft: kópia všetkých správ z asusu do ~/osobné/Weft správy

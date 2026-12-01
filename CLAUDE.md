@@ -25,6 +25,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
   server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`). The people map (`server/people/people.ts`, Ctrl+M's
   data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm package (`entities`) comes from `bun.lock`, installed on asus by the deploy.
+  The archive (`server/archive/main.ts`, port 29324 behind `/_archive/`, data in asus `~/matrix-spike/archive/`) runs
+  from the same copy as its own unit `matrix-spike-archive` (MemoryMax 384M): the API, the hourly mirror and `./local`
+  copy, receipts, thumbnails by ffmpeg. Its importers (Instagram, Messenger, Beeper) are still `archive.py` and its
+  neighbours there; `main.ts instagram` hands over to it. Check `bun test server/archive`.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -148,7 +152,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   archive (`archive:outlook:…`, „Odpovedať mailom“; new mail every 30 s), Nový mail and `weft mail` send through Graph (20 MB of files).
   Teams one-to-one, group and meeting chats are real rooms through the appservice `appservices/teams.yaml`
   (ghosts `@teams_<Entra id>`, polled every 20 s): text, mentions, photos, files, replies, edits, deletions and
-  reactions both ways, and Karchi's reading as Teams „videné“ (whole chat, only once he reached its newest message); an ended call or meeting comes as a call row („Call (3:12)“ marked `com.beeper.action_message`, `call_log`); Ctrl+N finds people of the school or work directory. Every chat Teams has gets a room once (its newest 20 messages, already read); older history is in the archive like Messenger's: the bridge's `GET /history` (the archive's bridge token) pages it as Weft scrolls, `archive.py history teams` reads all of it ahead, photos into `archive/media/teams/`, files as their Teams link. No team channels. Checks:
+  reactions both ways, and Karchi's reading as Teams „videné“ (whole chat, only once he reached its newest message); an ended call or meeting comes as a call row („Call (3:12)“ marked `com.beeper.action_message`, `call_log`); Ctrl+N finds people of the school or work directory. Every chat Teams has gets a room once (its newest 20 messages, already read); older history is in the archive like Messenger's: the bridge's `GET /history` (the archive's bridge token) pages it as Weft scrolls, `bun main.ts history teams` (the archive) reads all of it ahead, photos into `archive/media/teams/`, files as their Teams link. No team channels. Checks:
   `overenie/microsoft/` (`check.py` bridge against a fake Microsoft, `races.py`, `run.sh` UI, `cli_mail.sh`).
 - Matrix as a network (beta) is the bridge github.com/Gooder24/matrix-matrix (Go, mautrix-go bridgev2, encryption
   by goolm without libolm) since 2026-11-27: asus binary `~/matrix-spike/bin/matrix-matrix` (built from that repo),

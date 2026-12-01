@@ -1,0 +1,535 @@
+// The archive's HTTP for Weft on 127.0.0.1:29324 (Caddy: /_archive/), only for Karchi (the account of ./token, or with
+// ARCHIVE_OWNER_FILE the server's first account that calls it), and its background work: every hour a copy of the
+// homeserver (mirror), its photos, thumbnails and ./local; every read receipt of others as it comes.
+//
+//   GET  /_archive/rooms/{room}/messages?before=&id=&limit=[&local=1]   older messages Weft's room does not have
+//   GET  /_archive/rooms/{room}/media?kind=&before=&id=&limit=          the gallery, newest first
+//   GET  /_archive/rooms/{room}/receipts?since=                         every receipt of others the archive saw
+//   GET  /_archive/rooms/{room}/people                                  Meta ghosts' names and usernames
+//   GET  /_archive/media/{id}[?w=320[&fit=scale]]                       a file or its thumbnail
+//   GET  /_archive/search?q=&limit=   GET /_archive/chats   GET /_archive/stats?room=…
+//   GET  /_archive/discord/{dms,channels,people}
+//   POST /_archive/chats/link {chat, room}   POST /_archive/beeper/{upload,plan,import,forget}
+import type { Database } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
+import { existsSync, fsyncSync, linkSync, closeSync, openSync, readFileSync, statSync, unlinkSync, writeSync, chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { homeserver, q, tokenLogin, type Call } from '../lib/hs.ts';
+import { fail, json } from '../lib/http.ts';
+import { isRecord, parseQs, PY_SPACE, pyInt, pySlice, unquote } from '../lib/py.ts';
+import { Beeper, BadPiece, BEEPER_PIECE, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
+import { BridgeDown, bridgeState, fetchMore, StillEmpty, type Bridges } from './bridges.ts';
+import { acceptsGzip, conversations, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
+  NATIVE_DUPLICATE, HISTORY_VISIBLE, PROTOCOLS, roomExportEnd, roomMedia, roomPeople, roomReceipts, roomStats, search } from './core.ts';
+import { open, write } from './db.ts';
+import * as discord from './discord.ts';
+import { cacheMatrixMedia, fetchDiscordFile, hsGet, mxcPath, thumbnail, warmThumbs, type Paths } from './media.ts';
+import { freshRooms, mirror, watchReceipts, whoami } from './mirror.ts';
+
+export type Config = {
+  home: string; spike: string; hs: string; db: string; media: string; thumbs: string; port: number; ownerFile: string | null;
+  discordDb: string; pyDir: string; beeperSpare: number; beeperMemory: string;
+};
+
+export function config(env = process.env): Config {
+  const home = env.ARCHIVE_HOME ?? join(process.env.HOME ?? '', 'matrix-spike', 'archive');
+  const spike = env.ARCHIVE_SPIKE ?? join(process.env.HOME ?? '', 'matrix-spike');
+  const db = env.ARCHIVE_DB ?? join(home, 'archive.db');
+  return {
+    home, spike, db, hs: env.HS ?? 'http://127.0.0.1:8008', media: env.ARCHIVE_MEDIA ?? join(home, 'media'), thumbs: env.ARCHIVE_THUMBS ?? join(home, 'thumbs'),
+    port: Number(env.ARCHIVE_PORT ?? 29324), ownerFile: env.ARCHIVE_OWNER_FILE ?? null,
+    discordDb: env.DISCORD_BRIDGE_DB ?? join(spike, 'discord', 'bridge.db'),
+    // where the Python importers live (import_beeper.py) until they are ported
+    pyDir: env.ARCHIVE_PY_DIR ?? import.meta.dir,
+    beeperSpare: Number(env.ARCHIVE_BEEPER_SPARE ?? 2 * 2 ** 30), beeperMemory: env.ARCHIVE_BEEPER_MEMORY ?? '2G',
+  };
+}
+
+const ROOM = new RegExp(`^![^/:${PY_SPACE}]+(?::[^/${PY_SPACE}]+)?$`);
+const log = (...a: unknown[]) => console.log(...a);
+const errText = (e: unknown) => (e instanceof Error ? `${e.name} ${e.message}` : String(e));
+
+export class Archive {
+  readonly c: Database;
+  readonly call: Call;
+  readonly paths: Paths;
+  readonly bridges: Bridges;
+  readonly beeper: Beeper;
+  owner: string | null = null;
+  hsToken: string | null = null; // the archive's own login, for attachments on the homeserver
+  private tokens = new Map<string, number>(); // access token -> when it was last confirmed as Karchi's; a minute
+  private chats = { key: '', at: -Infinity, raw: new Uint8Array(), gz: new Uint8Array(), tag: '', gen: 0 };
+
+  constructor(readonly cfg: Config) {
+    this.c = open(cfg.db);
+    this.call = homeserver(cfg.hs);
+    this.paths = { media: cfg.media, thumbs: cfg.thumbs, hs: cfg.hs, discordDb: join(cfg.spike, 'discord', 'bridge.db') };
+    this.bridges = { media: cfg.media, tokenFile: join(cfg.home, 'bridge-token') };
+    this.beeper = new Beeper({ uploads: join(cfg.db, '..', 'beeper-uploads'), db: cfg.db, spike: cfg.spike, media: cfg.media,
+      importer: join(cfg.pyDir, 'import_beeper.py'), spare: cfg.beeperSpare, memory: cfg.beeperMemory });
+  }
+
+  login() {
+    return tokenLogin(this.call, { tokenFile: join(this.cfg.home, 'token'), mint: join(this.cfg.spike, 'homeserver', 'mint-login-token.py'), device: 'Weft archive' });
+  }
+
+  /** A link bumps gen, also during a build, which then is not taken as current. */
+  chatsChanged() {
+    this.chats.gen++;
+  }
+
+  /** (json bytes, gzip bytes, hash for the ETags) of {"chats": conversations}, kept while the archive is unchanged and
+   *  at most a minute (edits and other processes' changes). */
+  chatsBody() {
+    const [maxRow, count] = this.c.query('SELECT (SELECT max(rowid) FROM messages), (SELECT count(*) FROM chats)').values()[0]!;
+    const key = `${this.chats.gen}|${maxRow}|${count}`;
+    if (this.chats.key !== key || performance.now() - this.chats.at > 60_000) {
+      const raw = new TextEncoder().encode(JSON.stringify({ chats: conversations(this.c) }));
+      this.chats = { ...this.chats, key, at: performance.now(), raw, gz: Bun.gzipSync(raw, { level: 6 }), tag: createHash('sha256').update(raw).digest('hex').slice(0, 32) };
+    }
+    return this.chats;
+  }
+
+  /** The first account to call an install.sh archive becomes its owner, for good (the file is written once). */
+  private claimOwner(who: string) {
+    const file = this.cfg.ownerFile!;
+    if (this.owner !== null) return;
+    if (existsSync(file) && !readFileSync(file, 'utf8').trim()) unlinkSync(file); // an older empty one
+    // Written whole beside it, then linked in (which fails if another got there first): never an empty owner file.
+    const tmp = `${file}.${process.pid}`;
+    try {
+      const fd = openSync(tmp, 'w', 0o600);
+      try {
+        writeSync(fd, who);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      chmodSync(tmp, 0o600);
+      try {
+        linkSync(tmp, file);
+        this.owner = who;
+      } catch {
+        this.owner = readFileSync(file, 'utf8').trim() || null;
+      }
+    } finally {
+      try {
+        unlinkSync(tmp);
+      } catch {
+        // gone already
+      }
+    }
+    log('archive: owned by', this.owner);
+  }
+
+  private async karchi(req: Request) {
+    const token = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '').trim();
+    if (!token) return false;
+    const now = Date.now();
+    for (const [t, at] of this.tokens) if (now - at >= 60_000) this.tokens.delete(t);
+    if (this.tokens.has(token)) return true;
+    let who: string;
+    try {
+      who = String((await this.call('GET', '/_matrix/client/v3/account/whoami', undefined, token, 10_000) as Record<string, unknown>).user_id);
+    } catch {
+      return false;
+    }
+    if (this.owner === null && this.cfg.ownerFile) this.claimOwner(who);
+    if (who !== this.owner) return false;
+    this.tokens.set(token, now);
+    return true;
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    const path = url.pathname, query = url.search.slice(1);
+    if (req.method === 'POST') {
+      if (path !== '/_archive/chats/link' && !path.startsWith('/_archive/beeper/')) return fail(404, 'not found');
+      if (!(await this.karchi(req))) return fail(401, 'not Karchi');
+      if (path.startsWith('/_archive/beeper/')) {
+        // dict(parse_qsl(...)): the last value of each name
+        const args = new Map([...parseQs(query)].map(([k, v]) => [k, v.at(-1)!]));
+        return this.beeperRoute(path.slice('/_archive/beeper/'.length), args, req);
+      }
+      return this.link(req);
+    }
+    if (req.method !== 'GET') return fail(404, 'not found');
+    const m = /^\/_archive\/rooms\/([^/]+)\/messages$/.exec(path);
+    const g = /^\/_archive\/rooms\/([^/]+)\/media$/.exec(path);
+    const f = /^\/_archive\/media\/(\p{Nd}+)$/u.exec(path);
+    const rc = /^\/_archive\/rooms\/([^/]+)\/receipts$/.exec(path);
+    const pp = /^\/_archive\/rooms\/([^/]+)\/people$/.exec(path);
+    const dc = ['/_archive/discord/dms', '/_archive/discord/channels', '/_archive/discord/people'].includes(path);
+    if (!(m || g || f || rc || pp || dc) && !['/_archive/search', '/_archive/chats', '/_archive/stats'].includes(path)) return fail(404, 'not found');
+    if (!(await this.karchi(req))) return fail(401, 'not Karchi');
+    const all = parseQs(query);
+    if (path === '/_archive/stats') {
+      const rooms = [...new Set(all.get('room') ?? [])];
+      if (!rooms.length) return fail(400, 'room=… missing');
+      if (this.hsToken) await freshRooms(this.c, this.call, rooms, this.hsToken, this.owner!, log);
+      return json(roomStats(this.c, rooms));
+    }
+    const args = new Map([...all].map(([k, v]) => [k, v[0]!]));
+    const room = (r: RegExpExecArray) => unquote(r[1]!);
+    if (dc) return this.discordRoute(path.slice(path.lastIndexOf('/') + 1), args);
+    if (g) return this.gallery(room(g), args);
+    if (f) return this.mediaFile(pyInt(f[1]!), args);
+    if (rc) {
+      let since: number;
+      try {
+        since = pyInt(args.get('since') ?? '0');
+      } catch {
+        return fail(400, 'since is a number');
+      }
+      return json({ receipts: roomReceipts(this.c, room(rc), since) });
+    }
+    if (pp) {
+      try {
+        return json({ people: roomPeople(this.c, room(pp), this.cfg.spike) });
+      } catch (e) {
+        log('archive: people', errText(e));
+        return fail(503, 'cannot read the bridge');
+      }
+    }
+    if (path === '/_archive/chats') return this.chatList(req);
+    if (!m) {
+      let limit: number;
+      try {
+        limit = Math.max(1, Math.min(500, pyInt(args.get('limit') ?? '100')));
+      } catch {
+        return fail(400, 'limit is a number');
+      }
+      return json({ results: search(this.c, args.get('q') ?? '', limit) });
+    }
+    return this.messages(room(m), args);
+  }
+
+  private chatList(req: Request) {
+    const { raw, gz, tag: sha } = this.chatsBody();
+    const zipped = acceptsGzip(req.headers.get('accept-encoding'));
+    const tag = `W/"${sha}"`; // weak: the gzip and plain lists are the same list, also when Caddy unzips it
+    const inm = req.headers.get('if-none-match');
+    if (inm !== null && etagMatches([inm], tag)) return new Response(null, { status: 304, headers: { ETag: tag, Vary: 'Accept-Encoding' } });
+    return new Response(zipped ? gz : raw, { headers: {
+      'Content-Type': 'application/json', Vary: 'Accept-Encoding', ETag: tag, ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
+    } });
+  }
+
+  private messages(room: string, args: Map<string, string>) {
+    let before: number, after: number, limit: number;
+    try {
+      before = pyInt(args.get('before') ?? String(2 ** 62));
+      after = pyInt(args.get('after') ?? '0');
+      limit = Math.max(1, Math.min(500, pyInt(args.get('limit') ?? '200')));
+    } catch {
+      return fail(400, 'before, after and limit are numbers');
+    }
+    const afterId = args.get('id') ?? ''; // paging on: older than this archived message, also within the same ms
+    const c = this.c;
+    const page = (where: string, ...a: (string | number)[]) => c.query(`SELECT m.id, m.ts, m.sender, m.me, m.body FROM messages m JOIN chats c ON c.id = m.chat
+        WHERE COALESCE(c.room,'archive:'||c.id) = ? AND ${HISTORY_VISIBLE} AND ${where} AND (m.ts < ? OR (m.ts = ? AND m.id < ?))
+        ORDER BY m.ts DESC, m.id DESC LIMIT ?`).values(room, ...a, before, before, afterId, limit);
+    const answer = (rows: unknown[][], until: number | null | undefined) => {
+      const extras = messageExtras(c, rows.map((r) => String(r[0])));
+      const messages = rows.map(([i, ts, s, me, b]) => ({ id: i, ts, sender: s, me: Boolean(me), body: b, ...extras.get(String(i)) }));
+      return json(until === undefined ? { messages } : { until, messages });
+    };
+    if (args.get('local') === '1') {
+      // Exported messages missing inside a loaded Matrix history page. Only reads SQLite: never asks a bridge.
+      return answer(page(`(c.source='history' OR (c.source='messenger-export' AND NOT ${NATIVE_DUPLICATE})) AND m.ts >= ?`, after), undefined);
+    }
+    return this.olderMessages(room, afterId, page).then(([rows, until]) => answer(rows, until), (e) => {
+      if (!(e instanceof BridgeDown || e instanceof StillEmpty)) throw e;
+      log('archive:', room, errText(e));
+      return fail(503, 'the bridge cannot fetch now');
+    });
+  }
+
+  /** Only what came from elsewhere: the room's own messages are on the homeserver already. */
+  private async olderMessages(room: string, afterId: string, page: (where: string, ...a: (string | number)[]) => unknown[][]): Promise<[unknown[][], number | null]> {
+    const c = this.c;
+    let state = bridgeState(c, this.bridges, room);
+    let until: number | null = null;
+    if (!state) return [page("c.source != 'matrix'"), exportUntil(c, room)];
+    // The bridge's pages run back without gaps from the room's first message. Exports only fill in below the oldest
+    // one, once the bridge has nothing older (or is resting). Weft pages on from an export row: stay in the exports.
+    const inExports = Boolean(afterId) && !afterId.startsWith('bridge:');
+    const low = () => c.query(`SELECT min(m.ts) FROM messages m JOIN chats c ON c.id = m.chat
+        WHERE c.room = ? AND c.source IN ('bridge', 'matrix')`).values(room)[0]![0] as number | null;
+    // Once the bridge's pages (or the room's first message on the homeserver) reach the room's newest exported
+    // message, the export has the rest: no more fetching.
+    const lowest = low(), expEnd = roomExportEnd(c, room);
+    if (lowest !== null && expEnd !== null && lowest <= expEnd) state = [state[0], true, true];
+    let rows = inExports ? [] : page("c.source = 'bridge'");
+    if (!rows.length && !state[1] && !inExports) {
+      await fetchMore(c, this.bridges, state[0], room, this.owner!, () => page("c.source = 'bridge'").length > 0);
+      rows = page("c.source = 'bridge'");
+      state = bridgeState(c, this.bridges, room)!;
+    }
+    if (!rows.length && (state[1] || inExports)) {
+      // below both the bridge's oldest page and the room's first message on the homeserver
+      const floor = low();
+      rows = page("c.source NOT IN ('matrix', 'bridge') AND m.ts < ?", floor ?? 2 ** 62);
+      if (!state[2]) until = exportUntil(c, room);
+    }
+    return [rows, until];
+  }
+
+  /** The gallery: newest first; the first page (no before) also has every month's count and the total, so Weft can
+   *  lay the whole gallery out at once. */
+  private gallery(room: string, args: Map<string, string>) {
+    let limit: number, before: number, afterId: number;
+    try {
+      limit = Math.max(1, Math.min(2000, pyInt(args.get('limit') ?? '500')));
+      before = pyInt(args.get('before') ?? String(2 ** 62));
+      afterId = pyInt(args.get('id') ?? String(2 ** 62));
+    } catch {
+      return fail(400, 'before, id and limit are numbers');
+    }
+    const k = args.get('kind');
+    const items = roomMedia(this.c, room, k === 'image' || k === 'video' ? k : null);
+    const page = items.filter((it) => it.ts < before || (it.ts === before && it.id < afterId)).slice(0, limit);
+    return json(args.has('before') ? { items: page } : { items: page, total: items.length, months: monthCounts(items) });
+  }
+
+  /** A file: ?w=320 its square thumbnail, ?w=480&fit=scale the whole picture within 480 px, else the original. */
+  private async mediaFile(ident: number, args: Map<string, string>) {
+    const row = this.c.query('SELECT path, kind, original_uri, thumb, mime FROM message_media WHERE rowid=?').values(ident)[0];
+    if (!row || !(row[0] || String(row[2]).startsWith('mxc://') || DISCORD_CDN.test(String(row[2])))) return fail(404, 'no such file');
+    let [path, kind] = row as [string | null, string];
+    const uri = String(row[2]), thumb = row[3] as string | null, mime = String(row[4]);
+    try {
+      if (!path && DISCORD_CDN.test(uri)) path = await fetchDiscordFile(this.c, this.paths, ident, uri);
+      if (args.get('w')) {
+        if (kind === 'file' && mime.startsWith('video/')) kind = 'video'; // a video kept as a file still has a frame
+        const data = await thumbnail(this.paths, { path, kind, uri, thumb }, this.hsToken, args.get('fit') === 'scale' ? 480 : 0);
+        return bytes(data, 'image/jpeg');
+      }
+      if (path) {
+        const full = join(this.cfg.media, path);
+        const size = statSync(full).size;
+        const name = mediaName(uri, path);
+        return new Response(Bun.file(full), { headers: {
+          'Content-Type': mime, ...(name ? { 'Content-Disposition': `inline; filename*=UTF-8''${q(name)}` } : {}),
+          'Content-Length': String(size), 'Cache-Control': 'private, max-age=31536000, immutable',
+        } });
+      }
+      return bytes(await hsGet(this.cfg.hs, mxcPath(uri), this.hsToken), mime);
+    } catch (e) {
+      if (isRecord(e) && e.code === 'ENOENT') return fail(404, 'file is gone');
+      log('archive: media', ident, errText(e));
+      return fail(502, 'cannot read the file');
+    }
+  }
+
+  /** Weft found the person of an old chat on a bridge: the conversation's history then belongs to that room. Karchi
+   *  must be in the room. An old Discord chat goes only to the bridge's room of its own channel. */
+  private async link(req: Request) {
+    const token = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '').trim();
+    let chat: string, room: string;
+    try {
+      const body: unknown = JSON.parse((await req.text()).slice(0, 65536) || '{}');
+      if (!isRecord(body) || !('chat' in body) || !('room' in body)) throw new Error('missing');
+      chat = String(body.chat);
+      room = String(body.room);
+    } catch {
+      return fail(400, 'chat and room are needed');
+    }
+    if (!chat.startsWith('archive:') || !ROOM.test(room)) return fail(400, 'not an archived chat and a room');
+    let joined: unknown[], bridged: unknown[];
+    try {
+      const j = await this.call('GET', '/_matrix/client/v3/joined_rooms', undefined, token, 15_000);
+      joined = isRecord(j) && Array.isArray(j.joined_rooms) ? j.joined_rooms : [];
+    } catch {
+      return fail(502, 'the homeserver did not answer');
+    }
+    if (!joined.includes(room)) return fail(403, 'Karchi is not in that room');
+    // The room's own m.bridge: a new Discord portal the archive has not mirrored yet counts as Discord too.
+    try {
+      const state = await this.call('GET', `/_matrix/client/v3/rooms/${q(room)}/state`, undefined, token, 15_000);
+      bridged = (Array.isArray(state) ? state : []).filter((ev) => isRecord(ev) && (ev.type === 'm.bridge' || ev.type === 'uk.half-shot.bridge'))
+        .map((ev) => {
+          const p = isRecord(ev.content) && isRecord(ev.content.protocol) ? ev.content.protocol.id : undefined;
+          return typeof p === 'string' && Object.hasOwn(PROTOCOLS, p) ? PROTOCOLS[p] : p;
+        });
+    } catch {
+      return fail(502, 'the homeserver did not answer');
+    }
+    // The guard and the move in one write transaction: a join in between cannot slip a chat along.
+    let b: Database | null = null;
+    try {
+      b = discord.bridgeDb(this.cfg.discordDb);
+    } catch {
+      b = null;
+    }
+    let outcome: 'linked' | 'refused' | 'down' | 'no';
+    try {
+      outcome = write(this.c, () => {
+        let allowed: boolean;
+        try {
+          allowed = discord.linkAllowed(this.c, b, this.owner!, chat, room, bridged.includes('discord'));
+        } catch {
+          throw new Error('down'); // the bridge's database is there but did not answer: nothing moves
+        }
+        if (!allowed) throw new Error('refused');
+        return linkChat(this.c, chat, room) ? 'linked' : 'no';
+      });
+    } catch (e) {
+      if (!(e instanceof Error) || !['down', 'refused'].includes(e.message)) throw e;
+      outcome = e.message as 'down' | 'refused';
+    } finally {
+      b?.close();
+    }
+    if (outcome === 'down') return fail(503, "the Discord bridge's database did not answer");
+    if (outcome === 'refused') return fail(409, 'that room is another Discord chat');
+    if (outcome === 'linked') {
+      this.chatsChanged(); // the chat left the list of old conversations
+      return json({ linked: true });
+    }
+    // Already linked (Weft in another window): say where, so that window opens the live room.
+    const now = this.c.query('SELECT room FROM chats WHERE id = ?').values(chat.replace(/^archive:/, ''))[0]?.[0];
+    if (typeof now === 'string' && now && !now.startsWith('archive:')) return json({ error: 'already linked', room: now }, 409);
+    return fail(409, 'already linked or not in the archive');
+  }
+
+  /** upload?file=index.db|index.db-wal|media/<id>&offset=N[&upload=ID] with a piece as the body (without upload: a new
+   *  one, from index.db's start) → {upload, size}; a wrong offset answers 409 with the size there, a nearly full disk
+   *  507. plan, import, forget {upload}: count only, import (backs up the archive first, then deletes the upload) or
+   *  delete it. */
+  private async beeperRoute(what: string, args: Map<string, string>, req: Request) {
+    const bp = this.beeper;
+    bp.prune();
+    if (what === 'upload') {
+      let offset: number, length: number;
+      try {
+        offset = pyInt(args.get('offset') ?? '0');
+        length = pyInt(req.headers.get('content-length') || '0');
+      } catch {
+        return fail(400, 'offset and length are numbers');
+      }
+      const upload = args.get('upload') ?? null, name = args.get('file') ?? '';
+      try {
+        bp.checkPiece(upload, name, offset, length);
+        const data = new Uint8Array(await req.arrayBuffer());
+        if (data.length !== length) throw new BadPiece('the piece ended early');
+        const [id, size] = bp.writePiece(upload, name, offset, data);
+        return json({ upload: id, size });
+      } catch (e) {
+        if (e instanceof BadPiece) return fail(400, e.message);
+        if (e instanceof OtherOffset) return json({ error: 'another offset', size: e.size }, 409);
+        if (e instanceof NoUpload) return fail(404, 'no such upload');
+        if (e instanceof DiskFull || (isRecord(e) && typeof e.code === 'string')) return fail(507, e instanceof Error ? e.message : String(e));
+        throw e;
+      }
+    }
+    if (!['plan', 'import', 'forget'].includes(what)) return fail(404, 'not found');
+    let upload: unknown;
+    try {
+      const text = (await req.text()).slice(0, 4096);
+      const body: unknown = JSON.parse(text || '{}');
+      if (!isRecord(body)) throw new Error('not an object');
+      upload = body.upload;
+    } catch {
+      return fail(400, 'upload is needed');
+    }
+    if (what === 'forget') {
+      const folder = bp.folder(upload);
+      if (!folder) return fail(404, 'no such upload');
+      bp.forget(folder);
+      return json({ forgotten: true });
+    }
+    const folder = bp.take(upload); // marked as read before a prune can take it
+    if (!folder) return fail(404, 'no such upload');
+    try {
+      if (!existsSync(join(folder, 'index.db'))) return fail(400, 'index.db is missing');
+      if (bp.isRunning) return fail(409, 'another count or import is running');
+      if (what === 'import' && !bp.roomForImport(folder)) return fail(507, "the server's disk is nearly full");
+      const report = await bp.run(folder, what === 'plan');
+      if (report === null) return fail(409, 'another count or import is running');
+      if (what === 'import') this.chatsChanged();
+      return json(report);
+    } catch (e) {
+      if (e instanceof TooLong) return fail(504, e.message);
+      if (e instanceof ImportFailed) return fail(e.message.includes('not Beeper') ? 422 : 500, e.message);
+      throw e;
+    } finally {
+      bp.release(folder);
+    }
+  }
+
+  /** Read from the bridge's database and the archive only. */
+  private discordRoute(what: string, args: Map<string, string>) {
+    let b: Database;
+    try {
+      b = discord.bridgeDb(this.cfg.discordDb);
+    } catch {
+      return fail(503, 'no Discord bridge');
+    }
+    try {
+      if (what === 'channels') return json({ channels: discord.channels(b, this.owner!) });
+      if (what === 'people') {
+        const guild = args.get('guild') ?? '';
+        if (!/^\p{Nd}{1,25}$/u.test(guild)) return fail(400, 'guild is needed');
+        return json({ people: discord.people(this.c, b, this.owner!, guild, pySlice(args.get('q') ?? '', 40)) });
+      }
+      const [account] = discord.me(b, this.owner!);
+      return json({ me: account, dms: discord.dms(b, this.owner!, discord.archiveTitles(this.c, account)) });
+    } catch (e) {
+      log('archive: discord', what, errText(e));
+      return fail(503, 'cannot read the Discord bridge');
+    } finally {
+      b.close();
+    }
+  }
+
+  /** Every hour: Discord attachments' rows, the homeserver's copy, its photos, thumbnails, and ./local (in a process
+   *  of its own: writing ~8000 files must not hold up Weft's requests). */
+  async hourly(token: string) {
+    for (;;) {
+      const step = async (what: string, work: () => unknown) => {
+        try {
+          await work();
+        } catch (e) {
+          log(`${what} failed:`, e instanceof Error ? e.message : e);
+        }
+      };
+      await step('discord attachments', () => indexDiscordMedia(this.c));
+      await step('mirror', () => mirror(this.c, this.call, token, log));
+      await step('matrix media', () => cacheMatrixMedia(this.c, this.paths, token, log));
+      await step('thumbnails', () => warmThumbs(this.c, this.paths, () => {}));
+      await step('local copy', async () => {
+        const p = Bun.spawn([process.execPath, join(import.meta.dir, 'main.ts'), 'local'], { stdout: 'inherit', stderr: 'inherit', env: process.env });
+        const code = await p.exited;
+        if (code) throw new Error(`archive local exited ${code}`);
+      });
+      await Bun.sleep(3_600_000);
+    }
+  }
+
+  async serve() {
+    this.beeper.sweep();
+    if (this.cfg.ownerFile) {
+      this.owner = existsSync(this.cfg.ownerFile) ? readFileSync(this.cfg.ownerFile, 'utf8').trim() || null : null;
+      log('archive: serving', this.cfg.db, 'for', this.owner ?? 'the first account that calls it');
+    } else {
+      const me = await this.login();
+      this.owner = await whoami(this.call, me.token);
+      this.hsToken = me.token;
+      void this.hourly(me.token);
+      void watchReceipts(this.c, this.call, me.token, this.owner, log);
+    }
+    Bun.serve({
+      hostname: '127.0.0.1', port: this.cfg.port, maxRequestBodySize: BEEPER_PIECE + (1 << 20), idleTimeout: 255,
+      fetch: (req) => this.fetch(req).catch((e) => {
+        log('archive:', new URL(req.url).pathname, errText(e));
+        return fail(500, 'internal error');
+      }),
+    });
+    log(`archive: listening on 127.0.0.1:${this.cfg.port}`);
+  }
+}
+
+const bytes = (data: Uint8Array<ArrayBuffer>, mime: string) => new Response(data, { headers: {
+  'Content-Type': mime, 'Content-Length': String(data.length), 'Cache-Control': 'private, max-age=31536000, immutable',
+} });
+

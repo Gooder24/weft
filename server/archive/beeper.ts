@@ -1,0 +1,229 @@
+// Moving over from Beeper Desktop: Weft's Settings → Účty → „Prejsť z Beeperu“ sends Beeper Desktop's index.db (and its
+// -wal beside it) in pieces; import_beeper.py first only counts (plan), then imports. An upload is a copy of someone's
+// chats: it is deleted after the import, on „Zrušiť“, when a new one starts and after a day.
+//
+// Every change to the uploads' folders happens in one synchronous stretch (no await inside), so a piece arriving while
+// „Zrušiť“ deletes its upload never brings the folder back (archive.py held a lock for that).
+import { randomBytes } from 'node:crypto';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, rmSync, statfsSync, statSync, utimesSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const BEEPER_FILES: Record<string, Uint8Array[]> = {
+  'index.db': [new TextEncoder().encode('SQLite format 3\0')],
+  'index.db-wal': [Uint8Array.of(0x37, 0x7f, 0x06, 0x82), Uint8Array.of(0x37, 0x7f, 0x06, 0x83)],
+};
+const BEEPER_MAX = 8 * 2 ** 30; // per file; Beeper's index.db holds the decrypted messages and their search index
+export const BEEPER_PIECE = 64 << 20;
+const BEEPER_MEDIA = /^media\/([A-Za-z0-9_-][A-Za-z0-9._-]{0,199})$/; // a file of Beeper's media cache, by its id
+
+export class BadPiece extends Error {}
+export class NoUpload extends Error {}
+export class OtherOffset extends Error {
+  constructor(readonly size: number) {
+    super('another offset');
+  }
+}
+export class DiskFull extends Error {}
+export class ImportFailed extends Error {}
+export class TooLong extends Error {}
+
+export type BeeperCfg = { uploads: string; db: string; spike: string; media: string; importer: string; spare: number; memory: string };
+
+const size = (path: string) => {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0; // gone (SQLite deletes a -wal when its last connection closes)
+  }
+};
+const walk = (dir: string): string[] => {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names.flatMap((n) => {
+    const p = join(dir, n);
+    try {
+      return statSync(p).isDirectory() ? walk(p) : [p];
+    } catch {
+      return [];
+    }
+  });
+};
+export const freeBytes = (dir: string) => {
+  const s = statfsSync(dir);
+  return Number(s.bavail) * Number(s.bsize);
+};
+
+export class Beeper {
+  private busy = new Map<string, number>(); // uploads a count or import reads now: never pruned
+  private planned = new Map<string, number>(); // upload folder -> what its count said the new rows take in archive.db
+  private running = false; // one count or import at a time: both read the whole archive
+  private scope: string[] | null = null;
+
+  constructor(readonly cfg: BeeperCfg) {}
+
+  get isRunning() {
+    return this.running;
+  }
+
+  folder(upload: unknown) {
+    if (typeof upload !== 'string' || !/^[0-9a-f]{32}$/.test(upload)) return null;
+    const path = join(this.cfg.uploads, upload);
+    return existsSync(path) && statSync(path).isDirectory() ? path : null;
+  }
+
+  forget(folder: string) {
+    this.planned.delete(folder);
+    rmSync(folder, { recursive: true, force: true });
+  }
+
+  prune(keep: string | null = null, everything = false) {
+    let names: string[];
+    try {
+      names = readdirSync(this.cfg.uploads);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const path = join(this.cfg.uploads, name);
+      let old: boolean;
+      try {
+        old = Date.now() - statSync(path).mtimeMs > 86_400_000;
+      } catch {
+        continue;
+      }
+      if (name !== keep && !this.busy.get(path) && (everything || old)) this.forget(path);
+    }
+  }
+
+  /** Write one piece of an uploaded file at its end: (upload, size). A photo or file of Beeper's cache is media/<id>,
+   *  after index.db. Throws BadPiece, NoUpload, OtherOffset (the size there lets it resume) or DiskFull. */
+  checkPiece(upload: string | null, name: string, offset: number, length: number) {
+    const media = BEEPER_MEDIA.exec(name);
+    if (!(Object.hasOwn(BEEPER_FILES, name) || media) || !(length > 0 && length <= BEEPER_PIECE) || offset < 0 || offset + length > BEEPER_MAX) {
+      throw new BadPiece("not a piece of Beeper's index.db");
+    }
+    if (upload === null && (name !== 'index.db' || offset)) throw new BadPiece('an upload starts with index.db');
+    mkdirSync(this.cfg.uploads, { recursive: true, mode: 0o700 });
+    if (freeBytes(this.cfg.uploads) < length + this.cfg.spare) throw new DiskFull("the server's disk is nearly full");
+  }
+
+  writePiece(upload: string | null, name: string, offset: number, data: Uint8Array): [string, number] {
+    const media = BEEPER_MEDIA.exec(name);
+    if (offset === 0 && !media && !BEEPER_FILES[name]!.some((magic) => magic.every((b, i) => data[i] === b))) {
+      throw new BadPiece(name === 'index.db' ? "not Beeper's index.db" : 'not a SQLite -wal file');
+    }
+    if (upload === null) {
+      upload = randomBytes(16).toString('hex');
+      mkdirSync(join(this.cfg.uploads, upload), { mode: 0o700 });
+      chmodSync(this.cfg.uploads, 0o700);
+      this.prune(upload, true); // one person's archive, one move at a time
+    }
+    const folder = this.folder(upload);
+    if (!folder) throw new NoUpload(upload);
+    let path: string;
+    if (media) {
+      // where import_beeper.py reads the cache: the data folder's media/local.beeper.com/
+      mkdirSync(join(folder, 'media', 'local.beeper.com'), { recursive: true, mode: 0o700 });
+      path = join(folder, 'media', 'local.beeper.com', media[1]!);
+    } else path = join(folder, name);
+    const have = existsSync(path) ? statSync(path).size : 0;
+    if (offset !== have) throw new OtherOffset(have);
+    const fd = openSync(path, 'a', 0o600);
+    try {
+      writeSync(fd, data);
+    } finally {
+      closeSync(fd);
+    }
+    const t = new Date();
+    utimesSync(folder, t, t);
+    return [upload, have + data.length];
+  }
+
+  /** Marks an upload as read by a count or import (never pruned meanwhile); null when there is no such upload. */
+  take(upload: unknown) {
+    const folder = this.folder(upload);
+    if (folder) this.busy.set(folder, (this.busy.get(folder) ?? 0) + 1);
+    return folder;
+  }
+
+  release(folder: string) {
+    const n = (this.busy.get(folder) ?? 0) - 1;
+    if (n <= 0) this.busy.delete(folder);
+    else this.busy.set(folder, n);
+  }
+
+  /** Room for an import: the archive's backup (every page, those still in its -wal too), the sent files beside it and
+   *  its rows (as the count said; without one, at most what was sent), first into the -wal and then into archive.db. */
+  roomForImport(folder: string) {
+    const backup = size(this.cfg.db) + size(`${this.cfg.db}-wal`);
+    const rows = this.planned.get(folder) ?? Object.keys(BEEPER_FILES).reduce((n, f) => n + size(join(folder, f)), 0);
+    const media = walk(join(folder, 'media')).reduce((n, f) => n + size(f), 0);
+    return freeBytes(join(this.cfg.db, '..')) >= backup + 2 * rows + media + this.cfg.spare;
+  }
+
+  /** systemd-run's prefix that gives the importer its own scope and memory limit, outside this service's cgroup (an
+   *  importer running out of memory inside it would stop the archive). Empty where no user systemd answers. */
+  private async scopePrefix() {
+    if (this.scope) return this.scope;
+    const prefix = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', `MemoryMax=${this.cfg.memory}`];
+    let ok = false;
+    try {
+      ok = (await Bun.spawn([...prefix, 'true'], { stdout: 'ignore', stderr: 'ignore', timeout: 30_000 }).exited) === 0;
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      console.log("archive: no systemd scope for the Beeper import, it runs inside this service's memory limit");
+      return []; // asked again next time: user systemd may answer later
+    }
+    this.scope = prefix;
+    return prefix;
+  }
+
+  /** import_beeper.py in its own process and memory limit (count only with `dryRun`): its report. Null when another
+   *  count or import is running. */
+  async run(folder: string, dryRun: boolean): Promise<Record<string, unknown> | null> {
+    if (this.running) return null;
+    this.running = true;
+    try {
+      const cmd = [...(await this.scopePrefix()), 'python3', this.cfg.importer, folder, '--db', this.cfg.db, '--spike', this.cfg.spike,
+        '--media', '--media-dir', this.cfg.media, ...(dryRun ? ['--dry-run'] : [])];
+      const p = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe' });
+      let late = false;
+      const timer = setTimeout(() => ((late = true), p.kill('SIGKILL')), 3_600_000);
+      const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]).finally(() => clearTimeout(timer));
+      if (late) throw new TooLong('the import took too long');
+      if (code) {
+        const last = err.trim().split('\n').at(-1) || 'the import stopped';
+        console.log('archive: beeper import failed:', last.slice(0, 300));
+        if (code === 137 || p.signalCode === 'SIGKILL') throw new ImportFailed('the import ran out of memory'); // its scope's MemoryMax
+        throw new ImportFailed(last.includes('no such table') || last.includes('not a database') ? "not Beeper's index.db" : 'the import stopped');
+      }
+      const report: unknown = JSON.parse(out);
+      const r = typeof report === 'object' && report !== null && !Array.isArray(report) ? (report as Record<string, unknown>) : {};
+      if (dryRun) {
+        const nets = typeof r.networks === 'object' && r.networks !== null ? Object.values(r.networks) : [];
+        this.planned.set(folder, nets.reduce((n: number, x) => n + Number((x as Record<string, unknown>)?.archive_bytes ?? 0), 0));
+      } else this.forget(folder);
+      return r;
+    } finally {
+      this.running = false;
+    }
+  }
+
+  /** An upload left behind (a closed tab) goes after a day even when no one moves from Beeper again. */
+  sweep() {
+    setInterval(() => {
+      try {
+        this.prune();
+      } catch (e) {
+        console.log('archive: beeper uploads not pruned:', e instanceof Error ? e.message : e);
+      }
+    }, 3_600_000);
+    this.prune();
+  }
+}
