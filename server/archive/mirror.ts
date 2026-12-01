@@ -147,7 +147,8 @@ export async function watchReceipts(c: Database, call: Call, token: string, me: 
         undefined, token, 90_000));
       const added = await storeReceipts(c, call, token, me, rec(rec(s.rooms).join), base);
       if (base) log('receipts: following,', added, 'new');
-      since = String(s.next_batch);
+      if (typeof s.next_batch !== 'string') throw new Error('sync without next_batch'); // the old token stays
+      since = s.next_batch;
       base = 0;
       c.run("INSERT OR REPLACE INTO settings VALUES ('receipts_since', ?)", [since]);
     } catch (e) {

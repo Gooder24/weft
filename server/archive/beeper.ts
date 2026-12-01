@@ -3,9 +3,10 @@
 // chats: it is deleted after the import, on „Zrušiť“, when a new one starts and after a day.
 //
 // Every change to the uploads' folders happens in one synchronous stretch (no await inside), so a piece arriving while
-// „Zrušiť“ deletes its upload never brings the folder back (archive.py held a lock for that).
+// „Zrušiť“ deletes its upload never brings the folder back (archive.py held a lock for that). A piece streams into
+// its file across awaits: if „Zrušiť“ deletes the folder meanwhile, it writes into a deleted file and answers 507.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, rmSync, statfsSync, statSync, utimesSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const BEEPER_FILES: Record<string, Uint8Array[]> = {
@@ -59,6 +60,7 @@ export const freeBytes = (dir: string) => {
 
 export class Beeper {
   private busy = new Map<string, number>(); // uploads a count or import reads now: never pruned
+  private writing = new Set<string>(); // files a piece streams into now: another piece there waits for its size
   private planned = new Map<string, number>(); // upload folder -> what its count said the new rows take in archive.db
   private running = false; // one count or import at a time: both read the whole archive
   private scope: string[] | null = null;
@@ -111,36 +113,97 @@ export class Beeper {
     if (freeBytes(this.cfg.uploads) < length + this.cfg.spare) throw new DiskFull("the server's disk is nearly full");
   }
 
-  writePiece(upload: string | null, name: string, offset: number, data: Uint8Array): [string, number] {
+  /** Write one piece, streamed from `body` (`length` bytes, already passed checkPiece), at its file's end: (upload,
+   *  size). Never more than a small buffer in memory. A piece that ends early or fails leaves nothing behind: a new
+   *  upload's first piece waits in a hidden file until whole (only then the upload exists and older ones go), a later
+   *  one is cut back to where it started. Throws BadPiece, NoUpload, OtherOffset (the size there lets it resume) or
+   *  an fs error (507). */
+  async receivePiece(upload: string | null, name: string, offset: number, length: number, body: ReadableStream<Uint8Array> | null) {
+    const reader = body?.getReader();
+    const chunks = async function* () {
+      if (!reader) return;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        if (value.length) yield value;
+      }
+    };
+    const it = chunks();
+    // The first bytes say whether it is Beeper's index.db or a -wal at all, before anything is written.
+    const head: Uint8Array[] = [];
+    let got = 0;
+    while (got < 16) {
+      const n = await it.next();
+      if (n.done) break;
+      head.push(n.value);
+      got += n.value.length;
+    }
+    const first = Buffer.concat(head);
     const media = BEEPER_MEDIA.exec(name);
-    if (offset === 0 && !media && !BEEPER_FILES[name]!.some((magic) => magic.every((b, i) => data[i] === b))) {
+    if (offset === 0 && !media && !BEEPER_FILES[name]!.some((magic) => magic.every((b, i) => first[i] === b))) {
+      await reader?.cancel().catch(() => {});
       throw new BadPiece(name === 'index.db' ? "not Beeper's index.db" : 'not a SQLite -wal file');
     }
+    let path: string, have: number, folder: string | null;
     if (upload === null) {
+      path = join(this.cfg.uploads, `.piece-${randomBytes(8).toString('hex')}`);
+      have = 0;
+      folder = null;
+    } else {
+      [folder, path] = this.target(upload, name);
+      have = existsSync(path) ? statSync(path).size : 0;
+      if (offset !== have || this.writing.has(path)) {
+        await reader?.cancel().catch(() => {});
+        throw new OtherOffset(have);
+      }
+    }
+    this.writing.add(path);
+    const fd = openSync(path, 'a', 0o600);
+    let ok = false;
+    try {
+      let total = 0;
+      const put = (b: Uint8Array) => {
+        total += b.length;
+        if (total > length) throw new BadPiece('the piece is longer than it said');
+        for (let at = 0; at < b.length;) at += writeSync(fd, b, at);
+      };
+      put(first);
+      for await (const b of it) put(b);
+      if (total !== length) throw new BadPiece('the piece ended early');
+      ok = true;
+    } finally {
+      if (!ok) {
+        await reader?.cancel().catch(() => {});
+        if (upload === null) rmSync(path, { force: true });
+        else ftruncateSync(fd, have);
+      }
+      closeSync(fd);
+      this.writing.delete(path);
+    }
+    if (upload === null) {
+      // One synchronous stretch: the new upload appears whole, and older ones go (one person's archive, one move at a time).
       upload = randomBytes(16).toString('hex');
       mkdirSync(join(this.cfg.uploads, upload), { mode: 0o700 });
       chmodSync(this.cfg.uploads, 0o700);
-      this.prune(upload, true); // one person's archive, one move at a time
-    }
-    const folder = this.folder(upload);
-    if (!folder) throw new NoUpload(upload);
-    let path: string;
-    if (media) {
-      // where import_beeper.py reads the cache: the data folder's media/local.beeper.com/
-      mkdirSync(join(folder, 'media', 'local.beeper.com'), { recursive: true, mode: 0o700 });
-      path = join(folder, 'media', 'local.beeper.com', media[1]!);
-    } else path = join(folder, name);
-    const have = existsSync(path) ? statSync(path).size : 0;
-    if (offset !== have) throw new OtherOffset(have);
-    const fd = openSync(path, 'a', 0o600);
-    try {
-      writeSync(fd, data);
-    } finally {
-      closeSync(fd);
+      const [dir, file] = this.target(upload, name);
+      renameSync(path, file);
+      this.prune(upload, true);
+      folder = dir;
     }
     const t = new Date();
-    utimesSync(folder, t, t);
-    return [upload, have + data.length];
+    utimesSync(folder!, t, t);
+    return [upload, have + length] as [string, number];
+  }
+
+  /** An upload's folder and where its file `name` goes: a photo or file of the cache in the data folder's
+   *  media/local.beeper.com/, where the import reads it. Throws NoUpload. */
+  private target(upload: string, name: string): [string, string] {
+    const folder = this.folder(upload);
+    if (!folder) throw new NoUpload(upload);
+    const media = BEEPER_MEDIA.exec(name);
+    if (!media) return [folder, join(folder, name)];
+    mkdirSync(join(folder, 'media', 'local.beeper.com'), { recursive: true, mode: 0o700 });
+    return [folder, join(folder, 'media', 'local.beeper.com', media[1]!)];
   }
 
   /** Marks an upload as read by a count or import (never pruned meanwhile); null when there is no such upload. */

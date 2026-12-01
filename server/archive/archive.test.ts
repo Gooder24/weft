@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Call } from '../lib/hs.ts';
@@ -11,6 +12,7 @@ import { Archive, config } from './index.ts';
 import { exportText } from './local.ts';
 import { draft, jpegOrientation, pillowFormat } from './media.ts';
 import { mirrorRoom } from './mirror.ts';
+import { Reader } from './query-worker.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'archive-test-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -191,19 +193,50 @@ describe('pictures', () => {
 });
 
 describe('Beeper upload', () => {
-  test('index.db first, each piece at the end of what came, a wrong start refused', () => {
+  const body = (b: Uint8Array<ArrayBuffer>, ...more: Uint8Array<ArrayBuffer>[]) => new Blob([b, ...more]).stream();
+  test('index.db first, each piece at the end of what came, a wrong start refused', async () => {
     const b = new Beeper({ uploads: join(dir, 'uploads'), db: join(dir, 'b.db'), spike: dir, media: dir, importer: '/nonexistent', spare: 0, memory: '1G' });
     const head = new Uint8Array(32);
     head.set(new TextEncoder().encode('SQLite format 3\0'));
     expect(() => b.checkPiece(null, 'index.db-wal', 0, 10)).toThrow(BadPiece);
     b.checkPiece(null, 'index.db', 0, 32);
-    expect(() => b.writePiece(null, 'index.db', 0, new Uint8Array(32))).toThrow("not Beeper's index.db");
-    const [id, size] = b.writePiece(null, 'index.db', 0, head);
+    await expect(b.receivePiece(null, 'index.db', 0, 32, body(new Uint8Array(32)))).rejects.toThrow("not Beeper's index.db");
+    // a piece that ends early leaves no upload behind
+    await expect(b.receivePiece(null, 'index.db', 0, 64, body(head))).rejects.toThrow('the piece ended early');
+    expect(readdirSync(join(dir, 'uploads'))).toEqual([]);
+    const [id, size] = await b.receivePiece(null, 'index.db', 0, 32, body(head.subarray(0, 5), head.subarray(5)));
     expect(size).toBe(32);
-    expect(() => b.writePiece(id, 'index.db', 0, head)).toThrow(OtherOffset);
-    expect(b.writePiece(id, 'index.db', 32, head)).toEqual([id, 64]);
-    expect(b.writePiece(id, 'media/abc.jpg', 0, head)).toEqual([id, 32]);
+    await expect(b.receivePiece(id, 'index.db', 0, 32, body(head))).rejects.toThrow(OtherOffset);
+    // a later piece cut short goes back to where it started, so the next try resumes there
+    await expect(b.receivePiece(id, 'index.db', 32, 64, body(head))).rejects.toThrow('the piece ended early');
+    await expect(b.receivePiece(id, 'index.db', 32, 16, body(head))).rejects.toThrow('longer');
+    expect(statSync(join(b.folder(id)!, 'index.db')).size).toBe(32);
+    expect(await b.receivePiece(id, 'index.db', 32, 32, body(head))).toEqual([id, 64]);
+    expect(await b.receivePiece(id, 'media/abc.jpg', 0, 32, body(head))).toEqual([id, 32]);
     b.forget(b.folder(id)!);
     expect(b.folder(id)).toBe(null);
+  });
+});
+
+describe('query worker', () => {
+  test('the chat list, search and stats answer as on the main thread, and a failure comes back as an error', async () => {
+    const c = archive('worker');
+    const r = new Reader(join(dir, 'worker.db'));
+    try {
+      const body = await r.ask({ op: 'chats' });
+      expect(JSON.parse(new TextDecoder().decode(body.raw))).toEqual({ chats: conversations(c) });
+      expect(gunzipSync(body.gz)).toEqual(Buffer.from(body.raw));
+      expect(body.tag).toHaveLength(32);
+      expect(await r.ask({ op: 'search', text: 'ahoj', limit: 3 })).toEqual(search(c, 'ahoj', 3));
+      const both = await Promise.all([r.ask({ op: 'stats', rooms: ['archive:ig1'] }), r.ask({ op: 'search', text: 'stará', limit: 1 })]);
+      expect(both[1]).toHaveLength(1);
+      expect(both[0]).toBeObject();
+    } finally {
+      r.stop();
+      c.close();
+    }
+    const gone = new Reader(join(dir, 'no-such', 'x.db'));
+    await expect(gone.ask({ op: 'search', text: 'ahoj', limit: 1 })).rejects.toThrow();
+    gone.stop();
   });
 });

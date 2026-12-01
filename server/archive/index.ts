@@ -11,20 +11,20 @@
 //   GET  /_archive/discord/{dms,channels,people}
 //   POST /_archive/chats/link {chat, room}   POST /_archive/beeper/{upload,plan,import,forget}
 import type { Database } from 'bun:sqlite';
-import { createHash } from 'node:crypto';
 import { existsSync, fsyncSync, linkSync, closeSync, openSync, readFileSync, statSync, unlinkSync, writeSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeserver, q, tokenLogin, type Call } from '../lib/hs.ts';
 import { fail, json } from '../lib/http.ts';
 import { isRecord, parseQs, PY_SPACE, pyInt, pySlice, unquote } from '../lib/py.ts';
-import { Beeper, BadPiece, BEEPER_PIECE, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
+import { Beeper, BadPiece, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
 import { BridgeDown, bridgeState, fetchMore, StillEmpty, type Bridges } from './bridges.ts';
 import { acceptsGzip, conversations, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
-  NATIVE_DUPLICATE, HISTORY_VISIBLE, PROTOCOLS, roomExportEnd, roomMedia, roomPeople, roomReceipts, roomStats, search } from './core.ts';
+  NATIVE_DUPLICATE, HISTORY_VISIBLE, PROTOCOLS, roomExportEnd, roomMedia, roomPeople, roomReceipts } from './core.ts';
 import { open, write } from './db.ts';
 import * as discord from './discord.ts';
 import { cacheMatrixMedia, fetchDiscordFile, hsGet, mxcPath, thumbnail, warmThumbs, type Paths } from './media.ts';
 import { freshRooms, mirror, watchReceipts, whoami } from './mirror.ts';
+import { Reader, type ChatsBody } from './query-worker.ts';
 
 export type Config = {
   home: string; spike: string; hs: string; db: string; media: string; thumbs: string; port: number; ownerFile: string | null;
@@ -59,9 +59,15 @@ export class Archive {
   hsToken: string | null = null; // the archive's own login, for attachments on the homeserver
   private tokens = new Map<string, number>(); // access token -> when it was last confirmed as Karchi's; a minute
   private chats = { key: '', at: -Infinity, raw: new Uint8Array(), gz: new Uint8Array(), tag: '', gen: 0 };
+  private building: { key: string; p: Promise<ChatsBody> } | null = null;
+  // The slow reads, each in a worker of its own (query-worker.ts): the chat list, and search with stats.
+  readonly chatReader: Reader;
+  readonly queries: Reader;
 
   constructor(readonly cfg: Config) {
     this.c = open(cfg.db);
+    this.chatReader = new Reader(cfg.db);
+    this.queries = new Reader(cfg.db);
     this.call = homeserver(cfg.hs);
     this.paths = { media: cfg.media, thumbs: cfg.thumbs, hs: cfg.hs, discordDb: join(cfg.spike, 'discord', 'bridge.db') };
     this.bridges = { media: cfg.media, tokenFile: join(cfg.home, 'bridge-token') };
@@ -79,15 +85,22 @@ export class Archive {
   }
 
   /** (json bytes, gzip bytes, hash for the ETags) of {"chats": conversations}, kept while the archive is unchanged and
-   *  at most a minute (edits and other processes' changes). */
-  chatsBody() {
+   *  at most a minute (edits and other processes' changes). Built in its own worker; requests meanwhile share the build. */
+  async chatsBody(): Promise<ChatsBody> {
     const [maxRow, count] = this.c.query('SELECT (SELECT max(rowid) FROM messages), (SELECT count(*) FROM chats)').values()[0]!;
     const key = `${this.chats.gen}|${maxRow}|${count}`;
-    if (this.chats.key !== key || performance.now() - this.chats.at > 60_000) {
-      const raw = new TextEncoder().encode(JSON.stringify({ chats: conversations(this.c) }));
-      this.chats = { ...this.chats, key, at: performance.now(), raw, gz: Bun.gzipSync(raw, { level: 6 }), tag: createHash('sha256').update(raw).digest('hex').slice(0, 32) };
+    if (this.chats.key === key && performance.now() - this.chats.at <= 60_000) return this.chats;
+    if (this.building?.key !== key) {
+      const at = performance.now();
+      const p = this.chatReader.ask({ op: 'chats' }).then((b) => {
+        if (at >= this.chats.at) this.chats = { ...this.chats, ...b, key, at };
+        return b;
+      }).finally(() => {
+        if (this.building?.p === p) this.building = null;
+      });
+      this.building = { key, p };
     }
-    return this.chats;
+    return this.building.p;
   }
 
   /** The first account to call an install.sh archive becomes its owner, for good (the file is written once). */
@@ -167,7 +180,7 @@ export class Archive {
       const rooms = [...new Set(all.get('room') ?? [])];
       if (!rooms.length) return fail(400, 'room=… missing');
       if (this.hsToken) await freshRooms(this.c, this.call, rooms, this.hsToken, this.owner!, log);
-      return json(roomStats(this.c, rooms));
+      return json(await this.queries.ask({ op: 'stats', rooms }));
     }
     const args = new Map([...all].map(([k, v]) => [k, v[0]!]));
     const room = (r: RegExpExecArray) => unquote(r[1]!);
@@ -199,13 +212,13 @@ export class Archive {
       } catch {
         return fail(400, 'limit is a number');
       }
-      return json({ results: search(this.c, args.get('q') ?? '', limit) });
+      return json({ results: await this.queries.ask({ op: 'search', text: args.get('q') ?? '', limit }) });
     }
     return this.messages(room(m), args);
   }
 
-  private chatList(req: Request) {
-    const { raw, gz, tag: sha } = this.chatsBody();
+  private async chatList(req: Request) {
+    const { raw, gz, tag: sha } = await this.chatsBody();
     const zipped = acceptsGzip(req.headers.get('accept-encoding'));
     const tag = `W/"${sha}"`; // weak: the gzip and plain lists are the same list, also when Caddy unzips it
     const inm = req.headers.get('if-none-match');
@@ -328,7 +341,7 @@ export class Archive {
     const token = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '').trim();
     let chat: string, room: string;
     try {
-      const body: unknown = JSON.parse((await req.text()).slice(0, 65536) || '{}');
+      const body: unknown = JSON.parse((await capped(req, 65536)) || '{}');
       if (!isRecord(body) || !('chat' in body) || !('room' in body)) throw new Error('missing');
       chat = String(body.chat);
       room = String(body.room);
@@ -410,9 +423,7 @@ export class Archive {
       const upload = args.get('upload') ?? null, name = args.get('file') ?? '';
       try {
         bp.checkPiece(upload, name, offset, length);
-        const data = new Uint8Array(await req.arrayBuffer());
-        if (data.length !== length) throw new BadPiece('the piece ended early');
-        const [id, size] = bp.writePiece(upload, name, offset, data);
+        const [id, size] = await bp.receivePiece(upload, name, offset, length, req.body);
         return json({ upload: id, size });
       } catch (e) {
         if (e instanceof BadPiece) return fail(400, e.message);
@@ -425,8 +436,7 @@ export class Archive {
     if (!['plan', 'import', 'forget'].includes(what)) return fail(404, 'not found');
     let upload: unknown;
     try {
-      const text = (await req.text()).slice(0, 4096);
-      const body: unknown = JSON.parse(text || '{}');
+      const body: unknown = JSON.parse((await capped(req, 4096)) || '{}');
       if (!isRecord(body)) throw new Error('not an object');
       upload = body.upload;
     } catch {
@@ -519,7 +529,10 @@ export class Archive {
       void watchReceipts(this.c, this.call, me.token, this.owner, log);
     }
     Bun.serve({
-      hostname: '127.0.0.1', port: this.cfg.port, maxRequestBodySize: BEEPER_PIECE + (1 << 20), idleTimeout: 255,
+      hostname: '127.0.0.1', port: this.cfg.port, idleTimeout: 255,
+      // Every route reads at most what it needs (a Beeper piece streams to disk), so a body too long is answered 400 by
+      // the route, as archive.py did, not 413 by Bun.
+      maxRequestBodySize: Number.MAX_SAFE_INTEGER,
       fetch: (req) => this.fetch(req).catch((e) => {
         log('archive:', new URL(req.url).pathname, errText(e));
         return fail(500, 'internal error');
@@ -527,6 +540,22 @@ export class Archive {
     });
     log(`archive: listening on 127.0.0.1:${this.cfg.port}`);
   }
+}
+
+/** The body's first `n` bytes as text, the rest not read (archive.py's rfile.read(min(length, n))). */
+async function capped(req: Request, n: number) {
+  const reader = req.body?.getReader();
+  if (!reader) return '';
+  const parts: Uint8Array[] = [];
+  let got = 0;
+  while (got < n) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+  }
+  await reader.cancel().catch(() => {});
+  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts).subarray(0, n));
 }
 
 const bytes = (data: Uint8Array<ArrayBuffer>, mime: string) => new Response(data, { headers: {
