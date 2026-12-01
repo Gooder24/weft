@@ -68,6 +68,22 @@ const quoteStr = (s: string) => {
   return out + q;
 };
 
+/** repr() of bytes, given one character per byte (latin1): b'…', or b"…" when only that needs no escape. */
+export function pyBytesRepr(bytes: string): string {
+  const q = bytes.includes("'") && !bytes.includes('"') ? '"' : "'";
+  let out = `b${q}`;
+  for (const ch of bytes) {
+    const c = ch.charCodeAt(0);
+    if (ch === q || ch === '\\') out += `\\${ch}`;
+    else if (ch === '\t') out += '\\t';
+    else if (ch === '\n') out += '\\n';
+    else if (ch === '\r') out += '\\r';
+    else if (c < 0x20 || c >= 0x7f) out += `\\x${c.toString(16).padStart(2, '0')}`;
+    else out += ch;
+  }
+  return out + q;
+}
+
 /** repr() of a JSON value. */
 export function pyRepr(v: unknown): string {
   if (v === null || v === undefined) return 'None';
@@ -1029,6 +1045,13 @@ const HEX4 = /^[0-9a-fA-F]{4}$/;
 const NUMBER = /^(-?(?:0|[1-9][0-9]*))(\.[0-9]+)?([eE][-+]?[0-9]+)?/;
 // int('…') refuses more than 4300 digits (sys.get_int_max_str_digits()); a text with such a run is read slowly
 const MAX_DIGITS = 4300;
+const tooManyDigits = (digits: number) =>
+  new PyValueError(`Exceeds the limit (${MAX_DIGITS} digits) for integer string conversion: value has ${digits} digits; use sys.set_int_max_str_digits() to increase the limit`);
+/** int(b'123') of ASCII digits, as a bigint: more than 4300 digits is Python's ValueError. */
+export function pyIntDigits(digits: string): bigint {
+  if (digits.length > MAX_DIGITS) throw tooManyDigits(digits.length);
+  return BigInt(digits);
+}
 const LONG = new RegExp(`[0-9]{${MAX_DIGITS + 1}}`);
 const ESCAPES: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
 
@@ -1166,9 +1189,7 @@ function pySlowLoads(text: string, floats = false): unknown {
     const m = NUMBER.exec(s.slice(i, to).join(''));
     if (m) {
       const digits = m[1]!.replace('-', '').length;
-      if (!m[2] && !m[3] && digits > MAX_DIGITS) {
-        throw new PyValueError(`Exceeds the limit (${MAX_DIGITS} digits) for integer string conversion: value has ${digits} digits; use sys.set_int_max_str_digits() to increase the limit`);
-      }
+      if (!m[2] && !m[3] && digits > MAX_DIGITS) throw tooManyDigits(digits);
       const n = Number(m[0]);
       return [!floats ? n : /[.eE]/.test(m[0]) ? new PyFloat(n) : Number.isSafeInteger(n) ? n : new PyInt(m[0]), i + m[0].length];
     }

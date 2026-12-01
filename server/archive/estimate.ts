@@ -19,7 +19,7 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
-import { byCodePoint, isRecord, pyAdd, pyDiv, PyFloat, PyInt, pyIntValue, pyIsInt, pyLess, pyLoads, pyLoadsFloats, pyMul, pyNum, pyRound, pyRoundInt, pySub, pySum, pyTrue, PyValueError, type PyV } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyAdd, pyDiv, PyFloat, PyInt, pyIntValue, pyIsInt, pyLess, pyLoads, pyLoadsFloats, pyMul, pyNum, pyRound, pyRoundInt, pySub, pySum, pyTrue, PyValueError, pyBytesRepr, pyIntDigits, type PyV } from '../lib/py.ts';
 import { Zip } from '../lib/zip.ts';
 import { igThreads, KeyError } from './instagram.ts';
 import { body as messengerBody, mediaName, purePosix, readThreads } from './messenger.ts';
@@ -211,14 +211,111 @@ export type Mailbox = {
   list(): Promise<{ path: string; specialUse?: string; flags?: Set<string> }[]>;
   mailboxOpen(path: string, opts: { readOnly: boolean }): Promise<{ exists: number }>;
   exec(command: string, attributes: unknown[], opts: { untagged: { FETCH: () => Promise<void> } }): Promise<{ next(): void }>;
-  handleResponse(data: { payload: Uint8Array }): Promise<boolean>;
+  tagCounter: number;
+  close(): void;
+  streamer: { _transform(chunk: Uint8Array, encoding: string, next: () => void): void };
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// imaplib's patterns over the bytes of one FETCH reply (read as latin1: one character per byte)
-const UNTAGGED = /^\* (\d+) ([A-Z-]+)(?: (.*))?$/s; // Untagged_status: "1 (…)" is the reply's line
+class RuntimeError extends Error {
+  override name = 'RuntimeError';
+}
+// imaplib.IMAP4.abort and imaplib.IMAP4.error, which estimate.py prints and exits on
+const imapAbort = (message: string) => Object.assign(new Error(message), { name: 'abort' });
+const imapError = (message: string) => Object.assign(new Error(message), { name: 'error' });
+// imaplib's patterns (bytes read as latin1, one character per byte; a line never holds "\n"), matched from the start
+const UNTAGGED_RESPONSE = /^\* ([A-Z-]+)(?: ([\s\S]*))?/; // "* OK …"
+const UNTAGGED_STATUS = /^\* ([0-9]+) ([A-Z-]+)(?: ([\s\S]*))?/; // "* 1 FETCH (…)": its data is "1 (…)"
+const CONTINUATION = /^\+/;
+const TAGGED = /^\S+ ([A-Z]+) ([\s\S]*)/;
+const LITERAL = /^[\s\S]*\{([0-9]+)\}$/;
+
+/** What imaplib makes of the bytes a server sent for one `UID FETCH` tagged `tag` (latin1): the FETCH rows (the line
+ *  up to each literal, with its "{n}", is one row, the line after it another), or the error estimate.py ends with:
+ *  imaplib's for the command, or the one its logout raises reading on after it. `final` once the bytes decide it. */
+export function imaplibFetch(stream: string, tag: string): { rows: string[]; error: Error | null; final: boolean } {
+  let pos = 0;
+  let short = false; // the bytes end before imaplib would stop reading
+  const line = (): string | null => {
+    const nl = stream.indexOf('\n', pos);
+    if (nl < 0) {
+      short = true;
+      return null;
+    }
+    const got = stream.slice(pos, nl + 1);
+    pos = nl + 1;
+    if (!got.endsWith('\r\n')) throw imapAbort(`socket error: unterminated line: ${pyBytesRepr(got)}`);
+    return got.slice(0, -2);
+  };
+  const ours = (resp: string) => resp === tag || resp.startsWith(`${tag} `);
+  // one untagged reply (_get_response): put(type, data) for each row it makes
+  const untagged = (resp: string, put: (typ: string, dat: string) => void) => {
+    let typ: string, dat: string;
+    const plain = UNTAGGED_RESPONSE.exec(resp);
+    const status = plain ? null : UNTAGGED_STATUS.exec(resp);
+    if (plain) [typ, dat] = [plain[1]!, plain[2] ?? ''];
+    else if (status) [typ, dat] = [status[2]!, status[3] ? `${status[1]} ${status[3]}` : status[1]!];
+    else if (CONTINUATION.test(resp)) return;
+    else throw imapAbort(`unexpected response: ${pyBytesRepr(resp)}`);
+    for (let lit = LITERAL.exec(dat); lit; lit = LITERAL.exec(dat)) {
+      const size = pyIntDigits(lit[1]!); // int(): ValueError past 4300 digits
+      put(typ, dat);
+      if (size > BigInt(stream.length - pos)) {
+        pos = stream.length;
+        short = true;
+        return;
+      }
+      pos += Number(size);
+      const next = line();
+      if (next === null) return;
+      dat = next;
+    }
+    put(typ, dat);
+  };
+  const rows: string[] = [];
+  let bye: string | null = null;
+  let done: RegExpExecArray | null = null;
+  let error: Error | null = null;
+  try {
+    for (let resp = line(); resp !== null; resp = line()) {
+      if (ours(resp)) {
+        done = TAGGED.exec(resp);
+        if (!done) throw imapAbort(`unexpected response: ${pyBytesRepr(resp)}`);
+        break;
+      }
+      untagged(resp, (typ, dat) => {
+        if (typ === 'FETCH') rows.push(dat);
+        if (typ === 'BYE') bye = dat;
+      });
+      const said = bye as string | null;
+      if (said !== null) throw imapAbort(said.replace(/[\x80-\xff]/g, '\ufffd')); // _check_bye before the next line
+    }
+  } catch (e) {
+    error = e instanceof PyValueError ? e : imapAbort(`command: UID => ${(e as Error).message}`);
+  }
+  if (!error) {
+    if (done?.[1] === 'BAD') error = imapError(`UID command error: BAD [${pyBytesRepr(done[2]!)}]`);
+    else if (done && done[1] !== 'OK') error = new RuntimeError('IMAP command refused'); // cleanup.ok
+    return { rows, error, final: !!done };
+  }
+  if (bye !== null || (done && pos === stream.length)) return { rows, error, final: true }; // logout sees the BYE, or nothing more
+  // estimate.py's finally: logout reads on, through the command's own line (its tag still known), until a BYE
+  short = false;
+  try {
+    for (let resp = line(); resp !== null; resp = line()) {
+      if (ours(resp)) return { rows, error, final: true };
+      let gone = false;
+      untagged(resp, (typ) => { gone ||= typ === 'BYE'; });
+      if (gone) return { rows, error, final: true };
+    }
+  } catch (e) {
+    return { rows, error: e instanceof PyValueError ? e : imapAbort(`command: LOGOUT => ${(e as Error).message}`), final: true };
+  }
+  return { rows, error, final: !short };
+}
+
 const FETCH_ROW = /RFC822\.SIZE ([0-9]+)/; // estimate.py's FETCH_ROW, searched
-const INTERNALDATE = /^.*INTERNALDATE "([ 0123][0-9])-([A-Z][a-z][a-z])-([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([-+])([0-9]{2})([0-9]{2})"/;
+const INTERNALDATE = /^[^\n]*INTERNALDATE "([ 0123][0-9])-([A-Z][a-z][a-z])-([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([-+])([0-9]{2})([0-9]{2})"/;
 /** int(time.mktime(imaplib.Internaldate2tuple(line)) * 1000): calendar.timegm minus the zone, in milliseconds. */
 function internalDateMs(line: string): number | null {
   const m = INTERNALDATE.exec(line);
@@ -238,29 +335,52 @@ function internalDateMs(line: string): number | null {
  *  plain text, the rest (attachments, base64-encoded in the mail) goes to the media folder. */
 export async function* fromGmail(conn: Mailbox): AsyncGenerator<Item> {
   const all = (await conn.list()).find((m) => m.specialUse === '\\All' || m.flags?.has('\\All'));
-  if (!all) throw new Error('Required special-use mailbox missing');
+  if (!all) throw new RuntimeError('Required special-use mailbox missing');
   const box = await conn.mailboxOpen(all.path, { readOnly: true });
   if (!box.exists) return;
-  const lines: string[] = [];
-  const own = conn.handleResponse;
-  conn.handleResponse = (data) => {
-    const m = UNTAGGED.exec(Buffer.from(data.payload).toString('latin1'));
-    if (m && m[2] === 'FETCH') lines.push(m[3] === undefined ? m[1]! : `${m[1]} ${m[3]}`);
-    return own.call(conn, data);
+  // imaplib reads the server's bytes itself, so they are taken as they come (after any COMPRESS), not as imapflow
+  // parsed them; its own last line is the command's tagged one.
+  // Once those bytes decide an error imaplib would stop on, imapflow may still wait (for a literal imaplib never
+  // read): the connection is closed then.
+  const streamer = conn.streamer;
+  const tag = (conn.tagCounter + 1).toString(16).toUpperCase(); // the one exec takes
+  const chunks: Buffer[] = [];
+  let tail = '';
+  let decided: ReturnType<typeof imaplibFetch> | null = null;
+  const transform = streamer._transform;
+  streamer._transform = (chunk, encoding, next) => {
+    const bytes = Buffer.from(chunk);
+    chunks.push(bytes);
+    const text = bytes.toString('latin1');
+    if (!decided && `${tail}${text}`.includes(`\n${tag}`)) {
+      const got = imaplibFetch(Buffer.concat(chunks).toString('latin1'), tag);
+      if (got.final && got.error) {
+        decided = got;
+        conn.close();
+      }
+    }
+    tail = text.slice(-16);
+    return transform.call(streamer, chunk, encoding, next);
   };
+  let failed: unknown = null;
   try {
     const done = await conn.exec('UID FETCH', [{ type: 'SEQUENCE', value: '1:*' }, [{ type: 'ATOM', value: 'RFC822.SIZE' }, { type: 'ATOM', value: 'INTERNALDATE' }]], {
       untagged: { FETCH: async () => {} },
     });
     done.next();
+  } catch (e) {
+    failed = e;
   } finally {
-    Reflect.deleteProperty(conn, 'handleResponse'); // imapflow's own, from its prototype, again
+    Reflect.deleteProperty(streamer, '_transform'); // imapflow's own, from its prototype, again
   }
-  for (const line of lines) {
+  const { rows, error } = decided ?? imaplibFetch(Buffer.concat(chunks).toString('latin1'), tag);
+  if (error) throw error;
+  if (failed) throw failed;
+  for (const line of rows) {
     const found = FETCH_ROW.exec(line);
     const when = internalDateMs(line);
     if (!found || when === null) continue;
-    const size = BigInt(found[1]!);
+    const size = pyIntDigits(found[1]!);
     const body = size < BigInt(PROFILES.gmail!.body) ? size : BigInt(PROFILES.gmail!.body);
     // Attachments: what is left beyond the text and headers, decoded from base64 (3 bytes for every 4).
     const rest = size - body - 4_000n;

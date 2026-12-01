@@ -134,6 +134,96 @@ describe('estimate', () => {
     expect(await run([[7, 0, 0, 'RFC822.SIZE 1 INTERNALDATE "05-Mar-0000 10:00:00 +0000"']])).toBe('ValueError: year 0 is out of range');
   });
 
+  test('Gmail: the bytes of odd replies read as imaplib reads them (literals, bad lines, BYE, the tagged line)', async () => {
+    // each case: the untagged replies (a "TAG:" one replaces the tagged line's text after its tag), and what
+    // estimate.py gave for them with Python 3.13's imaplib against the same fake server
+    const D = ' INTERNALDATE "05-Mar-2026 10:00:00 +0000"';
+    const ONES4300 = '1'.repeat(4300), ONES4301 = '1'.repeat(4301);
+    const ones = (10n ** 4300n - 1n) / 9n;
+    const BIG = pyDumps([[Date.UTC(2026, 2, 5, 10), 6900n, [((ones - 6900n - 4000n) * 3n) / 4n]]], null);
+    const cases: [string[], string][] = [
+    [["* 1 FETCH (UID 1 X-A {3}\r\nabc RFC822.SIZE 60000"+D+")"], "[[1772704800000, 6900, []]]"],
+    [["* 1 FETCH (UID 1"+D+" X-A {3}\r\nabc RFC822.SIZE 60000)"], "[]"],
+    [["* 1 FETCH (UID 1 BODY[] {3}\r\nabc RFC822.SIZE 60000 X {2}\r\nxy"+D+")"], "[]"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+" X {2}\r\nxy)"], "[[1772704800000, 6900, []]]"],
+    [["* 1 fetch (UID 1 RFC822.SIZE 60000"+D+")"], "estimate.py: abort: command: UID => unexpected response: b'* 1 fetch (UID 1 RFC822.SIZE 60000"+D+")'"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 Fetch (UID 2 it's \"x\" \u00e9\t)"], "[[1772704800000, 6900, []]]"],
+    [["* 1 FETCHx (UID 1 RFC822.SIZE 60000"+D+")"], "[]"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE "+ONES4301+D+")"], "estimate.py: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE "+ONES4300+D+")"], BIG],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 x it's \t\u00e9\u00ff\\ end"], "estimate.py: abort: command: UID => unexpected response: b\"* 2 x it's \\t\\xe9\\xff\\\\ end\""],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 x it's \"q\""], "estimate.py: abort: command: UID => unexpected response: b'* 2 x it\\'s \"q\"'"],
+    [["*x (UID 1 RFC822.SIZE 60000"+D+")"], "estimate.py: abort: command: UID => unexpected response: b'*x (UID 1 RFC822.SIZE 60000"+D+")'"],
+    [["* 1 fetch (UID 1 X {3}\r\nabc RFC822.SIZE 60000"+D+")"], "estimate.py: abort: command: LOGOUT => unexpected response: b'abc RFC822.SIZE 60000"+D+")'"],
+    [["* 1 EXISTS {3}\r\nabc RFC822.SIZE 60000"+D, "* 2 FETCH (UID 2 RFC822.SIZE 70000"+D+")"], "[[1772704800000, 6900, [44325]]]"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 0000000000000000000000060000"+D+")"], "[[1772704800000, 6900, []]]"],
+    [["* 1 FETCH (UID 1 X {0}\r\n RFC822.SIZE 60000"+D+")"], "[[1772704800000, 6900, []]]"],
+    [["* 1 FETCH (UID 1 X {3}\r\nab\n RFC822.SIZE 60000"+D+")"], "[[1772704800000, 6900, []]]"],
+    [["* 1 FETCH", "* 2 FETCH (UID 2 RFC822.SIZE 99999"+D+")", "* 3 FETCH (UID 3 RFC822.SIZE 123456"+D+" X {2}\r\nzz Y {1}\r\nq RFC822.SIZE 77777"+D+")"], "[[1772704800000, 6900, [66824]], [1772704800000, 6900, [84417]], [1772704800000, 6900, [50157]]]"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000\n"+D+")"], "estimate.py: abort: command: LOGOUT => unexpected response: b'"+D+")'"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "garbage line"], "estimate.py: abort: command: UID => unexpected response: b'garbage line'"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* BYE going \u00e9 away"], "estimate.py: abort: command: UID => going \ufffd away"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 FETCH (UID 2 X {"+ONES4301+"}\r\nabc)"], "estimate.py: abort: command: LOGOUT => unexpected response: b'abc)'"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "+ more"], "[[1772704800000, 6900, []]]"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+" X {4}\r\na\r\nb)"], "[[1772704800000, 6900, []]]"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 6\r0000"+D+")"], "[[1772704800000, 6, []]]"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 bad", "* 3 also bad"], "estimate.py: abort: command: LOGOUT => unexpected response: b'* 3 also bad'"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 bad {3}\r\nxyz", "* 3 FETCH (UID 3 RFC822.SIZE 70000"+D+")"], "estimate.py: abort: command: LOGOUT => unexpected response: b'xyz'"],
+    [["* FETCH (UID 1 RFC822.SIZE 60000"+D+")"], "[[1772704800000, 6900, []]]"],
+    [["* 1 FETCH "], "[]"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "TAG: NO nope"], "estimate.py: RuntimeError: IMAP command refused"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "TAG: BAD [x] it's"], "estimate.py: error: UID command error: BAD [b\"[x] it's\"]"],
+    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "TAG: FOO bar"], "estimate.py: RuntimeError: IMAP command refused"],
+    ];
+    const outcome = async (replies: string[]) => {
+      const server = Bun.listen<{ buf: string }>({
+        hostname: '127.0.0.1', port: 0,
+        socket: {
+          open(s) {
+            s.data = { buf: '' };
+            s.write('* OK fake\r\n');
+          },
+          data(s, chunk) {
+            s.data.buf += chunk.toString('latin1');
+            let nl: number;
+            while ((nl = s.data.buf.indexOf('\r\n')) >= 0) {
+              const [tag, cmd] = s.data.buf.slice(0, nl).split(' ');
+              s.data.buf = s.data.buf.slice(nl + 2);
+              const out: string[] = [];
+              let done = 'OK done';
+              if (cmd === 'CAPABILITY') out.push('* CAPABILITY IMAP4rev1');
+              else if (cmd === 'LIST') out.push('* LIST (\\All) "/" "All"');
+              else if (cmd === 'EXAMINE') out.push(`* ${replies.length} EXISTS`);
+              else if (cmd === 'UID') {
+                out.push(...replies.filter((r) => !r.startsWith('TAG:')));
+                done = replies.find((r) => r.startsWith('TAG:'))?.slice(5) ?? done;
+              } else if (cmd === 'LOGOUT') {
+                s.write(`* BYE\r\n${tag} OK bye\r\n`);
+                s.end();
+                return;
+              }
+              s.write(Buffer.from([...out, `${tag} ${done}`].map((o) => `${o}\r\n`).join(''), 'latin1'));
+            }
+          },
+        },
+      });
+      const spike = join(dir, 'spike-bytes');
+      mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
+      writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
+      const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
+      try {
+        return await all(fromGmail(conn as unknown as Mailbox)).then(
+          (items) => pyDumps(items.map((i) => [i.ts, i.body, i.media]), null),
+          (e: Error) => `estimate.py: ${e.name}: ${e.message}`,
+        );
+      } finally {
+        await conn.logout().catch(() => {});
+        server.stop(true);
+      }
+    };
+    for (const [replies, python] of cases) expect([replies, await outcome(replies)]).toEqual([replies, python]);
+  });
+
   test("archive: infinite sizes are Python's errors (inf - inf is NaN: ValueError; one inf: OverflowError)", () => {
     const item = (media: unknown[]): Item => ({ network: 'x', ts: NOW, body: 1, raw: 0, media });
     expect(() => summarize([item([new PyFloat(Infinity), new PyFloat(-Infinity)])], NOW)).toThrow(new PyValueError('cannot convert float NaN to integer'));
