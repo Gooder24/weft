@@ -13,7 +13,7 @@ export type EmojiOverlay = Overlay & {
   items: string[]; rows: number[][]; cells: HTMLElement[]; name: HTMLElement; grid?: HTMLElement; gridFor?: string;
 };
 
-// The list (app/emoji.json, built by tools/make-emoji.py) loads the first time it is needed:
+// The list (app/emoji.json, built by tools/make-emoji.ts) loads the first time it is needed:
 // groups of [emoji, Slovak name, search words in Slovak and English without diacritics].
 export let emojiData: EmojiGroup[] | null = null;
 export let emojiLoad: Promise<void> | null = null;

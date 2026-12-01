@@ -1,7 +1,7 @@
 // Weft speaks Slovak, Karchi's language, or English (Settings → Správy → Jazyk, kept per device). Text in code stays
 // Slovak and is wrapped: T('Uložiť') or T`Prezývka pre ${name}`. Its English is in i18n-en.js under the same Slovak
 // text, with `{}` for each ${…} in order, or {0}, {1} where English needs another order. Text that goes to other
-// people (message bodies) and data keys are never wrapped. `tools/i18n-check` lists text that is missing either.
+// people (message bodies) and data keys are never wrapped. `bun tools/i18n-check.ts` lists text that is missing either.
 const stored = (() => { try { return localStorage.getItem('ep_lang'); } catch { return null; } })();
 export const LANG = stored === 'en' ? 'en' : 'sk';
 export const LOCALE = LANG === 'en' ? 'en-GB' : 'sk-SK';

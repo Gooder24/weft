@@ -2,7 +2,7 @@
 
 Weft wears Karchi's desktop: KarchiOS's `DESIGN.md` (desktop-future palette, Departure Mono 11 px, pixel icons),
 rounded as Kalendarix. This file lists the pieces Weft has. A new button, row, icon or text uses one of them;
-if none fits, add the new piece here in the same change. `tools/ui-check` checks the rules a script can check.
+if none fits, add the new piece here in the same change. `bun tools/ui-check.ts` checks the rules a script can check.
 
 ## Tokens (top of `app/app.css`)
 
@@ -61,4 +61,4 @@ if none fits, add the new piece here in the same change. `tools/ui-check` checks
 
 ## Checks
 
-    tools/ui-check      # tokens, shadows, animation, icons, then tools/i18n-check
+    bun tools/ui-check.ts   # tokens, shadows, animation, icons, then tools/i18n-check.ts

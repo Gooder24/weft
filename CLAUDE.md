@@ -52,7 +52,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   the same theme Kalendarix takes, with Kalendarix's rounding. New CSS uses the tokens at the top of `app.css`
   (`--accent` is a fill with `--accent-text` on it, `--link` the accent as text), no other colours, no shadows.
   Every button, row, icon and text follows `DESIGN.md` (icons only from `app/src/icons.ts`, pixelarticons at 24 px;
-  texts Slovak in `T()` with English in `app/src/i18n-en.ts`, Settings → Správy → Jazyk); `tools/ui-check` checks it.
+  texts Slovak in `T()` with English in `app/src/i18n-en.ts`, Settings → Správy → Jazyk); `bun tools/ui-check.ts` checks it.
 - `next/` is the old Svelte 5 demo (/next/index.html); it is no longer developed, the speed work happens in app/.
 - Invited people use Karchi's server through Weft.exe (`desktop/`, built by `.github/workflows/windows-app.yml` into the
   release `windows`; the repository variable `WEFT_SERVER` is the address it opens). They make an account with the

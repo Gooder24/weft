@@ -12,6 +12,7 @@
 // Known problems live in .github/a11y-baseline.json and do not fail the check; anything new does.
 // --update-baseline rewrites that file from the current state. Exits 1 on a new problem.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { byCodePoint, splitLines, WORD } from './py-text.ts';
 
 const BASELINE = '.github/a11y-baseline.json';
 const VAGUE = new Set(['here', 'click here', 'link', 'this link', 'read more', 'more', 'this', 'click',
@@ -22,7 +23,7 @@ const IMG_HTML = /<img\b[^>]*>/giu;
 const LINK_MD = /(?<!!)\[([^\]]+)\]\([^)]+\)/gu;
 const LINK_HTML = /<a\b[^>]*>(.*?)<\/a>/giu;
 // a YAML key as Python's [\w-]+\s*: reads it
-const KEY = /^[\p{L}\p{N}\p{Mn}\p{Pc}-]+\s*:/u;
+const KEY = new RegExp(`^[${WORD}-]+\\s*:`, 'u');
 
 function markdownFiles(): string[] {
   const out = Bun.spawnSync(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '*.md'], { stderr: 'inherit' });
@@ -30,23 +31,6 @@ function markdownFiles(): string[] {
   return out.stdout.toString().split('\0')
     .filter((p) => p && existsSync(p) && statSync(p).isFile())
     .sort(byCodePoint);
-}
-
-// Python's str ordering: by code point, not by UTF-16 unit
-function byCodePoint(a: string, b: string): number {
-  const x = [...a], y = [...b];
-  for (let i = 0; i < Math.min(x.length, y.length); i++) {
-    const d = x[i]!.codePointAt(0)! - y[i]!.codePointAt(0)!;
-    if (d) return d;
-  }
-  return x.length - y.length;
-}
-
-// str.splitlines(): every line break Python knows, no empty line after a final break
-function splitLines(text: string): string[] {
-  const lines = text.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/u);
-  if (lines.at(-1) === '') lines.pop();
-  return lines;
 }
 
 type Problem = [line: number, rule: string, snippet: string];

@@ -124,7 +124,7 @@ are covered by regression checks. Screen reader announcements have not been chec
 
 - The client has no build step and no npm packages. Third-party files in `app/`: `qrcode.js` (qrcode-generator 2.0.4,
   MIT, loaded only for a QR sign-in) and the Departure Mono font (SIL Open Font License 1.1, in `app/fonts/`). `kalendarix-colors.js` comes from
-  Kalendarix (MIT, see `app/kalendarix-LICENSE`). `emoji.json` is built from Unicode and CLDR data by `tools/make-emoji.py`, and
+  Kalendarix (MIT, see `app/kalendarix-LICENSE`). `emoji.json` is built from Unicode and CLDR data by `tools/make-emoji.ts`, and
   the network icons (`discord.png`, `edupage.png`, `gmail.ico`, `instagram.png`, `messenger.ico`, `whatsapp.webp`)
   belong to their services.
 - Test-only packages in `tests/accessibility` (`axe-core`, `puppeteer-core`) are not shipped with the client.
