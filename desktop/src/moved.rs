@@ -1,8 +1,10 @@
 //! The first start after the Electron shell (docs/navrhy/2026-12-prepis, R4): its last version writes
 //! `<config>/Správy/weft-export.json` when it quits, the main window's localStorage and the cookies of each login and
 //! call profile. This shell puts the localStorage back into the main window (only keys it does not have yet: what it
-//! wrote itself since wins) and keeps each profile's cookies until that profile's first window opens, then deletes the
-//! export once the page has loaded with it. The board's board.json moves in board.rs.
+//! wrote itself since wins) and keeps each profile's cookies until that profile's first window opens. The export goes
+//! only once all of it is in: every profile's cookies staged and the page on the export's own origin saying it wrote
+//! every key (`moved_done`); an error page, another server or a failed write keep it for the next start. The board's
+//! board.json moves in board.rs.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -52,7 +54,7 @@ fn export_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// Reads the export, if there is one: each profile's cookies go to its folder (`import-cookies.json`) and the
-/// localStorage comes back as a script for the main window. The export stays until `loaded`.
+/// localStorage comes back as a script for the main window, which calls `moved_done` once it wrote every key.
 pub fn take(app: &AppHandle, origin: &str) -> Option<String> {
     let path = export_path(app)?;
     let text = std::fs::read_to_string(&path).ok()?;
@@ -60,30 +62,46 @@ pub fn take(app: &AppHandle, origin: &str) -> Option<String> {
         crate::log_line("weft-export.json unreadable");
         return None;
     };
+    let mut staged = true;
     for (profile, cookies) in &ex.cookies {
         if cookies.is_empty() || !(profile.starts_with("login-") || profile.starts_with("call-")) {
             continue;
         }
         let dir = crate::web::profile_dir(app, profile);
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = write_private(&dir.join("import-cookies.json"), &serde_json::to_vec(cookies).unwrap_or_default());
+        let file = dir.join("import-cookies.json");
+        // cookies a profile already took or staged earlier stay as they are: its own since win
+        if !file.exists() && std::fs::create_dir_all(&dir).and_then(|_| write_private(&file, &serde_json::to_vec(cookies).unwrap_or_default())).is_err() {
+            crate::log_line("weft-export.json: a profile's cookies could not be staged, the export stays");
+            staged = false;
+        }
     }
-    *app.state::<crate::Shell>().moved.export.lock().unwrap() = Some(path);
-    if ex.local_storage.is_empty() || ex.origin != origin {
+    if ex.origin != origin {
+        crate::log_line("weft-export.json is of another server, it stays");
         return None;
     }
+    if !staged {
+        return None;
+    }
+    if ex.local_storage.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return None;
+    }
+    *app.state::<crate::Shell>().moved.export.lock().unwrap() = Some(path);
     Some(format!(
-        "(() => {{ if (window.top !== window || location.origin !== {o}) return; const d = {d}; for (const k of Object.keys(d)) if (localStorage.getItem(k) === null && typeof d[k] === 'string') localStorage.setItem(k, d[k]); }})();",
+        "(() => {{ if (window.top !== window || location.origin !== {o}) return; const d = {d}; for (const k of Object.keys(d)) if (localStorage.getItem(k) === null && typeof d[k] === 'string') localStorage.setItem(k, d[k]); setTimeout(() => window.__TAURI_INTERNALS__.invoke('moved_done'), 0); }})();",
         o = serde_json::to_string(origin).unwrap(),
         d = Value::Object(ex.local_storage)
     ))
 }
 
-/// The main window's page loaded (with the localStorage put back): the export goes.
-pub fn loaded(app: &AppHandle) {
-    if let Some(p) = app.state::<crate::Shell>().moved.export.lock().unwrap().take() {
+/// The main window's page wrote every key of the export (a write that threw never calls it): the export goes.
+#[tauri::command]
+pub fn moved_done(window: WebviewWindow, shell: tauri::State<crate::Shell>) -> Result<(), String> {
+    crate::from_app(&window, &shell)?;
+    if let Some(p) = shell.moved.export.lock().unwrap().take() {
         let _ = std::fs::remove_file(p);
     }
+    Ok(())
 }
 
 /// A profile's first window: the cookies Electron's profile had (once).
@@ -91,6 +109,7 @@ pub fn apply_cookies(win: &WebviewWindow, profile_dir: &Path) {
     let file = profile_dir.join("import-cookies.json");
     let Ok(text) = std::fs::read(&file) else { return };
     let cookies: Vec<OldCookie> = serde_json::from_slice(&text).unwrap_or_default();
+    let mut all = true;
     for c in cookies {
         let mut b = Cookie::build((c.name, c.value)).path(c.path.unwrap_or_else(|| "/".into())).secure(c.secure).http_only(c.http_only);
         if let Some(d) = c.domain.filter(|d| !d.is_empty()) {
@@ -105,9 +124,14 @@ pub fn apply_cookies(win: &WebviewWindow, profile_dir: &Path) {
             Some("no_restriction") => b.same_site(SameSite::None),
             _ => b,
         };
-        let _ = win.set_cookie(b.build());
+        all &= win.set_cookie(b.build()).is_ok();
     }
-    let _ = std::fs::remove_file(file);
+    // a cookie the window refused is tried again with the profile's next window
+    if all {
+        let _ = std::fs::remove_file(file);
+    } else {
+        crate::log_line("import-cookies.json: a cookie was refused, kept for the next window");
+    }
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

@@ -88,35 +88,49 @@ jobs:
           path: tests/bench/out/windows.csv
           if-no-files-found: ignore
 
-      # A friend's PC with the Electron Weft: this installer takes its place (desktop/windows/hooks.nsh), one Weft in
-      # Apps, the Start menu opens this one, and the profile folder Správy with the Electron's export stays.
-      - name: Installing over the Electron Weft
+      # A friend's PC with the Electron Weft they have (desktop/ of this commit, as windows-app.yml builds it), open: this
+      # installer asks it to close as ✕ does, so it writes its export (desktop/windows/hooks.nsh), removes it and takes
+      # its place. One Weft in Apps, the Start menu opens this one, and the profile folder Správy keeps the export with
+      # what the page had in its localStorage.
+      - name: Installing over an open Electron Weft
         if: ${{ !cancelled() }}
         working-directory: .
-        timeout-minutes: 10
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          npm run dist:win --prefix ../electron-last/desktop
-          Start-Process ../electron-last/desktop/dist/Weft-Setup.exe -ArgumentList '/S' -Wait
+          npm ci --prefix desktop --no-audit --no-fund
+          npm run dist:win --prefix desktop
+          Start-Process desktop/dist/Weft-Setup.exe -ArgumentList '/S' -Wait
           $old = Join-Path $env:LOCALAPPDATA 'Programs\Weft\Uninstall Weft.exe'
           if (-not (Test-Path $old)) { Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs'); throw 'the Electron Weft did not install' }
-          $profileDir = Join-Path $env:APPDATA 'Správy'
-          New-Item -ItemType Directory -Force $profileDir | Out-Null
-          Set-Content (Join-Path $profileDir 'weft-export.json') '{"localStorage":{},"cookies":{}}'
+          # the page it opens keeps something in its localStorage, as Weft keeps drafts there
+          Set-Content page.ts @'
+          Bun.serve({ hostname: '127.0.0.1', port: 18431, fetch: () => new Response('<script>localStorage.setItem("ep_ci", "z Electronu")</script>ok', { headers: { 'content-type': 'text/html' } }) });
+          '@
+          $page = Start-Process bun -ArgumentList 'page.ts' -PassThru
+          $env:SPRAVY_URL = 'http://127.0.0.1:18431/'
+          $electron = Start-Process (Join-Path (Split-Path $old) 'Weft.exe') -PassThru
+          Start-Sleep 20
+          if ($electron.HasExited) { throw 'the Electron Weft did not stay open' }
           $setup = Get-ChildItem desktop/target/release/bundle/nsis/*.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          Stop-Process -Id $page.Id -ErrorAction SilentlyContinue
+          if (Get-Process -Id $electron.Id -ErrorAction SilentlyContinue) { throw 'the Electron Weft is still open' }
           $apps = @(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object { $_.DisplayName -like 'Weft*' })
           $apps | Format-Table DisplayName, UninstallString -AutoSize | Out-String -Width 300
           if (Test-Path (Split-Path $old)) { Get-ChildItem (Split-Path $old); throw 'the Electron Weft is still installed' }
           if ($apps.Count -ne 1) { throw "Apps lists $($apps.Count) Weft" }
-          if (-not (Test-Path (Join-Path $profileDir 'weft-export.json'))) { throw 'the profile folder Správy lost the export' }
+          $export = Join-Path $env:APPDATA 'Správy\weft-export.json'
+          if (-not (Test-Path $export)) { throw 'the Electron Weft wrote no export when it was closed' }
+          $kept = (Get-Content $export -Raw | ConvertFrom-Json).localStorage.ep_ci
+          if ($kept -ne 'z Electronu') { throw "the export lacks the page's localStorage ('$kept')" }
           $shell = New-Object -ComObject WScript.Shell
           foreach ($dir in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) {
             $target = $shell.CreateShortcut((Join-Path $dir 'Weft.lnk')).TargetPath
             if ($target -notlike (Join-Path $env:LOCALAPPDATA 'Weft\*')) { throw "$dir\Weft.lnk opens '$target'" }
           }
-          'installed over the Electron Weft: one Weft in Apps, shortcuts open the Tauri one, the profile stays'
+          'installed over an open Electron Weft: it closed with its export, one Weft in Apps, shortcuts open the Tauri one'
 
   # The board on Linux, and against the official LocalSend CLI in a network namespace of its own (tests/localsend/cli.sh).
   board-linux:

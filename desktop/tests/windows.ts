@@ -152,7 +152,7 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     await sleep(3000);
     await tryIt(desktop.cancelCollect());
     const cancelled = await waiting;
-    await report('login: Zrušiť closes it', !!cancelled.error, JSON.stringify(cancelled));
+    await report('login: Zrušiť closes it', /zavrelo skôr/.test(cancelled.error || ''), JSON.stringify(cancelled));
 
     // a call window
     await tryIt(desktop.call({ network: 'messenger', id: '123' }));
@@ -174,7 +174,7 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
 
     // Discord (beta): the window presses the call button like a hand
     let refused = await tryIt(desktop.call({ network: 'discord', id: '555' }));
-    await report('call: Discord only for an app that knows it is beta', !!refused.error);
+    await report('call: Discord only for an app that knows it is beta', /v okne hovoru otvoriť nedá/.test(refused.error || ''), JSON.stringify(refused));
     await tryIt(desktop.call({ network: 'discord', id: '555', beta: true }));
     s = await until((s) => s.reports['discord.com/click'] && s, 45000);
     const click = s && s.reports['discord.com/click'];
@@ -186,7 +186,7 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     const look = s && s.reports['www.instagram.com/look'];
     await report('follow: only the button and the name', look && look.button === 'visible' && look.other === 'hidden' && look.at === '/someone/', JSON.stringify({ opened, look }));
     refused = await tryIt(desktop.follow({ network: 'instagram', who: '../explore' }));
-    await report('follow: only a profile', !!refused.error);
+    await report('follow: only a profile', /profil sa v okne Weftu otvoriť nedá/.test(refused.error || ''), JSON.stringify(refused));
 
     // signing the call windows out
     await tryIt(desktop.forgetCalls());

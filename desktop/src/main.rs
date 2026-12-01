@@ -131,7 +131,7 @@ fn desktop_api(origin: &str) -> String {
 }
 
 /// Only the main window's page on the server's origin may call the shell.
-fn from_app(window: &WebviewWindow, shell: &Shell) -> Result<(), String> {
+pub(crate) fn from_app(window: &WebviewWindow, shell: &Shell) -> Result<(), String> {
     let ok = window.label() == "main" && window.url().map(|u| u.origin().ascii_serialization() == shell.origin).unwrap_or(false);
     if ok { Ok(()) } else { Err("Not allowed".into()) }
 }
@@ -233,7 +233,6 @@ fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
     let opener = app.clone();
     let links = app.clone();
     let own = origin.clone();
-    let loaded_origin = origin.clone();
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url));
     // SPRAVY_DEVTOOLS_PORT: the main window answers the DevTools protocol on 127.0.0.1:<port> (tests/bench measures
     // it the way it measures Electron's window); WebView2 only, WebKitGTK has no such protocol.
@@ -271,12 +270,9 @@ fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
             }
             NewWindowResponse::Deny
         })
-        .on_page_load(move |win, payload| {
+        .on_page_load(move |_, payload| {
             if payload.event() == PageLoadEvent::Finished {
                 log_line(&format!("page {}", payload.url().host_str().unwrap_or("")));
-                if payload.url().origin().ascii_serialization() == loaded_origin {
-                    moved::loaded(win.app_handle());
-                }
             }
         })
         .build()?;
@@ -327,6 +323,7 @@ fn main() {
             focus_main,
             quit_app,
             selftest_ping,
+            moved::moved_done,
             beeper_find,
             beeper_media,
             beeper_piece,

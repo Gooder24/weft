@@ -6,7 +6,10 @@
 //! route's tunnel while there is one and refuses them otherwise (never directly), so a tunnel that falls or comes
 //! again never means a new proxy for the browser (WebView2 takes one only when its profile's process starts).
 //! It refuses every loopback address too (127.0.0.0/8, ::1, localhost): a page never reaches this machine's own
-//! services, nor asus's through the tunnel. And it answers `probe.weft.invalid` itself: a window loads that before
+//! services, nor asus's through the tunnel. A name is resolved here and goes to the tunnel as its address, and an
+//! address inside a network (private, link-local, the tailnet's 100.64.0.0/10 and fd7a:115c:a1e0::/48, unique local)
+//! is refused, so neither a name that points there (localtest.me) nor asus's resolver can lead a page to asus's or the
+//! tailnet's services. Only in a self-test (SPRAVY_SELFTEST) names go on unresolved, to the stand-in tunnel's sites. And it answers `probe.weft.invalid` itself: a window loads that before
 //! the network's page, so the shell knows its proxy is in place (`Route::probe`).
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -33,15 +36,21 @@ struct State {
 #[derive(Clone)]
 pub struct Route {
     pub port: u16,
+    /// Names resolved here (always, except for a self-test's stand-in tunnel).
+    resolve: bool,
     state: Arc<Mutex<State>>,
     heard: Arc<Notify>,
 }
 
 impl Route {
     pub async fn new() -> std::io::Result<Route> {
+        Route::with(std::env::var_os("SPRAVY_SELFTEST").is_none()).await
+    }
+
+    async fn with(resolve: bool) -> std::io::Result<Route> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let port = listener.local_addr()?.port();
-        let route = Route { port, state: Default::default(), heard: Default::default() };
+        let route = Route { port, resolve, state: Default::default(), heard: Default::default() };
         let r = route.clone();
         tokio::spawn(async move {
             while let Ok((conn, _)) = listener.accept().await {
@@ -146,6 +155,17 @@ impl Route {
             self.note(|s| push(&mut s.refused, format!("{host}:{port}")));
             return reply(&mut conn, 2).await; // not allowed by the rules
         }
+        let req = if self.resolve {
+            match outside(&host, port).await {
+                Some(to) => connect_request(to),
+                None => {
+                    self.note(|s| push(&mut s.refused, format!("{host}:{port}")));
+                    return reply(&mut conn, 2).await;
+                }
+            }
+        } else {
+            req
+        };
         let Some(up) = self.state.lock().unwrap().upstream else {
             return reply(&mut conn, 1).await; // no tunnel: nowhere
         };
@@ -199,6 +219,52 @@ fn is_loopback(host: &str) -> bool {
     let h = host.trim_end_matches('.');
     h == "localhost" || h.ends_with(".localhost") || h.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified() || mapped_loopback(ip))
 }
+/// Where a connection may go: the host's address, when it has one and none of its addresses is inside a network.
+async fn outside(host: &str, port: u16) -> Option<SocketAddr> {
+    let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
+        Ok(ip) => vec![SocketAddr::new(ip, port)],
+        Err(_) => tokio::time::timeout(Duration::from_secs(10), tokio::net::lookup_host((host, port))).await.ok()?.ok()?.collect(),
+    };
+    if addrs.iter().any(|a| inside(a.ip())) {
+        return None;
+    }
+    addrs.into_iter().next()
+}
+
+/// An address of this machine, of a local network or of the tailnet, or none at all.
+fn inside(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback() || v4.is_unspecified() || v4.is_private() || v4.is_link_local() || v4.is_broadcast() || v4.is_multicast() || a == 0 || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return inside(IpAddr::V4(v4));
+            }
+            let s = v6.segments();
+            v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// ssh's SOCKS request for an address: CONNECT, then IPv4 or IPv6 and the port.
+fn connect_request(to: SocketAddr) -> Vec<u8> {
+    let mut r = vec![5, 1, 0];
+    match to.ip() {
+        IpAddr::V4(v4) => {
+            r.push(1);
+            r.extend_from_slice(&v4.octets());
+        }
+        IpAddr::V6(v6) => {
+            r.push(4);
+            r.extend_from_slice(&v6.octets());
+        }
+    }
+    r.extend_from_slice(&to.port().to_be_bytes());
+    r
+}
+
 fn mapped_loopback(ip: IpAddr) -> bool {
     matches!(ip, IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()) || v6 == Ipv6Addr::UNSPECIFIED)
 }
@@ -287,9 +353,18 @@ mod tests {
                     let mut g = [0u8; 3];
                     c.read_exact(&mut g).await.unwrap();
                     c.write_all(&[5, 0]).await.unwrap();
-                    let mut h = [0u8; 5];
+                    let mut h = [0u8; 4];
                     c.read_exact(&mut h).await.unwrap();
-                    let mut rest = vec![0u8; h[4] as usize + 2];
+                    let len = match h[3] {
+                        1 => 4,
+                        4 => 16,
+                        _ => {
+                            let mut n = [0u8; 1];
+                            c.read_exact(&mut n).await.unwrap();
+                            n[0] as usize
+                        }
+                    };
+                    let mut rest = vec![0u8; len + 2];
                     c.read_exact(&mut rest).await.unwrap();
                     let mut t = TcpStream::connect((Ipv4Addr::LOCALHOST, to)).await.unwrap();
                     c.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
@@ -333,7 +408,7 @@ mod tests {
 
     #[tokio::test]
     async fn passes_to_the_tunnel_only_while_there_is_one() {
-        let route = Route::new().await.unwrap();
+        let route = Route::with(false).await.unwrap();
         let target = echo().await;
         assert_eq!(connect(route.port, "www.messenger.com", 443).await.0, 1, "no tunnel: nowhere");
         route.set_upstream(Some(fake_socks(target).await));
@@ -349,7 +424,7 @@ mod tests {
 
     #[tokio::test]
     async fn never_loopback() {
-        let route = Route::new().await.unwrap();
+        let route = Route::with(false).await.unwrap();
         route.set_upstream(Some(fake_socks(echo().await).await));
         for h in ["127.0.0.1", "localhost", "LocalHost", "a.localhost", "127.1.2.3", "::1", "0.0.0.0", "::ffff:127.0.0.1"] {
             assert_eq!(connect(route.port, h, 8080).await.0, 2, "{h}");
@@ -357,9 +432,31 @@ mod tests {
         assert!(route.refused_loopback(8080, Duration::from_millis(10)).await);
     }
 
+    #[test]
+    fn inside_networks() {
+        for ip in ["10.1.2.3", "172.16.0.1", "192.168.1.10", "100.64.0.1", "100.127.255.254", "169.254.1.1", "0.1.2.3", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:192.168.0.1", "224.0.0.251"] {
+            assert!(inside(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["157.240.1.35", "100.128.0.1", "2a03:2880:f0ff::1", "8.8.8.8"] {
+            assert!(!inside(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[tokio::test]
+    async fn resolving_never_inside_a_network() {
+        let route = Route::with(true).await.unwrap();
+        let target = echo().await;
+        route.set_upstream(Some(fake_socks(target).await));
+        for h in ["192.168.1.1", "100.86.0.1", "fd7a:115c:a1e0::1", "10.0.0.1", "nowhere.invalid"] {
+            assert_eq!(connect(route.port, h, 443).await.0, 2, "{h}");
+        }
+        // an outside address goes on to the tunnel as an address
+        assert_eq!(connect(route.port, "157.240.1.35", 443).await.0, 0);
+    }
+
     #[tokio::test]
     async fn answers_its_probe() {
-        let route = Route::new().await.unwrap();
+        let route = Route::with(false).await.unwrap();
         let (code, mut c) = connect(route.port, PROBE_HOST, 80).await;
         assert_eq!(code, 0);
         c.write_all(b"GET /abc123 HTTP/1.1\r\nHost: probe.weft.invalid\r\n\r\n").await.unwrap();

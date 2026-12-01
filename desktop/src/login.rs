@@ -332,11 +332,10 @@ pub async fn prove_route(win: &WebviewWindow, route: &crate::route::Route) -> bo
     let Ok(local) = tokio::net::TcpListener::bind("127.0.0.1:0").await else { return false };
     let port = local.local_addr().map(|a| a.port()).unwrap_or(0);
     let _ = win.navigate(Url::parse(&format!("http://127.0.0.1:{port}{nonce}")).unwrap());
-    let reached = tokio::time::timeout(Duration::from_secs(8), local.accept());
-    let refused = route.refused_loopback(port, Duration::from_secs(8));
+    // only the route's refusal proves it; a connection here (the page went past the route) or 8 s of nothing do not
     let ok = tokio::select! {
-        r = reached => r.is_err(), // a connection here: the page went past the route
-        ok = refused => ok,
+        _ = local.accept() => false,
+        ok = route.refused_loopback(port, Duration::from_secs(8)) => ok,
     };
     let _ = win.navigate(Url::parse("about:blank").unwrap());
     ok
