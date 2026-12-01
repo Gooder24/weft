@@ -1,4 +1,4 @@
-// estimate.ts against made-up sources: a fake Gmail IMAP server (through imapflow, as `main.ts estimate gmail` reads
+// estimate.ts against made-up sources: a fake Gmail IMAP server (through imaplib.ts, as `main.ts estimate gmail` reads
 // it), small exports, a fake archive and a Beeper folder. tests/estimate/estimate_test.py before.
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zip } from './zip-fixture.ts';
 import { pyDumps, PyFloat, PyOverflow, PyValueError } from '../lib/py.ts';
-import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, fromWhatsapp, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item, type Mailbox } from './estimate.ts';
+import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, fromWhatsapp, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item } from './estimate.ts';
+import { GMAIL_BYTES, gmailOutcome } from './gmail-bytes.fixture.ts';
 
 const NOW = 1795521600000; // 2026-11-24 12:00 UTC
 const DAY = 86_400_000;
@@ -96,7 +97,7 @@ describe('estimate', () => {
     mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
     writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
     const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
-    const items = await all(fromGmail(conn as unknown as Mailbox));
+    const items = await all(fromGmail(conn));
     await conn.logout();
     server.stop(true);
     // python3: (2**63 - 6900 - 4000) * 3 // 4; calendar.timegm((2026, 3, 5, 10, 0, 0)) + 7 * 3600
@@ -114,7 +115,7 @@ describe('estimate', () => {
       writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
       const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
       try {
-        return await all(fromGmail(conn as unknown as Mailbox)).then((items) => items.map((i) => i.body), (e: Error) => `${e.name}: ${e.message}`);
+        return await all(fromGmail(conn)).then((items) => items.map((i) => i.body), (e: Error) => `${e.name}: ${e.message}`);
       } finally {
         await conn.logout();
         server.stop(true);
@@ -134,95 +135,17 @@ describe('estimate', () => {
     expect(await run([[7, 0, 0, 'RFC822.SIZE 1 INTERNALDATE "05-Mar-0000 10:00:00 +0000"']])).toBe('ValueError: year 0 is out of range');
   });
 
-  test('Gmail: the bytes of odd replies read as imaplib reads them (literals, bad lines, BYE, the tagged line)', async () => {
-    // each case: the untagged replies (a "TAG:" one replaces the tagged line's text after its tag), and what
-    // estimate.py gave for them with Python 3.13's imaplib against the same fake server
-    const D = ' INTERNALDATE "05-Mar-2026 10:00:00 +0000"';
-    const ONES4300 = '1'.repeat(4300), ONES4301 = '1'.repeat(4301);
-    const ones = (10n ** 4300n - 1n) / 9n;
-    const BIG = pyDumps([[Date.UTC(2026, 2, 5, 10), 6900n, [((ones - 6900n - 4000n) * 3n) / 4n]]], null);
-    const cases: [string[], string][] = [
-    [["* 1 FETCH (UID 1 X-A {3}\r\nabc RFC822.SIZE 60000"+D+")"], "[[1772704800000, 6900, []]]"],
-    [["* 1 FETCH (UID 1"+D+" X-A {3}\r\nabc RFC822.SIZE 60000)"], "[]"],
-    [["* 1 FETCH (UID 1 BODY[] {3}\r\nabc RFC822.SIZE 60000 X {2}\r\nxy"+D+")"], "[]"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+" X {2}\r\nxy)"], "[[1772704800000, 6900, []]]"],
-    [["* 1 fetch (UID 1 RFC822.SIZE 60000"+D+")"], "estimate.py: abort: command: UID => unexpected response: b'* 1 fetch (UID 1 RFC822.SIZE 60000"+D+")'"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 Fetch (UID 2 it's \"x\" \u00e9\t)"], "[[1772704800000, 6900, []]]"],
-    [["* 1 FETCHx (UID 1 RFC822.SIZE 60000"+D+")"], "[]"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE "+ONES4301+D+")"], "estimate.py: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE "+ONES4300+D+")"], BIG],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 x it's \t\u00e9\u00ff\\ end"], "estimate.py: abort: command: UID => unexpected response: b\"* 2 x it's \\t\\xe9\\xff\\\\ end\""],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 x it's \"q\""], "estimate.py: abort: command: UID => unexpected response: b'* 2 x it\\'s \"q\"'"],
-    [["*x (UID 1 RFC822.SIZE 60000"+D+")"], "estimate.py: abort: command: UID => unexpected response: b'*x (UID 1 RFC822.SIZE 60000"+D+")'"],
-    [["* 1 fetch (UID 1 X {3}\r\nabc RFC822.SIZE 60000"+D+")"], "estimate.py: abort: command: LOGOUT => unexpected response: b'abc RFC822.SIZE 60000"+D+")'"],
-    [["* 1 EXISTS {3}\r\nabc RFC822.SIZE 60000"+D, "* 2 FETCH (UID 2 RFC822.SIZE 70000"+D+")"], "[[1772704800000, 6900, [44325]]]"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 0000000000000000000000060000"+D+")"], "[[1772704800000, 6900, []]]"],
-    [["* 1 FETCH (UID 1 X {0}\r\n RFC822.SIZE 60000"+D+")"], "[[1772704800000, 6900, []]]"],
-    [["* 1 FETCH (UID 1 X {3}\r\nab\n RFC822.SIZE 60000"+D+")"], "[[1772704800000, 6900, []]]"],
-    [["* 1 FETCH", "* 2 FETCH (UID 2 RFC822.SIZE 99999"+D+")", "* 3 FETCH (UID 3 RFC822.SIZE 123456"+D+" X {2}\r\nzz Y {1}\r\nq RFC822.SIZE 77777"+D+")"], "[[1772704800000, 6900, [66824]], [1772704800000, 6900, [84417]], [1772704800000, 6900, [50157]]]"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000\n"+D+")"], "estimate.py: abort: command: LOGOUT => unexpected response: b'"+D+")'"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "garbage line"], "estimate.py: abort: command: UID => unexpected response: b'garbage line'"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* BYE going \u00e9 away"], "estimate.py: abort: command: UID => going \ufffd away"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 FETCH (UID 2 X {"+ONES4301+"}\r\nabc)"], "estimate.py: abort: command: LOGOUT => unexpected response: b'abc)'"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "+ more"], "[[1772704800000, 6900, []]]"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+" X {4}\r\na\r\nb)"], "[[1772704800000, 6900, []]]"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 6\r0000"+D+")"], "[[1772704800000, 6, []]]"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 bad", "* 3 also bad"], "estimate.py: abort: command: LOGOUT => unexpected response: b'* 3 also bad'"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "* 2 bad {3}\r\nxyz", "* 3 FETCH (UID 3 RFC822.SIZE 70000"+D+")"], "estimate.py: abort: command: LOGOUT => unexpected response: b'xyz'"],
-    [["* FETCH (UID 1 RFC822.SIZE 60000"+D+")"], "[[1772704800000, 6900, []]]"],
-    [["* 1 FETCH "], "[]"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "TAG: NO nope"], "estimate.py: RuntimeError: IMAP command refused"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "TAG: BAD [x] it's"], "estimate.py: error: UID command error: BAD [b\"[x] it's\"]"],
-    [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+")", "TAG: FOO bar"], "estimate.py: RuntimeError: IMAP command refused"],
-    ];
-    const outcome = async (replies: string[]) => {
-      const server = Bun.listen<{ buf: string }>({
-        hostname: '127.0.0.1', port: 0,
-        socket: {
-          open(s) {
-            s.data = { buf: '' };
-            s.write('* OK fake\r\n');
-          },
-          data(s, chunk) {
-            s.data.buf += chunk.toString('latin1');
-            let nl: number;
-            while ((nl = s.data.buf.indexOf('\r\n')) >= 0) {
-              const [tag, cmd] = s.data.buf.slice(0, nl).split(' ');
-              s.data.buf = s.data.buf.slice(nl + 2);
-              const out: string[] = [];
-              let done = 'OK done';
-              if (cmd === 'CAPABILITY') out.push('* CAPABILITY IMAP4rev1');
-              else if (cmd === 'LIST') out.push('* LIST (\\All) "/" "All"');
-              else if (cmd === 'EXAMINE') out.push(`* ${replies.length} EXISTS`);
-              else if (cmd === 'UID') {
-                out.push(...replies.filter((r) => !r.startsWith('TAG:')));
-                done = replies.find((r) => r.startsWith('TAG:'))?.slice(5) ?? done;
-              } else if (cmd === 'LOGOUT') {
-                s.write(`* BYE\r\n${tag} OK bye\r\n`);
-                s.end();
-                return;
-              }
-              s.write(Buffer.from([...out, `${tag} ${done}`].map((o) => `${o}\r\n`).join(''), 'latin1'));
-            }
-          },
-        },
-      });
-      const spike = join(dir, 'spike-bytes');
-      mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
-      writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
-      const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
-      try {
-        return await all(fromGmail(conn as unknown as Mailbox)).then(
-          (items) => pyDumps(items.map((i) => [i.ts, i.body, i.media]), null),
-          (e: Error) => `estimate.py: ${e.name}: ${e.message}`,
-        );
-      } finally {
-        await conn.logout().catch(() => {});
-        server.stop(true);
+  test('Gmail: the bytes of odd replies read as imaplib reads them, in one piece or a few bytes at a time', async () => {
+    // GMAIL_BYTES holds what estimate.py gave for each with Python 3.13's imaplib against the same fake server;
+    // two of them wait for bytes that never come, so the socket's timeout is short here
+    const spike = join(dir, 'spike-bytes');
+    for (const chunk of [undefined, 7]) {
+      for (const [replies, python] of GMAIL_BYTES) {
+        const got = await gmailOutcome(replies, spike, { chunk, timeoutMs: 1000 });
+        expect([replies.map((r) => r.slice(0, 200)), chunk, got]).toEqual([replies.map((r) => r.slice(0, 200)), chunk, python]);
       }
-    };
-    for (const [replies, python] of cases) expect([replies, await outcome(replies)]).toEqual([replies, python]);
-  });
+    }
+  }, 60_000);
 
   test("archive: infinite sizes are Python's errors (inf - inf is NaN: ValueError; one inf: OverflowError)", () => {
     const item = (media: unknown[]): Item => ({ network: 'x', ts: NOW, body: 1, raw: 0, media });
@@ -233,13 +156,80 @@ describe('estimate', () => {
     expect(pyDumps((summarize([item([10n ** 400n])], NOW) as any).periods.all.total.media_exact)).toBe('1.0');
   });
 
-  test('Gmail: sizes and dates only, read-only, through imapflow', async () => {
+  test("Gmail: an OAuth account signs in with XOAUTH2 (the bridge's token answer, then an empty one); a refusal logs out first", async () => {
+    const tokens = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async (req) => {
+      const form = new URLSearchParams(await req.text());
+      return Response.json(form.get('grant_type') === 'refresh_token' && form.get('refresh_token') === 'r1' ? { access_token: 'at1' } : { error: 'invalid_grant' }, { status: form.get('refresh_token') === 'r1' ? 200 : 400 });
+    } });
+    process.env.GOOGLE_TOKEN_URL = `http://127.0.0.1:${tokens.port}/token`;
+    const run = async (accept: boolean) => {
+      const seen: string[] = [];
+      const server = Bun.listen<{ buf: string; auth: string | null }>({
+        hostname: '127.0.0.1', port: 0,
+        socket: {
+          open(s) {
+            s.data = { buf: '', auth: null };
+            s.write('* OK fake\r\n');
+          },
+          data(s, chunk) {
+            s.data.buf += chunk.toString('latin1');
+            let nl: number;
+            while ((nl = s.data.buf.indexOf('\r\n')) >= 0) {
+              const line = s.data.buf.slice(0, nl);
+              s.data.buf = s.data.buf.slice(nl + 2);
+              if (s.data.auth !== null) { // an answer to a challenge
+                seen.push(`answer ${Buffer.from(line, 'base64').toString('latin1')}`);
+                if (accept) s.write(`${s.data.auth} OK signed in\r\n`);
+                else if (line) s.write('+ eyJzdGF0dXMiOiI0MDAifQ==\r\n');
+                else s.write(`${s.data.auth} NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n`);
+                if (accept || !line) s.data.auth = null;
+                continue;
+              }
+              const [tag, cmd, arg] = line.split(' ');
+              seen.push(`${cmd}${arg ? ` ${arg}` : ''}`);
+              if (cmd === 'CAPABILITY') s.write(`* CAPABILITY IMAP4rev1 AUTH=XOAUTH2\r\n${tag} OK done\r\n`);
+              else if (cmd === 'AUTHENTICATE') {
+                s.data.auth = tag!;
+                s.write('+ \r\n');
+              } else if (cmd === 'LOGOUT') {
+                s.write(`* BYE\r\n${tag} OK bye\r\n`);
+                s.end();
+              } else s.write(`${tag} BAD not here\r\n`);
+            }
+          },
+        },
+      });
+      const spike = join(dir, `spike-oauth-${accept}`);
+      mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
+      writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', refresh_token: 'r1' } }));
+      writeFileSync(join(spike, 'gmail', 'state', 'google-client.json'), JSON.stringify({ client_id: 'c', client_secret: 's' }));
+      try {
+        const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
+        await conn.logout();
+        return seen;
+      } catch (e) {
+        return [...seen, `${(e as Error).name}: ${(e as Error).message}`];
+      } finally {
+        server.stop(true);
+      }
+    };
+    try {
+      expect(await run(true)).toEqual(['CAPABILITY', 'AUTHENTICATE XOAUTH2', 'answer user=someone@example.com\x01auth=Bearer at1\x01\x01', 'LOGOUT']);
+      expect(await run(false)).toEqual(['CAPABILITY', 'AUTHENTICATE XOAUTH2', 'answer user=someone@example.com\x01auth=Bearer at1\x01\x01', 'answer ',
+        'LOGOUT', 'error: [AUTHENTICATIONFAILED] Invalid credentials (Failure)']);
+    } finally {
+      delete process.env.GOOGLE_TOKEN_URL;
+      tokens.stop(true);
+    }
+  });
+
+  test('Gmail: sizes and dates only, read-only', async () => {
     const { server, seen } = fakeImap();
     const spike = join(dir, 'spike');
     mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
     writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
     const conn = await gmailConnect(spike, 'Someone@example.com', '127.0.0.1', server.port, false);
-    const items = await all(fromGmail(conn as unknown as Mailbox));
+    const items = await all(fromGmail(conn));
     await conn.logout();
     server.stop(true);
     expect(items.map((i) => Math.round((NOW - (i.ts as number)) / DAY)).sort((a, b) => a - b)).toEqual([10, 60, 500]);

@@ -18,7 +18,7 @@ import { Database } from 'bun:sqlite';
 import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ImapFlow } from 'imapflow';
+import { asciiDecode, IMAP4, PyNamed, type Reply } from '../lib/imaplib.ts';
 import { byCodePoint, isRecord, pyAdd, pyDiv, PyFloat, PyInt, pyIntValue, pyIsInt, pyLess, pyLoads, pyLoadsFloats, pyMul, pyNum, pyRound, pyRoundInt, pySub, pySum, pyTrue, PyValueError, pyBytesRepr, pyIntDigits, type PyV } from '../lib/py.ts';
 import { Zip } from '../lib/zip.ts';
 import { igThreads, KeyError } from './instagram.ts';
@@ -205,113 +205,33 @@ export function calibrate(db: string): [Record<string, Profile>, number] {
   return [profiles, overhead];
 }
 
-/** The IMAP part estimate needs: a read-only mailbox and one raw UID FETCH. Its replies are read as imaplib read them:
- *  the line's own bytes (imapflow's handleResponse sees each one first), so the same patterns match the same rows. */
-export type Mailbox = {
-  list(): Promise<{ path: string; specialUse?: string; flags?: Set<string> }[]>;
-  mailboxOpen(path: string, opts: { readOnly: boolean }): Promise<{ exists: number }>;
-  exec(command: string, attributes: unknown[], opts: { untagged: { FETCH: () => Promise<void> } }): Promise<{ next(): void }>;
-  tagCounter: number;
-  close(): void;
-  streamer: { _transform(chunk: Uint8Array, encoding: string, next: () => void): void };
-};
-
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 class RuntimeError extends Error {
   override name = 'RuntimeError';
 }
-// imaplib.IMAP4.abort and imaplib.IMAP4.error, which estimate.py prints and exits on
-const imapAbort = (message: string) => Object.assign(new Error(message), { name: 'abort' });
-const imapError = (message: string) => Object.assign(new Error(message), { name: 'error' });
-// imaplib's patterns (bytes read as latin1, one character per byte; a line never holds "\n"), matched from the start
-const UNTAGGED_RESPONSE = /^\* ([A-Z-]+)(?: ([\s\S]*))?/; // "* OK …"
-const UNTAGGED_STATUS = /^\* ([0-9]+) ([A-Z-]+)(?: ([\s\S]*))?/; // "* 1 FETCH (…)": its data is "1 (…)"
-const CONTINUATION = /^\+/;
-const TAGGED = /^\S+ ([A-Z]+) ([\s\S]*)/;
-const LITERAL = /^[\s\S]*\{([0-9]+)\}$/;
-
-/** What imaplib makes of the bytes a server sent for one `UID FETCH` tagged `tag` (latin1): the FETCH rows (the line
- *  up to each literal, with its "{n}", is one row, the line after it another), or the error estimate.py ends with:
- *  imaplib's for the command, or the one its logout raises reading on after it. `final` once the bytes decide it. */
-export function imaplibFetch(stream: string, tag: string): { rows: string[]; error: Error | null; final: boolean } {
-  let pos = 0;
-  let short = false; // the bytes end before imaplib would stop reading
-  const line = (): string | null => {
-    const nl = stream.indexOf('\n', pos);
-    if (nl < 0) {
-      short = true;
-      return null;
-    }
-    const got = stream.slice(pos, nl + 1);
-    pos = nl + 1;
-    if (!got.endsWith('\r\n')) throw imapAbort(`socket error: unterminated line: ${pyBytesRepr(got)}`);
-    return got.slice(0, -2);
-  };
-  const ours = (resp: string) => resp === tag || resp.startsWith(`${tag} `);
-  // one untagged reply (_get_response): put(type, data) for each row it makes
-  const untagged = (resp: string, put: (typ: string, dat: string) => void) => {
-    let typ: string, dat: string;
-    const plain = UNTAGGED_RESPONSE.exec(resp);
-    const status = plain ? null : UNTAGGED_STATUS.exec(resp);
-    if (plain) [typ, dat] = [plain[1]!, plain[2] ?? ''];
-    else if (status) [typ, dat] = [status[2]!, status[3] ? `${status[1]} ${status[3]}` : status[1]!];
-    else if (CONTINUATION.test(resp)) return;
-    else throw imapAbort(`unexpected response: ${pyBytesRepr(resp)}`);
-    for (let lit = LITERAL.exec(dat); lit; lit = LITERAL.exec(dat)) {
-      const size = pyIntDigits(lit[1]!); // int(): ValueError past 4300 digits
-      put(typ, dat);
-      if (size > BigInt(stream.length - pos)) {
-        pos = stream.length;
-        short = true;
-        return;
-      }
-      pos += Number(size);
-      const next = line();
-      if (next === null) return;
-      dat = next;
-    }
-    put(typ, dat);
-  };
-  const rows: string[] = [];
-  let bye: string | null = null;
-  let done: RegExpExecArray | null = null;
-  let error: Error | null = null;
-  try {
-    for (let resp = line(); resp !== null; resp = line()) {
-      if (ours(resp)) {
-        done = TAGGED.exec(resp);
-        if (!done) throw imapAbort(`unexpected response: ${pyBytesRepr(resp)}`);
-        break;
-      }
-      untagged(resp, (typ, dat) => {
-        if (typ === 'FETCH') rows.push(dat);
-        if (typ === 'BYE') bye = dat;
-      });
-      const said = bye as string | null;
-      if (said !== null) throw imapAbort(said.replace(/[\x80-\xff]/g, '\ufffd')); // _check_bye before the next line
-    }
-  } catch (e) {
-    error = e instanceof PyValueError ? e : imapAbort(`command: UID => ${(e as Error).message}`);
+/** gmail/cleanup.py's ok(): a refused command ends the run. */
+function ok(reply: Reply) {
+  if (reply[0] !== 'OK') throw new RuntimeError('IMAP command refused');
+  return reply[1];
+}
+// cleanup.py's re.fullmatch for a LIST row (a row never holds "\n")
+const LIST_ROW = /^\(([^)]*)\) (?:"(?:[^"\\]|\\[^\n])*"|NIL) ([^\n]+)$/;
+const BYTES_WS = /[ \t\n\r\x0b\x0c]+/; // bytes.split()
+/** cleanup.py's mailbox(): the special-use mailbox's quoted wire name, as LIST gave it. */
+async function mailbox(conn: IMAP4, flag: string) {
+  for (const row of ok(await conn.list())) {
+    if (Array.isArray(row)) throw new PyNamed('TypeError', "expected string or bytes-like object, got 'tuple'");
+    const match = LIST_ROW.exec(row ?? '');
+    if (match && match[1]!.split(BYTES_WS).includes(flag)) return asciiDecode(match[2]!);
   }
-  if (!error) {
-    if (done?.[1] === 'BAD') error = imapError(`UID command error: BAD [${pyBytesRepr(done[2]!)}]`);
-    else if (done && done[1] !== 'OK') error = new RuntimeError('IMAP command refused'); // cleanup.ok
-    return { rows, error, final: !!done };
-  }
-  if (bye !== null || (done && pos === stream.length)) return { rows, error, final: true }; // logout sees the BYE, or nothing more
-  // estimate.py's finally: logout reads on, through the command's own line (its tag still known), until a BYE
-  short = false;
-  try {
-    for (let resp = line(); resp !== null; resp = line()) {
-      if (ours(resp)) return { rows, error, final: true };
-      let gone = false;
-      untagged(resp, (typ) => { gone ||= typ === 'BYE'; });
-      if (gone) return { rows, error, final: true };
-    }
-  } catch (e) {
-    return { rows, error: e instanceof PyValueError ? e : imapAbort(`command: LOGOUT => ${(e as Error).message}`), final: true };
-  }
-  return { rows, error, final: !short };
+  throw new RuntimeError('Required special-use mailbox missing');
+}
+/** int() of a reply's bytes: ASCII whitespace around, a sign, underscores between digits, else ValueError. */
+function pyIntBytes(b: string): bigint {
+  const m = /^[ \t\n\r\x0b\x0c]*([+-]?)([0-9](?:_?[0-9])*)[ \t\n\r\x0b\x0c]*$/.exec(b);
+  if (!m) throw new PyValueError(`invalid literal for int() with base 10: ${pyBytesRepr(b)}`);
+  const n = pyIntDigits(m[2]!.replaceAll('_', ''));
+  return m[1] === '-' ? -n : n;
 }
 
 const FETCH_ROW = /RFC822\.SIZE ([0-9]+)/; // estimate.py's FETCH_ROW, searched
@@ -333,50 +253,13 @@ function internalDateMs(line: string): number | null {
 
 /** Every mail in All Mail: its date and its exact size, from one metadata FETCH. The text Weft keeps is the mail's
  *  plain text, the rest (attachments, base64-encoded in the mail) goes to the media folder. */
-export async function* fromGmail(conn: Mailbox): AsyncGenerator<Item> {
-  const all = (await conn.list()).find((m) => m.specialUse === '\\All' || m.flags?.has('\\All'));
-  if (!all) throw new RuntimeError('Required special-use mailbox missing');
-  const box = await conn.mailboxOpen(all.path, { readOnly: true });
-  if (!box.exists) return;
-  // imaplib reads the server's bytes itself, so they are taken as they come (after any COMPRESS), not as imapflow
-  // parsed them; its own last line is the command's tagged one.
-  // Once those bytes decide an error imaplib would stop on, imapflow may still wait (for a literal imaplib never
-  // read): the connection is closed then.
-  const streamer = conn.streamer;
-  const tag = (conn.tagCounter + 1).toString(16).toUpperCase(); // the one exec takes
-  const chunks: Buffer[] = [];
-  let tail = '';
-  let decided: ReturnType<typeof imaplibFetch> | null = null;
-  const transform = streamer._transform;
-  streamer._transform = (chunk, encoding, next) => {
-    const bytes = Buffer.from(chunk);
-    chunks.push(bytes);
-    const text = bytes.toString('latin1');
-    if (!decided && `${tail}${text}`.includes(`\n${tag}`)) {
-      const got = imaplibFetch(Buffer.concat(chunks).toString('latin1'), tag);
-      if (got.final && got.error) {
-        decided = got;
-        conn.close();
-      }
-    }
-    tail = text.slice(-16);
-    return transform.call(streamer, chunk, encoding, next);
-  };
-  let failed: unknown = null;
-  try {
-    const done = await conn.exec('UID FETCH', [{ type: 'SEQUENCE', value: '1:*' }, [{ type: 'ATOM', value: 'RFC822.SIZE' }, { type: 'ATOM', value: 'INTERNALDATE' }]], {
-      untagged: { FETCH: async () => {} },
-    });
-    done.next();
-  } catch (e) {
-    failed = e;
-  } finally {
-    Reflect.deleteProperty(streamer, '_transform'); // imapflow's own, from its prototype, again
-  }
-  const { rows, error } = decided ?? imaplibFetch(Buffer.concat(chunks).toString('latin1'), tag);
-  if (error) throw error;
-  if (failed) throw failed;
-  for (const line of rows) {
+export async function* fromGmail(conn: IMAP4): AsyncGenerator<Item> {
+  const reply = ok(await conn.select(await mailbox(conn, '\\All'), true));
+  const exists = reply[0];
+  if (Array.isArray(exists)) throw new PyNamed('TypeError', "int() argument must be a string, a bytes-like object or a real number, not 'tuple'");
+  if (!exists || !pyIntBytes(exists)) return;
+  for (const row of ok(await conn.uid('fetch', '1:*', '(RFC822.SIZE INTERNALDATE)'))) {
+    const line = (Array.isArray(row) ? row[0] : row) ?? '';
     const found = FETCH_ROW.exec(line);
     const when = internalDateMs(line);
     if (!found || when === null) continue;
@@ -388,27 +271,33 @@ export async function* fromGmail(conn: Mailbox): AsyncGenerator<Item> {
   }
 }
 
-/** A connected Gmail account's login: OAuth through Google (the bridge's own client) or an app password. */
-export async function gmailConnect(spike: string, address: string, host = 'imap.gmail.com', port = 993, secure = true) {
+/** A connected Gmail account's login (gmail/cleanup.py's connect): OAuth through Google (the bridge's own client) or
+ *  an app password. A failed sign-in logs out before it is raised. */
+export async function gmailConnect(spike: string, address: string, host = 'imap.gmail.com', port = 993, secure = true, timeoutMs = 30_000) {
   const state = join(spike, 'gmail', 'state');
   const accounts = pyLoads(readFileSync(join(state, 'accounts.json'), 'utf8')) as Record<string, Record<string, string>>;
   const creds = Object.values(accounts).find((c) => (c.email ?? '').toLowerCase() === address.toLowerCase());
   if (!creds) throw new Exit('No such Gmail account is connected');
-  let auth: { user: string; pass?: string; accessToken?: string };
-  if ('refresh_token' in creds) {
-    const client = pyLoads(readFileSync(join(state, 'google-client.json'), 'utf8')) as Record<string, string>;
-    const res = await fetch(process.env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token', {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: creds.refresh_token!, client_id: client.client_id!, client_secret: client.client_secret! }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    const token = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok || !token.access_token) throw new Error(`Google refused the account's token (${String(token.error ?? res.status)})`);
-    auth = { user: creds.email!, accessToken: String(token.access_token) };
-  } else auth = { user: creds.email!, pass: creds.password! };
-  const conn = new ImapFlow({ host, port, secure, auth, logger: false, disableAutoIdle: true });
-  await conn.connect();
-  return conn;
+  const conn = await IMAP4.open(host, port, { tls: secure, timeoutMs });
+  try {
+    if ('refresh_token' in creds) {
+      const client = pyLoads(readFileSync(join(state, 'google-client.json'), 'utf8')) as Record<string, string>;
+      const res = await fetch(process.env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: creds.refresh_token!, client_id: client.client_id!, client_secret: client.client_secret! }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const token = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok || !token.access_token) throw new Error(`Google refused the account's token (${String(token.error ?? res.status)})`);
+      // bridge.py's xoauth2: the token first, then an empty answer to Gmail's error challenge
+      const replies = [Buffer.from(`user=${creds.email}\x01auth=Bearer ${String(token.access_token)}\x01\x01`, 'utf8').toString('latin1')];
+      await conn.authenticate('XOAUTH2', () => replies.pop() ?? '');
+    } else await conn.login(creds.email!, creds.password!);
+    return conn;
+  } catch (e) {
+    await conn.logout();
+    throw e;
+  }
 }
 
 /** Member sizes by path, matched exactly as the importers match a message's files. */
@@ -554,14 +443,14 @@ export type EstimateArgs = { source: string; paths: string[]; db: string; calibr
 
 export async function estimate(a: EstimateArgs) {
   const [profiles, overhead] = a.calibrate ? calibrate(a.db) : [PROFILES, OVERHEAD];
-  let conn: ImapFlow | null = null;
+  let conn: IMAP4 | null = null;
   let result: Record<string, unknown>;
   try {
     let items: Iterable<Item> | AsyncIterable<Item>;
     if (a.source === 'archive') items = fromArchive(a.db);
     else if (a.source === 'gmail') {
       conn = await gmailConnect(a.spike, a.paths[0]!);
-      items = fromGmail(conn as unknown as Mailbox);
+      items = fromGmail(conn);
     } else if (a.source === 'messenger') items = fromMessenger(a.paths);
     else if (a.source === 'instagram') items = fromInstagram(a.paths);
     else if (a.source === 'beeper') items = fromBeeper(a.paths[0]!);
@@ -571,7 +460,7 @@ export async function estimate(a: EstimateArgs) {
     result = summarize(all, null, profiles, overhead);
     if (a.source === 'archive') result.disk = onDisk(a.db);
   } finally {
-    if (conn) await conn.logout().catch(() => {});
+    if (conn) await conn.logout(); // estimate.py's finally: its error replaces the run's
   }
   if (!a.text) return pyDumps(result, 1);
   const lines = [text(result)];

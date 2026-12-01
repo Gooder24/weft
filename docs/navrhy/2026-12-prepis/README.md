@@ -95,11 +95,11 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 | HTML entity v `<meta>` odkazov (Pythonov `html.unescape`) | `entities` | odkazy |
 | testy v prehliadači | `playwright-core` | testy |
 | kontrola prístupnosti | `axe-core` (už dnes v `tests/accessibility`) | testy |
-| IMAP | `imapflow` | archív (`estimate.ts` počíta Gmail cez IMAP) |
+| IMAP | vlastný `server/lib/imaplib.ts`, prenesený Pythonov `imaplib` 3.13 (CAPABILITY, LOGIN, XOAUTH2, LIST, EXAMINE, UID FETCH, LOGOUT) | archív (`estimate.ts` počíta Gmail cez IMAP) |
 | desktop | `tauri` 2 (okná, zásobník, notifikácie, `proxy_url`, cookies, povolenia kamery a mikrofónu), na LocalSend `axum` s `rustls` a `rcgen`, na Beeper `rusqlite` | desktop (Rust) |
 | mosty Gmail a Microsoft | `mautrix-go` bridgev2 ako `matrix-edupage`, IMAP `emersion/go-imap/v2` s IDLE, mail `emersion/go-message`, SMTP `emersion/go-smtp`; Microsoft Graph cez `net/http` | Go repá |
 
-Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Odkazy čítajú `<meta>` a `<title>` tými istými regulárnymi výrazmi ako Python (nie `HTMLRewriter`), aby karty ostali tie isté; snímku štafety reže `server/relay/png.ts` (čítanie a zápis PNG, pár desiatok riadkov), takže štafeta `sharp` nepotrebuje. Zámok súboru kalendára je `flock` cez `bun:ffi` (`server/lib/lock.ts`, ten istý zámok ako Pythonov `fcntl.flock`), Pythonov význam `==`, `str()` a `strip()` na JSON je v `server/lib/py.ts`. Feed číta XML tou istou knižnicou ako Python, systémovým `libexpat.so.1` cez `bun:ffi` (`server/feed/xml.ts`, nastavený ako ElementTree, s Pythonovými jednobajtovými kódovaniami z `charsets.json`), takže prijme, odmietne a postaví presne to, čo `feed.py`; napodobenina nad `fast-xml-parser` sa v kolách overenia 6 až 8 ukázala ako nekonečná.
+Zvyšok robí Bun sám (`fetch`, `Bun.YAML` pre appservisy, `Bun.serve`, `bun:sqlite`, `Bun.spawn` pre `ffmpeg`/`ffprobe` a pre `chromium --screenshot` štafety, `crypto`). Odkazy čítajú `<meta>` a `<title>` tými istými regulárnymi výrazmi ako Python (nie `HTMLRewriter`), aby karty ostali tie isté; snímku štafety reže `server/relay/png.ts` (čítanie a zápis PNG, pár desiatok riadkov), takže štafeta `sharp` nepotrebuje. Zámok súboru kalendára je `flock` cez `bun:ffi` (`server/lib/lock.ts`, ten istý zámok ako Pythonov `fcntl.flock`), Pythonov význam `==`, `str()` a `strip()` na JSON je v `server/lib/py.ts`. Feed číta XML tou istou knižnicou ako Python, systémovým `libexpat.so.1` cez `bun:ffi` (`server/feed/xml.ts`, nastavený ako ElementTree, s Pythonovými jednobajtovými kódovaniami z `charsets.json`), takže prijme, odmietne a postaví presne to, čo `feed.py`; napodobenina nad `fast-xml-parser` sa v kolách overenia 6 až 8 ukázala ako nekonečná. Z rovnakého dôvodu odhad pre Gmail nečíta IMAP cez `imapflow` (kolá 9 až 12 v ňom stále nachádzali bajty, ktoré `imaplib` číta inak), ale cez `server/lib/imaplib.ts`, ktorý `imaplib` prenáša riadok po riadku.
 
 ### Prečo nie hotová Matrix knižnica v klientovi
 
@@ -371,7 +371,7 @@ To isté ako pri každej práci na Wefte: nič neposlať skutočným ľuďom, ne
 - `matrix-sdk-crypto-wasm`: https://github.com/matrix-org/matrix-rust-sdk-crypto-wasm
 - Rust SDK v prehliadači, FOSDEM 2025: https://fosdem.org/2025/schedule/event/fosdem-2025-5031-getting-the-rust-sdk-running-on-webassembly/
 - Element Web a Rust SDK, FOSDEM 2026: https://fosdem.org/2026/events/attachments/DZJVTS-an-element-web-client-for-the-future/slides/267347/fosdem_20_qomzgfn.pdf
-- ImapFlow na Buni: https://cdn.jsdelivr.net/npm/imapflow@2.9.1/README.md
+- Pythonov imaplib 3.13: https://github.com/python/cpython/blob/3.13/Lib/imaplib.py
 - Tauri s Chromiom (CEF): https://v3.tauri.app/develop/cef/ a verzie https://crates.io/crates/tauri-runtime-cef/versions
 - Tauri, cookies z webview: https://github.com/tauri-apps/tauri/pull/12665
 - Electrobun, veľkosť s CEF a session API: https://github.com/blackboardsh/electrobun/blob/main/BUILD.md, https://blackboard.sh/electrobun/docs/apis/utils
