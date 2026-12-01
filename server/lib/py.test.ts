@@ -2,7 +2,7 @@
 // unless told otherwise); overenie/ compares many more.
 process.env.TZ = 'Europe/Bratislava';
 import { expect, test } from 'bun:test';
-import { fromisoformat, parsedateToDatetime, pyDumps, pyInt, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
+import { fromisoformat, parsedateToDatetime, pyDumps, pyInt, pyJsonText, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
 
 const utc = (s: string) => {
   try {
@@ -59,4 +59,21 @@ test('urljoin, urlsplit and int', () => {
   expect(pyInt(' +1_0 ')).toBe(10);
   expect(pyInt('٣')).toBe(3);
   expect(() => pyInt('1__0')).toThrow();
+});
+
+test('pyJsonText reads bytes as json.loads does: UTF-8 with or without a BOM, UTF-16 and UTF-32 by BOM or zero bytes', () => {
+  const doc = '{"upload": "č"}';
+  const le16 = Buffer.from(doc, 'utf16le');
+  const be16 = Buffer.from(le16).swap16();
+  const le32 = Buffer.alloc(doc.length * 4);
+  [...doc].forEach((ch, i) => le32.writeUInt32LE(ch.codePointAt(0)!, i * 4));
+  const be32 = Buffer.from(le32).swap32();
+  for (const b of [Buffer.from(doc), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(doc)]), le16, be16, le32, be32,
+    Buffer.concat([Buffer.from([0xff, 0xfe]), le16]), Buffer.concat([Buffer.from([0xfe, 0xff]), be16]),
+    Buffer.concat([Buffer.from([0xff, 0xfe, 0, 0]), le32]), Buffer.concat([Buffer.from([0, 0, 0xfe, 0xff]), be32])]) {
+    expect(pyJsonText(b)).toBe(doc);
+  }
+  expect(pyJsonText(Buffer.from([0x31, 0]))).toBe('1');
+  expect(pyJsonText(new Uint8Array())).toBe('');
+  expect(() => pyJsonText(Buffer.from([0xc3, 0x28]))).toThrow();
 });

@@ -216,6 +216,47 @@ describe('Beeper upload', () => {
     b.forget(b.folder(id)!);
     expect(b.folder(id)).toBe(null);
   });
+  test('pieces at once: one of the same file waits for the other\'s end, a new upload never takes a streaming one', async () => {
+    const b = new Beeper({ uploads: join(dir, 'uploads2'), db: join(dir, 'b.db'), spike: dir, media: dir, importer: '/nonexistent', spare: 0, memory: '1G' });
+    const head = new Uint8Array(32);
+    head.set(new TextEncoder().encode('SQLite format 3\0'));
+    b.checkPiece(null, 'index.db', 0, 32);
+    /** A body that sends its first bytes now and ends (or breaks off) when told. */
+    const held = (first: Uint8Array<ArrayBuffer>) => {
+      let ctl!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({ start: (c) => { ctl = c; c.enqueue(first); } });
+      return { stream, end: (rest?: Uint8Array<ArrayBuffer>) => { if (rest) ctl.enqueue(rest); ctl.close(); } };
+    };
+    const tick = () => new Promise(setImmediate); // let the pieces run up to where they wait for bytes
+    const [id] = await b.receivePiece(null, 'index.db', 0, 32, body(head));
+    // the first breaks off: the second starts where the file really ends, not where the first would have
+    let one = held(head.subarray(0, 16)); // past the 16 bytes read before anything is written
+    const a = b.receivePiece(id, 'index.db', 32, 24, one.stream);
+    await tick();
+    const c = b.receivePiece(id, 'index.db', 32, 16, body(head.subarray(0, 16)));
+    await tick();
+    one.end();
+    await expect(a).rejects.toThrow('the piece ended early');
+    expect(await c).toEqual([id, 48]);
+    // the first ends whole: the second hears the size after it
+    one = held(head.subarray(0, 16));
+    const d = b.receivePiece(id, 'index.db', 48, 24, one.stream);
+    await tick();
+    const e = b.receivePiece(id, 'index.db', 48, 16, body(head.subarray(0, 16)));
+    await tick();
+    one.end(head.subarray(16, 24));
+    expect(await d).toEqual([id, 72]);
+    expect(await e.catch((x: unknown) => (x instanceof OtherOffset ? x.size : x))).toBe(72);
+    // two new uploads: the one finished last stays, as when Python took them one after the other
+    one = held(head.subarray(0, 16));
+    const f = b.receivePiece(null, 'index.db', 0, 32, one.stream);
+    await tick();
+    const [g] = await b.receivePiece(null, 'index.db', 0, 32, body(head));
+    one.end(head.subarray(16));
+    const [h] = await f;
+    expect(b.folder(g)).toBe(null);
+    expect(readdirSync(join(dir, 'uploads2'))).toEqual([h]);
+  });
 });
 
 describe('query worker', () => {

@@ -15,7 +15,7 @@ import { existsSync, fsyncSync, linkSync, closeSync, openSync, readFileSync, sta
 import { join } from 'node:path';
 import { homeserver, q, tokenLogin, type Call } from '../lib/hs.ts';
 import { fail, json } from '../lib/http.ts';
-import { isRecord, parseQs, PY_SPACE, pyInt, pySlice, unquote } from '../lib/py.ts';
+import { isRecord, parseQs, PY_SPACE, pyInt, pyJsonText, pySlice, unquote } from '../lib/py.ts';
 import { Beeper, BadPiece, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
 import { BridgeDown, bridgeState, fetchMore, StillEmpty, type Bridges } from './bridges.ts';
 import { acceptsGzip, conversations, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
@@ -542,20 +542,21 @@ export class Archive {
   }
 }
 
-/** The body's first `n` bytes as text, the rest not read (archive.py's rfile.read(min(length, n))). */
+/** The body's first min(Content-Length, n) bytes as json.loads reads them (archive.py's rfile.read(min(length, n))):
+ *  a body without Content-Length (chunked) is empty there, the rest is never read. */
 async function capped(req: Request, n: number) {
+  const want = Math.min(Number(req.headers.get('content-length') ?? 0) || 0, n);
   const reader = req.body?.getReader();
-  if (!reader) return '';
   const parts: Uint8Array[] = [];
   let got = 0;
-  while (got < n) {
+  while (reader && got < want) {
     const { done, value } = await reader.read();
     if (done) break;
     parts.push(value);
     got += value.length;
   }
-  await reader.cancel().catch(() => {});
-  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts).subarray(0, n));
+  await reader?.cancel().catch(() => {});
+  return pyJsonText(Buffer.concat(parts).subarray(0, want));
 }
 
 const bytes = (data: Uint8Array<ArrayBuffer>, mime: string) => new Response(data, { headers: {

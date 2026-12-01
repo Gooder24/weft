@@ -927,3 +927,31 @@ function pySlowLoads(text: string): unknown {
   if (end !== s.length) throw new PyJsonError('Extra data', s, end);
   return v;
 }
+
+/** The text json.loads makes of bytes: json.detect_encoding (a BOM, or the zero bytes of UTF-16/32 around ASCII), then
+ *  the strict decoder. Throws on bytes that are not that encoding. */
+export function pyJsonText(b: Uint8Array) {
+  const at = (i: number) => b[i] ?? -1;
+  const starts = (...xs: number[]) => xs.every((x, i) => at(i) === x);
+  const utf32 = (le: boolean, skip: number) => {
+    if ((b.length - skip) % 4) throw new TypeError('truncated UTF-32');
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let s = '';
+    for (let i = skip; i < b.length; i += 4) s += String.fromCodePoint(v.getUint32(i, le));
+    return s;
+  };
+  const dec = (enc: string, from = 0) => new TextDecoder(enc, { fatal: true, ignoreBOM: true }).decode(b.subarray(from));
+  if (starts(0, 0, 0xfe, 0xff)) return utf32(false, 4);
+  if (starts(0xff, 0xfe, 0, 0)) return utf32(true, 4);
+  if (starts(0xfe, 0xff)) return dec('utf-16be', 2);
+  if (starts(0xff, 0xfe)) return dec('utf-16le', 2);
+  if (starts(0xef, 0xbb, 0xbf)) return dec('utf-8', 3);
+  if (b.length >= 4) {
+    if (!at(0)) return at(1) ? dec('utf-16be') : utf32(false, 0);
+    if (!at(1)) return at(2) || at(3) ? dec('utf-16le') : utf32(true, 0);
+  } else if (b.length === 2) {
+    if (!at(0)) return dec('utf-16be');
+    if (!at(1)) return dec('utf-16le');
+  }
+  return dec('utf-8');
+}

@@ -60,7 +60,7 @@ export const freeBytes = (dir: string) => {
 
 export class Beeper {
   private busy = new Map<string, number>(); // uploads a count or import reads now: never pruned
-  private writing = new Set<string>(); // files a piece streams into now: another piece there waits for its size
+  private writing = new Map<string, Promise<void>>(); // files a piece streams into now: another piece there waits for it
   private planned = new Map<string, number>(); // upload folder -> what its count said the new rows take in archive.db
   private running = false; // one count or import at a time: both read the whole archive
   private scope: string[] | null = null;
@@ -97,7 +97,8 @@ export class Beeper {
       } catch {
         continue;
       }
-      if (name !== keep && !this.busy.get(path) && (everything || old)) this.forget(path);
+      // A first piece still streaming (.piece-*) is never another upload: it goes only once a day old.
+      if (name !== keep && !this.busy.get(path) && (old || (everything && !name.startsWith('.piece-')))) this.forget(path);
     }
   }
 
@@ -150,14 +151,21 @@ export class Beeper {
       have = 0;
       folder = null;
     } else {
-      [folder, path] = this.target(upload, name);
+      // A piece of the same file on its way: its end is known only once it is written whole or cut back.
+      for (;;) {
+        [folder, path] = this.target(upload, name);
+        const w = this.writing.get(path);
+        if (!w) break;
+        await w;
+      }
       have = existsSync(path) ? statSync(path).size : 0;
-      if (offset !== have || this.writing.has(path)) {
+      if (offset !== have) {
         await reader?.cancel().catch(() => {});
         throw new OtherOffset(have);
       }
     }
-    this.writing.add(path);
+    let written = () => {};
+    this.writing.set(path, new Promise<void>((resolve) => (written = resolve)));
     const fd = openSync(path, 'a', 0o600);
     let ok = false;
     try {
@@ -179,6 +187,7 @@ export class Beeper {
       }
       closeSync(fd);
       this.writing.delete(path);
+      written();
     }
     if (upload === null) {
       // One synchronous stretch: the new upload appears whole, and older ones go (one person's archive, one move at a time).
@@ -186,7 +195,13 @@ export class Beeper {
       mkdirSync(join(this.cfg.uploads, upload), { mode: 0o700 });
       chmodSync(this.cfg.uploads, 0o700);
       const [dir, file] = this.target(upload, name);
-      renameSync(path, file);
+      try {
+        renameSync(path, file);
+      } catch (e) {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(path, { force: true });
+        throw e;
+      }
       this.prune(upload, true);
       folder = dir;
     }
