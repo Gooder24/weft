@@ -491,11 +491,6 @@ impl Lock {
     fn here(&self) -> String {
         self.win().and_then(|w| w.url().ok()).map(|u| u.to_string()).unwrap_or_default()
     }
-    /// The window's own places: its chat, or its call running in the window itself.
-    fn at_home(&self, e: &Entry) -> bool {
-        let at = self.here();
-        self.ours(e, &at) || test(&at, self.net.popup)
-    }
     /// A popup is only the call: it never stays on a chat or a login, and never passes a start page.
     fn stays(&self, e: &Entry, url: &str) -> bool {
         url == "about:blank" || url.starts_with("data:") || proving(e.ready, url) || if self.popup { test(url, self.net.popup) } else { self.ours(e, url) || test(url, self.net.allows) }
@@ -573,10 +568,12 @@ impl Lock {
             let _ = win.destroy();
             return;
         }
+        // the window's address before the lock: reading it waits for the window's thread, which may be waiting for it
+        let here = self.here();
         let back = {
             let mut e = self.entry.lock().unwrap();
             // A link refused before it left keeps the page as it was (a draft, a call in the page).
-            if !in_page && self.at_home(&e) {
+            if !in_page && (self.ours(&e, &here) || test(&here, self.net.popup)) {
                 return;
             }
             // A page that keeps going elsewhere (a redirect loop) gets an explanation instead of an endless reload.
@@ -748,6 +745,16 @@ async fn arm(win: &WebviewWindow, lock: Arc<Lock>) {
     }
 }
 
+/// Waits (5 s at most) until a destroyed window is gone, so one of the same label can be built.
+async fn gone(app: &AppHandle, label: &str) {
+    for _ in 0..50 {
+        if app.get_webview_window(label).is_none() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 /// Opens (or turns) the network's call window to one chat. `id` is the chat's id on the network, digits only.
 async fn open_call(app: &AppHandle, network: &'static str, net: &'static CallNet, id: String) -> Result<(), String> {
     let shell = app.state::<Shell>();
@@ -763,6 +770,7 @@ async fn open_call(app: &AppHandle, network: &'static str, net: &'static CallNet
         }
         if let Some(w) = win {
             let _ = w.destroy(); // its tunnel failed or fell: built again
+            gone(app, &format!("call-{network}")).await;
         }
     }
     let entry = Arc::new(Mutex::new(Entry {
@@ -787,6 +795,7 @@ async fn open_call(app: &AppHandle, network: &'static str, net: &'static CallNet
     shell.calls.entries.lock().unwrap().insert(network, entry.clone());
     let (route, up) = call_tunnel(app, network).await?;
     let (win, lock) = build_locked(app, network, net, entry.clone(), None, &route)?;
+    log_login(&format!("call {network} window built"));
     crate::moved::apply_cookies(&win, &web::profile_dir(app, &format!("call-{network}")));
     arm(&win, lock).await;
     if !up {
@@ -810,6 +819,7 @@ async fn open_call(app: &AppHandle, network: &'static str, net: &'static CallNet
         e.ready = true;
         e.call_wanted.clone()
     };
+    log_login(&format!("call {network} loads the chat"));
     Lock { app: app.clone(), net, entry: entry.clone(), popup: false, label: win.label().to_string() }.load_chat(&win);
     auto_call(app.clone(), network, net, entry, token);
     Ok(())
@@ -1220,6 +1230,7 @@ async fn open_follow(app: &AppHandle, network: &'static str, net: &'static Follo
         }
         if let Some(w) = win {
             let _ = w.destroy();
+            gone(app, &label).await;
         }
     }
     // `wait`: how long the page may take to draw the button before the note (the self-test shortens it).
@@ -1241,6 +1252,7 @@ async fn open_follow(app: &AppHandle, network: &'static str, net: &'static Follo
         })
         .build()
         .map_err(|e| format!("Okno sa neotvorilo: {e}"))?;
+    log_login(&format!("follow {network} window built"));
     crate::moved::apply_cookies(&win, &web::profile_dir(app, &format!("call-{}", net.session)));
     let closed = app.clone();
     let session = net.session;
@@ -1252,6 +1264,7 @@ async fn open_follow(app: &AppHandle, network: &'static str, net: &'static Follo
     cdp::watch_page(&win, Arc::new(|_, _| {}), Arc::new(move |u, _| l3.in_page(u.as_str().unwrap_or("")))).await;
     let touched = entry.clone();
     cdp::watch_input(&win, Arc::new(move |_, _| touched.lock().unwrap().touched = true)).await;
+    log_login(&format!("follow {network} armed"));
     if !up {
         entry.lock().unwrap().dead = true;
         show_error(&win, &format!("Okno ide cez asus a tunel na asus sa nepodaril. {} sa preto neotvoril; skús to znova, keď asus beží.", net.name));
@@ -1259,6 +1272,7 @@ async fn open_follow(app: &AppHandle, network: &'static str, net: &'static Follo
     }
     if !crate::login::prove_route(&win, &route).await {
         entry.lock().unwrap().dead = true;
+        log_login(&format!("follow {network} route not in place"));
         show_error(&win, &format!("Okno nejde cez asus, preto sa {} neotvoril.", net.name));
         return Ok(());
     }
@@ -1272,6 +1286,7 @@ async fn open_follow(app: &AppHandle, network: &'static str, net: &'static Follo
         e.ready = true;
         e.who.clone()
     };
+    log_login(&format!("follow {network} loads the profile"));
     let _ = win.navigate(Url::parse(&(net.url)(&who)).unwrap());
     Ok(())
 }

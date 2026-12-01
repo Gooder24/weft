@@ -61,6 +61,7 @@ function compare(file: string, base: string, next: string): number {
     if (worse) fails++;
     console.log(`${worse ? 'FAIL' : gated ? 'ok  ' : '    '} ${m.padEnd(24)} ${String(a).padStart(7)} → ${String(b).padStart(7)}${a ? ` (${b >= a ? '+' : ''}${Math.round(((b - a) / a) * 100)} %)` : ''}`);
   }
+  for (const t of [base, next]) if (!rows.some((r) => r.target === t && r.cpu === cpu)) { console.log(`FAIL ${t} measured nothing`); fails++; }
   const missing = GATED.filter((m) => !Number.isFinite(best(next, m)) && Number.isFinite(best(base, m)));
   for (const m of missing) console.log(`FAIL ${m}: ${next} did not measure it`);
   return fails + missing.length;
@@ -201,7 +202,10 @@ function openWindow(spec: string, url: string, port: number): Window {
     cmd = target; args = [];
     env.SPRAVY_DEVTOOLS_PORT = String(port);
   } else if (kind === 'electron') {
-    cmd = join(target, 'node_modules', 'electron', 'dist', win ? 'electron.exe' : 'electron');
+    // the electron package names its binary in path.txt (its install script downloads it)
+    const pkg = join(resolve(target), 'node_modules', 'electron');
+    const named = existsSync(join(pkg, 'path.txt')) ? readFileSync(join(pkg, 'path.txt'), 'utf8').trim() : win ? 'electron.exe' : 'electron';
+    cmd = join(pkg, 'dist', named);
     args = [target, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`];
   } else if (kind === 'chromium') {
     cmd = target;
@@ -209,7 +213,9 @@ function openWindow(spec: string, url: string, port: number): Window {
       '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4', url];
     if (process.getuid?.() === 0) args.unshift('--no-sandbox');
   } else throw new Error(`--window ${spec}: tauri:<exe>, electron:<dir> or chromium:<path>`);
+  if (!existsSync(cmd)) throw new Error(`${cmd} is not there`);
   const proc = spawn(cmd, args, { env, stdio: ['ignore', 'ignore', 'inherit'] });
+  proc.on('error', (e) => console.log(`FAIL ${cmd}: ${e.message}`));
   return { proc, port, profile };
 }
 

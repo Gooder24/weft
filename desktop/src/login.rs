@@ -281,6 +281,8 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
     let wait_for = spec.wait_for_url_pattern.as_deref().and_then(|p| regex::Regex::new(p).ok());
     let mut settled = 0;
     let mut last_log = String::new();
+    // what was read stays read: a header seen on one page is gone from the next page's script
+    let mut values = Map::new();
     let mut ticker = tokio::time::interval(Duration::from_millis(1500));
     loop {
         let closing = tokio::select! {
@@ -288,7 +290,7 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
             _ = close.notified() => true,
         };
         let url = win.url().ok();
-        let values = read_fields(&win, &spec.fields, &key).await;
+        values.extend(read_fields(&win, &spec.fields, &key).await);
         let missing = spec.fields.iter().any(|f| f.required && !values.contains_key(&f.id));
         let where_now = url.as_ref().map(where_).unwrap_or_default();
         let note = format!("{where_now} {}", spec.fields.iter().map(|f| format!("{}={}", f.id, values.contains_key(&f.id) as u8)).collect::<Vec<_>>().join(" "));

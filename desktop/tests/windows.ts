@@ -159,16 +159,16 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     s = await until((s) => s.reports['www.messenger.com/still'] && s.reports['www.messenger.com/camera/popup'] && s);
     await report('call: the chat has the camera', s && s.reports['www.messenger.com/camera/chat'] === 'ok', s && s.reports['www.messenger.com/camera/chat']);
     await report('call: its call opens, with the camera', s && s.reports['www.messenger.com/camera/popup'] === 'ok', s && s.reports['www.messenger.com/camera/popup']);
-    await report('call: the window stays on its chat', s && s.reports['www.messenger.com/still'] === '/t/123' && !s.hits.some((h) => h.path === '/marketplace' || h.path === '/t/124'), s && s.reports['www.messenger.com/still']);
+    await report('call: the window stays on its chat', s && s.reports['www.messenger.com/still'] === '/t/123' && !s.hits.some((h) => h.path === '/marketplace' || h.path === '/t/124'), s && JSON.stringify({ still: s.reports['www.messenger.com/still'], paths: s.hits.filter((h) => h.host === 'www.messenger.com').map((h) => h.path) }));
     await report('call: never this machine', s && s.leak === 0, s && s.leak);
     // the tunnel falls mid-call
     await fetch('/kill-ssh');
     s = await until((s) => /call messenger tunnel fell/.test(s.log) && s);
     await report('call: the tunnel falling is said', !!s);
     const before = (await state()).hits.filter((h) => h.path === '/t/123').length;
-    await tryIt(desktop.call({ network: 'messenger', id: '123' }));
+    const rebuilt = await tryIt(desktop.call({ network: 'messenger', id: '123' }));
     s = await until((s) => s.hits.filter((h) => h.path === '/t/123').length > before && s);
-    await report('call: the next click builds it again behind a new tunnel', !!s && s.ssh.filter((l) => l.startsWith('pid:')).length >= 3, s && s.ssh.filter((l) => l.startsWith('pid:')).length);
+    await report('call: the next click builds it again behind a new tunnel', !!s && s.ssh.filter((l) => l.startsWith('pid:')).length >= 3, JSON.stringify({ rebuilt, tunnels: s && s.ssh.filter((l) => l.startsWith('pid:')).length }));
 
     // Discord (beta): the window presses the call button like a hand
     let refused = await tryIt(desktop.call({ network: 'discord', id: '555' }));
@@ -179,10 +179,10 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     await report('call: Discord\\'s call button pressed like a hand', click && click.trusted && click.moves >= 10, JSON.stringify(click));
 
     // a follow window
-    await tryIt(desktop.follow({ network: 'instagram', who: 'someone' }));
+    const opened = await tryIt(desktop.follow({ network: 'instagram', who: 'someone' }));
     s = await until((s) => s.reports['www.instagram.com/look'] && s);
     const look = s && s.reports['www.instagram.com/look'];
-    await report('follow: only the button and the name', look && look.button === 'visible' && look.other === 'hidden' && look.at === '/someone/', JSON.stringify(look));
+    await report('follow: only the button and the name', look && look.button === 'visible' && look.other === 'hidden' && look.at === '/someone/', JSON.stringify({ opened, look }));
     refused = await tryIt(desktop.follow({ network: 'instagram', who: '../explore' }));
     await report('follow: only a profile', !!refused.error);
 
@@ -253,5 +253,6 @@ for (const r of results) {
 }
 if (fails) console.log(`login.log:\n${loginLog()}\nssh:\n${sshLines().join('\n')}`);
 console.log(fails ? `windows test failed: ${fails} of ${results.length}` : `windows test ok; ${results.length} checks, all good`);
-rmSync(home, { recursive: true, force: true });
+// WebView2 may still hold a file of its profile for a moment
+try { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); } catch {}
 process.exit(fails ? 1 : 0);

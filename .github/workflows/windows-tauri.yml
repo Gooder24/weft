@@ -67,13 +67,17 @@ jobs:
           git fetch --depth=1 origin refs/tags/electron-last:refs/tags/electron-last
           git worktree add --detach ../electron-last electron-last
           npm ci --prefix ../electron-last/desktop --no-audit --no-fund
+          node ../electron-last/desktop/node_modules/electron/install.js
+          dir ../electron-last/desktop/node_modules/electron/dist
           bun install --frozen-lockfile
 
       - name: Speed against Electron (tests/bench)
         if: ${{ !cancelled() }}
         working-directory: .
         timeout-minutes: 25
+        shell: bash
         run: |
+          set -e
           bun tests/bench/bench.ts --window electron:../electron-last/desktop --label electron --window tauri:desktop/target/release/weft.exe --label tauri --cpu 4 --rounds 2 --idle 15000 --csv tests/bench/out/windows.csv
           bun tests/bench/bench.ts compare tests/bench/out/windows.csv electron tauri
 
