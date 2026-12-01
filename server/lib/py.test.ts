@@ -91,3 +91,16 @@ test('pyLoadsFloats keeps a float a float, so pyDumps writes it back as Python',
   expect(back('{"a":1.0,"b":2,"c":[1e3,1.5]}')).toBe('{"a":1.0,"b":2,"c":[1000.0,1.5]}');
   expect(back('{"a":1.0,"n":NaN,"i":-Infinity,"b":2}')).toBe('{"a":1.0,"b":2,"i":-Infinity,"n":NaN}');
 });
+
+test('two passed surrogates never join into one character (Python keeps them two)', () => {
+  const units = (b: number[]) => [...pyJsonText(new Uint8Array(b))].map((c) => c.charCodeAt(0));
+  expect(units([0x22, 0xed, 0xa0, 0xbd, 0xed, 0xb8, 0x80, 0x22])).toEqual([0x22, 0xd83d, 0xfffd, 0x22]);
+  expect(units([0x22, 0, 0, 0, 0x3d, 0xd8, 0, 0, 0x00, 0xde, 0, 0, 0x22, 0, 0, 0])).toEqual([0x22, 0xd83d, 0xfffd, 0x22]);
+  expect(pyJsonText(new TextEncoder().encode('"😀"'))).toBe('"😀"');
+});
+
+test('pyLoadsFloats keeps -0.0, 1e16 and ints past 2^53 as Python writes them', () => {
+  const back = (t: string) => pyDumps(pyLoadsFloats(t), null, { compact: true });
+  expect(back('[-0.0,1e16,1E-7,12345678901234567890,-0,3.0e0]')).toBe('[-0.0,1e+16,1e-07,12345678901234567890,0,3.0]');
+  expect(back('[NaN,-0.0,12345678901234567890]')).toBe('[NaN,-0.0,12345678901234567890]');
+});

@@ -75,18 +75,34 @@ const fail = (msg: string, code = 1): never => {
   process.exit(code);
 };
 
+/** archive.py's own commands read their words as it did (sys.argv, no options): what follows is ignored, a missing
+ *  one prints the usage and exits 1, also for --help or an unknown command. The importers (argparse scripts before)
+ *  go through the parser and exit 2 on a wrong call. */
+function asArchivePy(argv: string[]): Parsed | null {
+  const [cmd = 'serve', ...args] = argv;
+  if (['serve', 'mirror', 'thumbs', 'sizes', 'local'].includes(cmd)) return { cmd };
+  if (cmd === 'instagram' || cmd === 'instagram-media') return { cmd, zip: args };
+  if (cmd === 'history' && args.length) return { cmd, network: args[0]! };
+  if (cmd === 'export') return { cmd, dir: args[0] ?? '' };
+  if (cmd === 'unlink' && args.length) return { cmd, chat: args[0]! };
+  if (cmd === 'join' && args.length === 2) return { cmd, chat: args[0]!, into: args[1]! };
+  if (['messenger', 'beeper', 'collect', 'import-history', 'estimate'].includes(cmd)) return null;
+  try {
+    parser().parse(['--help']);
+  } catch (e) {
+    if (e instanceof ArgExit) process.stderr.write(e.out);
+  }
+  return process.exit(1);
+}
+
 let a: Parsed;
 try {
-  a = parser().parse(process.argv.slice(2).length ? process.argv.slice(2) : ['serve']);
+  a = asArchivePy(process.argv.slice(2)) ?? parser().parse(process.argv.slice(2));
 } catch (e) {
   if (!(e instanceof ArgExit)) throw e;
   process.stdout.write(e.out);
   process.stderr.write(e.err);
-  // archive.py's own commands (and an unknown one) answered a wrong call with its usage and exit 1; the importers
-  // came from argparse scripts, which exit 2
-  const cmd = process.argv[2];
-  const IMPORTERS = ['messenger', 'beeper', 'collect', 'import-history', 'estimate'];
-  process.exit(e.code === 2 && !(cmd && IMPORTERS.includes(cmd)) ? 1 : e.code);
+  process.exit(e.code);
 }
 const str = (k: string) => a[k] as string;
 const list = (k: string) => (a[k] ?? []) as string[];
@@ -165,6 +181,7 @@ async function main() {
       await fixSizes(arc.c, arc.paths);
       break;
     case 'export':
+      if (!str('dir')) fail('export: no folder given'); // archive.py: IndexError, exit 1
       exportText(arc.c, str('dir'));
       break;
     case 'local':

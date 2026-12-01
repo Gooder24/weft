@@ -35,7 +35,7 @@ const EDGES = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, 'g');
 export const pyStrip = (s: string) => s.replace(EDGES, '');
 
 /** A JSON object (a dict); a PyFloat is a number, not one. */
-export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof PyFloat);
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof PyFloat) && !(v instanceof PyInt);
 
 export const truthy = (v: unknown) => (Array.isArray(v) ? v.length > 0 : isRecord(v) ? Object.keys(v).length > 0 : Boolean(v));
 
@@ -75,7 +75,8 @@ export function pyRepr(v: unknown): string {
   if (v === false) return 'False';
   if (typeof v === 'string') return quoteStr(v);
   if (typeof v === 'number') return pyNumber(v);
-  if (v instanceof PyFloat) return Number.isInteger(v.value) && Math.abs(v.value) < 1e16 ? `${v.value}.0` : pyNumber(v.value);
+  if (v instanceof PyFloat) return pyFloatRepr(v.value);
+  if (v instanceof PyInt) return v.text;
   if (Array.isArray(v)) return `[${v.map(pyRepr).join(', ')}]`;
   if (isRecord(v)) return `{${Object.entries(v).map(([k, x]) => `${quoteStr(k)}: ${pyRepr(x)}`).join(', ')}}`;
   return String(v);
@@ -84,7 +85,12 @@ export function pyRepr(v: unknown): string {
 /** A number as Python writes the value it read from JSON a JS program wrote: whole numbers JS spells with digits
  *  are Python's ints, everything else its floats (repr: 1e-05, 1e+16, 0.0001). */
 export function pyNumber(v: number) {
-  if (Number.isInteger(v) && Math.abs(v) < 1e21) return String(v);
+  return Number.isInteger(v) && Math.abs(v) < 1e21 ? String(v) : pyFloatRepr(v);
+}
+
+/** repr() of a Python float: 1.0, -0.0, 1e+16, 1e-05, 0.0001. */
+export function pyFloatRepr(v: number) {
+  if (Object.is(v, -0)) return '-0.0';
   if (!Number.isFinite(v)) return Number.isNaN(v) ? 'NaN' : v > 0 ? 'Infinity' : '-Infinity';
   const [mant = '', exp = '0'] = Math.abs(v).toExponential().split('e');
   const digits = mant.replace('.', '');
@@ -110,6 +116,14 @@ export class PyFloat {
   }
 }
 
+/** A Python int past 2^53 in a value pyDumps writes: its digits as read (a JS number would round them). */
+export class PyInt {
+  constructor(readonly text: string) {}
+  toJSON() {
+    return Number(this.text);
+  }
+}
+
 /** round(x) and round(x, n) of a float: halves to even, as Python's. */
 export function pyRound(x: number, digits = 0) {
   const scale = 10 ** digits, s = x * scale, floor = Math.floor(s);
@@ -121,7 +135,8 @@ export function pyDumps(v: unknown, indent: number | null = 2, opts: { ascii?: b
   if (v === null || v === undefined) return 'null';
   if (typeof v === 'boolean') return String(v);
   if (typeof v === 'number') return pyNumber(v);
-  if (v instanceof PyFloat) return Number.isInteger(v.value) && Math.abs(v.value) < 1e16 ? `${v.value}.0` : pyNumber(v.value);
+  if (v instanceof PyFloat) return pyFloatRepr(v.value);
+  if (v instanceof PyInt) return v.text;
   const str = (s: string) => {
     const out = JSON.stringify(s);
     return opts.ascii ? out.replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`) : out;
@@ -835,7 +850,11 @@ export function pyLoads(text: string): unknown {
 export function pyLoadsFloats(text: string): unknown {
   const float = (v: number) => new PyFloat(v);
   try {
-    return JSON.parse(text, (_k, v: unknown, ctx?: { source?: string }) => (typeof v === 'number' && /[.eE]/.test(ctx?.source ?? '') ? float(v) : v));
+    return JSON.parse(text, (_k, v: unknown, ctx?: { source?: string }) => {
+      if (typeof v !== 'number') return v;
+      const src = ctx?.source ?? '';
+      return /[.eE]/.test(src) ? float(v) : Number.isSafeInteger(v) ? v : new PyInt(src);
+    });
   } catch {
     return pySlowLoads(text, true); // NaN, Infinity and Python's errors
   }
@@ -942,7 +961,10 @@ function pySlowLoads(text: string, floats = false): unknown {
       if (rest.startsWith(word)) return [floats && typeof v === 'number' ? new PyFloat(v) : v, i + word.length];
     }
     const m = NUMBER.exec(s.slice(i, i + 400).join(''));
-    if (m) return [floats && /[.eE]/.test(m[0]) ? new PyFloat(Number(m[0])) : Number(m[0]), i + m[0].length];
+    if (m) {
+      const n = Number(m[0]);
+      return [!floats ? n : /[.eE]/.test(m[0]) ? new PyFloat(n) : Number.isSafeInteger(n) ? n : new PyInt(m[0]), i + m[0].length];
+    }
     throw new Stop(i);
   };
   const start = ws(0);
@@ -962,12 +984,19 @@ function pySlowLoads(text: string, floats = false): unknown {
  *  the strict decoder. Throws on bytes that are not that encoding. */
 export function pyJsonText(b: Uint8Array) {
   const at = (i: number) => b[i] ?? -1;
+  // Python keeps two passed surrogates two characters (never 😀); a JS string would join a high and a low one into a
+  // real character, which could then equal a real room or name. The low one becomes U+FFFD, so it equals nothing.
+  const join = (s: string, unit: number) =>
+    s + (unit >= 0xdc00 && unit <= 0xdfff && /[\ud800-\udbff]$/.test(s) ? '\ufffd' : String.fromCharCode(unit));
   const starts = (...xs: number[]) => xs.every((x, i) => at(i) === x);
   const utf32 = (le: boolean, skip: number) => {
     if ((b.length - skip) % 4) throw new TypeError('truncated UTF-32');
     const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
     let s = '';
-    for (let i = skip; i < b.length; i += 4) s += String.fromCodePoint(v.getUint32(i, le));
+    for (let i = skip; i < b.length; i += 4) {
+      const cp = v.getUint32(i, le);
+      s = cp >= 0xd800 && cp <= 0xdfff ? join(s, cp) : s + String.fromCodePoint(cp);
+    }
     return s;
   };
   // decode(..., 'surrogatepass'): a lone surrogate passes (UTF-16's unpaired units, UTF-8's ED A0..BF xx), nothing else
@@ -985,7 +1014,7 @@ export function pyJsonText(b: Uint8Array) {
     let s = '', start = from;
     for (let i = from; i + 2 < b.length; i++) {
       if (b[i] === 0xed && b[i + 1]! >= 0xa0 && b[i + 1]! <= 0xbf && b[i + 2]! >= 0x80 && b[i + 2]! <= 0xbf) {
-        s += strict.decode(b.subarray(start, i)) + String.fromCharCode(0xd000 | ((b[i + 1]! & 0x3f) << 6) | (b[i + 2]! & 0x3f));
+        s = join(s + strict.decode(b.subarray(start, i)), 0xd000 | ((b[i + 1]! & 0x3f) << 6) | (b[i + 2]! & 0x3f));
         start = i + 3;
         i += 2;
       }

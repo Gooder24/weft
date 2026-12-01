@@ -307,12 +307,12 @@ test('a stopped query worker starts again for the next ask', async () => {
 });
 
 describe('floats as Python keeps them', () => {
-  test("a Messenger message with 1.0 gets Python's key, and a second import adds nothing", async () => {
+  test("a Messenger message with 1.0, -0.0, 1e16 and an int past 2^53 gets Python's key, and a second import adds nothing", async () => {
     const z = join(dir, 'float.zip'), db = join(dir, 'float.db');
-    zip(z, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":1700000000000,"text":"ahoj","score":1.0}]}' });
+    zip(z, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":1700000000000,"text":"ahoj","score":1.0,"neg":-0.0,"x":1e16,"big":12345678901234567890}]}' });
     const first = await importMessenger([z], db, join(dir, 'float-media'), null, 'B');
     expect(first.added_messages).toBe(1);
-    const key = createHash('sha256').update('{"score":1.0,"senderName":"A","text":"ahoj","timestamp":1700000000000}').digest('hex');
+    const key = createHash('sha256').update('{"big":12345678901234567890,"neg":-0.0,"score":1.0,"senderName":"A","text":"ahoj","timestamp":1700000000000,"x":1e+16}').digest('hex');
     const c = open(db);
     expect(c.query('SELECT id FROM messages').values().map(([id]) => String(id).split(':').slice(-2).join(':'))).toEqual([`${key}:1`]);
     c.close();
