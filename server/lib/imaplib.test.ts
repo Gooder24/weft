@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { a2bBase64, IMAP4, Reader } from './imaplib.ts';
+import { TimeoutError } from './pyssl.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'imaplib-test-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -12,7 +13,7 @@ const outcome = (p: Promise<unknown>) => p.then((v) => ['ok', v], (e: Error) => 
 
 describe('imaplib', () => {
   test('a line already read in comes out while a chunk without a newline waits behind it', async () => {
-    const r = new Reader(5_000, false);
+    const r = new Reader(5_000);
     r.push(bytes('A\r\nB\r\n'));
     expect(await r.readline(100)).toBe('A\r\n');
     r.push(bytes('par'));
@@ -27,13 +28,25 @@ describe('imaplib', () => {
   });
 
   test('a read that times out loses what it gathered, and the socket reads no more (SocketIO)', async () => {
-    const r = new Reader(30, false);
+    const r = new Reader(30);
     r.push(bytes('hello\r\n'));
     expect(await outcome(r.read(50))).toEqual(['TimeoutError', 'timed out']);
     r.push(bytes('more\r\n'));
+    r.end(); // the peer's FIN changes nothing
     expect(await outcome(r.readline(100))).toEqual(['OSError', 'cannot read from timed out object']);
-    const tls = new Reader(30, true);
+    // a TLS socket is asked for each raw read: its errors drop the gathered bytes too, only a timeout ends reading
+    const answers: (string | Error)[] = ['par', new Error('boom'), 'tial\r\n', 'x', new TimeoutError('The read operation timed out')];
+    const tls = new Reader(30, async () => {
+      const a = answers.shift() ?? '';
+      if (a instanceof Error) throw a;
+      return a;
+    });
+    expect(await outcome(tls.readline(100))).toEqual(['Error', 'boom']);
+    expect(await tls.readline(100)).toBe('tial\r\n');
     expect(await outcome(tls.readline(100))).toEqual(['TimeoutError', 'The read operation timed out']);
+    expect(await outcome(tls.readline(100))).toEqual(['OSError', 'cannot read from timed out object']);
+    const eof = new Reader(30, async () => '');
+    expect(await eof.readline(100)).toBe('');
   });
 
   test("binascii.a2b_base64 as Python 3.13.5 decodes it, padding in the middle too", () => {

@@ -7,7 +7,9 @@
 //
 // Bytes are latin1 strings (one character per byte). A row is a line, or [line, literal] when the line ended in one.
 
+import net, { type Socket } from 'node:net';
 import { pyBytesRepr, pyIntDigits } from './py.ts';
+import { PySslSocket, TimeoutError } from './pyssl.ts';
 
 export class ImapError extends Error {
   override name = 'error';
@@ -17,9 +19,6 @@ export class ImapAbort extends ImapError {
 }
 export class ImapReadonly extends ImapAbort {
   override name = 'readonly';
-}
-class TimeoutError extends Error {
-  override name = 'TimeoutError';
 }
 export class PyNamed extends Error {
   constructor(name: string, message: string) {
@@ -107,8 +106,9 @@ export function a2bBase64(s: string): string {
   throw new PyNamed('Error', 'Incorrect padding');
 }
 
-/** The socket's bytes as imaplib's buffered file reads them: readline(limit) and read(size), each waiting up to
- *  the socket's timeout. */
+/** The socket's bytes as imaplib's buffered file reads them: readline(limit) and read(size), each raw read waiting
+ *  up to the socket's timeout. A plain socket pushes its bytes in; a TLS one is asked (`pull`, SSLSocket.recv) only
+ *  when the buffer needs more, as BufferedReader asks its raw socket. */
 export class Reader {
   private head = ''; // the bytes not read yet start at `at`; later chunks wait in `parts` until a line may be in them
   private at = 0;
@@ -119,10 +119,10 @@ export class Reader {
   private ended = false;
   private wake: (() => void) | null = null;
   private timedOut = false; // a timed-out socket file reads no more (Python's SocketIO)
-  constructor(private timeoutMs: number, private tls: boolean) {}
-  push(chunk: Uint8Array) {
+  constructor(private timeoutMs: number, private pull?: (timeoutMs: number) => Promise<string>) {}
+  push(chunk: Uint8Array | string) {
     if (this.timedOut) return;
-    const text = Buffer.from(chunk).toString('latin1');
+    const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('latin1');
     this.parts.push(text);
     this.partsLen += text.length;
     this.newline ||= text.includes('\n');
@@ -149,25 +149,47 @@ export class Reader {
     this.at = end;
     return got;
   }
-  private more(): Promise<void> {
-    if (this.timedOut) return Promise.reject(new PyNamed('OSError', 'cannot read from timed out object'));
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.wake = null;
-        // BufferedReader loses what it had gathered for the read that timed out, and the socket reads no more
-        this.timedOut = true;
-        this.head = '';
-        this.at = this.scanned = 0;
-        this.parts = [];
-        this.partsLen = 0;
-        reject(new TimeoutError(this.tls ? 'The read operation timed out' : 'timed out'));
-      }, this.timeoutMs);
-      this.wake = () => {
-        clearTimeout(timer);
-        this.wake = null;
-        resolve();
-      };
-    });
+  /** BufferedReader loses what it gathered for a read that fails; a timeout also ends the socket file's reading. */
+  private fail(e: unknown): never {
+    if (e instanceof TimeoutError) this.timedOut = true;
+    this.head = '';
+    this.at = this.scanned = 0;
+    this.parts = [];
+    this.partsLen = 0;
+    this.newline = false;
+    throw e;
+  }
+  /** One raw read: false when it found the end (a TLS socket's b''). */
+  private async more(): Promise<boolean> {
+    if (this.timedOut) throw new PyNamed('OSError', 'cannot read from timed out object');
+    if (this.pull) {
+      let chunk: string;
+      try {
+        chunk = await this.pull(this.timeoutMs);
+      } catch (e) {
+        this.fail(e);
+      }
+      if (!chunk) return false;
+      this.push(chunk);
+      return true;
+    }
+    if (this.ended) return false;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.wake = null;
+          reject(new TimeoutError('timed out'));
+        }, this.timeoutMs);
+        this.wake = () => {
+          clearTimeout(timer);
+          this.wake = null;
+          resolve();
+        };
+      });
+    } catch (e) {
+      this.fail(e);
+    }
+    return true;
   }
   /** At most `limit` bytes, up to and with the first "\n" (BufferedReader.readline(limit)). */
   async readline(limit: number): Promise<string> {
@@ -180,26 +202,45 @@ export class Reader {
         this.flatten();
         continue;
       }
-      if (this.ended) return this.take(this.head.length);
-      await this.more();
+      if (!(await this.more())) {
+        this.flatten();
+        return this.take(Math.min(this.head.length, this.at + limit));
+      }
     }
   }
   /** `size` bytes, fewer only at the end of the stream. */
   async read(size: number): Promise<string> {
-    while (this.have() < size && !this.ended) await this.more();
+    while (this.have() < size && (await this.more()));
     this.flatten();
     return this.take(Math.min(this.head.length, this.at + size));
   }
 }
 
-type Socket = { write(data: string | Uint8Array): number; end(): void };
+type Transport = { send(bytes: Uint8Array): void; close(): void };
 
-/** `p`, or `fail()` once `ms` pass first. */
-function within<T>(p: Promise<T>, ms: number, fail: () => Error): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([p, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(fail()), ms); })]).finally(() => clearTimeout(timer));
+/** socket.create_connection(timeout) through node:net, with Python's errors. A connect still pending at the timeout
+ *  is dropped, as Python closes its socket. */
+function tcpConnect(host: string, port: number, timeoutMs: number): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const sock = net.connect({ host, port });
+    const timer = setTimeout(() => {
+      sock.destroy();
+      reject(new TimeoutError('timed out'));
+    }, timeoutMs);
+    sock.once('connect', () => {
+      clearTimeout(timer);
+      sock.removeAllListeners('error');
+      sock.on('error', () => {}); // a reset after this shows as the end of the stream
+      resolve(sock);
+    });
+    sock.once('error', (e) => {
+      clearTimeout(timer);
+      sock.destroy();
+      reject(connectError(e));
+    });
+  });
 }
-/** What socket.create_connection raises for Bun's connect error. Bun reports an unreachable network as ECONNREFUSED. */
+/** What socket.create_connection raises for a connect error. */
 function connectError(e: unknown): unknown {
   const said: Record<string, [string, string]> = {
     ENOTFOUND: ['gaierror', '[Errno -2] Name or service not known'],
@@ -212,34 +253,6 @@ function connectError(e: unknown): unknown {
   };
   const hit = said[(e as { code?: string }).code ?? ''];
   return hit ? new PyNamed(...hit) : e;
-}
-// OpenSSL's X509_verify_cert_error_string for the verify errors Bun names
-const VERIFY: Record<string, string> = {
-  DEPTH_ZERO_SELF_SIGNED_CERT: 'self-signed certificate',
-  SELF_SIGNED_CERT_IN_CHAIN: 'self-signed certificate in certificate chain',
-  UNABLE_TO_GET_ISSUER_CERT: 'unable to get issuer certificate',
-  UNABLE_TO_GET_ISSUER_CERT_LOCALLY: 'unable to get local issuer certificate',
-  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'unable to verify the first certificate',
-  CERT_HAS_EXPIRED: 'certificate has expired',
-  CERT_NOT_YET_VALID: 'certificate is not yet valid',
-  CERT_REVOKED: 'certificate revoked',
-  CERT_UNTRUSTED: 'certificate not trusted',
-  CERT_REJECTED: 'certificate rejected',
-  CERT_SIGNATURE_FAILURE: 'certificate signature failure',
-};
-/** What IMAP4_SSL's handshake raises (ssl.create_default_context, Python 3.13 on Debian: `_ssl.c:1029`). */
-function tlsError(e: unknown, host: string): unknown {
-  if (e instanceof TimeoutError) return e;
-  const { code = '', message = '' } = e as { code?: string; message?: string };
-  const failed = (why: string) => new PyNamed('SSLCertVerificationError', `[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: ${why} (_ssl.c:1029)`);
-  if (code in VERIFY) return failed(VERIFY[code]!);
-  if (code === 'ERR_TLS_CERT_ALTNAME_INVALID') {
-    return failed(/^[0-9.]+$|:/.test(host) ? `IP address mismatch, certificate is not valid for '${host}'.` : `Hostname mismatch, certificate is not valid for '${host}'.`);
-  }
-  const reason = /SSL routines:[^:]*:([A-Z0-9_]+)/.exec(message)?.[1];
-  if (reason) return new PyNamed('SSLError', `[SSL: ${reason}] ${reason.toLowerCase().replaceAll('_', ' ')} (_ssl.c:1029)`);
-  if (code === 'ECONNRESET') return new PyNamed('SSLEOFError', '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1029)');
-  return e;
 }
 
 export class IMAP4 {
@@ -254,46 +267,27 @@ export class IMAP4 {
   capabilities: string[] = [];
   welcome = '';
 
-  private constructor(private sock: Socket, private reader: Reader) {}
+  private constructor(private sock: Transport, private reader: Reader) {}
 
-  /** imaplib.IMAP4(host, port, timeout) or IMAP4_SSL (tls): the welcome and CAPABILITY read, as imaplib does. */
+  /** imaplib.IMAP4(host, port, timeout) or IMAP4_SSL (tls, ssl.create_default_context()): the welcome and
+   *  CAPABILITY read, as imaplib does. */
   static async open(host: string, port: number, opts: { tls: boolean; timeoutMs?: number }): Promise<IMAP4> {
     const timeoutMs = opts.timeoutMs ?? 30_000;
-    const reader = new Reader(timeoutMs, opts.tls);
-    const shake = Promise.withResolvers<void>();
-    let conn: IMAP4 | null = null;
-    // socket.create_connection(timeout), then for IMAP4_SSL the handshake with the same timeout
-    const connecting = Bun.connect({
-      hostname: host, port, tls: opts.tls ? { serverName: host } : false,
-      socket: {
-        data: (_s, chunk) => reader.push(chunk),
-        drain: () => conn?.drain(),
-        handshake: (_s, ok, err) => (ok ? shake.resolve() : shake.reject(err)),
-        close: () => {
-          reader.end();
-          shake.reject(Object.assign(new Error('closed'), { code: 'ECONNRESET' }));
-        },
-        end: () => reader.end(),
-        error: () => reader.end(),
-      },
-    });
-    shake.promise.catch(() => {});
-    let sock: Socket;
-    try {
-      sock = await within(connecting, timeoutMs, () => new TimeoutError('timed out'));
-    } catch (e) {
-      connecting.then((s) => s.end(), () => {});
-      throw connectError(e);
-    }
+    const sock = await tcpConnect(host, port, timeoutMs);
+    let reader: Reader, transport: Transport;
     if (opts.tls) {
-      try {
-        await within(shake.promise, timeoutMs, () => new TimeoutError('_ssl.c:1012: The handshake operation timed out'));
-      } catch (e) {
-        sock.end();
-        throw tlsError(e, host);
-      }
+      const tls = await PySslSocket.wrap(sock, host, timeoutMs); // closes the socket when it fails
+      reader = new Reader(timeoutMs, (ms) => tls.recv(8192, ms));
+      transport = { send: (b) => tls.sendall(b), close: () => tls.close() };
+    } else {
+      const plain = new Reader(timeoutMs);
+      sock.on('data', (chunk: Buffer) => plain.push(chunk));
+      sock.on('end', () => plain.end());
+      sock.on('close', () => plain.end());
+      reader = plain;
+      transport = { send: (b) => void (sock.destroyed || sock.write(b)), close: () => sock.end(() => sock.destroy()) };
     }
-    conn = new IMAP4(sock, reader);
+    const conn = new IMAP4(transport, reader);
     try {
       await conn.connect();
     } catch (e) {
@@ -318,7 +312,7 @@ export class IMAP4 {
   }
 
   shutdown() {
-    this.sock.end();
+    this.sock.close();
   }
 
   // ---- commands
@@ -503,23 +497,14 @@ export class IMAP4 {
     this.untagged.delete(name);
     return [typ, data];
   }
-  private unsent: Buffer | null = null;
-  /** sendall: what the socket did not take goes out when it drains, in order. */
+  /** sendall; an error of the socket is imaplib's „socket error: …“. */
   private send(data: string) {
-    const bytes = Buffer.from(data, 'latin1');
-    if (this.unsent) this.unsent = Buffer.concat([this.unsent, bytes]);
-    else this.write(bytes);
+    try {
+      this.sock.send(Buffer.from(data, 'latin1'));
+    } catch (e) {
+      throw new ImapAbort(`socket error: ${(e as Error).message}`);
+    }
   }
-  drain() {
-    const rest = this.unsent;
-    this.unsent = null;
-    if (rest) this.write(rest);
-  }
-  private write(bytes: Buffer) {
-    const n = this.sock.write(bytes);
-    if (n >= 0 && n < bytes.length) this.unsent = bytes.subarray(n); // a closed socket (-1) answers EOF to the next read
-  }
-
 }
 
 const quote = (arg: string) => `"${arg.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
