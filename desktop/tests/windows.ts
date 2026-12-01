@@ -14,7 +14,7 @@ const exe = process.argv[2];
 if (!exe) throw new Error('usage: bun desktop/tests/windows.ts <weft binary>');
 const win = process.platform === 'win32';
 if (win && !process.env.CI) {
-  console.error('On Windows the shell keeps its profiles in the real AppData: this test runs only where CI is set.');
+  console.error('On Windows this test starts real WebView2 windows and ssh stand-ins: it runs only where CI is set.');
   process.exit(2);
 }
 const home = mkdtempSync(join(tmpdir(), 'weft-windows-'));
@@ -214,12 +214,14 @@ const app = Bun.serve({
   },
 });
 function appPort() { return app.port; }
-function appData() { return win ? join(process.env.APPDATA || '', 'app.weft.desktop') : join(home, '.local', 'share', 'app.weft.desktop'); }
+// on Windows the shell's AppData is under USERPROFILE, which the test points at its throwaway HOME
+const roaming = join(home, 'AppData', 'Roaming');
+function appData() { return win ? join(roaming, 'app.weft.desktop') : join(home, '.local', 'share', 'app.weft.desktop'); }
 
 async function run(via: string, checks: number) {
   const out = join(home, `selftest-${via}.txt`);
   const env: Record<string, string | undefined> = {
-    ...process.env, HOME: home, USERPROFILE: home, XDG_CACHE_HOME: join(home, '.cache'),
+    ...process.env, HOME: home, USERPROFILE: home, APPDATA: roaming, LOCALAPPDATA: join(home, 'AppData', 'Local'), XDG_CACHE_HOME: join(home, '.cache'),
     SPRAVY_URL: `http://127.0.0.1:${app.port}/`, SPRAVY_SELFTEST: 'page', SPRAVY_SELFTEST_OUT: out, SPRAVY_SELFTEST_WAIT: '400',
     SPRAVY_LOGIN_VIA: via, SPRAVY_SSH: ssh, SPRAVY_FOLLOW_WAIT: '3000',
     FAKE_SSH_LOG: sshLog, FAKE_SSH_TLS: String(tls.port), FAKE_SSH_HTTP: String(plain.port),
@@ -234,9 +236,8 @@ async function run(via: string, checks: number) {
   if (results.length - before < checks) results.push({ name: `all checks of the ${via} run reported`, ok: false, detail: `${results.length - before - 1} of ${checks}` });
 }
 
-if (win) rmSync(appData(), { recursive: true, force: true });
 // what Electron's last version left (main.js exportForTauri): a cookie of the login profile
-const electron = win ? join(process.env.APPDATA || '', 'Správy') : join(home, '.config', 'Správy');
+const electron = win ? join(roaming, 'Správy') : join(home, '.config', 'Správy');
 mkdirSync(electron, { recursive: true });
 writeFileSync(join(electron, 'weft-export.json'), JSON.stringify({ version: 1, origin: 'http://127.0.0.1:1', localStorage: {}, cookies: { 'login-login.weft.test': [{ name: 'olddev', value: '1', domain: 'login.weft.test', path: '/', secure: true }] } }));
 await run('asus', 19);
@@ -250,6 +251,5 @@ for (const r of results) {
   console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail && !r.ok ? `: ${r.detail}` : ''}`);
 }
 console.log(fails ? `windows test failed: ${fails} of ${results.length}` : `windows test ok; ${results.length} checks, all good`);
-if (win) for (const d of [appData(), electron]) rmSync(d, { recursive: true, force: true });
 rmSync(home, { recursive: true, force: true });
 process.exit(fails ? 1 : 0);

@@ -17,16 +17,10 @@ writeFileSync(join(beeper, 'index.db'), `SQLite format 3\0${'x'.repeat(100)}`);
 writeFileSync(join(beeper, 'media', 'local.beeper.com', 'u_photo1'), 'photo-bytes-0123456789');
 const win = process.platform === 'win32';
 const roaming = join(home, 'AppData', 'Roaming');
-// Electron's board (its userData is „Správy“) and the Tauri shell's (its identifier). On Windows the shell finds them
-// in the user's real AppData, whatever the environment says, so there the test runs only on a CI runner.
-const realRoaming = win ? process.env.APPDATA ?? '' : '';
-if (win && !process.env.CI) {
-  console.error('On Windows tests/shell.ts writes into AppData: it runs only where CI is set.');
-  process.exit(2);
-}
-const electronBoard = win ? join(realRoaming, 'Správy') : join(home, '.config', 'Správy');
-const tauriData = win ? join(realRoaming, 'app.weft.desktop') : join(home, '.local', 'share', 'app.weft.desktop');
-if (win) rmSync(tauriData, { recursive: true, force: true });
+// Electron's board (its userData is „Správy“) and the Tauri shell's (its identifier); on Windows under USERPROFILE,
+// which the test points at its throwaway HOME (the real AppData did not see the shell's files).
+const electronBoard = win ? join(roaming, 'Správy') : join(home, '.config', 'Správy');
+const tauriData = win ? join(roaming, 'app.weft.desktop') : join(home, '.local', 'share', 'app.weft.desktop');
 mkdirSync(electronBoard, { recursive: true });
 writeFileSync(join(electronBoard, 'board.json'), JSON.stringify({ lan: false, lanChosen: true, devices: {}, items: [
   { id: 'stary', at: 1, dir: 'in', device: { fingerprint: 'x', alias: 'Starý' }, text: 'z Electronu', status: 'done' }] }));
@@ -219,6 +213,10 @@ for (const r of results) { if (!r.ok) fails++; console.log(`${r.ok ? 'ok  ' : 'F
 console.log(`${ended || 'the shell did not end its self-test'}; ${results.length} checks, ${fails ? `${fails} failed` : 'all good'}`);
 const copies = (await Array.fromAsync(new Bun.Glob('weft-beeper-*').scan({ cwd: tmpdir(), onlyFiles: false }))).length;
 if (copies) { console.log(`FAIL ${copies} Beeper copies left in ${tmpdir()}`); fails++; }
+if (fails && win) {
+  // where the shell did keep its files, if not where the test looks
+  const where = (dir: string) => { try { return Array.from(new Bun.Glob('**/board.json').scanSync({ cwd: dir, dot: true })).map((f) => join(dir, f)); } catch { return []; } };
+  console.log('board.json found:', JSON.stringify([home, process.env.APPDATA ?? '', process.env.LOCALAPPDATA ?? '', tmpdir()].flatMap((d) => d ? where(join(d, d === home ? '' : 'app.weft.desktop')).concat(d === tmpdir() ? where(join(d, 'weft')) : []) : [])));
+}
 rmSync(home, { recursive: true, force: true });
-if (win) for (const d of [tauriData, electronBoard]) rmSync(d, { recursive: true, force: true });
 process.exit(fails || results.length < 25 ? 1 : 0);
