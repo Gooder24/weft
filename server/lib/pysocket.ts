@@ -110,9 +110,11 @@ export class PySocket {
         continue;
       }
       const sock = new PySocket(fd, timeoutMs);
-      if (timeoutMs < 0) {
+      try {
+        settimeout(timeoutMs);
+      } catch (e) {
         sock.close();
-        throw new PyError('ValueError', 'Timeout value out of range'); // sock.settimeout; not an OSError, so not caught
+        throw e; // not an OSError: create_connection lets it through
       }
       try {
         await sock.connect(a.addr);
@@ -198,6 +200,18 @@ export class PySocket {
   private checkOpen() {
     if (this.closed) throw osError(9); // a closed socket's fd is -1: EBADF
   }
+}
+
+/** sock.settimeout(ms / 1000)'s refusals (socket_parse_timeout, pytime_from_double: nanoseconds rounded away from
+ *  zero must fit PyTime_t). */
+function settimeout(ms: number) {
+  if (Number.isNaN(ms)) throw new PyError('ValueError', 'Invalid value NaN (not a number)');
+  const x = (ms / 1000) * 1e9;
+  const ns = x >= 0 ? Math.ceil(x) : Math.floor(x);
+  if (!(-9223372036854775808 <= ns && ns < 9223372036854775808)) {
+    throw new PyError('OverflowError', 'timestamp out of range for platform time_t');
+  }
+  if (ns < 0) throw new PyError('ValueError', 'Timeout value out of range');
 }
 
 type Address = { family: number; socktype: number; protocol: number; addr: Uint8Array };

@@ -221,7 +221,7 @@ export class IMAP4 {
    *  CAPABILITY read, as imaplib does. */
   static async open(host: string, port: number, opts: { tls: boolean; timeoutMs?: number }): Promise<IMAP4> {
     const timeoutMs = opts.timeoutMs ?? 30_000;
-    if (!timeoutMs) throw new PyNamed('ValueError', 'Non-blocking socket (timeout=0) is not supported');
+    if (timeoutMs === 0) throw new PyNamed('ValueError', 'Non-blocking socket (timeout=0) is not supported');
     const sock = await PySocket.createConnection(host ? idnaAscii(host) : null, port, timeoutMs);
     let transport: Transport;
     if (opts.tls) {
