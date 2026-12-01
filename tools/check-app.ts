@@ -16,7 +16,13 @@ const sh = (cmd: string[], cwd = ROOT, input?: Uint8Array) => {
   return p.stdout.toString();
 };
 
-const live = JSON.parse(sh(['ssh', 'asus', 'cat ~/matrix-spike/app/build.json'])) as { id: string; commit: string };
+const served = sh(['ssh', 'asus', 'cat ~/matrix-spike/app/build.json 2>/dev/null || true']);
+if (!served.trim()) {
+  // only a root restored from before the TypeScript client (tools/deploy-app --restore) has none
+  console.log('asus serves no build.json: a client from before tools/build-app.ts, nothing to rebuild');
+  process.exit(1);
+}
+const live = JSON.parse(served) as { id: string; commit: string };
 if (!/^[0-9a-f]{20}$/.test(live.id) || !/^[0-9a-f]{40}$/.test(live.commit)) throw new Error(`build.json: ${JSON.stringify(live)}`);
 sh(['git', 'fetch', '-q', 'origin']);
 const tmp = mkdtempSync(join(tmpdir(), 'weft-check-app-'));

@@ -5,15 +5,19 @@
 // evaluated, starts nothing). A top-level `let` that another section assigns gets a setter there (set<Name>).
 // Phase 4 of docs/navrhy/2026-12-prepis: run again on a newer main until the split is committed.
 //
-//   bun tools/split-app.ts <app.js> [app/src/main]   (app.js, e.g. from `git show origin/main:app/app.js`)
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, dirname } from 'node:path';
+//   bun tools/split-app.ts <app.js> [<out>, default app/src/main]   (app.js, e.g. `<(git show b549d92^:app/app.js)`)
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, dirname, resolve as absolute } from 'node:path';
 import ts from 'typescript';
 
 const ROOT = join(import.meta.dir, '..');
-const file = process.argv[2] ?? join(ROOT, 'app/app.js');
-const out = join(ROOT, process.argv[3] ?? 'app/src/main');
-const text = await Bun.file(file).text();
+if (!process.argv[2]) throw new Error('usage: bun tools/split-app.ts <app.js> [<out>]');
+const out = process.argv[3] ? absolute(process.argv[3]) : join(ROOT, 'app/src/main');
+// read once (a pipe like <(git show …) reads only once), then a real file for the compiler
+const text = readFileSync(process.argv[2], 'utf8');
+const file = join(mkdtempSync(join(tmpdir(), 'split-app-')), 'app.js');
+writeFileSync(file, text);
 
 const program = ts.createProgram([file], { allowJs: true, checkJs: false, noEmit: true, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, noResolve: true });
 const checker = program.getTypeChecker();
@@ -131,8 +135,8 @@ for (const st of sf.statements) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const spec = (from: string) => {
-  // './i18n.js' of app/app.js -> the module's .ts in app/src, relative to the sections' folder
-  const target = join(ROOT, 'app', 'src', from.replace(/^\.\//, '').replace(/\.js$/, '.ts'));
+  // './i18n.js' of app/app.js -> the module's .ts beside the sections' folder (app/src), relative to it
+  const target = join(dirname(out), from.replace(/^\.\//, '').replace(/\.js$/, '.ts'));
   const r = relative(out, target);
   return r.startsWith('.') ? r : `./${r}`;
 };
@@ -177,6 +181,6 @@ sections.forEach((sec, i) => {
 writeFileSync(join(out, 'all.ts'), `// The sections of app.js in its order: every one imports the others from here, so they run in this order.\n${sections.map((_, i) => `export * from './${fileName(i)}';`).join('\n')}\n`);
 // The entry: the modules app.js imported first, in its order (so they run before every section, as they did), then
 // the sections.
-const firsts = sf.statements.filter(ts.isImportDeclaration).map((d) => `import '${relative(dirname(out), join(ROOT, 'app', 'src', (d.moduleSpecifier as ts.StringLiteral).text.replace(/^\.\//, '').replace(/\.js$/, '.ts'))).replace(/^(?!\.)/, './')}';`);
+const firsts = sf.statements.filter(ts.isImportDeclaration).map((d) => `import '${relative(dirname(out), join(dirname(out), (d.moduleSpecifier as ts.StringLiteral).text.replace(/^\.\//, '').replace(/\.js$/, '.ts'))).replace(/^(?!\.)/, './')}';`);
 writeFileSync(join(dirname(out), 'app.ts'), `// Weft's client: what app.js imported, then its sections in their order (main/all.ts).\n${firsts.join('\n')}\nimport './${relative(dirname(out), join(out, 'all.ts'))}';\n`);
 console.log(`${sections.length} sections, ${owner.size} top-level names, setters: ${[...setters.values()].join(', ') || 'none'}; files in ${relative(ROOT, out)} (${readdirSync(out).length})`);

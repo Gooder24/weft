@@ -441,7 +441,11 @@ publishes the release whole first, moves root files the build no longer has into
 then writes `release.json`, `sw.js`, `build.json` (`{ id, commit }`) and switches index.html last. Keep old release
 directories and shell caches for open/offline clients. `tools/deploy-app --check` rebuilds the commit in the live
 `build.json` from a clean `git archive` and compares the SHA-256 of every served file (OK, or each difference). The
-way back is deploying an older commit the same way (its release folder is still there). Checks:
+way back is `tools/deploy-app --back <commit>`: an older commit (one the live commit contains) built from its own clean
+archive and published like a deploy, so `--check` holds after it. Past the TypeScript client (a commit without
+`tools/build-app.ts`), `tools/deploy-app --restore <the first TS release id>` puts back the root as it was before that
+release first went live (each deploy keeps it as `backups/app-<id>/root-before-<time>.tgz`) and moves newer files
+aside; there is no `build.json` then, so `--check` says so. Checks:
 `overenie/calendar-vanish/run.sh` covers old/new release transition, draft protection and offline conversation/calendar.
 
 ## Rules that never bend
