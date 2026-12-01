@@ -10,6 +10,8 @@
 //                                      SPRAVY_SELFTEST=page: the page calls selftestDone() when it is done (tests/shell.ts)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod board;
+
 use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{
     ipc::CapabilityBuilder,
@@ -41,6 +43,7 @@ struct Shell {
     selftest: Option<PathBuf>,
     done: Mutex<bool>,
     beeper: std::sync::Arc<Mutex<weft_beeper::Beeper>>,
+    board: board::BoardShell,
 }
 
 /// The page's API (preload.js in Electron). It is made only in the main window's top frame and only on the server's
@@ -51,6 +54,10 @@ fn desktop_api(origin: &str) -> String {
   if (window.top !== window || location.origin !== {origin}) return;
   const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
   const notYet = () => Promise.reject(new Error('Toto Weft pre Windows ešte nevie.'));
+  const PIECE = 4 << 20;
+  const boardListeners = new Set();
+  // the board's events come by the shell's eval (board.rs on_event)
+  Object.defineProperty(window, '__weftBoard', {{ value: (ev) => {{ for (const fn of boardListeners) {{ try {{ fn(ev); }} catch (e) {{ console.error(e); }} }} }} }});
   window.desktop = Object.freeze({{
     focus: () => invoke('focus_main'),
     collect: notYet, cancelCollect: () => Promise.resolve(),
@@ -62,6 +69,24 @@ fn desktop_api(origin: &str) -> String {
     beeperMedia: (ids) => invoke('beeper_media', {{ ids }}),
     beeperPiece: (name, offset, length) => invoke('beeper_piece', {{ name, offset, length }}).then((b) => new Uint8Array(b)),
     beeperDone: () => invoke('beeper_done'),
+    // The board (board.rs). A file goes as its bytes, in pieces, into a copy the shell sends: the page names no path.
+    board: Object.freeze({{
+      call: (op, ...args) => invoke('board_call', {{ op, args }}),
+      send: async ({{ files = [], text, to }} = {{}}) => {{
+        const tokens = [];
+        for (const f of Array.from(files)) {{
+          if (!(f instanceof Blob)) throw new Error('Not a file');
+          const token = await invoke('board_file', {{ name: f.name || 'obrazok.png', kind: f.type || '', size: f.size }});
+          for (let at = 0; at < f.size; at += PIECE) {{
+            const bytes = new Uint8Array(await f.slice(at, at + PIECE).arrayBuffer());
+            await window.__TAURI_INTERNALS__.invoke('board_put', bytes, {{ headers: {{ 'x-token': token, 'x-offset': String(at) }} }});
+          }}
+          tokens.push(token);
+        }}
+        return invoke('board_send', {{ files: tokens, text: typeof text === 'string' ? text : null, to: Array.isArray(to) ? to.map(String) : null }});
+      }},
+      on: (fn) => {{ boardListeners.add(fn); return () => boardListeners.delete(fn); }},
+    }}),
   }});
   // Ctrl+Q quits Weft, as in the Electron shell.
   addEventListener('keydown', (e) => {{
@@ -186,6 +211,8 @@ fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
         // Behind other windows it still hears of codes at once.
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .initialization_script(&script)
+        // Files dropped on the page reach it (the board, a chat's attachments, an .ics on the calendar), not the shell.
+        .disable_drag_drop_handler()
         // Links in messages open in the normal browser; the window only ever shows the app. WebView2 asks here for
         // the top frame alone; WebKitGTK (Linux, a developer's build) asks for every frame too, so there frames of
         // other sites load and the page's click handler (desktop_api) sends links out instead.
@@ -256,8 +283,20 @@ fn main() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false), beeper: Default::default() })
-        .invoke_handler(tauri::generate_handler![focus_main, quit_app, selftest_ping, beeper_find, beeper_media, beeper_piece, beeper_done])
+        .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false), beeper: Default::default(), board: Default::default() })
+        .invoke_handler(tauri::generate_handler![
+            focus_main,
+            quit_app,
+            selftest_ping,
+            beeper_find,
+            beeper_media,
+            beeper_piece,
+            beeper_done,
+            board::board_call,
+            board::board_file,
+            board::board_put,
+            board::board_send
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             // copies an earlier run left behind (it crashed or was killed) hold decrypted chats
@@ -283,9 +322,14 @@ fn main() {
                     .permission("allow-beeper-find")
                     .permission("allow-beeper-media")
                     .permission("allow-beeper-piece")
-                    .permission("allow-beeper-done"),
+                    .permission("allow-beeper-done")
+                    .permission("allow-board-call")
+                    .permission("allow-board-file")
+                    .permission("allow-board-put")
+                    .permission("allow-board-send"),
             )?;
             open_main(&handle, url)?;
+            board::start(&handle);
             if app.state::<Shell>().selftest.is_some() {
                 let h = handle.clone();
                 std::thread::spawn(move || {
@@ -298,9 +342,14 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Weft")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                app.state::<Shell>().beeper.lock().unwrap().forget();
+        .run(|app, event| match event {
+            // the board first writes its state and tells the devices it was sending to (at most weft_board::STOP)
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                if board::stop_then(app, code.unwrap_or(0)) {
+                    api.prevent_exit();
+                }
             }
+            tauri::RunEvent::Exit => app.state::<Shell>().beeper.lock().unwrap().forget(),
+            _ => {}
         });
 }

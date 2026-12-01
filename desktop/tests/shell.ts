@@ -1,9 +1,10 @@
 // The Tauri shell from its page's side: a test page on 127.0.0.1 drives window.desktop as Weft's page does and
-// reports each check here, then ends the shell's self-test. Today: Beeper (a made-up Beeper folder under a throwaway
-// HOME) and that a frame of another origin cannot call the shell.
+// reports each check here, then ends the shell's self-test: Beeper (a made-up Beeper folder under a throwaway HOME),
+// the board against a fake phone with the LocalSend app (picked, dropped and pasted files, a text, one from the phone,
+// what Electron's board left taken over, kept when it quits at once), and that a frame of another origin cannot call it.
 //
 //   bun desktop/tests/shell.ts <path to the built weft binary>      (Linux: under xvfb-run; Windows: as is)
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,6 +15,56 @@ const beeper = process.platform === 'win32' ? join(home, 'AppData', 'Roaming', '
 mkdirSync(join(beeper, 'media', 'local.beeper.com'), { recursive: true });
 writeFileSync(join(beeper, 'index.db'), `SQLite format 3\0${'x'.repeat(100)}`);
 writeFileSync(join(beeper, 'media', 'local.beeper.com', 'u_photo1'), 'photo-bytes-0123456789');
+const win = process.platform === 'win32';
+const roaming = join(home, 'AppData', 'Roaming');
+// Electron's board (its userData is „Správy“) and the Tauri shell's (its identifier). On Windows the shell finds them
+// in the user's real AppData, whatever the environment says, so there the test runs only on a CI runner.
+const realRoaming = win ? process.env.APPDATA ?? '' : '';
+if (win && !process.env.CI) {
+  console.error('On Windows tests/shell.ts writes into AppData: it runs only where CI is set.');
+  process.exit(2);
+}
+const electronBoard = win ? join(realRoaming, 'Správy') : join(home, '.config', 'Správy');
+const tauriData = win ? join(realRoaming, 'app.weft.desktop') : join(home, '.local', 'share', 'app.weft.desktop');
+if (win) rmSync(tauriData, { recursive: true, force: true });
+mkdirSync(electronBoard, { recursive: true });
+writeFileSync(join(electronBoard, 'board.json'), JSON.stringify({ lan: false, lanChosen: true, devices: {}, items: [
+  { id: 'stary', at: 1, dir: 'in', device: { fingerprint: 'x', alias: 'Starý' }, text: 'z Electronu', status: 'done' }] }));
+const downloads = join(home, 'Downloads');
+
+// The phone: LocalSend over HTTP (as with its encryption off; HTTPS is cargo test -p weft-board), it takes everything.
+const API = '/api/localsend/v2';
+const got = { files: {} as Record<string, Uint8Array>, texts: [] as string[] };
+let prepared: { files: Record<string, { id: string; fileName: string; fileType: string; preview?: string }> } | null = null;
+const phone = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  async fetch(req) {
+    const u = new URL(req.url);
+    const data = new Uint8Array(await req.arrayBuffer());
+    if (u.pathname === `${API}/register`) return Response.json({ alias: 'Telefón', version: '2.1', deviceModel: 'Test', deviceType: 'mobile', fingerprint: 'phone-fp', port: phone.port, protocol: 'http', download: false });
+    if (u.pathname === `${API}/prepare-upload`) {
+      prepared = JSON.parse(new TextDecoder().decode(data));
+      const files = Object.values(prepared!.files);
+      if (files.length === 1 && files[0].fileType === 'text/plain' && files[0].preview != null) { got.texts.push(files[0].preview); return new Response(null, { status: 204 }); }
+      return Response.json({ sessionId: 'S1', files: Object.fromEntries(files.map((f) => [f.id, `tok-${f.id}`])) });
+    }
+    if (u.pathname === `${API}/upload`) {
+      const f = prepared?.files[u.searchParams.get('fileId')!];
+      if (!f || u.searchParams.get('token') !== `tok-${f.id}`) return new Response(null, { status: 403 });
+      got.files[f.fileName] = data;
+      return new Response(null, { status: 200 });
+    }
+    return new Response(null, { status: 404 });
+  },
+});
+const spare = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
+const boardPort = spare.port;
+spare.stop(true);
+/** A big file the page makes (several 4 MiB pieces): byte i is i * 7 mod 256. */
+const BIG = 9 * 1024 * 1024 + 123;
+const big = () => { const b = new Uint8Array(BIG); for (let i = 0; i < BIG; i++) b[i] = (i * 7) & 255; return b; };
+const outCopies = () => { try { return readdirSync(join(tauriData, 'board-out')).length; } catch { return 0; } };
 
 const results: { name: string; ok: boolean; detail?: string }[] = [];
 const page = (other: string) => `<!doctype html><meta charset="utf-8"><title>shell test</title>
@@ -34,6 +85,62 @@ const report = (name, ok, detail) => fetch('/report', { method: 'POST', body: JS
     let refused = false; try { await desktop.beeperPiece('media/../index.db', 0, 5); } catch { refused = true; }
     await report('another name is refused', refused);
     await desktop.beeperDone();
+
+    // The board.
+    await report('the page has the board', typeof desktop.board?.send === 'function' && typeof desktop.board.call === 'function');
+    const events = [];
+    desktop.board.on((ev) => events.push(ev));
+    const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await sleep(100); } };
+    const st = await until(async () => { const s = await desktop.board.call('scan'); return s.devices.find((d) => d.alias === 'Telefón') && s; });
+    const phone = st?.devices.find((d) => d.alias === 'Telefón');
+    await report('the board finds LocalSend on a tailnet device and makes it a default', !!phone && phone.default && phone.online, JSON.stringify(phone));
+    await report('it says where it listens and saves', st?.me.listening && st.me.port === ${boardPort} && st.me.dir === ${JSON.stringify(join(downloads, 'Weft'))}, JSON.stringify(st?.me));
+    await report("what Electron's board had is there", !!st?.items.find((x) => x.id === 'stary' && x.text === 'z Electronu'), JSON.stringify(st?.items.map((x) => x.id)));
+    const done = (id) => until(async () => (await desktop.board.call('state')).items.find((x) => x.id === id && x.status === 'done'));
+    // picked in a file input
+    const input = document.createElement('input');
+    input.type = 'file';
+    const big = new Uint8Array(${BIG}); for (let i = 0; i < ${BIG}; i++) big[i] = (i * 7) & 255;
+    const picked = new DataTransfer(); picked.items.add(new File([big], 'foto z výletu.jpg', { type: 'image/jpeg' })); input.files = picked.files;
+    const a = await desktop.board.send({ files: input.files });
+    await report('a picked file (several pieces) is sent', !!a?.id && !!(await done(a.id)), JSON.stringify(a));
+    await report('the page heard it went', events.some((e) => e.type === 'sent' && e.item.id === a?.id));
+    // dropped
+    const zone = document.createElement('div');
+    document.body.append(zone);
+    let dropped = null;
+    zone.addEventListener('drop', (e) => { e.preventDefault(); dropped = desktop.board.send({ files: e.dataTransfer.files }); });
+    const drop = new DataTransfer(); drop.items.add(new File(['dropnuté'], 'dropnute.txt', { type: 'text/plain' }));
+    zone.dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }));
+    const b = await dropped;
+    await report('a dropped file is sent', !!b?.id && !!(await done(b.id)), JSON.stringify(b));
+    // pasted
+    let pasted = null;
+    document.addEventListener('paste', (e) => { pasted = desktop.board.send({ files: e.clipboardData.files }); }, { once: true });
+    const clip = new DataTransfer(); clip.items.add(new File([new Uint8Array([1, 2, 3, 4])], 'image.png', { type: 'image/png' }));
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clip, bubbles: true }));
+    const c = await pasted;
+    await report('a pasted picture is sent', !!c?.id && !!(await done(c.id)), JSON.stringify(c));
+    const before = await (await fetch('/copies')).json();
+    const removed = await desktop.board.call('remove', c.id);
+    const after = await (await fetch('/copies')).json();
+    await report('Delete takes it off the board with its copy', removed === true && before === 3 && after === 2, JSON.stringify({ removed, before, after }));
+    const t = await desktop.board.send({ text: 'kód 4821 https://example.com' });
+    await report('a text is sent', !!t?.id && !!(await done(t.id)));
+    const forged = await Promise.allSettled([
+      desktop.board.call('send', { files: [{ path: '/etc/hostname' }] }),
+      desktop.board.send({ files: [{ path: '/etc/hostname' }] }),
+      window.__TAURI_INTERNALS__.invoke('board_send', { files: ['/etc/hostname'], text: null, to: null }),
+    ]).then((r) => r.map((x) => x.status));
+    await report('the page names no path of its own', forged.every((x) => x === 'rejected'), JSON.stringify(forged));
+    // the phone sends a file
+    const sent = await (await fetch('/phone-send')).json();
+    const arrived = await until(() => events.some((e) => e.type === 'arrived' && e.item.files?.[0]?.name === 'z mobilu.txt'));
+    await report('a file from the phone arrives and the page hears of it', sent.status === 200 && !!arrived, JSON.stringify(sent));
+    // quitting right after a change keeps it (the shell waits for the board's last write)
+    const last = await desktop.board.send({ text: 'posledné pred zatvorením' });
+    await fetch('/last?id=' + encodeURIComponent(last?.id || ''));
     await new Promise((ok) => setTimeout(ok, 5000)); // the frame tells its own server (below)
   } catch (e) { await report('page error', false, e?.message || e); }
   window.selftestDone();
@@ -57,30 +164,56 @@ const other = Bun.serve({
     return new Response(frame, { headers: { 'content-type': 'text/html' } });
   },
 });
+let lastId = '';
+/** The phone sends the board a file over HTTPS, as LocalSend does. */
+async function phoneSends() {
+  const post = async (p: string, body: BodyInit) => {
+    const r = await fetch(`https://127.0.0.1:${boardPort}${API}/${p}`, { method: 'POST', body, tls: { rejectUnauthorized: false } } as RequestInit);
+    return { status: r.status, data: r.status === 200 ? await r.json().catch(() => null) : null };
+  };
+  const prep = await post('prepare-upload', JSON.stringify({ info: { alias: 'Telefón', fingerprint: 'phone-fp', port: phone.port, protocol: 'http' }, files: { a: { id: 'a', fileName: 'z mobilu.txt', size: 5, fileType: 'text/plain' } } }));
+  if (prep.status !== 200) return prep;
+  return post(`upload?sessionId=${prep.data.sessionId}&fileId=a&token=${prep.data.files.a}`, 'ahoj!');
+}
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
   async fetch(req) {
     const u = new URL(req.url);
     if (u.pathname === '/report') { results.push(await req.json()); return new Response('ok'); }
+    if (u.pathname === '/copies') return Response.json(outCopies());
+    if (u.pathname === '/last') { lastId = u.searchParams.get('id') || ''; return new Response('ok'); }
+    if (u.pathname === '/phone-send') return Response.json(await phoneSends());
     return new Response(page(`http://127.0.0.1:${other.port}`), { headers: { 'content-type': 'text/html' } });
   },
 });
 const out = join(home, 'selftest.txt');
-const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), SPRAVY_URL: `http://127.0.0.1:${server.port}/`, SPRAVY_SELFTEST: 'page', SPRAVY_SELFTEST_OUT: out };
+const env: Record<string, string | undefined> = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: roaming, SPRAVY_URL: `http://127.0.0.1:${server.port}/`, SPRAVY_SELFTEST: 'page', SPRAVY_SELFTEST_OUT: out,
+  SPRAVY_BOARD_TEST: JSON.stringify({ self: '127.0.0.2', peers: [{ ip: '127.0.0.1', online: true }], hosts: ['127.0.0.1'], port: boardPort, probePort: phone.port, downloads }) };
+for (const k of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_DOWNLOAD_DIR']) delete env[k];
 const p = Bun.spawn([exe], { env, stdout: 'ignore', stderr: 'pipe' });
 const timer = setTimeout(() => p.kill(), 90_000);
 await p.exited;
 clearTimeout(timer);
 server.stop(true);
 other.stop(true);
+phone.stop(true);
 let ended = '';
 try { ended = readFileSync(out, 'utf8').trim(); } catch {}
 results.push({ name: 'a frame of another origin cannot call the shell', ok: fromFrame === 'refused' || fromFrame === 'no ipc', detail: fromFrame });
+const same = (x: Uint8Array | undefined, y: Uint8Array) => !!x && x.length === y.length && x.every((v, i) => v === y[i]);
+results.push({ name: 'the phone has the picked, dropped and pasted files whole', ok: same(got.files['foto z výletu.jpg'], big()) && new TextDecoder().decode(got.files['dropnute.txt']) === 'dropnuté' && same(got.files['image.png'], new Uint8Array([1, 2, 3, 4])), detail: JSON.stringify(Object.fromEntries(Object.entries(got.files).map(([k, v]) => [k, v.length]))) });
+results.push({ name: 'the phone has the text', ok: got.texts[0] === 'kód 4821 https://example.com', detail: JSON.stringify(got.texts) });
+const landed = join(downloads, 'Weft', 'z mobilu.txt');
+results.push({ name: 'the phone\'s file is in Downloads/Weft', ok: existsSync(landed) && readFileSync(landed, 'utf8') === 'ahoj!' });
+let kept = false;
+try { kept = !!lastId && JSON.parse(readFileSync(join(tauriData, 'board.json'), 'utf8')).items.some((x: { id: string }) => x.id === lastId); } catch {}
+results.push({ name: 'a change right before quitting is in board.json', ok: kept, detail: lastId });
 let fails = ended === 'selftest ok' ? 0 : 1;
 for (const r of results) { if (!r.ok) fails++; console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${!r.ok && r.detail ? ` · ${r.detail}` : ''}`); }
 console.log(`${ended || 'the shell did not end its self-test'}; ${results.length} checks, ${fails ? `${fails} failed` : 'all good'}`);
 const copies = (await Array.fromAsync(new Bun.Glob('weft-beeper-*').scan({ cwd: tmpdir(), onlyFiles: false }))).length;
 if (copies) { console.log(`FAIL ${copies} Beeper copies left in ${tmpdir()}`); fails++; }
 rmSync(home, { recursive: true, force: true });
-process.exit(fails || results.length < 7 ? 1 : 0);
+if (win) for (const d of [tauriData, electronBoard]) rmSync(d, { recursive: true, force: true });
+process.exit(fails || results.length < 23 ? 1 : 0);

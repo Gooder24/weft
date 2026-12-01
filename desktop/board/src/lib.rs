@@ -713,7 +713,7 @@ impl Board {
 fn snapshot(i: &Inner, c: &Core) -> Value {
     let now = now_ms();
     let mut devices: Vec<&Device> = c.st.devices.values().collect();
-    devices.sort_by(|a, b| b.seen.cmp(&a.seen));
+    devices.sort_by_key(|d| std::cmp::Reverse(d.seen));
     let devices: Vec<Value> = devices
         .into_iter()
         .map(|d| {
