@@ -78,5 +78,8 @@ if (!Bun.isMainThread) {
     } catch (err) {
       self.postMessage({ id: m.id, error: err instanceof Error ? `${err.name} ${err.message}` : String(err) });
     }
+    // The chat list is ~10 MB of strings each time: a full collection after every ask keeps the worker near 40 MB
+    // instead of 100 (measured on asus, no slower), which leaves archive.db more of the unit's page cache.
+    Bun.gc(true);
   };
 }
