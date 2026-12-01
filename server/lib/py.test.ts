@@ -2,7 +2,7 @@
 // unless told otherwise); overenie/ compares many more.
 process.env.TZ = 'Europe/Bratislava';
 import { expect, test } from 'bun:test';
-import { fromisoformat, parsedateToDatetime, pyDumps, pyInt, pyJsonText, pyLoads, pyLoadsFloats, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
+import { fromisoformat, parsedateToDatetime, pyAdd, pyDumps, PyFloat, pyFloatRepr, pyFloorDiv, PyInt, pyInt, pyJsonText, pyLess, pyLoads, pyLoadsFloats, pyNum, pyNumKey, pySqlite, pySub, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
 
 const utc = (s: string) => {
   try {
@@ -131,4 +131,23 @@ test('a number of any length is read whole; an int of more than 4300 digits is r
   expect(() => pyLoadsFloats(`[${long}1]`)).toThrow('Exceeds the limit (4300 digits)');
   expect(() => pyLoads(`[NaN,${long}1]`)).toThrow('Exceeds the limit (4300 digits)');
   expect(pyLoads(`["${long}1"]`)).toEqual([`${long}1`]);
+});
+
+test("Python's arithmetic on the numbers an export or a database gives: ints exact, floats as floats", () => {
+  // Expected values from python3: -1.5//1000, 1700000000000.0//1000, -0.0//1000, 0.5//1000, -1//1000, …
+  const f = (v: number | bigint) => (typeof v === 'bigint' ? String(v) : pyFloatRepr(v));
+  expect([new PyFloat(-1.5), new PyFloat(1700000000000), new PyFloat(-0), new PyFloat(0.5), -1, new PyInt('9007199254740993'), 2n ** 63n + 5n, new PyFloat(1e300)]
+    .map((v) => f(pyFloorDiv(v, 1000)))).toEqual(['-1.0', '1700000000.0', '-0.0', '0.0', '-1', '9007199254740', '9223372036854775', '1e+297']);
+  expect(pyFloorDiv(true, 1000)).toBe(0n);
+  // 1700000000.0 in {1700000000}: one key; 1.5 another; every NaN its own
+  expect(pyNumKey(pyFloorDiv(new PyFloat(1700000000000), 1000))).toBe(pyNumKey(1700000000n));
+  expect(pyNumKey(1.5)).not.toBe(pyNumKey(1n));
+  expect(pyNumKey(NaN)).not.toBe(pyNumKey(NaN));
+  expect([f(pySub(new PyFloat(7), 2)), f(pySub(10, 2.5)), f(pySub(9007199254740993n, 0))]).toEqual(['5.0', '7.5', '9007199254740993']);
+  expect(f(pyAdd(0n, new PyFloat(2)))).toBe('2.0');
+  expect([pyLess(9007199254740992, new PyInt('9007199254740993')), pyLess(new PyInt('9007199254740993'), 9007199254740992)]).toEqual([true, false]);
+  expect(pySqlite(new PyInt('9223372036854775807'))).toBe(2n ** 63n - 1n);
+  expect(() => pySqlite(new PyInt('9223372036854775808'))).toThrow('Python int too large to convert to SQLite INTEGER');
+  expect(() => pyNum('soon')).toThrow(TypeError);
+  expect(pyDumps({ a: 2n ** 64n }, null)).toBe('{"a": 18446744073709551616}');
 });

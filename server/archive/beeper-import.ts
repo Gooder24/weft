@@ -18,7 +18,7 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { guessExtension, guessType, splitext } from '../lib/mimetypes.ts';
-import { byCodePoint, isRecord, pyDumps, pyIntValue, pyIsInt, pyLoads, pyLoadsFloats, PY_SPACE } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyDumps, pyExact, pyFloorDiv, pyIntValue, pyIsInt, pyLoads, pyLoadsFloats, pyNum, pyNumKey, pySub, PY_SPACE } from '../lib/py.ts';
 import { open, write, type Row } from './db.ts';
 import { OVERHEAD } from './estimate.ts';
 import { backupBeside, bump, digest, fileChunks, isFile, norm, packed, storeFile, type Counter } from './importing.ts';
@@ -42,7 +42,6 @@ const has = (o: object, k: string) => Object.hasOwn(o, k);
 /** d[key] when it is an object, else an empty one: Beeper's JSON is read without trusting its shape. */
 const obj = (d: Json, key: string): Json => (isRecord(d[key]) ? (d[key] as Json) : {});
 const string = (d: Json, key: string) => (typeof d[key] === 'string' ? (d[key] as string) : '');
-const isPyInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v); // a column's value
 /** isinstance(v, int) and lo <= v < hi, exactly, of a JSON value (pyLoadsFloats). */
 const intIn = (v: unknown, lo: number, hi: number) => pyIsInt(v) && pyIntValue(v) >= lo && pyIntValue(v) < hi;
 
@@ -93,14 +92,18 @@ const LABEL = /^\[[^\]]{3,}\]/u; // an attachment's label: "[Fotka]", "[Hlasová
 const FILE_NAME = new RegExp(`^[^${PY_SPACE}/:]+\\.(jpe?g|png|gif|webp|heic|bmp|mp4|mov|webm|mkv|m4a|aac|ogg|oga|opus|mp3|wav|pdf`
   + '|docx?|xlsx?|pptx?|odt|ods|zip|rar|7z|txt|csv|apk)$', 'u');
 const len = (s: string) => [...s].length;
-const floorSec = (ts: number) => Math.floor(ts / 1000);
+/** ts // 1000 + d as a key of the seconds maps: exact for ints past 2^53, a REAL's second equal to the same int's. */
+const secKey = (ts: number | bigint, d = 0) => {
+  const sec = pyFloorDiv(ts, 1000);
+  return pyNumKey(typeof sec === 'bigint' ? sec + BigInt(d) : sec + d);
+};
 
 /** Whether the room already has this message. Bridges stamp the same message up to a few seconds apart, a reply or
  *  edit may carry extra text, and an attachment is a file name in one and a label in the other. */
-function sameMessage(have: Map<number, string[]>, ts: number, text: string, media: boolean) {
+function sameMessage(have: Map<string, string[]>, ts: bigint, text: string, media: boolean) {
   const x = norm(text);
   for (const d of [0, -1, 1, -2, 2, -3, 3]) {
-    for (const h of have.get(floorSec(ts) + d) ?? []) {
+    for (const h of have.get(secKey(ts, d)) ?? []) {
       if (h === x) return true;
       const short = len(x) < len(h) ? x : h;
       if (len(short) >= 8 && (h.includes(x) || x.includes(h))) return true;
@@ -155,14 +158,15 @@ function asObject(raw: unknown, floats = false): Json {
 function readBeeper(folder: string) {
   const index = join(folder, 'index.db');
   if (!existsSync(index)) throw new Error(`${index} is missing: copy Beeper's whole data folder`);
-  return new Database(resolve(index), { readonly: true });
+  // ints as bigint, as Python's sqlite3 reads them: a timestamp past 2^53 stays exact (every other value is a string)
+  return new Database(resolve(index), { readonly: true, safeIntegers: true });
 }
 
 type Archive = {
-  chatRoom: Map<string, string>; byRoom: Map<string, Map<number, string[]>>; exact: Map<string, string>; floor: Map<string, number>;
+  chatRoom: Map<string, string>; byRoom: Map<string, Map<string, string[]>>; exact: Map<string, string>; floor: Map<string, number | bigint>;
   unlinked: Set<string>; native: Set<string>; noFile: Set<string>; joined: Map<string, string>; imported: Set<string>;
 };
-const exactKey = (net: unknown, sec: number, t: string) => `${net === null ? '\u0000None' : String(net)}\0${sec}\0${t}`;
+const exactKey = (net: unknown, sec: string, t: string) => `${net === null ? '\u0000None' : String(net)}\0${sec}\0${t}`;
 
 /** What the archive holds: each chat's room, each room's messages by second, live rooms' floors, exports' exact texts
  *  by network and second (to find which export a Beeper chat continues), and unlinked chats. */
@@ -173,7 +177,7 @@ function readArchive(database: string): Archive {
   };
   const path = resolve(database);
   if (!existsSync(path)) return out;
-  const a = new Database(path, { readonly: true });
+  const a = new Database(path, { readonly: true, safeIntegers: true }); // m.ts exactly, as sqlite3 reads it
   try {
     const table = (name: string) => Boolean(a.query('SELECT 1 FROM sqlite_master WHERE name = ?').get(name));
     if (!table('chats')) return out;
@@ -185,7 +189,7 @@ function readArchive(database: string): Archive {
     // would take the rest of a burst (photos a second apart, the same short text twice) for duplicates.
     for (const [net, chat, ts, text] of arrayRows<Val[]>(a.query(`SELECT c.network, m.chat, m.ts, m.body FROM messages m JOIN chats c ON c.id = m.chat
         WHERE m.id NOT LIKE 'beeper:%'`))) {
-      const t = norm(String(text)), room = out.chatRoom.get(String(chat))!, sec = floorSec(Number(ts));
+      const t = norm(String(text)), room = out.chatRoom.get(String(chat))!, sec = secKey(pyExact(pyNum(ts, '//')));
       let secs = out.byRoom.get(room);
       if (!secs) out.byRoom.set(room, (secs = new Map()));
       const list = secs.get(sec);
@@ -199,7 +203,7 @@ function readArchive(database: string): Archive {
     // A live room's first message on the homeserver or among its bridge's pages: the archive shows an import in a
     // live room only below it (room_stats, export_caps).
     for (const [room, ts] of a.query(`SELECT c.room, min(m.ts) FROM messages m JOIN chats c ON c.id = m.chat
-        WHERE c.source IN ('matrix', 'bridge') AND c.room IS NOT NULL GROUP BY c.room`).values()) out.floor.set(String(room), Number(ts));
+        WHERE c.source IN ('matrix', 'bridge') AND c.room IS NOT NULL GROUP BY c.room`).values()) out.floor.set(String(room), pyExact(pyNum(ts)));
     if (table('unlinked')) for (const [x] of a.query('SELECT chat FROM unlinked').values()) out.unlinked.add(String(x));
     for (const [x] of a.query("SELECT id FROM messages WHERE id LIKE 'beeper:%'").values()) out.imported.add(String(x));
     // Beeper messages imported earlier whose file was not copied (no --media then, or not in the cache yet).
@@ -214,11 +218,11 @@ function readArchive(database: string): Archive {
 }
 
 /** The export chat that already holds most of these messages (same network, text and second, within 3 s), or null. */
-function continues(arch: Archive, net: string, msgs: [number, string][]) {
+function continues(arch: Archive, net: string, msgs: [bigint, string][]) {
   const votes = new Map<string, number>();
   for (const [ts, text] of msgs) {
     for (const d of [0, -1, 1, -2, 2, -3, 3]) {
-      const hit = arch.exact.get(exactKey(net, floorSec(ts) + d, text));
+      const hit = arch.exact.get(exactKey(net, secKey(ts, d), text));
       if (hit) {
         votes.set(hit, (votes.get(hit) ?? 0) + 1);
         break;
@@ -230,7 +234,7 @@ function continues(arch: Archive, net: string, msgs: [number, string][]) {
   return best && best[1] >= 3 && best[1] * 2 >= msgs.length ? best[0] : null;
 }
 
-type Msg = { id: string; chat: string; ts: number; sender: string; me: number; body: string; raw: string; media: Json[]; need?: Set<number> };
+type Msg = { id: string; chat: string; ts: bigint; sender: string; me: number; body: string; raw: string; media: Json[]; need?: Set<number> };
 type ChatRow = [string, string, string, string, unknown, string, string | null];
 
 /** Everything an import would do, as rows to write and counts to show, without writing. */
@@ -240,7 +244,7 @@ export function plan(source: string, database: string, spike: string) {
   const stats = new Map<string, Counter>();
   const chats: ChatRow[] = [], messages: Msg[] = [], fill: Msg[] = [], state: Counter = {};
   const cache = join(source, 'media', 'local.beeper.com');
-  const planned = new Set<string>(), oldest = new Map<string, number>(), wanted = new Map<string, unknown>();
+  const planned = new Set<string>(), oldest = new Map<string, bigint>(), wanted = new Map<string, unknown>();
   const want = (row: Msg, positions: Set<number> | null = null) => {
     row.media.forEach((a, i) => {
       if (!Object.keys(a).length || (positions !== null && !positions.has(i))) return;
@@ -273,8 +277,10 @@ export function plan(source: string, database: string, spike: string) {
       if (truthy(thread.isPinned)) bump(state, 'pinned');
       const chat = `beeper:${net}:${digest([t.accountID, truthy(channel.id) ? channel.id : t.threadID])}`;
       const rows: [Record<string, Val>, Json, string][] = [];
-      for (const m of b.query('SELECT * FROM mx_room_messages WHERE roomID = ? AND isDeleted = 0 ORDER BY timestamp, id').all(t.threadID ?? null) as Record<string, Val>[]) {
-        if (SKIP.has(String(m.type)) || !isPyInt(m.timestamp) || m.timestamp <= 0) continue;
+      const listed = b.query('SELECT * FROM mx_room_messages WHERE roomID = ? AND isDeleted = 0 ORDER BY timestamp, id');
+      for (const m of listed.all(t.threadID ?? null) as Record<string, Val>[]) {
+        // isinstance(m["timestamp"], int) and m["timestamp"] > 0: an INTEGER, exact; a REAL is skipped
+        if (SKIP.has(String(m.type)) || typeof m.timestamp !== 'bigint' || m.timestamp <= 0n) continue;
         const msg = asObject(m.message, true);
         rows.push([m, msg, body(String(m.type), msg)]);
       }
@@ -287,7 +293,7 @@ export function plan(source: string, database: string, spike: string) {
       else if (live) {
         room = live;
         bump(s, 'linked_to_live_room');
-      } else if ((joins = continues(arch, net, rows.map(([m, , text]) => [Number(m.timestamp), norm(text)])))) {
+      } else if ((joins = continues(arch, net, rows.map(([m, , text]) => [m.timestamp as bigint, norm(text)])))) {
         room = arch.chatRoom.get(joins)!;
         bump(s, 'beside_earlier_export');
         // An export joined into another one: the Beeper chat joins where that one did (join_chat's root), so it
@@ -302,14 +308,14 @@ export function plan(source: string, database: string, spike: string) {
         room = `archive:${chat}`;
         bump(s, 'own_view');
       }
-      const have = arch.byRoom.get(room) ?? new Map<number, string[]>();
+      const have = arch.byRoom.get(room) ?? new Map<string, string[]>();
       let fresh: Msg[] = [];
       for (const [m, msg, text] of rows) {
         const me = m.isSentByMe ? 1 : 0;
         const sender = me ? 'Ja' : String(names.get(`${t.threadID}\0${m.senderContactID}`) || m.senderContactID || '?');
         const attachments = Array.isArray(msg.attachments) ? (msg.attachments as unknown[]) : [];
         const row: Msg = {
-          id: `beeper:${digest([t.accountID, t.threadID, m.eventID || `row ${m.id}`])}`, chat, ts: Number(m.timestamp), sender, me, body: text,
+          id: `beeper:${digest([t.accountID, t.threadID, m.eventID || `row ${m.id}`])}`, chat, ts: m.timestamp as bigint, sender, me, body: text,
           raw: scrub(m.message), media: attachments.map((a) => (isRecord(a) && typeof a.srcURL === 'string' ? a : {})),
         };
         // Imported before (also if Beeper's copy was edited since), or the same event twice in Beeper's.
@@ -331,7 +337,7 @@ export function plan(source: string, database: string, spike: string) {
       if (arch.floor.has(room)) {
         // Weft's own history of the room covers this time: an import there would never show. A few seconds of
         // margin: Beeper may keep the room's first message rounded to the second.
-        const floor = arch.floor.get(room)! - 3000;
+        const floor = pySub(arch.floor.get(room)!, 3000); // JS compares it with a bigint exactly
         bump(s, 'inside_weft_history', fresh.filter((r) => r.ts >= floor).length);
         fresh = fresh.filter((r) => r.ts < floor);
         bump(s, 'older_than_weft', fresh.length);
@@ -343,7 +349,8 @@ export function plan(source: string, database: string, spike: string) {
       const enc = new TextEncoder();
       bump(s, 'archive_bytes', fresh.reduce((n, r) => n + OVERHEAD + enc.encode(r.body).length + enc.encode(r.raw).length, 0));
       if (fresh.length) {
-        oldest.set(net, Math.min(oldest.get(net) ?? fresh[0]!.ts, fresh[0]!.ts));
+        const old = oldest.get(net) ?? fresh[0]!.ts;
+        oldest.set(net, fresh[0]!.ts < old ? fresh[0]!.ts : old);
         chats.push([chat, net, string(thread, 'title'), room, t.accountID, packed(channel), joins]);
       }
       messages.push(...fresh);

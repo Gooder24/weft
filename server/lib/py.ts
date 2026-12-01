@@ -77,6 +77,7 @@ export function pyRepr(v: unknown): string {
   if (typeof v === 'number') return pyNumber(v);
   if (v instanceof PyFloat) return pyFloatRepr(v.value);
   if (v instanceof PyInt) return v.text;
+  if (typeof v === 'bigint') return String(v);
   if (Array.isArray(v)) return `[${v.map(pyRepr).join(', ')}]`;
   if (isRecord(v)) return `{${Object.entries(v).map(([k, x]) => `${quoteStr(k)}: ${pyRepr(x)}`).join(', ')}}`;
   return String(v);
@@ -132,6 +133,66 @@ export const pyIntValue = (v: number | PyInt | boolean): number | bigint => (v i
 /** A number pyLoadsFloats read, as a JS number (sum() over a report's sizes). */
 export const pyNumberValue = (v: unknown) => (v instanceof PyInt ? Number(v.text) : v instanceof PyFloat ? v.value : Number(v));
 
+/** A Python number as the archive carries it: a JS number (a float or an int below 2^53), a bigint or PyInt (any
+ *  int), a PyFloat (a float that looks whole), a bool. */
+export type PyNum = number | bigint | PyInt | PyFloat | boolean;
+/** Its exact value: ints as bigint where they were one, floats as numbers (JS compares the two exactly, as Python). */
+export const pyExact = (v: PyNum): number | bigint => (v instanceof PyInt ? BigInt(v.text) : v instanceof PyFloat ? v.value : typeof v === 'boolean' ? Number(v) : v);
+/** a < b between two such numbers, exact past 2^53 (min() keeps the first unless the second is smaller). */
+export const pyLess = (a: PyNum, b: PyNum) => pyExact(a) < pyExact(b);
+/** v as a Python number, or the TypeError Python raises when arithmetic meets a str, None, list or dict. */
+export function pyNum(v: unknown, op = '-'): PyNum {
+  if (typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean' || v instanceof PyInt || v instanceof PyFloat) return v;
+  const kind = v === null || v === undefined ? 'NoneType' : typeof v === 'string' ? 'str' : Array.isArray(v) ? 'list' : 'dict';
+  throw new TypeError(`unsupported operand type(s) for ${op}: 'int' and '${kind}'`);
+}
+/** Whether such a number is a Python float (a JS number that is not whole, or one pyLoadsFloats marked). */
+const isFloat = (v: PyNum) => v instanceof PyFloat || (typeof v === 'number' && !Number.isInteger(v));
+/** a - b as Python: int - int exact, anything with a float a float. */
+export function pySub(a: PyNum, b: PyNum): number | bigint {
+  const x = pyExact(a), y = pyExact(b);
+  if (isFloat(a) || isFloat(b)) return Number(x) - Number(y);
+  return BigInt(x) - BigInt(y);
+}
+/** a + b as Python: int + int exact, anything with a float a float. */
+export function pyAdd(a: PyNum, b: PyNum): number | bigint {
+  const x = pyExact(a), y = pyExact(b);
+  if (isFloat(a) || isFloat(b)) return Number(x) + Number(y);
+  return BigInt(x) + BigInt(y);
+}
+/** a // b by a positive int b: ints exact, floats as Python's float floor division (float_divmod). */
+export function pyFloorDiv(a: PyNum, b: number): number | bigint {
+  const x = pyExact(a);
+  if (!isFloat(a)) {
+    const n = BigInt(x), d = BigInt(b), q = n / d;
+    return n % d !== 0n && n < 0n ? q - 1n : q;
+  }
+  const v = Number(x);
+  let mod = v % b;
+  let div = (v - mod) / b;
+  if (mod && mod < 0) {
+    mod += b;
+    div -= 1;
+  }
+  if (!div) return Object.is(v / b, -0) || v / b < 0 ? -0 : 0;
+  let floor = Math.floor(div);
+  if (div - floor > 0.5) floor += 1;
+  return floor;
+}
+let nanKeys = 0;
+/** A key equal for numbers Python's set and dict take as equal: 3, 3.0 and True are one key, 3.5 another, and every
+ *  NaN its own. */
+export const pyNumKey = (v: number | bigint) =>
+  typeof v === 'bigint' ? String(v) : Number.isNaN(v) ? `nan#${nanKeys++}` : Number.isInteger(v) ? String(BigInt(v)) : String(v);
+/** A Python number bound as Python's sqlite3 binds it: an int within 64 bits as INTEGER (or the OverflowError it
+ *  raises), a float as REAL, a bool as 0 or 1. */
+export function pySqlite(v: PyNum): number | bigint {
+  if (isFloat(v)) return Number(pyExact(v));
+  const n = BigInt(pyExact(v));
+  if (n > 2n ** 63n - 1n || n < -(2n ** 63n)) throw new PyOverflow('Python int too large to convert to SQLite INTEGER');
+  return n;
+}
+
 /** round(x) and round(x, n) of a float: halves to even, as Python's. */
 export function pyRound(x: number, digits = 0) {
   const scale = 10 ** digits, s = x * scale, floor = Math.floor(s);
@@ -145,6 +206,7 @@ export function pyDumps(v: unknown, indent: number | null = 2, opts: { ascii?: b
   if (typeof v === 'number') return pyNumber(v);
   if (v instanceof PyFloat) return pyFloatRepr(v.value);
   if (v instanceof PyInt) return v.text;
+  if (typeof v === 'bigint') return String(v);
   const str = (s: string) => {
     const out = JSON.stringify(s);
     return opts.ascii ? out.replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`) : out;

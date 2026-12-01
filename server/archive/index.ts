@@ -181,6 +181,7 @@ export class Archive {
       const rooms = [...new Set(all.get('room') ?? [])];
       if (!rooms.length) return fail(400, 'room=… missing');
       if (this.hsToken) await freshRooms(this.c, this.call, rooms, this.hsToken, this.owner!, log);
+      void this.c; // db(): archive.db with its tables before the read-only worker opens it
       return json(await this.queries.ask({ op: 'stats', rooms }));
     }
     const args = new Map([...all].map(([k, v]) => [k, v[0]!]));
@@ -213,6 +214,7 @@ export class Archive {
       } catch {
         return fail(400, 'limit is a number');
       }
+      void this.c; // db(), as for stats
       return json({ results: await this.queries.ask({ op: 'search', text: args.get('q') ?? '', limit }) });
     }
     return this.messages(room(m), args);

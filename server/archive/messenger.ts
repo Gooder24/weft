@@ -45,7 +45,6 @@ const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).
 // type(v) is int: no bool; an int past 2^53 stays exact (PyInt)
 const isInt = (v: unknown): v is number | PyInt => typeof v !== 'boolean' && pyIsInt(v);
 /** A message's millisecond time as a number, for matching rooms (exact up to 2^53, like every real one). */
-export const msOf = (m: { timestamp: number | PyInt }) => Number(pyIntValue(m.timestamp));
 
 export function readThreads(zips: string[]) {
   const threads: Thread[] = [];

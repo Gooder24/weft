@@ -19,10 +19,10 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
-import { byCodePoint, isRecord, pyLoads, PyFloat, pyRound } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyIntValue, pyLess, pyLoads, PyFloat, pyNum, pyRound, pySub, type PyNum } from '../lib/py.ts';
 import { Zip } from '../lib/zip.ts';
 import { igThreads } from './instagram.ts';
-import { body as messengerBody, mediaName, msOf, purePosix, readThreads } from './messenger.ts';
+import { body as messengerBody, mediaName, purePosix, readThreads } from './messenger.ts';
 import { pyDumps } from '../lib/py.ts';
 
 const PERIODS: [string, number | null][] = [['30', 30], ['90', 90], ['365', 365], ['all', null]];
@@ -49,9 +49,11 @@ export const PROFILES: Record<string, Profile> = {
 };
 const FALLBACK = profileOf(60, 0, 0.05, 1.0, 600_000);
 
-/** One message a source would bring. media: the sizes of its files (null for a file of unknown size); null instead of
- *  a list when the source cannot tell whether the message has files at all. */
-export type Item = { network: string; ts: number; body?: number | null; raw?: number | null; media?: (number | null)[] | null };
+/** One message a source would bring. ts: its milliseconds as the source has them (an int past 2^53 stays exact, an
+ *  export may give a float; anything else is Python's TypeError when summarize subtracts it). media: the sizes of its
+ *  files (null for a file of unknown size); null instead of a list when the source cannot tell whether the message has
+ *  files at all. */
+export type Item = { network: string; ts: unknown; body?: number | null; raw?: number | null; media?: (number | null)[] | null };
 
 const profile = (network: string, profiles: Record<string, Profile>) => (Object.hasOwn(profiles, network) ? profiles[network]! : FALLBACK);
 type Sums = Record<string, number>;
@@ -64,7 +66,7 @@ export function summarize(items: Iterable<Item>, nowMs: number | null = null, pr
   profiles ||= PROFILES;
   nowMs ||= Date.now();
   const out = new Map(PERIODS.map(([name]) => [name, new Map<string, Sums>()]));
-  const oldest = new Map<string, number>();
+  const oldest = new Map<string, PyNum>();
   for (const it of items) {
     const p = profile(it.network, profiles);
     const body = it.body ?? p.body, raw = it.raw ?? p.raw;
@@ -80,7 +82,8 @@ export function summarize(items: Iterable<Item>, nowMs: number | null = null, pr
         thumb_bytes: it.media.length * THUMB, guessed_media_bytes: unknown * p.fileBytes,
       });
     }
-    const age = nowMs - it.ts;
+    const ts = pyNum(it.ts);
+    const age = pySub(nowMs, ts);
     for (const [name, days] of PERIODS) {
       if (days === null || age <= days * DAY_MS) {
         const nets = out.get(name)!;
@@ -88,7 +91,8 @@ export function summarize(items: Iterable<Item>, nowMs: number | null = null, pr
         add(nets.get(it.network)!, row);
       }
     }
-    oldest.set(it.network, Math.min(oldest.get(it.network) ?? it.ts, it.ts));
+    const old = oldest.get(it.network) ?? ts;
+    oldest.set(it.network, pyLess(ts, old) ? ts : old); // min(): the first of equals stays
   }
   const periods: Record<string, unknown> = {};
   for (const [name] of PERIODS) {
@@ -114,12 +118,13 @@ function finish(c: Sums): Totals {
 
 // ---------------------------------------------------------------- sources
 
-const ro = (path: string) => new Database(resolve(path), { readonly: true });
+// exact: ints as bigint (past 2^53 too), as Python's sqlite3 reads them; every other column is read through Number().
+const ro = (path: string, exact = false) => new Database(resolve(path), { readonly: true, safeIntegers: exact });
 const hasTable = (c: Database, name: string) => Boolean(c.query('SELECT 1 FROM sqlite_master WHERE name = ?').get(name));
 
 /** What archive.db holds now, with each message's real sizes. */
 export function* fromArchive(db: string): Generator<Item> {
-  const c = ro(db);
+  const c = ro(db, true);
   try {
     const raw = new Map<string, number>();
     for (const [table, col] of [['history_data', 'raw'], ['messenger_message_data', 'data']] as const) {
@@ -135,9 +140,12 @@ export function* fromArchive(db: string): Generator<Item> {
         media.set(String(mid), list);
       }
     }
-    for (const [mid, net, ts, n] of arrayRows<[string, string, number, number]>(c.query(`SELECT m.id, coalesce(c.network, '') AS net, m.ts,
-        length(CAST(m.body AS BLOB)) AS n FROM messages m JOIN chats c ON c.id = m.chat`))) {
-      yield { network: net || 'other', ts, body: n, raw: raw.get(mid) ?? 0, media: media.get(mid) ?? [] };
+    // ts as Python's sqlite3 reads it: an INTEGER exactly (past 2^53 too), a REAL as a float
+    const rows = c.query(`SELECT m.id, coalesce(c.network, '') AS net, m.ts, typeof(m.ts) AS kind,
+        length(CAST(m.body AS BLOB)) AS n FROM messages m JOIN chats c ON c.id = m.chat`);
+    for (const [mid, net, ts, kind, n] of arrayRows<[string, string, unknown, string, bigint]>(rows)) {
+      const at = kind === 'real' ? new PyFloat(Number(ts)) : ts;
+      yield { network: net || 'other', ts: at, body: Number(n), raw: raw.get(mid) ?? 0, media: media.get(mid) ?? [] };
     }
   } finally {
     c.close();
@@ -250,7 +258,7 @@ export function* fromMessenger(zips: string[]): Generator<Item> {
       // As the importer keeps them: a removed message stays as a line, a file the export lacks has none.
       const names = ((m.media ?? []) as { uri: string }[]).map((a) => mediaName(a.uri));
       const files = names.flatMap((n) => (n ? [lookup(sizes.get(t.zip)!, n)] : [])).filter((s) => s !== null);
-      yield { network: 'messenger', ts: msOf(m), body: utf8(messengerBody(m)), raw: utf8(pyDumps(m, null)), media: files };
+      yield { network: 'messenger', ts: pyIntValue(m.timestamp), body: utf8(messengerBody(m)), raw: utf8(pyDumps(m, null)), media: files };
     }
   }
 }
@@ -278,7 +286,7 @@ const get = (o: unknown, k: string): unknown => (isRecord(o) ? o[k] : undefined)
 /** Beeper Desktop's index.db: each message of every chat, with the sizes of the files Beeper cached. */
 export function* fromBeeper(folder: string): Generator<Item> {
   const cached = join(folder, 'media', 'local.beeper.com');
-  const b = ro(join(folder, 'index.db'));
+  const b = ro(join(folder, 'index.db'), true);
   try {
     const nets = new Map<string, string>();
     for (const [id, thread] of b.query(`SELECT threadID, thread FROM threads WHERE COALESCE(room_type, '') NOT IN
@@ -287,8 +295,10 @@ export function* fromBeeper(folder: string): Generator<Item> {
       const proto = String(get(get(bridge, 'protocol') || {}, 'id') || '');
       nets.set(String(id), Object.hasOwn(BEEPER_NETWORKS, proto) ? BEEPER_NETWORKS[proto]! : proto || 'beeper');
     }
-    for (const [room, type, ts, message] of arrayRows<[string, string, number, string]>(b.query('SELECT roomID, type, timestamp, message FROM mx_room_messages WHERE isDeleted = 0'))) {
-      if (BEEPER_SKIP.has(type) || !ts || !nets.has(room)) continue;
+    const rows = b.query('SELECT roomID, type, timestamp, typeof(timestamp), message FROM mx_room_messages WHERE isDeleted = 0');
+    for (const [room, type, raw, kind, message] of arrayRows<[string, string, unknown, string, string]>(rows)) {
+      const ts = kind === 'real' ? new PyFloat(Number(raw)) : raw; // as sqlite3 reads it
+      if (BEEPER_SKIP.has(type) || !raw || (raw instanceof Uint8Array && !raw.length) || !nets.has(room)) continue; // not m["timestamp"]
       const msg = pyLoads(message);
       const files: (number | null)[] = [];
       for (const a of (get(msg, 'attachments') || []) as unknown[]) {
@@ -296,7 +306,7 @@ export function* fromBeeper(folder: string): Generator<Item> {
         if (!src) continue;
         const local = join(cached, String(src).split('?')[0]!.split('/').at(-1)!);
         const size = get(a, 'fileSize');
-        files.push(isFileSize(local) ?? (typeof size === 'number' && Number.isInteger(size) ? size : null));
+        files.push(isFileSize(local) ?? (typeof size === 'number' && Number.isInteger(size) ? size : typeof size === 'boolean' ? Number(size) : null));
       }
       yield { network: nets.get(room)!, ts, body: utf8(String(get(msg, 'text') || '')), raw: utf8(message), media: files };
     }
@@ -315,10 +325,13 @@ const isFileSize = (path: string) => {
 
 /** What the phone sent at pairing (3 months, or a year with a full sync); the bridge deletes it once bridged. */
 export function* fromWhatsapp(db: string): Generator<Item> {
-  const c = ro(db);
+  const c = ro(db, true);
   try {
-    for (const [ts, n] of arrayRows<[number, number]>(c.query('SELECT timestamp, length(data) AS n FROM whatsapp_history_sync_message'))) {
-      yield { network: 'whatsapp', ts: ts * 1000, body: null, raw: n, media: null };
+    const rows = c.query('SELECT timestamp, typeof(timestamp), length(data) AS n FROM whatsapp_history_sync_message');
+    for (const [raw, kind, n] of arrayRows<[unknown, string, unknown]>(rows)) {
+      // ts * 1000 as Python: an int exactly, a float as a float; None or text fails in summarize
+      const ts = kind === 'real' ? new PyFloat(Number(raw) * 1000) : kind === 'integer' ? (raw as bigint) * 1000n : raw;
+      yield { network: 'whatsapp', ts, body: null, raw: n === null ? null : Number(n), media: null };
     }
   } finally {
     c.close();

@@ -6,7 +6,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zip } from './zip-fixture.ts';
-import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item } from './estimate.ts';
+import { pyDumps } from '../lib/py.ts';
+import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, fromWhatsapp, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item } from './estimate.ts';
 
 const NOW = 1795521600000; // 2026-11-24 12:00 UTC
 const DAY = 86_400_000;
@@ -97,7 +98,7 @@ describe('estimate', () => {
     const items = await all(fromGmail(conn));
     await conn.logout();
     server.stop(true);
-    expect(items.map((i) => Math.round((NOW - i.ts) / DAY)).sort((a, b) => a - b)).toEqual([10, 60, 500]);
+    expect(items.map((i) => Math.round((NOW - (i.ts as number)) / DAY)).sort((a, b) => a - b)).toEqual([10, 60, 500]);
     const big = items.filter((i) => i.media?.length);
     expect(big).toHaveLength(1);
     expect(big[0]!.media![0]).toBe(Math.floor(((2_000_000 - PROFILES.gmail!.body - 4_000) * 3) / 4));
@@ -193,6 +194,39 @@ describe('estimate', () => {
     rows.forEach(([kind, ts, msg], i) => c.run("INSERT INTO mx_room_messages VALUES ('!r', ?, ?, ?, ?, ?, 0, 0, 'p')", [i, `$e${i}`, kind, ts, JSON.stringify(msg)]));
     c.close();
     expect([...fromBeeper(folder)].map((i) => [i.network, i.media])).toEqual([['whatsapp', []], ['whatsapp', [777]]]);
+  });
+
+  test("each source's oldest is Python's exact int past 2^53 (a float stays one, a REAL too)", () => {
+    const oldest = (items: Iterable<Item>) => pyDumps((summarize(items, NOW) as any).oldest, null);
+    const m = join(dir, 'exact-m.zip');
+    zip(m, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":9007199254740995,"text":"a"},{"senderName":"A","timestamp":9007199254740993,"text":"b"}]}' });
+    expect(oldest(fromMessenger([m]))).toBe('{"messenger": 9007199254740993}');
+    const ig = join(dir, 'exact-ig.zip');
+    zip(ig, { 'your_instagram_activity/messages/inbox/a_1/message_1.json': '{"title":"A","participants":[{"name":"A"}],"messages":[{"sender_name":"A","timestamp_ms":9007199254740993,"content":"a"}]}' });
+    expect(oldest(fromInstagram([ig]))).toBe('{"instagram": 9007199254740993}');
+    const db = join(dir, 'exact.db');
+    const c = new Database(db, { create: true });
+    c.exec(`CREATE TABLE chats (id TEXT PRIMARY KEY, network TEXT, title TEXT, room TEXT, source TEXT NOT NULL);
+      CREATE TABLE messages (id TEXT PRIMARY KEY, chat TEXT NOT NULL, ts INTEGER NOT NULL, sender TEXT NOT NULL, me INTEGER NOT NULL, body TEXT NOT NULL);
+      CREATE TABLE whatsapp_history_sync_message (timestamp INTEGER, data BLOB);
+      INSERT INTO chats VALUES ('a', 'discord', 't', NULL, 'history'), ('b', 'teams', 't', NULL, 'history');`);
+    c.query("INSERT INTO messages VALUES ('1', 'a', ?, 's', 0, 'x')").run(9007199254740993n);
+    c.query("INSERT INTO messages VALUES ('2', 'b', ?, 's', 0, 'x')").run(1e20); // stays REAL: no 64-bit int holds it
+    c.query('INSERT INTO whatsapp_history_sync_message VALUES (?, ?)').run(9007199254740993n, new Uint8Array(3));
+    c.close();
+    expect(oldest(fromArchive(db))).toBe('{"discord": 9007199254740993, "teams": 1e+20}');
+    expect(oldest(fromWhatsapp(db))).toBe('{"whatsapp": 9007199254740993000}');
+    const folder = join(dir, 'BeeperExact');
+    mkdirSync(folder, { recursive: true });
+    const b = new Database(join(folder, 'index.db'), { create: true });
+    b.exec(`CREATE TABLE threads (threadID TEXT, accountID TEXT, thread TEXT, room_type TEXT);
+      CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
+        isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
+    b.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ extra: { bridge: { protocol: { id: 'whatsapp' } } } })]);
+    b.query("INSERT INTO mx_room_messages VALUES ('!r', 1, '$e', 'TEXT', ?, '{}', 0, 0, 'p')").run(9007199254740993n);
+    b.close();
+    expect(oldest(fromBeeper(folder))).toBe('{"whatsapp": 9007199254740993}');
+    expect(() => summarize([{ network: 'x', ts: 'soon' }], NOW)).toThrow(TypeError); // now_ms - "soon"
   });
 
   test('the whole command: JSON by default, text on request', async () => {

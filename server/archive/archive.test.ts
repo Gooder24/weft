@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,9 +14,10 @@ import { Archive, config } from './index.ts';
 import { exportText } from './local.ts';
 import { draft, jpegOrientation, pillowFormat } from './media.ts';
 import { mirrorRoom } from './mirror.ts';
-import { scrub } from './beeper-import.ts';
+import { importBeeper, scrub } from './beeper-import.ts';
+import { importInstagram } from './instagram.ts';
 import { importMessenger } from './messenger.ts';
-import { PyOverflow } from '../lib/py.ts';
+import { pyDumps, PyOverflow } from '../lib/py.ts';
 import { Reader } from './query-worker.ts';
 import { zip } from './zip-fixture.ts';
 
@@ -360,9 +361,78 @@ describe('floats as Python keeps them', () => {
     expect(await room('pair-on', ['9007199254740992', '9007199254740996', '9007199254741000'])).toEqual([['!room:x']]);
   });
 
+  test("Instagram: a timestamp past 2^53 keeps its digits in the message's key and row, 1.0 its float; past 2^63-1 Python's OverflowError, no row", async () => {
+    const spike = join(dir, 'ig-spike');
+    mkdirSync(join(spike, 'instagram'), { recursive: true });
+    const b = new Database(join(spike, 'instagram', 'bridge.db'));
+    b.run('CREATE TABLE portal (id TEXT, mxid TEXT, name TEXT)');
+    b.run('CREATE TABLE message (room_id TEXT, timestamp INTEGER)');
+    b.close();
+    const run = async (name: string, stamps: string[]) => {
+      const z = join(dir, `${name}.zip`), db = join(dir, `${name}.db`);
+      const msgs = stamps.map((t, i) => `{"sender_name":"A","timestamp_ms":${t},"content":"m${i}"}`).join(',');
+      zip(z, { 'your_instagram_activity/messages/inbox/a_1/message_1.json': `{"title":"A","participants":[{"name":"A"},{"name":"B"}],"messages":[${msgs}]}` });
+      const c = open(db);
+      try {
+        const err = await importInstagram({ db: c, dbPath: db, media: join(dir, `${name}-media`), spike }, [z], () => {}).then(() => null, (e: Error) => e);
+        const rows = new Database(db, { readonly: true, safeIntegers: true });
+        try { return [err, rows.query('SELECT id, ts, typeof(ts) FROM messages ORDER BY id').values()] as const; } finally { rows.close(); }
+      } finally {
+        c.close();
+      }
+    };
+    const id = (ts: string, body: string) => `ig:inbox/a_1:${createHash('sha1').update(`${ts}|A|${body}`).digest('hex').slice(0, 16)}`;
+    const [err, rows] = await run('ig-exact', ['9007199254740993', '1700000000000.0']);
+    expect(err).toBeNull();
+    expect(rows).toEqual([[id('9007199254740993', 'm0'), 9007199254740993n, 'integer'], [id('1700000000000.0', 'm1'), 1700000000000n, 'integer']].sort((x, y) => (String(x[0]) < String(y[0]) ? -1 : 1)));
+    const [huge, none] = await run('ig-huge', ['1', '9223372036854775808']);
+    expect(huge).toBeInstanceOf(PyOverflow);
+    expect(none).toEqual([]);
+  });
+
+  test("Beeper: a timestamp past 2^53 is planned and imported exactly, and its network's oldest says so", async () => {
+    const folder = join(dir, 'beeper-exact');
+    mkdirSync(folder, { recursive: true });
+    const c = new Database(join(folder, 'index.db'), { create: true });
+    c.exec(`CREATE TABLE threads (threadID TEXT, accountID TEXT, thread TEXT, room_type TEXT);
+      CREATE TABLE participants (room_id TEXT, id TEXT, full_name TEXT, nickname TEXT);
+      CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
+        isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
+    c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ title: 'A', extra: { bridge: { protocol: { id: 'whatsapp' }, channel: { id: 'c1' } } } })]);
+    for (const [i, ts] of [9007199254740995n, 9007199254740993n].entries()) {
+      c.query("INSERT INTO mx_room_messages VALUES ('!r', ?, ?, 'TEXT', ?, ?, 0, 0, 'p')").run(i, `$e${i}`, ts, JSON.stringify({ text: `t${i}` }));
+    }
+    c.close();
+    const db = join(dir, 'beeper-exact.db');
+    const plan = await importBeeper(folder, db, join(dir, 'no-spike'), null, true);
+    expect(pyDumps(plan, null)).toContain('"oldest": 9007199254740993');
+    await importBeeper(folder, db, join(dir, 'no-spike'), null, false);
+    const rows = new Database(db, { readonly: true, safeIntegers: true });
+    expect(rows.query('SELECT ts FROM messages ORDER BY ts').values()).toEqual([[9007199254740993n], [9007199254740995n]]);
+    rows.close();
+  });
+
   test("Beeper's message JSON keeps 1.0 and NaN", () => {
     expect(scrub('{"b":1.0,"a":NaN,"n":2}')).toBe('{"b": 1.0, "a": NaN, "n": 2}');
   });
+});
+
+test('a fresh archive with its owner known answers search and stats before anything made archive.db (db() first, as archive.py)', async () => {
+  const home = mkdtempSync(join(dir, 'fresh-'));
+  writeFileSync(join(home, 'owner'), ME);
+  const hs = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ user_id: ME }) });
+  const a = new Archive({ ...config({}), home, db: join(home, 'archive.db'), hs: `http://127.0.0.1:${hs.port}`, ownerFile: join(home, 'owner'),
+    media: join(home, 'media'), thumbs: join(home, 'thumbs') });
+  try {
+    const get = (path: string) => a.fetch(new Request(`http://archive${path}`, { headers: { Authorization: 'Bearer good' } }));
+    const search = await get('/_archive/search?q=ahoj');
+    expect([search.status, await search.json()]).toEqual([200, { results: [] }]);
+    expect((await get('/_archive/stats?room=!r:test')).status).toBe(200);
+  } finally {
+    a.queries.stop();
+    a.chatReader.stop();
+    hs.stop(true);
+  }
 });
 
 test("a command archive.py refuses before its db() leaves no archive.db; export '' makes one, as there", () => {

@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRecord, pyLoadsFloats, pyNumberValue } from '../lib/py.ts';
+import { isRecord, pyAdd, pyLoadsFloats, pyNum } from '../lib/py.ts';
 
 export const BEEPER_FILES: Record<string, Uint8Array[]> = {
   'index.db': [new TextEncoder().encode('SQLite format 3\0')],
@@ -62,7 +62,7 @@ export const freeBytes = (dir: string) => {
 export class Beeper {
   private busy = new Map<string, number>(); // uploads a count or import reads now: never pruned
   private writing = new Map<string, Promise<void>>(); // files a piece streams into now: another piece there waits for it
-  private planned = new Map<string, number>(); // upload folder -> what its count said the new rows take in archive.db
+  private planned = new Map<string, number | bigint>(); // upload folder -> what its count said the new rows take in archive.db
   private running = false; // one count or import at a time: both read the whole archive
   private scope: string[] | null = null;
 
@@ -247,7 +247,10 @@ export class Beeper {
     const backup = size(this.cfg.db) + size(`${this.cfg.db}-wal`);
     const rows = this.planned.get(folder) ?? Object.keys(BEEPER_FILES).reduce((n, f) => n + size(join(folder, f)), 0);
     const media = walk(join(folder, 'media')).reduce((n, f) => n + size(f), 0);
-    return freeBytes(join(this.cfg.db, '..')) >= backup + 2 * rows + media + this.cfg.spare;
+    const free = freeBytes(join(this.cfg.db, '..'));
+    // As Python adds them: exactly while the count's sum is an int (past 2^53 too), in floats once it is a float.
+    if (typeof rows === 'bigint') return BigInt(free) >= BigInt(backup) + 2n * rows + BigInt(media) + BigInt(this.cfg.spare);
+    return free >= backup + 2 * rows + media + this.cfg.spare;
   }
 
   /** systemd-run's prefix that gives the importer its own scope and memory limit, outside this service's cgroup (an
@@ -292,7 +295,8 @@ export class Beeper {
       const r = isRecord(report) ? report : {};
       if (dryRun) {
         const nets = isRecord(r.networks) ? Object.values(r.networks) : [];
-        this.planned.set(folder, nets.reduce((n: number, x) => n + pyNumberValue(isRecord(x) ? (x.archive_bytes ?? 0) : 0), 0));
+        // sum(n.get("archive_bytes", 0) for n in ...): ints exactly, a float makes it a float
+        this.planned.set(folder, nets.reduce((n: number | bigint, x) => pyAdd(n, pyNum(isRecord(x) ? (x.archive_bytes ?? 0) : 0, '+')), 0n));
       } else this.forget(folder);
       return r;
     } finally {
