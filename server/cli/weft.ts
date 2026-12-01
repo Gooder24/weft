@@ -11,8 +11,8 @@ import { basename, join } from 'node:path';
 import { domainToASCII } from 'node:url';
 import { casefold, combining, isRecord, parseQs, PY_SPACE, pyDumps, pyInt, PyJsonError, pyLoads, pyRepr, pySlice, pyStr, pyStrip, truthy, unquote, urlsplit, urlunsplit, fromisoformat } from '../lib/py.ts';
 import { unescape } from '../lib/html.ts';
+import { guessType } from '../lib/mimetypes.ts';
 import { ArgExit, Parser, type Parsed } from './args.ts';
-import MIME from './mimetypes.json' with { type: 'json' };
 import * as z from './zoned.ts';
 
 type Json = Record<string, unknown>;
@@ -1247,59 +1247,6 @@ export function sizeOf(n: number) {
   const r = n % 1024;
   if (r > 512 || (r === 512 && k % 2 === 1)) k++;
   return `${Math.max(1, k)} kB`;
-}
-
-const mimeFiles: Record<string, string> = (() => {
-  const types: Record<string, string> = { ...MIME.types };
-  for (const file of MIME.files) {
-    let text: string;
-    try {
-      if (!statSync(file).isFile()) continue;
-      text = readFileSync(file, 'utf8');
-    } catch {
-      continue;
-    }
-    for (const line of text.split('\n')) {
-      const words = line.split(new RegExp(`[${PY_SPACE}]+`)).filter(Boolean);
-      const hash = words.findIndex((w) => w.startsWith('#'));
-      const kept = hash >= 0 ? words.slice(0, hash) : words;
-      if (!kept.length) continue;
-      for (const suff of kept.slice(1)) types[`.${suff}`] = kept[0]!;
-    }
-  }
-  return types;
-})();
-
-/** os.path.splitext. */
-function splitext(p: string): [string, string] {
-  const slash = p.lastIndexOf('/');
-  const dot = p.lastIndexOf('.');
-  if (dot <= slash + 1) return [p, ''];
-  const name = p.slice(slash + 1, dot);
-  if (!/[^.]/.test(name)) return [p, ''];
-  return [p.slice(0, dot), p.slice(dot)];
-}
-
-/** mimetypes.guess_type(name)[0]. */
-function guessType(name: string): string | null {
-  let path = name;
-  const m = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(name);
-  if (m && m[1]!.length > 1) {
-    if (m[1]!.toLowerCase() === 'data') {
-      const rest = urlsplit(name).path;
-      const comma = rest.indexOf(',');
-      if (comma < 0) return null;
-      const semi = rest.slice(0, comma).indexOf(';');
-      const type = semi >= 0 ? rest.slice(0, semi) : rest.slice(0, comma);
-      return type.includes('=') || !type.includes('/') ? 'text/plain' : type;
-    }
-    path = urlsplit(name).path;
-  }
-  let [base, ext] = splitext(path);
-  const suffixes: Record<string, string> = MIME.suffixes;
-  while (Object.hasOwn(suffixes, ext.toLowerCase())) [base, ext] = splitext(base + suffixes[ext.toLowerCase()]);
-  if (Object.hasOwn(MIME.encodings, ext)) [base, ext] = splitext(base);
-  return Object.hasOwn(mimeFiles, ext.toLowerCase()) ? mimeFiles[ext.toLowerCase()]! : null;
 }
 
 /** The files to send, read before anything goes out, so a missing or too big one stops the whole message. */
