@@ -119,7 +119,8 @@ const login = (extra) => ({ url: 'https://login.weft.test/start', title: 'Prihl�
   { id: 'session', required: true, sources: [{ type: 'cookie', name: 'session', cookie_domain: 'login.weft.test' }] },
   { id: 'ls', required: true, sources: [{ type: 'local_storage', name: 'tok' }] },
 ], initial_cookies: [{ name: 'pre', value: '1', domain: 'login.weft.test', secure: true }], ...extra });
-const tryIt = (p) => p.then((v) => ({ ok: v }), (e) => ({ error: String(e && e.message || e) }));
+// a call that never answers is a failed check, not a stuck test
+const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) => ({ error: String(e && e.message || e) })), sleep(ms).then(() => ({ error: 'no answer in ' + ms / 1000 + ' s' }))]);
 (async () => {
   try {
     if (${JSON.stringify(mode)} === 'notunnel') {
@@ -149,12 +150,12 @@ const tryIt = (p) => p.then((v) => ({ ok: v }), (e) => ({ error: String(e && e.m
     await report('login: afterwards only the device id stays', again.ok && again.ok.d === 'dev1' && second && /datr=dev1/.test(second.cookie) && !/session=/.test(second.cookie), JSON.stringify({ again, cookie: second && second.cookie }));
     const waiting = tryIt(desktop.collect({ url: 'https://login.weft.test/wait', user_agent: UA, fields: [{ id: 'x', required: true, sources: [{ type: 'cookie', name: 'nothing' }] }] }));
     await sleep(3000);
-    await desktop.cancelCollect();
+    await tryIt(desktop.cancelCollect());
     const cancelled = await waiting;
     await report('login: Zrušiť closes it', !!cancelled.error, JSON.stringify(cancelled));
 
     // a call window
-    await desktop.call({ network: 'messenger', id: '123' });
+    await tryIt(desktop.call({ network: 'messenger', id: '123' }));
     s = await until((s) => s.reports['www.messenger.com/still'] && s.reports['www.messenger.com/camera/popup'] && s);
     await report('call: the chat has the camera', s && s.reports['www.messenger.com/camera/chat'] === 'ok', s && s.reports['www.messenger.com/camera/chat']);
     await report('call: its call opens, with the camera', s && s.reports['www.messenger.com/camera/popup'] === 'ok', s && s.reports['www.messenger.com/camera/popup']);
@@ -165,20 +166,20 @@ const tryIt = (p) => p.then((v) => ({ ok: v }), (e) => ({ error: String(e && e.m
     s = await until((s) => /call messenger tunnel fell/.test(s.log) && s);
     await report('call: the tunnel falling is said', !!s);
     const before = (await state()).hits.filter((h) => h.path === '/t/123').length;
-    await desktop.call({ network: 'messenger', id: '123' });
+    await tryIt(desktop.call({ network: 'messenger', id: '123' }));
     s = await until((s) => s.hits.filter((h) => h.path === '/t/123').length > before && s);
     await report('call: the next click builds it again behind a new tunnel', !!s && s.ssh.filter((l) => l.startsWith('pid:')).length >= 3, s && s.ssh.filter((l) => l.startsWith('pid:')).length);
 
     // Discord (beta): the window presses the call button like a hand
     let refused = await tryIt(desktop.call({ network: 'discord', id: '555' }));
     await report('call: Discord only for an app that knows it is beta', !!refused.error);
-    await desktop.call({ network: 'discord', id: '555', beta: true });
+    await tryIt(desktop.call({ network: 'discord', id: '555', beta: true }));
     s = await until((s) => s.reports['discord.com/click'] && s, 45000);
     const click = s && s.reports['discord.com/click'];
     await report('call: Discord\\'s call button pressed like a hand', click && click.trusted && click.moves >= 10, JSON.stringify(click));
 
     // a follow window
-    await desktop.follow({ network: 'instagram', who: 'someone' });
+    await tryIt(desktop.follow({ network: 'instagram', who: 'someone' }));
     s = await until((s) => s.reports['www.instagram.com/look'] && s);
     const look = s && s.reports['www.instagram.com/look'];
     await report('follow: only the button and the name', look && look.button === 'visible' && look.other === 'hidden' && look.at === '/someone/', JSON.stringify(look));
@@ -186,7 +187,7 @@ const tryIt = (p) => p.then((v) => ({ ok: v }), (e) => ({ error: String(e && e.m
     await report('follow: only a profile', !!refused.error);
 
     // signing the call windows out
-    await desktop.forgetCalls();
+    await tryIt(desktop.forgetCalls());
     s = await state();
     await report('call: signing out deletes their profiles', !s.profiles, s.profiles);
   } catch (e) { await report('page error', false, e && e.message || e); }
@@ -250,6 +251,7 @@ for (const r of results) {
   if (!r.ok) fails++;
   console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail && !r.ok ? `: ${r.detail}` : ''}`);
 }
+if (fails) console.log(`login.log:\n${loginLog()}\nssh:\n${sshLines().join('\n')}`);
 console.log(fails ? `windows test failed: ${fails} of ${results.length}` : `windows test ok; ${results.length} checks, all good`);
 rmSync(home, { recursive: true, force: true });
 process.exit(fails ? 1 : 0);

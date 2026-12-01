@@ -239,6 +239,7 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
         b = b.proxy_url(Url::parse(&r.proxy()).unwrap());
     }
     let win = b.build().map_err(|e| format!("Prihlasovacie okno sa neotvorilo: {e}"))?;
+    log_login("window built");
     crate::moved::apply_cookies(&win, &dir);
     {
         let close = close.clone();
@@ -259,6 +260,7 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
             finish(&win, &popups, route.as_ref(), tunnel).await;
             return Err("Prihlasovacie okno nejde cez asus, preto sa neotvorilo.".into());
         }
+        log_login("route proved");
     }
     for c in &spec.initial_cookies {
         let domain = c.domain.trim_start_matches('.');
@@ -273,6 +275,7 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
         None => cdp::chrome_ua(&win).await,
     };
     cdp::present_as(&win, &ua).await;
+    log_login("identity set");
     let _ = win.navigate(start.clone());
 
     let wait_for = spec.wait_for_url_pattern.as_deref().and_then(|p| regex::Regex::new(p).ok());

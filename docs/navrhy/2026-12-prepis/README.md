@@ -195,25 +195,25 @@ súpis doplní o každý `ipcMain` kanál, okno a volanie CDP, ktoré v ňom eš
 | okná prihlásenia | vlastné trvalé úložisko pre každú službu (`persist:login-<host>`), jedna súdržná identita prehliadača: user agent od mosta a k nemu client hints (`Sec-CH-UA`, `navigator.userAgentData`) aj v rámcoch iných domén (dnes CDP `Emulation.setUserAgentOverride` s `Target.setAutoAttach`; bez toho Meta dáva nekonečné captchy); proxy cez tunel `ssh -D`; počiatočné cookies a localStorage od mosta; polia zo zdrojov `cookie`, `local_storage` a `request_header`; vyskakovacie okná prihlásenia v tej istej relácii; zrušenie a zatvorenie; pri odhlásení ostanú len cookies zariadenia (`datr`, `sb`, `mid`, `ig_did`); čaká za stránkami kontroly Mety; `login.log` bez hodnôt |
 | okná hovorov | Messenger, Instagram a Discord, každá sieť jedno trvalé úložisko (`persist:call-<sieť>`), ktoré zdieľa aj okno sledovania; kamera a mikrofón len pre presný pôvod siete; okno zamknuté na chat a hovor (vyskakovacie okno hovoru žije, kým hovor); Discord beta s automatickým začatím; odhlásenie hovorov; tunel cez asus, kým nebeží, proxy do prázdna (`NO_ROUTE`), keď spadne, ostane mŕtva proxy; HTTP nikdy priamo ani na miestne služby; Discord klikne sám pohybom ako človek a číta stránku v izolovanom svete (dnes `sendInputEvent`, izolovaný svet); rovnaká identita prehliadača ako pri prihlásení |
 | okno sledovania | profil na Instagrame alebo Facebooku, skryté všetko okrem mena a tlačidla, zamknuté na profil, tunel a prihlásenie okna hovorov |
-| Nástenka | LocalSend server cez HTTPS s certifikátom z `board.json`; súbor sa posiela podľa cesty, ktorú stránka nevie zmeniť: pustenie súboru ostáva HTML5 (na Windowse vlastné pustenie Tauri a HTML5 naraz nejdú, a Weft púšťa súbory aj do chatu a kalendára), takže pustený súbor ide na Nástenku ako bajty a cestu dá len výber cez dialóg shellu (stránka dostane len značku súboru): LocalSend ho pošle podľa cesty a do chatu Priamo ho shell podľa značky prečíta a dá stránke ako bajty na nahranie; vložený obrázok ide ako bajty; udalosti Nástenky do stránky; zobrazí `tailscale status`; pri ukončení počká, kým Nástenka zastaví |
+| Nástenka | LocalSend server cez HTTPS s certifikátom z `board.json`; stránka cestu k súboru nikdy nepozná ani nedá: vybraný, pustený (HTML5, lebo Weft púšťa súbory aj do chatu a kalendára) aj vložený súbor ide do shellu ako bajty po 4 MiB do jeho vlastnej kópie (`board-out`), ktorú pošle LocalSend aj Priamo a ktorá zmizne s položkou; udalosti Nástenky do stránky; zobrazí `tailscale status`; pri ukončení počká, kým Nástenka zastaví |
 | Prejsť z Beeperu | nájde, skopíruje a po kúskoch číta `index.db` a médiá Beeper Desktopu, kópiu na konci zmaže, kópie po páde zmaže pri štarte |
 
 Ako to Tauri spraví: všetko, čo dnes robí CDP alebo `webContents` (identita prehliadača aj v rámcoch iných domén,
 klikanie Discordu, izolovaný svet), ide cez natívny webview, ktorý Tauri dáva (`with_webview`),
 tým istým CDP ako dnes: vo WebView2 `CallDevToolsProtocolMethodForSession` (rámce iných domén sú vlastné relácie CDP),
-v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy Tauri nastaví len pri stavbe okna a vo WebView2 platí
-pre celé prostredie (jeden prehliadačový proces na úložisko), takže zmena proxy znamená zavrieť všetky okná tej siete
-(hovor, sledovanie, vyskakovacie), počkať na koniec ich procesu a postaviť ich znova nad tým istým trvalým úložiskom;
-vlastné argumenty prostredia nahradia tie, ktoré wry vygeneruje z `proxy_url`, takže shell dá oba naraz:
-`--proxy-server=socks5://…` aj `--proxy-bypass-list=<-loopback>` (wry pravidlo `<-loopback>` samo nedáva). Nie každá verzia Tauri chybu pri stavbe
-okna vráti (niektoré ju len zapíšu do logu), preto shell najprv sám vytvorí prostredie s proxy (WebView2 `CreateCoreWebView2EnvironmentWithOptions`,
-v CEF kontext požiadaviek) a okno postaví až nad ním; keď sa prostredie nevytvorí, okno nevznikne a chybu s
-„Opakovať“ ukáže hlavné okno Weftu. `tauri-runtime-cef` 3.0.0-alpha.7 si kontext
-požiadaviek stavia sám a pravidlo `<-loopback>` nedáva: fáza 5 to na Linuxe vyrieši príspevkom do Tauri (skill
-`oss-prispevky`) alebo záplatou runtime; kým to nie je, Linux s CEF nejde. CEF aj WebView2 pri chybe proxy len zapíšu
-varovanie a pokračujú, preto shell nenačíta stránku siete, kým sa neoverí izolácia: skúšobná požiadavka cez proxy
-prejde, priama a na `127.0.0.1` nie (proxy dostane aj pravidlo `<-loopback>` ako dnes). Pri páde tunela okno ostane s
-mŕtvou proxy (pevná proxy v Chromiu nikdy nejde priamo), ukáže chybu a „Opakovať“ postaví okná znova s novým tunelom.
+v CEF `SendDevToolsMessage` s `sessionId`; WebKitGTK CDP nemá. Proxy WebView2 berie len pri vzniku prostredia a platí pre celé prostredie (jeden prehliadačový proces na úložisko),
+preto shell dá každému úložisku vlastný SOCKS5 port v sebe (`desktop/src/route.rs`), pevný na celý beh appky. Okno ho
+dostane ako `--proxy-server=socks5://127.0.0.1:<port> --proxy-bypass-list=<-loopback>` (vlastné argumenty nahradia
+wry-ové, preto shell dá oba) a port spojenie pošle ďalej do tunela `ssh -D`, kým tunel beží, inak ho odmietne; miestne
+adresy (`localhost`, `127.0.0.0/8`, `::1` a podobné) odmietne vždy. Tunel sa tak vymení bez prestavby okien a bez
+čakania na koniec procesu prehliadača. Kým okno načíta stránku siete, shell overí izoláciu: skúšobná adresa
+`probe.weft.invalid` cez port prejde a `127.0.0.1` port odmietne; inak stránku nenačíta a povie prečo. Pri páde
+tunela port odmieta všetko (pevná proxy v Chromiu nikdy nejde priamo), okno ukáže chybu a ďalší klik postaví tunel znova.
+`tauri-runtime-cef` 3.0.0-alpha.7 si kontext požiadaviek stavia sám a pravidlo `<-loopback>` nedáva (Chromium by
+`127.0.0.1` poslal mimo proxy): 5b to vyrieši príspevkom do Tauri (skill `oss-prispevky`) alebo záplatou runtime; kým
+to nie je, Linux s CEF nejde.
+Povolenie kamery a mikrofónu shell dá podľa pôvodu hornej stránky okna. Okno sledovania skryje stránku štýlom, ktorý
+shell vloží z izolovaného sveta (CDP `Page.createIsolatedWorld`), takže ho stránka nevidí ani nezmení.
 Médiá hovoru (WebRTC cez UDP) dnes Electron tunelom neposiela (nenastavuje `WebRtcIPHandlingPolicy`); prepis to zachová
 a zmena by bola samostatné rozhodnutie.
 Hlavičky Tauri mimo vlastného protokolu čítať nevie, preto login okno dostane skript pri štarte stránky
@@ -235,18 +235,19 @@ prehliadača pre Metu a s neistými hovormi).
 
 Kontroly fázy 5, každá na svojej platforme:
 
-- Rýchlosť: fáza 5 presunie `overenie/rewrite/bench.cjs` a `run.sh` do repa (`tests/bench/`), naučí ich pripojiť sa k
-  oknu appky cez CDP namiesto spustenia `/usr/bin/chromium` (pamäť číta z PID appky, nie z `browser.process()`) a pridá
-  podvrhnutý homeserver s vymyslenými chatmi (`tests/fixtures/`). Linux na asuse, Tauri s CEF proti Electronu pri CPU 4×
-  (`tests/bench/`, so skutočnými dátami ako dnes), nie horšie o viac než 10 %. Windows
-  nemá Karchiho dáta ani stroj s Windowsom: tam beží v CI ten istý bench proti podvrhnutému homeserveru v repe
-  (`tests/fixtures/`, vymyslené chaty), Tauri proti Electronu na tom istom runneri.
+- Rýchlosť: `tests/bench/bench.ts` hovorí s oknom cez CDP (Chromium, Electron, Tauri na WebView2 cez
+  `SPRAVY_DEVTOOLS_PORT`) a pamäť číta z PID okna a jeho podprocesov; podvrhnutý server je
+  `tests/fixtures/homeserver.ts` (ten istý ako `tools/demo`, so 150 vymyslenými chatmi navyše). Windows CI: Electron z tagu
+  `electron-last` a Tauri striedavo, dvakrát každý pri CPU 4×; rozhoduje lepší medián z dvoch a Tauri nesmie byť
+  pomalší o viac než 10 % (rozdiel pod jeden snímok, 16 ms, sa nepočíta: časovače runnera). Linux: `tests/bench/run.sh`
+  so skutočnými dátami cez asus, Tauri s CEF proti Electronu pri CPU 4×, keď vyjde Tauri 3 (5b).
 - Hovor medzi dvoma oknami appky na miestnej testovacej stránke WebRTC s falošnou kamerou
   (`--use-fake-device-for-media-stream`), žiadny skutočný účet; povolenie kamery len pre pôvod siete, zámok na chat.
 - Prihlásenie cez proxy proti podvrhnutej prihlasovacej stránke: vráti cookies, localStorage aj hlavičku
   `Authorization` aj pod prísnym CSP, ako má Discord; stránka aj jej rámec inej domény vidia ten istý user agent a client hints v `navigator.userAgentData`
   aj v hlavičkách, ktoré prídu na server; IPC z iného okna alebo rámca shell odmietne.
-- Prostredie s proxy sa nevytvorí: chybu ukáže hlavné okno a žiadne okno siete nevznikne.
+- Tunel nenaštartuje alebo port úložiska neprejde skúškou izolácie: okno siete stránku nenačíta a chybu povie
+  (`desktop/tests/windows.ts`, beh bez tunela).
 - Tunel: nenaštartuje, proxy sa nedá nastaviť, tunel spadne počas hovoru pri otvorenom okne sledovania, stránka skúsi
   miestnu službu: HTTP nikdy nejde priamo, okno ukáže chybu a opakovanie postaví všetky okná siete znova (dnes `desktop/selftest-call.js` a
   `desktop/selftest-follow.js`).
