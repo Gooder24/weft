@@ -5966,10 +5966,11 @@ const firstName = (name) => String(name).split(/\s+/)[0];
 const hue = (text) => [...String(text)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7);
 /** Two letters for a picture-less chat; a Discord channel („#general · Server“) takes its server's, as Discord does. */
 const initialsOf = (title) => {
-  const name = String(title).replace(/^#\S* · (?=.)/, ''); // a channel name has no spaces; a server's may have " · "
+  const name = String(title).replace(/^#.*? · (?=.)/, ''); // up to the first " · ": a server's name may have one too
   return name.split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean).slice(0, 2).map((ch) => ch.toUpperCase()).join('')
-    || [...name.trim()][0] || '?';
+    || graphemes.segment(name.trim())[Symbol.iterator]().next().value?.segment || '?'; // a whole emoji, flags too
 };
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 /** Round picture of a chat or person: their avatar, or initials on a color of their own. */
 function avatar(mxc, name, size, cls = 'av') {
   return mediaInPlace(mxc, size > 48 ? 96 : 64, (url) => h('img', { class: cls, src: url, alt: '' }),
