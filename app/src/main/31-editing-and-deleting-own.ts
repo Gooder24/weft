@@ -266,7 +266,7 @@ export function chatAwayCheck(box: HTMLElement) {
   if (away === S.chatAway) return;
   S.chatAway = away;
   const b = box.querySelector<HTMLButtonElement>(':scope > .tonew button');
-  if (b) b.hidden = !away;
+  if (b && b.hidden === away) b.hidden = !away; // a new chat's arrow is already hidden: no write, no mutation
 }
 
 
