@@ -1,0 +1,603 @@
+import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
+import { T } from '../i18n.ts';
+import { icon } from '../icons.ts';
+import { EDU_NEW, FRIENDS, INBOX, LINKS, MAIL, MAIL_APPS, S, activeCode, archiveFixed, archivedAt, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, inboxState, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, putAccount, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn } from './all.ts';
+// ------------------------------------------------------------------ inbox, panels, shortcuts
+/** A screen point: the mouse's, or where an overlay was opened with it. */
+type Point = { x: number; y: number };
+/** A connected account that lost its connection (downAccounts): `out` is the login to sign in again, if any. */
+type Down = { id: string; name: string; icon: string; app?: LinkApp; out: Partial<Login> | null };
+
+/** Apps that can feed the inbox; each chat belongs to one. */
+/** Connectors (server/connect): chats made from the mails a platform sends (read-only) or from Karchi's phone (`phone`;
+ *  beta: what he writes there goes out from the phone, see phoneChat). The host on asus has the rules; here are
+ *  their name, icon, page and what Settings → Účty says about them. */
+export const CONNECTORS = [
+  { id: 'vinted', name: 'Vinted', icon: '/vinted.png', link: 'https://www.vinted.sk/inbox', about: T('Nákupy, ponuky a nové správy, chat ku každej veci.') },
+  { id: 'packeta', name: 'Packeta', icon: '/packeta.png', link: 'https://tracking.packeta.com/', about: T('Zásielky: kde sú, do kedy a kód na Z-BOX.') },
+  { id: 'sms', name: 'SMS', icon: '/sms.svg', phone: true, about: T('SMS z telefónu, chat ku každému číslu.') },
+  { id: 'phone', name: T('Telefón'), icon: '/phone.svg', phone: true, about: T('Notifikácie appiek, ktoré si v telefóne vybral, chat ku každej appke.') },
+];
+export const isConnector = (r: Room | null | undefined) => !!r && CONNECTORS.some((c) => c.id === r.app);
+/** Beta: the phone's chats take messages. An SMS chat's go out as SMS; in an app's chat (many conversations in one)
+ *  each answers one message, through its notification on the phone (server/connect/outbox.ts). */
+export const phoneChat = (r: Room | null | undefined) => !!r && (r.app === 'sms' || r.app === 'phone');
+/** What a message in an app's chat answers when none was picked: the newest that came from someone. */
+export function phoneTarget(r: Room) {
+  const t = timelineOf(r);
+  return t.msgs.findLast((x: Ev) => x.sender !== S.userId && !x.pending && x.content?.msgtype !== 'm.notice' && !isRedacted(roomModel(t.roomOf(x)), x)) || null;
+}
+export const APPS = [
+  { id: 'edupage', name: 'EduPage', icon: '/edupage.png' },
+  { id: 'messenger', name: 'Messenger', icon: '/messenger.ico' },
+  { id: 'instagram', name: 'Instagram', icon: '/instagram.png' },
+  { id: 'discord', name: 'Discord', icon: '/discord.png' },
+  { id: 'whatsapp', name: 'WhatsApp', icon: '/whatsapp.webp' },
+  { id: 'teams', name: 'Teams', icon: '/teams.png' },
+  { id: 'gmail', name: 'Gmail', icon: '/gmail.ico' },
+  { id: 'outlook', name: 'Outlook', icon: '/outlook.png' },
+  { id: 'matrix', name: 'Matrix', icon: '/matrix.svg' },
+  { id: 'priamo', name: 'Priamo', icon: '/priamo.svg' },
+  { id: 'hermes', name: 'Hermes', icon: '/hermes.svg' },
+  ...CONNECTORS,
+];
+export const hiddenApps = () => new Set<string>(JSON.parse(localStorage.getItem('ep_hidden_apps') || '[]'));
+/** The networks a filter can matter for: those with a chat here, and hidden ones (so they can come back). */
+export function appsInUse(hidden: Set<string> = hiddenApps()) {
+  const used = new Set<string | null>();
+  for (const r of S.rooms.values()) used.add(r.app);
+  return APPS.filter((a) => used.has(a.id) || hidden.has(a.id));
+}
+export function toggleApp(id: string) {
+  const hidden = hiddenApps();
+  if (hidden.has(id)) hidden.delete(id);
+  else hidden.add(id);
+  localStorage.setItem('ep_hidden_apps', JSON.stringify([...hidden]));
+  render();
+}
+
+export function setShowAll(on: boolean) {
+  S.showAll = on;
+  localStorage.setItem('ep_show_all', on ? '1' : '0');
+  render();
+}
+
+/** Opens a floating panel ('grades' or 'settings'), or closes it when it is already open. */
+export function togglePanel(name: string, tab?: string) {
+  if (S.panel === 'link') cancelLink();
+  if (tab) S.setTab = tab; // the settings section to open on
+  S.panel = S.panel === name && !tab ? null : name; // a section asked for opens, never closes
+  S.menu = false;
+  S.overlay = null;
+  if (S.panel === 'settings') { calNewCal.asking = null; refreshLinks(); (loadConnectors as (change?: unknown) => unknown)(); (loadPhones as (action?: unknown) => unknown)(); if (S.links.discord?.length) loadDiscordServers(); }
+  render();
+  // With a mouse the cursor waits in the search; on a phone that would pop the keyboard over the map.
+  if (S.panel === 'people' && matchMedia('(pointer: fine)').matches) (pm as typeof pm & { input?: HTMLInputElement }).input?.focus();
+}
+
+export const BOXES: [string, string, (e: Entry) => unknown][] = [
+  ['inbox', 'Inbox', (e) => !e.archived && !e.low],
+  ['archive', T('Archív'), (e) => e.done],
+  ['reminders', T('Pripomienky'), (e) => e.remind! > 0],
+  ['low', T('Nízka priorita'), (e) => e.low && !e.archived],
+  // Every mail thread of Gmail and Outlook (the archive's, read-only), newest first; never in the inbox.
+  ['mail', T('Maily'), (e) => MAIL_APPS.includes(e.app as string) && !!e.room?.archiveOnly],
+];
+export const inBox = (box: string) => BOXES.find(([id]) => id === box)?.[2] || BOXES[0]![2];
+export function setBox(box: string) {
+  S.box = box;
+  if (box === 'mail') refreshArchiveChats(true);
+  S.menu = false;
+  render();
+}
+
+/** The chats the list shows: one of the views, and in the inbox only unread ones unless Ctrl+Shift+S. */
+export function visibleEntries(list: Entry[] = entries(S.box === 'mail')) {
+  const hidden = hiddenApps();
+  // Conversations that exist only in the archive (no bridge room) are in no list but Maily: Ctrl+K finds them. A mail
+  // thread with a draft waiting (an agent's `weft draft`) is in the inbox too, until the draft is sent or deleted.
+  // A work address's new mail is in the inbox too („Práca“, workMailNew).
+  const mine = list.filter((e) => !hidden.has(e.app as string) && (!e.room?.archiveOnly || (MAIL_APPS.includes(e.app as string) && (S.box === 'mail' || stashedRooms().has(e.room.id) || workMailNew(e.room)))));
+  const pool = mine.filter(inBox(S.box));
+  // As in Beeper, a chat leaves the unread list as soon as it is read, even while it stays open.
+  const shown = S.showAll || S.box !== 'inbox' ? pool : pool.filter((e) => e.unread || !!entryDraft(e).trim() || entryStash(e).length > 0);
+  return { mine, pool, shown };
+}
+export const entryOf = (key: string | null | undefined) => (key && entries(!!S.rooms.get(key)?.archiveOnly).find((e) => e.key === keyOfRoom(key))) as Entry | undefined;
+export const selectedEntry = () => entryOf(S.selected);
+
+/** After archiving or snoozing the open chat, the next one opens, as in Beeper. */
+// A read chat has already left `shown`, so its place in `pool` (same order) decides what is next.
+export function selectAfter(e: Entry) {
+  const { pool, shown } = visibleEntries();
+  const at = pool.findIndex((x) => x.key === e.key);
+  const rest = shown.filter((x) => x.key !== e.key);
+  const next = rest.find((x) => pool.indexOf(x) > at) || rest.findLast((x) => pool.indexOf(x) < at);
+  select(next ? next.key : null);
+}
+
+export function moveSelection(step: number) {
+  const { pool, shown } = visibleEntries();
+  if (!shown.length) return;
+  const i = shown.findIndex((x) => x.key === selKey());
+  if (i >= 0) return select(shown[(i + step + shown.length) % shown.length]!.key);
+  const at = pool.findIndex((x) => x.key === selKey());
+  const next = step > 0 ? shown.find((x) => pool.indexOf(x) > at) || shown[0] : shown.findLast((x) => pool.indexOf(x) < at) || shown.at(-1);
+  select(next!.key);
+}
+
+export function nextUnread() {
+  const { pool } = visibleEntries();
+  const unread = pool.filter((e) => e.unread && e.key !== selKey());
+  const i = pool.findIndex((x) => x.key === selKey());
+  const next = unread.find((e) => pool.indexOf(e) > i) || unread[0];
+  if (next) select(next.key);
+}
+
+export function archiveAllRead() {
+  const read = visibleEntries().pool.filter((e) => !e.unread && !archiveFixed(e));
+  if (!read.length) return;
+  const all = { ...inboxState() };
+  for (const e of read) all[e.key] = { ...all[e.key], done: archivedAt(e) };
+  S.account[INBOX] = all;
+  if (read.some((e) => e.key === selKey())) select(null);
+  putAccount(INBOX, all).catch(() => alert(T('Zmena sa neuložila.')));
+  render();
+}
+
+export function replyToLast() {
+  const open = S.rooms.get(S.selected as string);
+  if (!open || open.archiveOnly || (isConnector(open) && open.app !== 'phone')) return;
+  const t = timelineOf(open);
+  const ev = t.msgs.findLast((x: Ev) => x.sender !== S.userId && !x.pending && !isRedacted(roomModel(t.roomOf(x)), x));
+  if (!ev) return;
+  // Never an older message instead: the newest one is from a Discord thread, and Weft cannot answer there.
+  if (inDiscordThread(t.roomOf(ev), ev.event_id)) return alert(threadNote());
+  const r = t.roomOf(ev);
+  writeIn(r); // a merged chat answers through the chat the message came in
+  S.replyTo = { room: r.id, event: ev.event_id };
+  S.focusComposer = true;
+  render();
+}
+
+export function openMenu(ev: MouseEvent, e: Entry | null | undefined) {
+  ev.preventDefault?.();
+  ev.stopPropagation?.();
+  if (!e) return;
+  S.menu = false;
+  S.overlay = { kind: 'menu', key: e.key, x: ev.clientX, y: ev.clientY };
+  render();
+}
+// Every scrolling list stays where Karchi left it when the window is drawn again (the mouse picking a row, a setting
+// changed, a sync): render() keeps the place of each element with a data-scroll key. Typing a new query starts at the
+// top again (cmdInput), the keyboard's choice is brought into sight (overlayMark).
+export const listScroll = (o: Overlay) => ({ 'data-scroll': `list:${o.kind}:${o.query ?? ''}` });
+// A list that opens under a resting mouse ignores it until it really moves, so the keyboard keeps the choice.
+// The browser also sends mouse events when the list is redrawn under the cursor; those carry the same position.
+export let pointerAt: Point | null = null;
+document.addEventListener('mousemove', (e) => { pointerAt = { x: e.screenX, y: e.screenY }; }, true);
+export function pointerMoved(o: Overlay, ev: MouseEvent) {
+  if (o.mouse) return true;
+  if (!o.from) { o.from = { x: ev.screenX, y: ev.screenY }; return false; }
+  return (o.mouse = ev.screenX !== (o.from as Point).x || ev.screenY !== (o.from as Point).y);
+}
+export const openOverlay = (kind: string, extra: Obj = {}) => {
+  if (S.panel === 'link') cancelLink();
+  remoteDrop(S.overlay);
+  S.panel = null;
+  S.menu = false;
+  S.overlay = { kind, query: '', index: 0, from: pointerAt, ...extra };
+  render();
+};
+/** Ctrl+K lays its overlay over the window as it is: rebuilding the whole window first made it open slowly. */
+export function openSearch() {
+  const root = document.getElementById('app')!;
+  if (S.view !== 'main' || S.panel || S.overlay || S.menu || !root.querySelector(':scope > .shell')) return openOverlay('search');
+  const was = document.activeElement as HTMLElement | null;
+  S.overlay = { kind: 'search', query: '', index: 0, from: pointerAt, was, wasRoot: was?.dataset?.root };
+  root.append(overlayView()!);
+  root.querySelector<HTMLElement>(':scope > .veil .cmdinput')?.focus({ preventScroll: true });
+  // The words of every message are gathered while Karchi starts typing, not on his first letter.
+  const o = S.overlay;
+  ((globalThis.requestIdleCallback || setTimeout) as typeof requestIdleCallback)(() => { if (S.overlay === o && !o.query) void searchBase(o).items; }, { timeout: 400 });
+}
+/** Ctrl+J opens above whatever is open (the map, grades, an image): Esc goes back to it, and to the message box. */
+export function openTools() {
+  S.menu = false;
+  const was = document.activeElement as HTMLInputElement | null;
+  const composer = !!was?.closest?.('.ccompose');
+  // Ctrl+K's field and this one share a data-root: keep where its cursor was, or render would carry this one's over.
+  const caret: [number | null, number | null] | null = was?.dataset?.root === '__overlay' && S.overlay ? [was.selectionStart, was.selectionEnd] : null;
+  S.overlay = { kind: 'tools', query: '', index: 0, from: pointerAt, back: S.overlay, composer, was, caret };
+  render();
+}
+/** Esc or a click beside an overlay: Ctrl+J's goes back to what was under it. */
+/** `back`: Esc, which first steps Ctrl+N's network mode (or its list of one network's people) back to Karchi's own people (the field keeps the cursor and
+ *  what is typed); a click beside the overlay closes it whole. */
+export function closeOverlay(back = false) {
+  const o = S.overlay;
+  if (o?.kind === 'new' && o.remote) {
+    remoteDrop(o);
+    if (back) { o.remote = null; o.index = 0; render(); return; }
+  }
+  if (o?.kind === 'new' && o.eduClass && back) { Object.assign(o, { eduClass: null, query: '', index: 0 }); render(); return; }
+  if (o?.kind === 'new' && o.only && !o.eduAdd && back) { Object.assign(o, { only: null, index: 0 }); render(); return; }
+  if (o?.kind === 'new' && o.group && back) {
+    if ((o.group as { state?: string }).state !== 'creating') { Object.assign(o, { group: null, query: '', index: 0 }); render(); }
+    return; // Esc while the group is being made waits for its answer
+  }
+  // Ctrl+K's overlay goes as it came, the window under it stays; the cursor returns where it was.
+  const veil = o?.kind === 'search' && !S.panel && document.querySelector<HTMLElement>('#app > .veil.search');
+  if (veil) {
+    S.overlay = null;
+    setSearchRest(null);
+    veil.remove();
+    // A sync may have rebuilt the window meanwhile: then the same field is found again by its data-root.
+    const back = o.was?.isConnected ? o.was : o.wasRoot && document.querySelector<HTMLElement>(`[data-root="${CSS.escape(o.wasRoot)}"]`);
+    if (back && back !== document.body) back.focus({ preventScroll: true });
+    return;
+  }
+  if (o?.gallery && gal) { S.overlay = { kind: 'gallery' }; render(); galDraw(true); return; } // back to the grid, same place
+  if (o?.kind === 'gallery') return closeGallery();
+  if (o?.kind === 'emoji' && !o.react) Object.assign(S, { focusComposer: true, caret: o.at }); // the cursor goes back
+  if (o?.kind === 'tools' && o.composer && !o.back && !S.panel) S.focusComposer = true;
+  S.overlay = o?.kind === 'tools' ? o.back || null : null;
+  render();
+  if (o?.kind === 'whocard' && o.was?.isConnected) o.was.focus({ preventScroll: true }); // the keys go back to the picture
+  // Back on the map, the cursor is in its search again; back in Ctrl+K, where it was in its text.
+  if (o?.kind === 'tools' && !o.back && o.was?.isConnected && !o.composer) o.was.focus();
+  if (o?.kind === 'tools' && o.caret) try { document.querySelector<HTMLInputElement>('[data-root="__overlay"]')?.setSelectionRange(...o.caret); } catch { /* not a text field */ }
+}
+export function openRemind(e: Entry | null | undefined) {
+  if (e) openOverlay('remind', { key: e.key });
+}
+export function openNewChat() {
+  openOverlay('new', { contacts: [] });
+  loadContacts(S.overlay as Overlay);
+}
+
+// Ctrl+K search, Ctrl+Shift+K or Ctrl+N new chat, Ctrl+E archive, Ctrl+Shift+U read/unread,
+// Ctrl+L remind, Ctrl+U next unread, Ctrl+R reply, Ctrl+Shift+A voice message, Ctrl+Shift+S unread/all, Ctrl+, settings,
+// Ctrl+Shift+F daily feed, Ctrl+G grades (Tab switches its view), Ctrl+M people map, Ctrl+D calendar, Ctrl+J any tool by name, Ctrl+/ all shortcuts, Esc steps back,
+// Ctrl+P the chat's photos and videos, Ctrl+Shift+Space plays or pauses a voice message, Ctrl+B the board (desktop app).
+document.addEventListener('keydown', (e) => {
+  if (S.view !== 'main') return;
+  const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+  const key = e.key.toLowerCase();
+  const typing = /^(input|textarea|select)$/i.test(document.activeElement?.tagName || '');
+  const run = (fn: () => unknown) => { e.preventDefault(); fn(); };
+  // A list reached from the menu has the keyboard: Esc hands it back to the message box.
+  if (key === 'escape' && membersPop) return run(() => { const had = (membersPop as { el: Element } | null)!.el.contains(document.activeElement); shutMembers(); if (had) { S.focusComposer = true; render(); } });
+  // Ctrl+P: the chat's gallery (printing means nothing in Weft); again, from the viewer too, closes it.
+  if (mod && !e.shiftKey && key === 'p') return run(() => (gal ? closeGallery() : openGallery(S.rooms.get(S.selected as string))));
+  if (S.overlay?.kind === 'gallery' && galleryKey(e)) return;
+  if (S.overlay?.kind === 'image' && viewerKey(e)) return;
+  if (S.overlay?.kind === 'broadcast' && bcKey(e)) return;
+  // Ctrl+S: the message box to the stash, or an empty box takes from it. Never the browser's „save page“.
+  if (mod && !e.shiftKey && key === 's') return run(() => { if (S.overlay?.kind === 'stashask') S.overlay.flat?.[0]!(); else if (!S.overlay && !S.panel && !e.isComposing) stashShortcut(); });
+  // Ctrl+Shift+Space: the voice message in hand plays or pauses, else the open chat's first unheard one starts.
+  if (mod && e.shiftKey && e.code === 'Space') return run(voiceShortcut);
+  // While a voice message records, Enter sends it and Esc throws it away.
+  if (rec && !S.overlay && !S.panel && (key === 'enter' || key === 'escape')) return run(() => stopRecording(key === 'enter'));
+  // A Gmail code in the corner: Enter copies it while nothing else has the keyboard.
+  if (key === 'enter' && codeKey(e, key)) return;
+  // Something came to the board (or waits for Prijať) in the corner: Enter takes it, the same way.
+  if (key === 'enter' && board.popKey(e)) return;
+  if (mod && ((e.shiftKey && key === 'k') || (!e.shiftKey && key === 'n'))) run(openNewChat);
+  else if (mod && !e.shiftKey && key === 'k') run(() => (S.overlay?.kind === 'search' ? closeOverlay() : openSearch()));
+  else if (mod && e.shiftKey && key === 's') run(() => setShowAll(!S.showAll));
+  else if (mod && !e.shiftKey && key === ',') run(() => togglePanel('settings'));
+  else if (mod && !e.shiftKey && key === 'g') run(() => offered.grades() && togglePanel('grades'));
+  else if (mod && !e.shiftKey && key === 'm') run(() => offered.people() && togglePanel('people'));
+  else if (mod && e.shiftKey && key === 'f') run(showFeed);
+  else if (mod && !e.shiftKey && key === 'd') run(toggleCalendar);
+  else if (mod && !e.shiftKey && key === 'b' && board.available) run(toggleBoard);
+  else if (mod && !e.shiftKey && key === 'j') run(() => (S.overlay?.kind === 'tools' ? closeOverlay() : openTools()));
+  else if (mod && (key === '/' || key === '?')) run(() => (S.overlay?.kind === 'help' ? (S.overlay = null, render()) : openOverlay('help')));
+  else if (key === 'tab' && S.panel === 'grades' && !mod) run(() => setGradeMode(S.gradeMode === 'table' ? 'recent' : 'table'));
+  else if (key === 'escape' && S.overlay) run(() => closeOverlay(true));
+  // Esc in the calendar's editor, detail or search closes that, not the feed beside it.
+  else if (key === 'escape' && !S.panel && (cal.edit || cal.detail || cal.search) && document.activeElement?.closest('.home-calendar')) run(() => (cal.edit ? (cal.edit = null, render()) : calCloseBox()));
+  // Feed's own keys (categories, tiles, its reader) come before Esc closes it.
+  else if (S.surface === 'feed' && !S.panel && !S.overlay && !typing && feed.key(e)) e.preventDefault();
+  else if (key === 'escape' && S.surface === 'feed' && !S.panel) run(closeFeed);
+  else if (key === 'escape' && S.panel === 'link') run(cancelLink);
+  else if (key === 'escape' && S.panel === 'people' && (pm as typeof pm & { naming?: boolean }).naming) run(() => setNaming(false));
+  else if (key === 'escape' && S.panel === 'people' && (pm.sel || pm.query)) run(clearPeople);
+  else if (key === 'escape' && (!S.panel || S.panel === 'calendar') && cal.edit) run(() => { cal.edit = null; render(); });
+  else if (key === 'escape' && (!S.panel || S.panel === 'calendar') && (cal.detail || cal.search)) run(calCloseBox);
+  else if (key === 'escape' && S.panel === 'settings' && calNewCal.editing) run(() => calStopEditing((calNewCal.editing as { id: string } | null)!.id));
+  else if (key === 'escape' && S.panel === 'settings' && calNewCal.asking) run(() => calKeepCalendar(calNewCal.asking!));
+  else if (key === 'escape' && S.panel === 'board' && board.popShown()) board.popKey(e);
+  else if (key === 'escape' && (S.panel || S.menu)) run(() => { S.panel = null; S.menu = false; render(); });
+  else if ((S.panel === 'calendar' || (!S.panel && document.activeElement?.closest('.home-calendar'))) && !typing && !mod && !e.altKey && calendarKey(e)) e.preventDefault();
+  else if (S.panel === 'board' && !S.overlay && board.key(e)) e.preventDefault();
+  else if (S.overlay || S.panel) return;
+  else if (chatKey(e, key, typing)) e.preventDefault();
+  else if (mod && !e.shiftKey && key === 'e') run(() => toggleArchive(selectedEntry()));
+  else if (mod && e.shiftKey && key === 'e') run(archiveAllRead);
+  else if (mod && e.shiftKey && key === 'u') run(() => toggleRead(selectedEntry()));
+  else if (mod && !e.shiftKey && key === 'u') run(nextUnread);
+  else if (mod && !e.shiftKey && key === 'l') run(() => openRemind(selectedEntry()));
+  else if (mod && !e.shiftKey && key === 'r') run(replyToLast);
+  else if (mod && e.shiftKey && key === 'a') run(toggleRecording);
+  else if (e.ctrlKey && key === 'tab') run(() => moveSelection(e.shiftKey ? -1 : 1));
+  // By key position, not the character: on a Slovak keyboard the number row gives + ľ š č ť ž ý á í.
+  else if (e.ctrlKey && !e.shiftKey && !e.altKey && /^Digit[1-9]$/.test(e.code)) run(() => { const t = visibleEntries().shown[Number(e.code.slice(5)) - 1]; if (t) select(t.key); });
+  else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'arrowdown' && document.querySelector('[data-scroll=chat]')) run(chatToNew);
+  else if (e.ctrlKey && e.altKey && key === 'arrowleft') run(() => history.back());
+  else if (e.ctrlKey && e.altKey && key === 'arrowright') run(() => history.forward());
+  else if (key === 'escape' && S.editing) run(endEdit);
+  else if (key === 'escape' && S.replyTo) run(() => { S.replyTo = null; render(); });
+  else if (key === 'escape' && typing) run(() => (document.activeElement as HTMLElement).blur());
+  else if (key === 'escape' && ringing.list.length) run(() => { const it = ringing.list.at(-1); stopRing((x) => x === it); render(); });
+  else if (key === 'escape' && activeCode()) run(() => dismissCode(activeCode()));
+  else if (key === 'escape' && board.popShown()) board.popKey(e);
+  else if (key === 'escape' && S.selected) run(() => select(null));
+  else if (key === 'escape' && S.box !== 'inbox') run(() => setBox('inbox'));
+  else if (!typing && !mod && !e.altKey && e.key.length === 1 && S.rooms.has(S.selected as string) && !(e.key === ' ' && document.activeElement?.matches('button, [role=slider]'))) {
+    // Typing anywhere goes into the open chat's message box; Space on a focused button presses it.
+    document.querySelector<HTMLElement>('.ccompose textarea')?.focus();
+  }
+});
+
+// In the narrow window the inbox is a sideways strip: the mouse wheel moves along it.
+document.addEventListener('wheel', (e) => {
+  const strip = (e.target as Element).closest?.('.sidelist');
+  if (!strip || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || getComputedStyle(strip).flexDirection !== 'row') return;
+  e.preventDefault();
+  strip.scrollLeft += e.deltaY;
+}, { passive: false });
+
+export const fileSize = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
+
+/** Updates and offline status stay with inbox controls instead of a separate header. */
+export function workspaceStatus() {
+  return h('div', { class: 'workspace-status' },
+    S.offline ? h('small', { role: 'status' }, 'Offline') : null,
+    S.updateAvailable ? h('button', { class: 'update-app', onclick: () => { if (!updates.apply()) alert(T('Pred aktualizáciou dokonči rozpísanú správu, odober prílohy a zavri otvorený editor alebo prihlásenie.')); } }, T('Aktualizovať Weft')) : null);
+}
+
+/** What the menus offer this account: services the server answered notOffered for, and the people map nobody filled. */
+export const offered = {
+  grades: () => S.edupage !== false,
+  people: () => !!(S.account[FRIENDS]?.people as unknown[] | undefined)?.length,
+  calendar: () => !cal.absent,
+  automations: () => !S.automationsAbsent,
+  mail: () => !(S.linksAbsent.has('gmail') && S.linksAbsent.has('outlook')),
+  windows: () => !S.feedAbsent,
+  // server/sendlater sends only the owner's items and has no API to ask; the owner's services come together, so the
+  // feed's absence says the same. Without it, nothing may wait for a send that never comes. (Only offering it; items
+  // already handed over are sent by the service either way.)
+  later: () => !S.feedAbsent,
+};
+
+/** Inbox filter, search and settings; new chat on touch screens. */
+export function sideHead() {
+  const hidden = hiddenApps();
+  return h('div', { class: 'sidehead' },
+    // The open view and its filter on the left, as Beeper's "Inbox / Unread"; a click opens the menu.
+    h('button', { class: 'boxname', title: T('Zobrazenie'), onclick: (e: MouseEvent) => { e.stopPropagation(); S.menu = !S.menu; render(); } },
+      h('b', {}, BOXES.find(([id]) => id === S.box)![1]),
+      h('small', {}, S.box === 'inbox' && !S.showAll ? T('Neprečítané') : T('Všetky'),
+        hidden.size ? T` · bez ${APPS.filter((a) => hidden.has(a.id)).map((a) => a.name).join(', ')}` : '',
+        batchWindow().until ? T` · otvorené do ${timeLabel(batchWindow().until)}` : batchWindow().next ? T` · ďalšie o ${timeLabel(batchWindow().next)}` : '')),
+    // Messages that wait come in with one click, never by themselves; no count, so nothing draws the eye.
+    batchPrefs().mode !== 'live' && !S.feedAbsent ? windowButton() : null,
+    h('button', { class: 'filter', title: T('Hľadať (Ctrl+K)'), onclick: () => openSearch() }, icon('search')),
+    // A new chat on any network (also Ctrl+N), with its word: the pencil alone said nothing.
+    h('button', { class: 'filter word', title: T('Nová správa (Ctrl+N)'), onclick: openNewChat }, icon('pencil'), h('span', {}, T('Nová'))),
+    h('button', { class: 'filter', title: T('Nastavenia (Ctrl+,)'), 'aria-label': T('Nastavenia'), onclick: () => togglePanel('settings') }, icon('sliders')),
+    S.menu ? h('div', { class: 'menu', onclick: (e: MouseEvent) => e.stopPropagation() },
+      BOXES.map(([id, label]) => h('button', { class: 'mi', onclick: () => setBox(id) }, h('span', { class: 'check' }, S.box === id ? '✓' : ''), label)),
+      h('hr'),
+      appsInUse(hidden).map((app) => h('button', { class: 'mi', onclick: () => toggleApp(app.id) },
+        h('span', { class: 'check' }, hidden.has(app.id) ? '' : '✓'),
+        h('img', { src: app.icon, alt: '' }), app.name)),
+      h('hr'),
+      h('button', { class: 'mi', onclick: () => setShowAll(!S.showAll) }, h('span', { class: 'check' }, S.showAll ? '' : '✓'), T('Len neprečítané'), h('kbd', {}, 'Ctrl+Shift+S')),
+      offered.grades() ? h('button', { class: 'mi', onclick: () => togglePanel('grades') }, h('span', { class: 'check' }), T('Známky'), h('kbd', {}, 'Ctrl+G')) : null,
+      offered.people() ? h('button', { class: 'mi', onclick: () => togglePanel('people') }, h('span', { class: 'check' }), T('Ľudia'), h('kbd', {}, 'Ctrl+M')) : null,
+      offered.calendar() ? h('button', { class: 'mi', onclick: toggleCalendar }, h('span', { class: 'check' }), T('Kalendár'), h('kbd', {}, 'Ctrl+D')) : null,
+      offered.automations() ? h('button', { class: 'mi', onclick: () => { location.href = '/automatizacie/'; } }, h('span', { class: 'check' }), T('Automatizácie')) : null,
+      h('button', { class: 'mi', onclick: () => togglePanel('settings') }, h('span', { class: 'check' }), T('Nastavenia'), h('kbd', {}, 'Ctrl+,')),
+      h('button', { class: 'mi', onclick: openTools }, h('span', { class: 'check' }), T('Všetky nástroje'), h('kbd', {}, 'Ctrl+J'))) : null);
+}
+document.addEventListener('click', () => { if (S.menu) { S.menu = false; render(); } });
+
+/** EduPage's saved login lost its connection (a refused login, the bridge's own outage); importing its history after a
+ *  sign-in (BACKFILLING) is connected, as on the other networks. */
+export const eduDown = () => !!S.logins[0]?.state?.state_event && !['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes(S.logins[0]!.state!.state_event as string);
+/** Accounts that lost their connection: { id, name, icon, app, out }. out: the login to sign in again ({} when the
+ *  network's login is gone), null while the bridge reconnects by itself. */
+export function downAccounts() {
+  const down: Down[] = [];
+  if (eduDown()) down.push({ id: 'edupage', name: 'EduPage', icon: '/edupage.png', out: null });
+  // The Matrix bridge's Priamo account is the network Priamo of its own: one down leaves the other usable.
+  const nets = LINKS.flatMap((app) => (app.id !== 'matrix' ? [{ app, id: app.id, name: app.name, icon: app.icon, logins: S.links[app.id] }]
+    : [{ app, id: 'matrix', name: app.name, icon: app.icon, logins: S.links.matrix?.filter((l) => !isPriamo(l.id)) },
+      { app, id: 'priamo', name: 'Priamo', icon: '/priamo.svg', logins: S.links.matrix?.filter((l) => isPriamo(l.id)) }]));
+  for (const { app, id, name: net, icon: pic, logins } of nets) {
+    const broken = logins?.some((l) => l.state?.state_event && !['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes(l.state.state_event as string));
+    // A network whose login is gone while its chats stay in the list gets no new messages: say so, as Beeper does.
+    const orphaned = logins?.length === 0 && [...S.rooms.values()].some((r) => r.app === id);
+    const out: Partial<Login> | null = orphaned ? {} : logins?.find(signedOut) || null;
+    // One of several accounts (Gmail) is named: the others may work.
+    const name = app.multi && out?.name ? `${net} ${out.name}` : net;
+    if (orphaned || broken || out) down.push({ id, name, icon: pic, app, out });
+  }
+  return down;
+}
+
+/** A bar on top of the list for each account that lost its connection, like Beeper's; a click opens settings. A
+ *  signed-out one says so and signs in again from the bar. Hiding a bar holds until the account breaks another way. */
+export const downKey = (d: Down) => `${d.id}:${d.out ? `out:${d.out.id ?? ''}` : 'down'}`;
+export function disconnectedBanners() {
+  const key = downKey;
+  return downAccounts().filter((d) => !S.dismissed?.has(key(d))).map((d) => h('div', { class: 'banner', 'data-key': key(d), onclick: () => togglePanel('settings', 'accounts') },
+    h('img', { src: d.icon, alt: '' }), h('span', {}, d.out ? T`${d.name} je odhlásený` : T`${d.name} je odpojený`),
+    d.out ? h('button', { class: 'again', title: T('Služba toto prihlásenie ukončila. Prihlás sa znova; správy ostanú.'),
+      onclick: (e: MouseEvent) => { e.stopPropagation(); signInAgain(d.app!, d.out!.id ? d.out as Login : null); } }, T('Znova prihlásiť')) : null,
+    h('button', { title: T('Skryť'), onclick: (e: MouseEvent) => { e.stopPropagation(); (S.dismissed ||= new Set<string>()).add(key(d)); render(); } }, icon('close'))));
+}
+
+/** Once per opened chat, before it reads itself: where its unread messages start (the "Nové správy" line), and
+ *  render() opens the chat there. More unread than loaded: older pages come (at most 6) until the start shows. */
+export function findNewStart(open: Entry) {
+  if (S.newFor !== open.key) {
+    S.newFor = open.key;
+    // A merged chat: the line goes above the oldest new message of any of its chats.
+    const at = (nf: NewFrom) => S.rooms.get(nf.room)?.events.get(nf.event as string)?.origin_server_ts ?? Infinity;
+    S.newFrom = (open.counts || [[open.room!, open.count]] as [Room, number][]).filter(([, n]) => n > 0)
+      .map(([r, n]) => ({ ...firstNew(r, n, r.receipts.get(S.userId as string)), pages: 0, version: r.version }))
+      .sort((a, b) => at(a) - at(b))[0] || null;
+    S.scrollNew = true;
+    S.onLine = false;
+  }
+  const nf = S.newFrom;
+  if (!nf?.short) return;
+  const r = S.rooms.get(nf.room);
+  if (!r) return;
+  if (nf.version !== r.version) {
+    const next = firstNew(r, nf.count, nf.receipt);
+    // The last allowed page came without the start: the line stays at the oldest message and loading stops for good.
+    S.newFrom = { ...next, short: next.short && nf.pages + 1 < 6, pages: nf.pages + 1, version: r.version };
+    // Found or given up, once: the chat moves to the line, unless search brought Karchi to a message.
+    if (!S.newFrom.short && !S.focusEvent) S.scrollNew = true;
+  }
+  if (S.newFrom!.short && !r.loading) setTimeout(() => loadRoomHistory(r));
+}
+
+export function mainView() {
+  let list = entries(S.box === 'mail');
+  let open = list.find((e) => e.key === selKey()) || null;
+  if (open?.kind !== 'room') S.newFor = null;
+  // The new-messages line and the read marks wait for the first sync (the kept copy may be old).
+  if (open && !preview()) {
+    if (open.kind === 'room') findNewStart(open);
+    if (open.kind === 'thread') markSeen(open.thread);
+    else for (const r of (open.rooms || [open.room]) as Room[]) markRoomRead(r);
+    setTimeout(() => clearOnOpen(open as Entry));
+    // Reading it changes the list: the chat leaves Unread on this same render, not on the next sync.
+    if (open.unread) {
+      list = entries(S.box === 'mail');
+      open = list.find((e) => e.key === open!.key) || open;
+    }
+  }
+  const { mine, pool, shown } = visibleEntries(list);
+  sideLast = { shown, pool };
+  const quiet = eduQuiet();
+  const unread = mine.filter((e) => e.unread && inBox('inbox')(e) && !(quiet && e.app === 'edupage')).length;
+  scheduleBatch();
+  const pendingRoom = !open && (S.selected?.startsWith('!') || (S.selected && S.selected === S.justSent));
+  if (S.selected?.startsWith('edu:@')) eduFromGhost(S.selected.slice(4)); // an older window's one-person message
+  const newEdu = S.selected === EDU_NEW;
+  // The window title names the open chat as its header does ("(3) Name · Weft"): x270's work log reads it.
+  const named = open?.kind === 'room' ? (open.merged && groupOf(open.room!.id) ? open.title : roomTitle(open.room!))
+    : newEdu ? eduToLabel(eduNew().to) || T('Nová správa') : open ? titleOf(open.thread!) : '';
+  document.title = `${unread ? `(${unread}) ` : ''}${named ? `${named} · ` : ''}Weft`;
+  const message = open?.kind === 'room' ? chatView(open.room!, open)
+    : S.selected === MAIL ? mailView()
+    : newEdu ? newEduView()
+      : pendingRoom ? h('div', { class: 'detail' }, h('div', { class: 'empty' }, T('Otváram chat…')))
+        : open ? detailView(open.thread!) : null;
+  // An open conversation takes the whole workspace; the calendar fills it only when nothing is open. The feed
+  // (Ctrl+Shift+F) still opens beside a conversation, so its draft stays where it is.
+  const home = !message || S.surface === 'feed';
+  return [
+    h('div', { class: `shell${message ? ' has-sel' : ''}` },
+      h('div', { class: 'side' }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems())),
+      h('div', { class: `workarea${message && home ? ' has-chat' : ''}` },
+        // Keyed by the open chat: another chat starts from a fresh pane (its own scroll), the same one is patched.
+        message ? h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${open?.key || S.selected}` }, message) : null,
+        home ? homeView() : null)),
+    opaque(S.panel === 'grades' ? panel(gradesView()) : null),
+    opaque(S.panel === 'settings' ? panel(settingsView()) : null),
+    opaque(S.panel === 'people' ? panel(peopleView(), 'wide') : null),
+    // The calendar is patched like the one at home, never drawn whole: a press on Uložiť or a field stays under a redraw.
+    S.panel === 'calendar' ? panel(calendarView(), 'wide') : null,
+    opaque(S.panel === 'link' ? panel(linkView()) : null),
+    opaque(S.panel === 'profile' ? panel(profileView()) : null),
+    // Patched, so a send or an arrival never takes the cursor out of its text box.
+    S.panel === 'board' ? panel(board.view()) : null,
+    S.overlay?.kind === 'later' ? overlayView() : opaque(overlayView()), // „Odoslať neskôr“ is patched: its clicks stay
+    codeView(),
+    board.popView(),
+    ringView(),
+  ];
+}
+
+// The inbox draws only the rows in sight (and some around them); spacers stand for the rest, so a list of
+// hundreds of chats costs as much as one screen of them. Scrolling redraws only the list.
+export let sideLast: { shown: Entry[]; pool: Entry[] } = { shown: [], pool: [] };
+export let sideRowH = 0; // measured height of one row
+export const SIDE_ALL = 60; // a list this short is drawn whole
+export function sideRange(n: number): [number, number] {
+  const list = document.querySelector<HTMLElement>('.sidelist');
+  if (n <= SIDE_ALL) return [0, n];
+  const rowH = sideRowH || 56;
+  if (!list?.isConnected || !list.clientHeight) return [0, Math.min(n, 30)];
+  const top = list.querySelector(':scope > [data-key="__top"]');
+  const y0 = top ? top.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop : 0;
+  const span = Math.ceil(list.clientHeight / rowH) + 30;
+  // The scroll may belong to a longer list (another folder, a filter): the window never starts past the end.
+  const from = Math.min(Math.max(0, Math.floor((list.scrollTop - y0) / rowH) - 10), Math.max(0, n - span));
+  return [from, Math.min(n, from + span)];
+}
+export function sideItems() {
+  const { shown, pool } = sideLast;
+  const [from, to] = sideRange(shown.length);
+  const rowH = sideRowH || 56;
+  const items: (HTMLElement | Comment)[] = [...(S.offline ? [offlineBanner()] : disconnectedBanners()), ...newMailDrafts()];
+  if (shown.length > SIDE_ALL) items.push(h('div', { 'data-key': '__top', 'aria-hidden': 'true', style: { height: `${from * rowH}px` } }));
+  const today = new Date().toDateString(); // the rows' dates read "today" or "yesterday"
+  items.push(...shown.slice(from, to).map((e) => itemRow(e, today)));
+  if (shown.length > SIDE_ALL) items.push(h('div', { 'data-key': '__end', 'aria-hidden': 'true', style: { height: `${(shown.length - to) * rowH}px` } }));
+  // Without EduPage (a new server) the first sync is the end of loading; with it, its room's history.
+  if (!shown.length && !(S.edupage === false ? S.homeSynced : S.roomId && S.historyDone)) {
+    items.push(h('div', { class: 'empty' }, T('Sťahujem správy…')));
+  } else if (!pool.length) {
+    items.push(h('div', { class: 'empty' }, S.box === 'inbox' ? T('Zatiaľ žiadne správy.') : T('Nič tu nie je.')));
+  }
+  sideDrawn = [from, to];
+  return items;
+}
+export let sideDrawn: [number, number] = [0, 0];
+export let sideFrame = 0;
+// A list that grows (a bigger window, the list shown again) or rows that change height (the font arriving)
+// would show the spacers: measure again and draw what came into sight.
+export let sideWatched: HTMLElement | null = null;
+export function sideRemeasure() {
+  const list = sideWatched;
+  if (!list?.isConnected) return;
+  sideRowH = list.querySelector<HTMLElement>(':scope > .item')?.offsetHeight || sideRowH;
+  sideScrolled({ currentTarget: list }, true);
+}
+export const sideResize = new ResizeObserver(sideRemeasure);
+document.fonts?.ready.then(sideRemeasure);
+export function sideWatch(root: HTMLElement) {
+  const list = root.querySelector<HTMLElement>('.sidelist');
+  if (list === sideWatched) return;
+  if (sideWatched) sideResize.disconnect();
+  sideWatched = list;
+  if (list) sideResize.observe(list);
+}
+/** Scrolling the inbox past the drawn rows draws the ones coming into sight, without a full render. */
+export function sideScrolled(e: { currentTarget: HTMLElement }, always = false) {
+  const list = e.currentTarget;
+  if (sideFrame || sideLast.shown.length <= SIDE_ALL) return;
+  sideFrame = requestAnimationFrame(() => {
+    sideFrame = 0;
+    if (!list.isConnected) return;
+    const rowH = sideRowH || 56;
+    const top = list.querySelector(':scope > [data-key="__top"]');
+    const y0 = top ? top.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop : 0;
+    const first = (list.scrollTop - y0) / rowH;
+    const last = first + list.clientHeight / rowH;
+    const [from, to] = sideDrawn;
+    if (always || (from > 0 && first < from + 3) || (to < sideLast.shown.length && last > to - 3)) patchChildren(list, sideItems());
+  });
+}
+
+
+export const setSideRowH = (v: typeof sideRowH) => (sideRowH = v);

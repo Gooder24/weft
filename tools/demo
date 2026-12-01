@@ -2,15 +2,16 @@
 """Weft without a server: `tools/demo` serves app/ next to a pretend homeserver, bridges, archive, calendar and
 Feed, all in this one process on 127.0.0.1, filled with made-up people and chats on every network.
 
-    tools/demo [--port 8790]      then open the address it prints
+    tools/demo [--port 8790] [--app DIR]   then open the address it prints (DIR: a client already built)
 
-Only Python 3's standard library. Nothing leaves the machine: the page asks only this server, and this server asks
+Only Python 3's standard library and Bun (it builds the client from app/src first). Nothing leaves the machine: the page asks only this server, and this server asks
 no one. What you send stays in its memory and is gone when it stops; the people answer with canned lines.
 Every name, chat and mail here is invented."""
-import argparse, json, mimetypes, os, re, threading, time, urllib.parse
+import argparse, atexit, json, mimetypes, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP = None  # the built client (main(): --app, else bun tools/build-app.ts --flat into a temporary folder)
 HS = 'demo.localhost'
 ME = f'@you:{HS}'
 TOKEN = 'demo-token'
@@ -473,10 +474,22 @@ location.replace('/');
 
 
 def main():
-    global WORLD
+    global WORLD, APP
     ap = argparse.ArgumentParser(description='Weft with made-up people and chats, on this computer only.')
     ap.add_argument('--port', type=int, default=8790, help='default 8790; a busy port falls back to a free one')
+    ap.add_argument('--app', help='a client built by `bun tools/build-app.ts --flat DIR` (default: build one now)')
     args = ap.parse_args()
+    if args.app: APP = os.path.abspath(args.app)
+    else:
+        bun = shutil.which('bun') or next((p for p in (os.path.expanduser('~/.bun/bin/bun'), os.path.expanduser('~/.local/share/vite-plus/bin/bun')) if os.path.exists(p)), None)
+        if not bun: raise SystemExit('tools/demo: Bun is needed to build the client (https://bun.sh), or give --app')
+        tmp = tempfile.mkdtemp(prefix='weft-demo-')
+        atexit.register(shutil.rmtree, tmp, True)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # so a stopped demo removes its build too
+        APP = os.path.join(tmp, 'app')
+        if not os.path.isdir(os.path.join(ROOT, 'node_modules', 'chrono-node')):  # the client's npm packages, once
+            subprocess.run([bun, 'install', '--frozen-lockfile', '--silent'], cwd=ROOT, check=True)
+        subprocess.run([bun, 'tools/build-app.ts', '--flat', APP], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     WORLD = World()
     try: server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     except OSError: server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)

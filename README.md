@@ -7,13 +7,13 @@ Teams, Outlook, Gmail and Matrix) in one keyboard-first inbox next to a calendar
 
 ## Try it in a minute
 
-You need only Git, Python 3 and a browser. Nothing leaves your machine and every person in it is made up:
+You need only Git, Python 3, [Bun](https://bun.sh) and a browser. Nothing leaves your machine and every person in it is made up:
 
 ```sh
 git clone https://github.com/Gooder24/weft && cd weft && tools/demo
 ```
 
-Open the address it prints (http://127.0.0.1:8790/demo). `tools/demo` serves the real client from `app/` next to
+Open the address it prints (http://127.0.0.1:8790/demo). `tools/demo` builds the real client from `app/src/` and serves it next to
 a pretend homeserver, bridges, calendar and Feed in one process on 127.0.0.1; what you send stays in its memory and
 the people answer with canned lines. Try Ctrl+K (search), Ctrl+N (a new chat; in a browser tab, where Ctrl+N opens a window, Ctrl+Shift+K), Ctrl+Shift+F
 (Feed) and Ctrl+, (Settings).
@@ -75,13 +75,14 @@ fakes, or against real data with every write intercepted, and then by two indepe
 models) that get only the goal and the change and report what they could break. Nothing is ever sent to real
 people while testing.
 
-The client in `app/` is plain JavaScript with no build step; `desktop/` is the Electron shell; `server/` holds the
+The client is TypeScript in `app/src/` without a framework, bundled by `bun build` (`bun run build`, `tools/build-app.ts`;
+`tools/deploy-app` publishes a release and `tools/deploy-app --check` rebuilds what is served and compares it); `desktop/` is the Electron shell; `server/` holds the
 bridges and services that run on the owner's host (a Tuwunel homeserver, systemd user units, Caddy). `install.sh`
 installs the homeserver and the app so far; `CLAUDE.md` describes how the owner's full host is laid out.
 
 ## Requirements
 
-- To try it: Python 3 (`tools/demo` uses only its standard library).
+- To try it: Python 3 and Bun (`tools/demo` builds the client, then uses only Python's standard library).
 - To run the checks: Node.js 22.12 or newer, npm, and Chrome or Chromium. If it is not in `/usr/bin/chromium`,
   `/usr/bin/chromium-browser`, `/usr/bin/google-chrome` or `/usr/bin/google-chrome-stable`, set `CHROME_PATH`.
 - The Matrix bridge test needs a Tuwunel binary and python3-olm (see `tests/matrix/run.py`).
@@ -94,6 +95,8 @@ Install the test dependencies and run the accessibility checks:
 npm ci --prefix tests/accessibility && npm test --prefix tests/accessibility
 ```
 
+- `bun install && bun run check` type-checks `server/` and `app/src/` (tsc strict), runs the server tests and builds
+  the client.
 - `npm test --prefix tests/accessibility` runs axe-core on the sign-in screens and a keyboard-only smoke test, in
   headless Chromium. Requests that do not go to the local server are blocked.
 - `python3 .github/scripts/check-docs.py` checks the Markdown files for heading order, image alt text and link text.
@@ -121,8 +124,9 @@ code of your version.
 
 Parts by others keep their own licenses:
 
-- In `app/`: [pixelarticons](app/pixelarticons-LICENSE) (MIT), qrcode-generator in `app/qrcode.js`
-  ([MIT](app/qrcode-LICENSE)), the Kalendarix colour rules in `app/kalendarix-colors.js`
+- In the client: [pixelarticons](app/pixelarticons-LICENSE) (MIT), the npm packages qrcode-generator
+  ([MIT](app/qrcode-LICENSE)) and chrono-node ([MIT](app/chrono-LICENSE)), bundled into it, the Kalendarix colour rules in
+  `app/src/kalendarix-colors.ts`
   ([MIT](app/kalendarix-LICENSE)), Departure Mono ([SIL Open Font License 1.1](app/fonts/DepartureMono-LICENSE)) and
   `app/emoji.json`, built from Unicode CLDR and Unicode emoji data ([Unicode License v3](app/emoji-LICENSE)).
 - The service logos in `app/` (`*.png`, `*.ico`, `*.webp`, the Matrix mark in `matrix.svg` and the Hermes Agent icon in `hermes.svg`) are trademarks

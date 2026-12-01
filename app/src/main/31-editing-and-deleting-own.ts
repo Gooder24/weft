@@ -1,0 +1,273 @@
+import { T } from '../i18n.ts';
+import type { ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeGroup, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
+export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
+import { icon } from '../icons.ts';
+import { ROOM_FEATURES, S, call, callOf, contentOf, copyLink, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
+// ------------------------------------------------------------------ editing and deleting own messages
+
+/** How long, and how many times, a network lets a sent message be edited or deleted (seconds), for a room
+ *  whose bridge announces nothing in com.beeper.room_features. Discord has no limits. */
+export const LIMITS: Record<string, { edit?: number; delete?: number; edits?: number }> = {
+  whatsapp: { edit: 900, delete: 172800 },
+  messenger: { edit: 900, edits: 5 },
+  instagram: { edit: 900, edits: 5 },
+};
+/** A room's own announcement of what a message may do (com.beeper.room_features). */
+type RoomFeatures = { edit?: number; edit_max_age?: number; edit_max_count?: number; delete?: number; delete_max_age?: number };
+/** What the room's bridge says Karchi may do with a sent message (its com.beeper.room_features: a level above 0
+ *  is allowed, ages in seconds), or LIMITS when it says nothing. */
+// What the room's bridge announces, else LIMITS by network. Of several announcements the one under the same
+// state key as the room's m.bridge wins, else the first by key; an empty one announces nothing.
+export function msgRules(r: Room): MsgRules {
+  if (phoneChat(r)) return { editOk: false, deleteOk: false }; // what the phone sent stays as it went
+  const bridgeKey = [...r.state.keys()].find((k) => k.startsWith('m.bridge|'))?.slice('m.bridge|'.length);
+  const found = [...r.state].filter(([k, c]) => k.startsWith(`${ROOM_FEATURES}|`) && c && Object.keys(c).length)
+    .map(([k, c]): [string, Content] => [k.slice(ROOM_FEATURES.length + 1), c]).sort(([a], [b]) => (a === bridgeKey ? -1 : b === bridgeKey ? 1 : a < b ? -1 : a > b ? 1 : 0));
+  const f = found[0]?.[1] as RoomFeatures | undefined;
+  if (!f) return { editOk: true, deleteOk: true, ...(LIMITS[r.app!] || {}) };
+  return { editOk: f.edit! > 0, edit: f.edit_max_age, edits: f.edit_max_count, deleteOk: f.delete! > 0, delete: f.delete_max_age };
+}
+export const ageOk = (ev: Ev, maxSec: number | undefined) => !maxSec || Date.now() - ev.origin_server_ts < maxSec * 1000;
+export function canEdit(r: Room, m: RoomModel, ev: Ev) {
+  const l = msgRules(r);
+  return ev.sender === S.userId && !ev.pending && !isRedacted(m, ev) && ev.type === 'm.room.message' && l.editOk
+    && ['m.text', 'm.emote', 'm.notice'].includes(contentOf(m, ev).msgtype!) && !pollIn(ev, ev.content) && !callOf(ev) && ageOk(ev, l.edit) && !(m.editCount.get(ev.event_id)! >= l.edits!);
+}
+// A call's line is the network's record of it, not a message Karchi wrote: it is never edited or deleted from here.
+export const canDelete = (r: Room, m: RoomModel, ev: Ev) => { const l = msgRules(r); return ev.sender === S.userId && !ev.pending && !isRedacted(m, ev) && !callOf(ev) && l.deleteOk && ageOk(ev, l.delete); };
+/** The text of a message without the quote of the message it answers (the reply fallback). */
+export function plainBody(c: Content) {
+  const body = c.body || '';
+  if (!c['m.relates_to']?.['m.in_reply_to'] || !body.startsWith('> ')) return body;
+  const lines = body.split('\n');
+  const i = lines.findIndex((l) => !l.startsWith('>'));
+  return lines.slice(i < 0 ? lines.length : i).join('\n').replace(/^\n/, '');
+}
+
+/** The message box takes the message's text; Enter saves the edit, Esc puts back what was being written. */
+export function startEdit(r: Room, ev: Ev) {
+  const m = roomModel(r);
+  if (!canEdit(r, m, ev)) return;
+  writeIn(r); // a merged chat edits in the message's own chat
+  if (S.editing?.room !== r.id) S.editing = { room: r.id, draft: S.drafts.get(r.id) || '', picks: picked.get(r.id) } as State['editing'];
+  S.editing!.event = ev.event_id;
+  S.replyTo = null;
+  const text = plainBody(contentOf(m, ev));
+  setDraft(r.id, text);
+  keepPicks(r.id, contentOf(m, ev), text);
+  S.focusComposer = true;
+  S.caret = text.length;
+  const box = document.querySelector<HTMLTextAreaElement>(`[data-root="${CSS.escape(r.id)}"]`);
+  if (box) box.value = text; // render keeps a focused field's own value
+  render();
+}
+export function endEdit() {
+  const e = S.editing;
+  if (!e) return;
+  S.editing = null;
+  if (e.draft) setDraft(e.room, e.draft);
+  else deleteDraft(e.room);
+  if (e.picks) { picked.set(e.room, e.picks); persistDrafts(); } // the draft's own picks come back with it
+  const box = document.querySelector<HTMLTextAreaElement>(`[data-root="${CSS.escape(e.room)}"]`);
+  if (box) box.value = e.draft;
+  S.focusComposer = true;
+  render();
+}
+export async function saveEdit(r: Room) {
+  const m = roomModel(r);
+  const ev = m.byId.get(S.editing?.event!);
+  const text = (S.drafts.get(r.id) || '').trim();
+  const before = ev && plainBody(contentOf(m, ev));
+  const said = textMessage(r, text, (S.drafts.get(r.id) || '').search(/\S|$/)); // before endEdit brings the draft back
+  if (!ev && S.editing?.event) return alert(T('Upravovaná správa sa ešte načítava. Skús to o chvíľu.')); // the editor stays
+  // What the network allows may have changed while the editor was open: the editor stays, nothing is sent.
+  if (ev && text !== before && !(text ? canEdit(r, m, ev) : canDelete(r, m, ev))) {
+    return alert(text ? T('Túto správu už sieť nedovolí upraviť.') : T('Túto správu sieť nedovolí odstrániť.'));
+  }
+  endEdit();
+  if (!ev || text === before) return;
+  if (!text) return deleteMessage(r, ev); // an emptied message is one to delete, as in Beeper
+  const msgtype = contentOf(m, ev).msgtype;
+  const content = { msgtype, body: `* ${text}`, 'm.new_content': { ...said, msgtype }, 'm.relates_to': { rel_type: 'm.replace', event_id: ev.event_id } };
+  await sendLocal(r, 'm.room.message', content, T('Úprava sa neuložila.'));
+}
+export async function deleteMessage(r: Room, ev: Ev) {
+  if (!confirm(T('Odstrániť správu pre všetkých?'))) return;
+  await sendLocal(r, 'm.room.redaction', { redacts: ev.event_id }, T('Správu sa nepodarilo odstrániť.'));
+}
+/** Shows an edit or a deletion at once and sends it; the server's copy replaces it when it comes back. */
+export async function sendLocal(r: Room, type: string, content: Content, failed: string) {
+  if (r?.archiveOnly) return;
+  noteHeldReply(r);
+  const txn = txnId();
+  const local = { event_id: txn, type, content, sender: S.userId!, origin_server_ts: Date.now(), ...(type === 'm.room.redaction' ? { redacts: content.redacts } : {}) };
+  r.events.set(txn, local);
+  r.version++;
+  render();
+  try {
+    const res = type === 'm.room.redaction'
+      ? await call<{ event_id?: string }>('PUT', `/rooms/${q(r.id)}/redact/${q(content.redacts!)}/${txn}`, {})
+      : await call<{ event_id?: string }>('PUT', `/rooms/${q(r.id)}/send/${type}/${txn}`, content);
+    if (r.events.has(txn) && res.event_id) { r.events.delete(txn); r.events.set(res.event_id, { ...local, event_id: res.event_id }); }
+  } catch {
+    r.events.delete(txn);
+    alert(failed);
+  }
+  r.version++;
+  render();
+}
+/** Karchi's last editable message in the open chat, a merged one included: [its room, the message] (Ctrl+J). */
+export function lastEditableIn(r: Room) {
+  const t = timelineOf(r);
+  const ev = t.msgs.findLast((x) => { const xr = t.roomOf(x); return canEdit(xr, roomModel(xr), x); });
+  return ev ? [t.roomOf(ev), ev] : [r, null];
+}
+
+/** The "⋯" of Karchi's own message: edit, delete. */
+export function openMsgMenu(e: MouseEvent, r: Room, ev: Ev) {
+  const at = (e.currentTarget as HTMLElement).getBoundingClientRect?.();
+  const o = { kind: 'msgmenu', room: r.id, event: ev.event_id, x: e.type === 'contextmenu' ? e.clientX : at.left, y: e.type === 'contextmenu' ? e.clientY : at.bottom + 4 };
+  if (!msgMenuView(o)) return; // nothing to offer (a bot's name): the browser's own menu
+  e.preventDefault();
+  e.stopPropagation();
+  S.overlay = o;
+  render();
+}
+export function msgMenuView(o: Overlay) {
+  const r = S.rooms.get(o.room!)!;
+  const m = r && roomModel(r);
+  const ev = m?.byId.get(o.event!);
+  if (!ev) return null;
+  const item = (glyph: Child, label: string, key: string | null, fn: () => void, danger?: boolean) => ctxItem(glyph, label, key, () => { S.overlay = null; render(); fn(); }, danger);
+  const c = contentOf(m, ev);
+  return ctxMenu(o, [
+    [c.msgtype === 'm.audio' && c.url ? item(icon('download'), T('Stiahnuť hlasovku'), 'Ctrl+S', () => downloadVoice(r, ev, c)) : null],
+    [canEdit(r, m, ev) ? item(icon('pencil'), T('Upraviť'), S.pick?.event === ev.event_id ? 'E' : null, () => startEdit(r, ev)) : null,
+      !r.archiveOnly && !shareLink(c) && forwardContent(m, ev) ? item(icon('forward'), T('Preposlať…'), null, () => forwardMessage(r, ev)) : null,
+      ev.sender === S.userId && !r.archiveOnly && !ev.archived ? item(icon('eye'), T('Keď odpíše, ukázať kamošovi…'), null, () => openRelay(r, ev)) : null,
+      ev.sender !== S.userId && !isBot(ev.sender) && !dmPartner(r) ? item(icon('label'), T`Prezývka pre ${memberName(r, ev.sender)}…`, null, () => openNickFor([ev.sender], networkName(r, ev.sender))) : null],
+    // A shared post or reel: the one place besides Preposlať where its address shows.
+    ((link) => (link ? [item(icon('forward'), T('Preposlať…'), null, () => openForward(link)), item(icon('link'), T('Kopírovať odkaz'), null, () => copyLink(link))] : []))(isRedacted(m, ev) ? '' : shareLink(contentOf(m, ev))),
+    // The one thing that reaches other people and cannot be undone: last, apart, in the error colour.
+    [canDelete(r, m, ev) ? item(icon('trash'), T('Odstrániť pre všetkých'), null, () => deleteMessage(r, ev), true) : null],
+  ]);
+}
+
+/** A right-click menu row: an icon() or a network's picture, the label (whole on hover when it is cut), a muted
+ *  note on the right (shortcut, time). */
+export const ctxItem = (glyph: Child, label: string, note: string | null | undefined, onclick: () => void, danger?: boolean) =>
+  h('button', { class: danger ? 'mi danger' : 'mi', onclick }, glyph, h('span', { class: 'ml', title: label.length > 34 ? label : null }, label), note ? h('kbd', {}, note) : null);
+/** A right-click menu at the pointer, or null when it has nothing: groups of rows (null = absent), a divider between
+ *  those that are not empty, kept inside the window by its height counted from its rows (32 px each, a divider 9, a
+ *  note its wrapped lines, counted generously for a phone's larger font: rather a little higher than cut off). */
+export function ctxMenu(o: Overlay, groups: Child[][]) {
+  const close = () => { S.overlay = null; render(); };
+  const parts = groups.map((g) => g.flat().filter(Boolean)).filter((g) => g.length);
+  if (!parts.length) return null;
+  const rows = parts.flat();
+  const height = 12 + rows.reduce<number>((n, el) => n + ((el as HTMLElement).classList.contains('mnote') ? 8 + 19 * Math.ceil((el as HTMLElement).textContent!.length / 28) : 32), 0) + 9 * (parts.length - 1);
+  const x = Math.max(8, Math.min(o.x!, innerWidth - Math.min(348, innerWidth - 8)));
+  const y = Math.max(8, Math.min(o.y!, innerHeight - height - 8));
+  return h('div', { class: 'veil clear', onclick: close, oncontextmenu: (e: MouseEvent) => { e.preventDefault(); close(); } },
+    h('div', { class: 'menu ctx', style: { left: `${x}px`, top: `${y}px` }, onclick: (e: MouseEvent) => e.stopPropagation() },
+      parts.flatMap((g, i) => (i ? [h('hr'), ...g] : g))));
+}
+
+// An open chat draws its last CHAT_FIRST messages, a screenful (from the "Nové správy" line or a message search
+// opened, when those are older), and more right after it is on screen; scrolling near the top draws CHAT_MORE
+// older ones before asking the server for history.
+export const CHAT_FIRST = 15;
+export const CHAT_MORE = 25;
+export let drawnChat: string | null = null;
+// Where Karchi was in each chat (by inbox key): the message at the top, how far below the top it was and where the
+// chat was drawn from. Kept when he leaves the chat or it is merged, so coming back shows the same place; a chat left
+// at its end opens at its end again (or on its „Nové správy“ line).
+/** Where Karchi was in a chat: the message at its top (`id`), how far below the top it was, where its drawing began. */
+export const chatSpots = new Map<string, ChatSpot>();
+export let spotWant: (ChatSpot & { key: string; tries: number }) | null = null; // { key, id, offset, drawFrom, tries }: the place the open chat still has to come back to
+/** Index of the first message drawn in the open chat. */
+export function chatFrom(v: Holder, msgs: Ev[]) {
+  if (drawnChat !== v.id) { drawnChat = v.id; v.drawFrom = spotWant?.key === v.id ? spotWant.drawFrom || null : null; v.revealOlder = false; }
+  let from = v.drawFrom ? msgs.findIndex((ev) => ev.event_id === v.drawFrom) : -1;
+  if (from < 0) from = Math.max(0, msgs.length - CHAT_FIRST);
+  const newHere = S.newFrom && (v.rooms ? v.rooms.includes(S.newFrom.room) : S.newFrom.room === v.id);
+  for (const id of [newHere && S.newFrom!.event, S.focusEvent]) {
+    const i = id ? msgs.findIndex((ev) => ev.event_id === id) : -1;
+    if (i >= 0 && i - 10 < from) from = Math.max(0, i - 10);
+  }
+  // Older messages came from the server while Karchi waited at the top: they show at once.
+  if (v.revealOlder && from > 0) { from = Math.max(0, from - CHAT_MORE); v.revealOlder = false; }
+  v.drawFrom = msgs[from]?.event_id || null;
+  return from;
+}
+
+/** A merged chat's view: its chats' models and messages in time order, with where it is drawn from. */
+export const mergeViews = new Map<string, MergeView>(); // merge key -> what its chat shows (see timelineOf), with where it is drawn from
+export const oldestTs = (r: Room) => roomModel(r).messages[0]?.origin_server_ts ?? Infinity;
+/** What a chat shows: its room's messages, or a merged chat's from all its chats in time order. A chat's messages
+ *  older than what another one has loaded so far wait, so the history never seems to skip a network. `holder` keeps
+ *  where drawing starts (the room, or the merged chat whichever of its chats it writes to). */
+/** What a chat shows (timelineOf): its messages, where a message's chat is, and the holder that keeps where drawing starts. */
+export function timelineOf(r: Room): ChatTimeline {
+  const g = groupOf(r.id);
+  if (!g) return { holder: r, msgs: roomModel(r).messages, roomOf: () => r, parts: [r], g: null };
+  const parts = groupRooms(g);
+  const key = mergeKey(g);
+  let v = mergeViews.get(key);
+  if (!v) mergeViews.set(key, (v = { id: key, rooms: [], models: [] }));
+  const models = parts.map(roomModel);
+  if (models.length !== v.models.length || models.some((m, i) => m !== v!.models[i])) {
+    const floor = Math.max(...parts.map((x) => (x.historyDone ? -Infinity : oldestTs(x))).filter(Number.isFinite), -Infinity);
+    const roomOf = new Map<string, Room>();
+    const msgs: Ev[] = [];
+    parts.forEach((x, i) => { for (const ev of models[i]!.messages) if (ev.origin_server_ts >= floor || ev.pending) { msgs.push(ev); roomOf.set(ev.event_id, x); } });
+    msgs.sort((a, b) => a.origin_server_ts - b.origin_server_ts); // stable: an album keeps its order
+    Object.assign(v, { rooms: parts.map((x) => x.id), models, msgs, roomOf });
+  }
+  return { holder: v, msgs: v.msgs!, roomOf: (ev) => v!.roomOf!.get(ev.event_id) || r, parts, g };
+}
+
+/** More of the chat can still be drawn or loaded: a remembered place not drawn yet may still come. */
+export function spotCanCome(r: Room) {
+  const t = timelineOf(r);
+  return t.holder.drawFrom !== t.msgs[0]?.event_id || t.parts.some((x) => !x.historyDone);
+}
+
+/** Near the top of the open chat: older messages already here are drawn, else the server is asked for more (in a
+ *  merged chat, by the chat that has loaded the least far back). */
+export function chatNearTop(r: Room) {
+  const t = timelineOf(r);
+  const from = chatFrom(t.holder, t.msgs);
+  if (from > 0) { t.holder.drawFrom = t.msgs[Math.max(0, from - CHAT_MORE)]!.event_id; render(); return; }
+  t.holder.revealOlder = true;
+  const next = t.parts.filter((x) => !x.historyDone).sort((a, b) => oldestTs(b) - oldestTs(a))[0];
+  if (next) loadRoomHistory(next);
+}
+
+/** Ctrl+↓ and the floating arrow: down to the „Nové správy“ line when it is still below, else to the newest message. */
+export function chatToNew() {
+  const box = document.querySelector<HTMLElement>('[data-scroll=chat]');
+  if (!box) return;
+  spotWant = null;
+  const line = box.querySelector<HTMLElement>('.cnew');
+  const below = line && line.getBoundingClientRect().top > box.getBoundingClientRect().bottom - 40;
+  if (below) {
+    box.scrollTop += line!.getBoundingClientRect().top - box.getBoundingClientRect().top - parseFloat(getComputedStyle(box).paddingTop) + 8;
+    S.onLine = true;
+  } else {
+    box.scrollTop = box.scrollHeight;
+    S.onLine = false;
+  }
+  chatAwayCheck(box);
+}
+/** The floating arrow shows while the open chat is scrolled up from its end. */
+export function chatAwayCheck(box: HTMLElement) {
+  const away = box.scrollHeight - box.scrollTop - box.clientHeight > 200;
+  if (away === S.chatAway) return;
+  S.chatAway = away;
+  const b = box.querySelector<HTMLButtonElement>(':scope > .tonew button');
+  if (b) b.hidden = !away;
+}
+
+
+export const setSpotWant = (v: typeof spotWant) => (spotWant = v);

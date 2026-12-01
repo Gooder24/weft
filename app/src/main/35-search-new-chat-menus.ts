@@ -1,0 +1,546 @@
+import { T } from '../i18n.ts';
+import { APPS, BOXES, LINKS, S, archivedEvent, avatar, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryPreview, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomModel, searchGifs, select, talkOf, targetKey, threads } from './all.ts';
+import type { Archived } from './all.ts';
+import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow } from '../types.ts';
+// ------------------------------------------------------------------ search, new chat, menus
+
+/** A section of Ctrl+K's results: its title and its rows. */
+type Section = [string, SearchRow[]];
+/** A message row of Ctrl+K's results: it has its event, its text and, once drawn, its sender. */
+type MsgRow = SearchRow & { ev: Ev; text: string };
+/** The homeserver's full-text search answer: the events it found. */
+interface SearchReply { search_categories?: { room_events?: { results?: { result: Ev }[] } } }
+/** The archive's search answer: the old messages it found, each with its chat's id. */
+interface ArchiveSearch { results?: (Archived & { room: string })[] }
+/** The rows Ctrl+K has not drawn yet (searchView): the results box they go into and the builders still to run. */
+interface SearchRest { box: HTMLElement; make: (() => Node)[] }
+/** A row of Ctrl+N's contact list (contactList): a chat's person, an EduPage person or a bridge's contact. */
+export interface ContactRow { name: string; app: string | null | undefined; avatar?: string; key?: string; sortTs?: number; contact?: BridgeContact; note?: string }
+
+// Search runs over every message at each keystroke: the same texts are normalised and split once, not every time.
+export const memo = <R>(fn: (text: string) => R, limit = 50000) => { const seen = new Map<string, R>(); return (text?: string | null): R => { const key = String(text || ''); let v = seen.get(key); if (v === undefined) { if (seen.size >= limit) seen.clear(); v = fn(key); seen.set(key, v); } return v; }; };
+export const norm = memo((text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase());
+export const wordsOf = memo((text) => norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+/** How well a name matches: 0 starts with the whole query, 1 every word of it starts a word, 2 contained, -1 not. */
+export function nameScore(text: string, query: string): number {
+  const t = norm(text);
+  if (t.startsWith(query)) return 0;
+  const words = wordsOf(text);
+  const tokens = query.split(/\s+/).filter(Boolean);
+  if (tokens.every((tok) => words.some((w) => w.startsWith(tok)))) return 1;
+  return t.includes(query) ? 2 : -1;
+}
+/** Beeper's name match: the word is anywhere in the name; from four letters on, one typo is forgiven
+ * (a letter changed, added, dropped, or two neighbours swapped). One pass over the name: the edit distance of the
+ * word to the best piece of the name ending at each letter, without cutting the name into pieces. */
+export const typoRows: [Int32Array, Int32Array, Int32Array] = [new Int32Array(64), new Int32Array(64), new Int32Array(64)];
+export function tokenIn(text: string, tok: string): boolean {
+  if (text.includes(tok)) return true;
+  const m = tok.length;
+  if (m < 4) return false;
+  if (m >= typoRows[0].length) for (let k = 0; k < 3; k++) typoRows[k] = new Int32Array(m + 1);
+  let [before, prev, cur] = typoRows; // rows for the name's letters i-2, i-1 and i
+  for (let j = 0; j <= m; j++) prev[j] = j; // the word against nothing of the name
+  for (let i = 1; i <= text.length; i++) {
+    const c = text.charCodeAt(i - 1);
+    cur[0] = 0; // the piece may start anywhere
+    for (let j = 1; j <= m; j++) {
+      const p = tok.charCodeAt(j - 1);
+      let d = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (c === p ? 0 : 1));
+      if (i > 1 && j > 1 && c === tok.charCodeAt(j - 2) && text.charCodeAt(i - 2) === p) d = Math.min(d, before[j - 2]! + 1);
+      cur[j] = d;
+    }
+    if (cur[m]! <= 1) return true;
+    [before, prev, cur] = [prev, cur, before];
+  }
+  return false;
+}
+export const nameMatches = (name: string, tokens: string[]): boolean => { const t = norm(name); return tokens.every((tok) => tokenIn(t, tok)); };
+
+export let searchTimer: ReturnType<typeof setTimeout> | undefined;
+/** Older messages than the app holds come from the homeserver's full-text search, and those older than the
+ * homeserver has (the bridges' older pages, the exports) from the archive's (server/archive on asus). */
+export function serverSearch(o: Overlay): void {
+  clearTimeout(searchTimer);
+  const query = o.query!.trim();
+  if (query.length < 2) { o.server = []; o.archive = []; return; }
+  searchTimer = setTimeout(() => {
+    const current = () => S.overlay === o && o.query!.trim() === query;
+    call<SearchReply>('POST', '/search', { search_categories: { room_events: { search_term: query, order_by: 'recent', event_context: { before_limit: 0, after_limit: 0 } } } }).then((data) => {
+      if (!current()) return;
+      // The server searches everything; a message waiting for its batch stays out of sight here too.
+      // Filtered where they are listed: a window or a „Práca“ mark changes what is held while the search stays open.
+      o.server = (data.search_categories?.room_events?.results || []).map((x) => x.result);
+      overlayRedraw(o);
+    }, () => {}); // local results stay
+    fetch(`/_archive/search?q=${q(query)}&limit=100`, { headers: { Authorization: `Bearer ${S.token}` } })
+      .then((res) => (res.ok ? res.json() as Promise<ArchiveSearch> : null)).then(async (data) => {
+        if (!current() || !data) return;
+        await refreshArchiveChats((data.results || []).some((a) => !S.rooms.has(a.room)));
+        if (!current()) return;
+        o.archive = (data.results || []).map((a): [Room | undefined, Archived] => [S.rooms.get(a.room), a]).filter(([r]) => r).map(([r, a]) => archivedEvent(r!, a));
+        overlayRedraw(o);
+      }, () => {});
+  }, 250);
+}
+
+// Each chat's messages as search sees them (summary, its words, resolved content), built once per room model:
+// a keystroke then only compares words instead of summarising and splitting every message again.
+export const searchRowsOf = new WeakMap<RoomModel, SearchHit[]>();
+export function searchRows(m: RoomModel): SearchHit[] {
+  let rows = searchRowsOf.get(m);
+  if (!rows) {
+    rows = [];
+    for (const ev of m.messages) {
+      if (ev.pending || isRedacted(m, ev)) continue;
+      const text = messageSummary(m, ev);
+      rows.push({ ev, text, words: wordsOf(text), content: contentOf(m, ev) });
+    }
+    searchRowsOf.set(m, rows);
+  }
+  return rows;
+}
+
+/** What search reads of Weft's data: when none of it changed, a render (a picture loaded, the list scrolled) leaves
+ *  search what it gathered. Rooms change their version, account data is replaced, never changed in place. */
+export function searchSig(): unknown[] {
+  let v = 0;
+  for (const r of S.rooms.values()) v += r.version;
+  // The minute: a reminder that came due brings its chat back.
+  return [S.rooms.size, v, S.archiveGen, localStorage.getItem('ep_hidden_apps'), S.events.size, S.names.size, S.selected, batchWindow().cut, Math.floor(Date.now() / 60e3), S.userId, ...Object.keys(S.account), ...Object.values(S.account)];
+}
+export const sameSig = (a: unknown[], b: unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+export let lastBase: SearchBase | null = null; // Ctrl+K opened again with nothing changed starts from what it gathered last time
+/** What search needs of every chat, gathered once while Weft's data stays the same: typing redraws only the
+ *  overlay, so each keystroke just compares words. `recent`: only what the empty field lists (recent chats). */
+export function searchBase(o: Overlay, recent = false): SearchBase {
+  const sig = searchSig();
+  const fits = (b: SearchBase | null | undefined) => b && (b.all || recent) && (o.redrawSoon && b === o.base || sameSig(b.sig, sig));
+  if (fits(o.base)) return o.base!;
+  if (fits(lastBase)) return (o.base = lastBase!);
+  const hidden = hiddenApps();
+  // Each chat of a merged person on its own (its name and messages); `onePerPerson` shows the person as one row.
+  // The empty field needs no old chat only the archive has, except one opened lately.
+  const both = recent ? entryLists(false, new Set(opened())) : entryLists(true);
+  const list = both.flat.filter((e) => !hidden.has(e.app as string));
+  const merged = new Map(both.merged.map((e): [string, Entry] => [e.merged!.id, e]));
+  o.base = lastBase = { sig, all: !recent, list, merged, get items() { return (this.built ||= searchItems(list)); } };
+  return o.base!;
+}
+/** Per chat: its names, a group's members and its messages for search (the costly part, built on first need). */
+export function searchItems(list: Entry[]): SearchItem[] {
+  return list.map((e) => {
+    const partner = e.kind === 'room' ? dmPartner(e.room) : null;
+    return {
+      e, partner,
+      name: e.kind === 'thread' ? nameOf(e.thread!.root.sender) : e.title,
+      partnerName: partner ? networkName(e.room, partner[0]) : '', // a nicknamed person is found by their own name too
+      // A merged person is found also by the name the inbox shows for them (the people map's, or one Karchi gave).
+      groupName: (() => { const g = e.kind === 'room' && groupOf(e.key); return g ? mergedTitle(g, g.rooms.map((id) => S.rooms.get(id)).filter(Boolean) as Room[]) : ''; })()
+        // A mail thread's row is its subject: it is still found by the account it came to.
+        || e.room?.mailAddress
+        || (e.room?.archiveOnly && e.room.bridgeName && e.room.bridgeName !== e.title ? e.room.bridgeName : ''),
+      members: e.kind === 'room' && !partner ? joinedPeople(e.room!).map(([id]) => memberName(e.room, id)) : [],
+      rows: e.kind === 'room' ? (previewOnly(e.room!) ? [] : searchRows(roomModel(e.room!)))
+        : [e.thread!.root, ...e.thread!.replies].filter((ev) => !ev.pending).map((ev) => { const text = bodyOf(ev); return { ev, text, words: wordsOf(text), content: ev.content }; }),
+    };
+  });
+}
+
+/** An old chat only the archive has, with nothing loaded but its last message: found here by its name, while its
+ *  words asus's archive search finds (thousands of previews would make every first letter slow). */
+export const previewOnly = (r: Room) => r.archiveOnly && [...r.events.values()].every((ev) => ev.archivePreview);
+// Every chat's search rows are kept ready in idle moments after the data changes, chat by chat, so the first
+// letter typed into Ctrl+K does not wait for thousands of messages to be summarised.
+export let warmQueued = false;
+export function warmSearch() {
+  if (warmQueued) return;
+  warmQueued = true;
+  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 } as IdleDeadline), 50));
+  const rooms = [...S.rooms.values()];
+  const step = (deadline: IdleDeadline) => {
+    while (rooms.length && deadline.timeRemaining() > 2) {
+      const r = rooms.shift()!;
+      if (isChat(r) && !previewOnly(r)) searchRows(roomModel(r));
+    }
+    if (rooms.length) idle(step); else warmQueued = false;
+  };
+  idle(step);
+}
+
+export function searchResults(o: Overlay): Section[] {
+  const query = norm(o.query).trim();
+  const base = searchBase(o, !query);
+  const { list } = base;
+  if (!query) {
+    // The chats you had open last come first (even archived ones, Ctrl+Enter archives), the open one is skipped,
+    // then the rest by their last message.
+    const byKey = new Map(list.map((e): [string, Entry] => [e.key, e]));
+    const recent = opened().filter((k) => k !== S.selected).map((k) => byKey.get(k)).filter(Boolean) as Entry[];
+    const rest = list.filter((e) => !e.archived && !e.room?.archiveOnly && e.key !== S.selected && !recent.includes(e));
+    const open = (x: SearchRow) => x.e.merged?.rooms.includes(S.selected as string);
+    // Five at first; going down past the last one (or „Ukáž viac“, or scrolling to the end) shows 20 more.
+    const rows = shownPart(o, onePerPerson([...recent, ...rest].map((e) => ({ e })), base.merged).filter((x) => !open(x)), 5, 20);
+    // A grown list is drawn whole: a tall window shows all of it with nothing to scroll that would draw the rest.
+    if (o.grow) { const grow = o.grow; o.grow = () => grow() && (overlayRedraw(o), searchRest && searchDrawRest(), true); }
+    return [[T('Nedávne'), rows]];
+  }
+  o.grow = null;
+  const tokens = query ? query.split(/\s+/) : [];
+  // Chats whose name matches, then chats with someone whose name matches, then messages. Among the chats a person
+  // (a one-to-one chat) comes first, then EduPage messages by their sender (a teacher is a person too), then groups
+  // (Karchi, 20. 11.: the teacher above a group named after her); within each the closer
+  // name match (the name starts with it, a word does, it is inside) and then the newest. Names that match only with
+  // a typo come after all of them ("anna" finds Anna first, Jana and Zuzana last), in the same order of kinds.
+  const chats: SearchRow[] = [];
+  const groups: SearchRow[] = [];
+  // People are matched on the words of the query only; a lone bracket or dash says nothing about a name.
+  const wordTokens = tokens.filter((t) => /[\p{L}\p{N}]/u.test(t));
+  const names = new Map<string, boolean>();
+  const matchName = (name: string, ts: string[]) => {
+    const key = `${ts === tokens ? 'query' : 'words'}:${name}`;
+    if (!names.has(key)) names.set(key, nameMatches(name, ts));
+    return names.get(key);
+  };
+  const messages: MsgRow[] = [];
+  const seen = new Set<string>();
+  // The sender's name is looked up only for the messages shown: a single letter matches thousands.
+  const add = (e: Entry, ev: Ev, text: string) => { if (!seen.has(ev.event_id)) { seen.add(ev.event_id); messages.push({ e, ev, text }); } };
+  // Typing on narrows: what matches the longer query matched the shorter one too, so only the chats and messages
+  // that matched it are looked at again. Not across three to four letters, where a typo starts to be forgiven.
+  const last = o.narrow;
+  // Every earlier word must hold a letter or digit: a lone "(" leaves names unchecked against a chat's person.
+  const narrower = last && last.base === o.base && tokens.length >= last.tokens.length
+    && last.tokens.every((t, i) => /[\p{L}\p{N}]/u.test(t) && tokens[i]!.startsWith(t) && (t.length >= 4 || tokens[i]!.length < 4));
+  const pool: SearchNarrow['pool'] = [];
+  for (const { it, rows: from } of narrower ? last!.pool : base.items.map((it) => ({ it, rows: it.rows }))) {
+    const { e, partner, name: title, partnerName, groupName, members } = it;
+    let hit = false;
+    // An EduPage message is found by who wrote it, not by whom it went to ("→ Ján" matched every one).
+    // A one-to-one chat is its person, also when the chat is named otherwise (a Discord display name), and a merged
+    // person is found by the name the inbox shows; the closest of these names counts (a title matching only with a
+    // typo loses to the person's exact name).
+    const closeness = (n: string): number => { const sc = nameScore(n, query); return sc < 0 ? 3 : sc; };
+    let name = title;
+    let best = matchName(title, tokens) ? closeness(title) : 4;
+    for (const alt of [partner && partnerName, groupName]) {
+      if (best === 0 || !alt || !wordTokens.length || !matchName(alt, wordTokens)) continue;
+      const c = closeness(alt);
+      if (c < best) { name = alt; best = c; }
+    }
+    if (best < 4) {
+      hit = true;
+      const score = best === 3 ? -1 : best;
+      const kind = e.kind === 'thread' ? 1 : partner ? 0 : 2;
+      // `person`: the name that matched when it is not the chat's title, shown under it (a mail's account shows anyway).
+      chats.push({ e, rank: score < 0 ? 9 + kind : kind * 3 + score, person: name !== e.title && e.kind === 'room' && !e.room!.mailAddress ? name : '' });
+    }
+    if (e.kind === 'room' && !partner) {
+      const who = members.find((member) => matchName(member, wordTokens));
+      if (who) hit = true;
+      // A group already found by its name is not shown a second time.
+      if (who && chats.at(-1)?.e !== e) groups.push({ e, who });
+    }
+    const rows: SearchHit[] = [];
+    for (const row of from) {
+      if (tokens.length && !tokens.every((tok) => row.words.some((w) => w.startsWith(tok)))) continue;
+      rows.push(row);
+      add(e, row.ev, row.text);
+    }
+    if (hit || rows.length) pool.push({ it, rows });
+  }
+  o.narrow = { base: o.base, tokens, pool };
+  const byKey = new Map(list.map((e): [string, Entry] => [e.key, e]));
+  for (const ev of o.server || []) {
+    if (isHeld(ev, cutOf(ev.room_id!), talkOf(S.rooms.get(ev.room_id!)))) continue;
+    const e = ev.room_id === S.roomId ? byKey.get(S.rootOf?.get(ev.event_id) as string) : byKey.get(ev.room_id!);
+    if (!e || !ev.content?.body) continue;
+    add(e, ev, String(ev.content.body).replace(/^(> .*\n)+\n/, ''));
+  }
+  for (const ev of o.archive || []) {
+    const e = byKey.get(ev.room_id!);
+    if (e?.kind === 'room') add(e, ev, ev.content.body!);
+  }
+  messages.sort((a, b) => b.ev.origin_server_ts - a.ev.origin_server_ts);
+  chats.sort((a, b) => a.rank! - b.rank!); // stable: the newest first within a rank
+  const shown = messages.slice(0, 30);
+  for (const x of shown) x.sender = x.e.kind === 'room' ? memberName(x.e.room, x.ev.sender) : nameOf(x.ev.sender);
+  return [[T('Chaty'), onePerPerson(chats, base.merged, query).slice(0, 30)], [T('V skupinách'), groups.slice(0, 30)], [T('Správy'), shown]];
+}
+
+/** Chat results with a merged person's chats as one row, the merged chat, where its first chat came. */
+export function onePerPerson(rows: SearchRow[], merged: Map<string, Entry>, query = ''): SearchRow[] {
+  const seen = new Set<string>();
+  return rows.flatMap((x): SearchRow[] => {
+    const g = x.e.kind === 'room' && groupOf(x.e.key);
+    const e = g && merged.get(g.id);
+    if (!e) return [x];
+    if (seen.has((g as MergeGroup).id)) return [];
+    seen.add((g as MergeGroup).id);
+    // The name that matched, when the merged row's own title does not match the query without a typo („zorka“ finds
+    // Zora through her Messenger chat „Zorka …“). Only a search hit has a rank.
+    // Never the row's own title again („Ján Novák | Ján Novák“ when a typo found him through a chat of that name).
+    const matched = x.rank === undefined || nameScore(e.title, query) >= 0 ? '' : x.person || x.e.title;
+    return [{ ...x, e, person: matched && norm(bareName(matched)) !== norm(bareName(e.title)) ? matched : '' }];
+  });
+}
+
+export function openResult(x: SearchRow) {
+  const query = S.overlay?.query?.trim() || '';
+  S.overlay = null;
+  if (!x.e.room?.archiveOnly) S.box = BOXES.find(([, , has]) => has(x.e))?.[0] || 'inbox';
+  select(x.e.key);
+  S.findQuery = x.ev ? query : '';
+  if (x.ev?.archived && x.e.kind === 'room') jumpToArchived(x.e.room!, x.ev);
+  else if (x.ev && x.e.kind === 'room') jumpTo(x.e.room!, x.ev.event_id);
+  else {
+    if (x.ev) { S.focusEvent = x.ev.event_id; S.focusScrolled = null; }
+    render();
+  }
+}
+
+/** A text with the query's words marked (bold in results, underlined as `found` in the chat). */
+export function highlighted(text: string, query: string | null | undefined, cls = ''): Child {
+  const tokens = norm(query).split(/\s+/).filter(Boolean);
+  if (!tokens.length) return text;
+  const out: Child[] = [];
+  const re = /[\p{L}\p{N}]+|[^\p{L}\p{N}]+/gu;
+  for (const [part] of String(text).matchAll(re)) out.push(tokens.some((t) => norm(part).startsWith(t)) ? h('mark', cls ? { class: cls } : {}, part) : part);
+  return out;
+}
+
+/** A long message cut so that its first matching word shows, as Beeper does in results. */
+export function snippet(text: string, query: string | null | undefined, lead = 16): string {
+  const flat = String(text).replace(/\s+/g, ' ');
+  const tokens = norm(query).split(/\s+/).filter(Boolean);
+  for (const m of flat.matchAll(/[\p{L}\p{N}]+/gu)) {
+    if (!tokens.some((t) => norm(m[0]).startsWith(t))) continue;
+    if (m.index <= lead) return flat;
+    // Start a few words before the match; a long link in front is cut rather than shown whole.
+    let from = m.index - lead;
+    const space = flat.indexOf(' ', from);
+    if (space >= 0 && space < m.index) from = space + 1;
+    return `…${flat.slice(from)}`;
+  }
+  return flat;
+}
+
+export function resultRow(o: Overlay, x: unknown, i: number, body: Child, extra = '') {
+  return h('button', { class: `res${extra}${i === o.index ? ' on' : ''}`, onmousemove: (ev: MouseEvent) => { if (pointerMoved(o, ev) && o.index !== i) { o.index = i; overlayMark(o, true); } }, onclick: () => o.flat![i]!() }, body);
+}
+
+/** One redraw of Ctrl+K's results for any number of renders under it; until then typing searches what it had. */
+export function searchRedrawSoon(o: Overlay) {
+  if (o.redrawSoon) return;
+  o.redrawSoon = true;
+  ((globalThis.requestIdleCallback || setTimeout) as typeof requestIdleCallback)(() => { o.redrawSoon = false; if (S.overlay === o) overlayRedraw(o); }, { timeout: 500 });
+}
+/** Search typing redraws only the overlay's results, never the window under it; the field keeps its caret. */
+export function overlayRedraw(o: Overlay) {
+  const box = document.querySelector<HTMLElement>('.cmd.search');
+  const input = box?.querySelector<HTMLInputElement>('.cmdinput');
+  if (S.overlay !== o || o.kind !== 'search' || !input) return render();
+  // New data under the same text keeps the results where they were scrolled; new text starts at the top.
+  const was = o.drawn === o.query ? box!.querySelector('.results')?.scrollTop || 0 : 0;
+  const [, ...rest] = searchView(o);
+  while (input.nextSibling) input.nextSibling.remove();
+  input.after(...rest.flat().filter(Boolean));
+  o.drawn = o.query;
+  if (was) { if (searchRest) searchDrawRest(); box!.querySelector('.results')!.scrollTop = was; }
+  // A list that does not reach past the window (a tall one) gets no scroll to draw the rest: it is drawn now.
+  const list = box!.querySelector('.results')!;
+  if (searchRest?.box === list && list.scrollTop + list.clientHeight > list.scrollHeight - 300) searchDrawRest();
+}
+/** Moves the highlighted result: Ctrl+K's and Ctrl+J's rows without redrawing anything else, other lists by a render.
+ *  The keyboard's choice comes into sight; the mouse's is under the pointer already, so the list never moves under it. */
+export function overlayMark(o: Overlay, mouse = false) {
+  const own = S.overlay === o && (o.kind === 'search' || o.kind === 'tools');
+  // The rows past the first screenful are drawn once the highlight reaches them.
+  if (own && o.kind === 'search' && searchRest && document.querySelectorAll('.cmd.search .res').length <= o.index!) searchDrawRest();
+  const rows = own ? document.querySelectorAll<HTMLElement>(`.cmd.${o.kind} .res`) : [];
+  if (rows[o.index!]) rows.forEach((el, i) => el.classList.toggle('on', i === o.index));
+  else render();
+  if (!mouse) document.querySelector('.cmd .res.on')?.scrollIntoView({ block: 'nearest' });
+}
+
+export function cmdInput(o: Overlay, placeholder: string) {
+  return h('input', {
+    class: 'cmdinput',
+    placeholder,
+    value: o.query,
+    'data-root': '__overlay',
+    // Typing in Ctrl+N only filters what Weft has; the network mode asks its network on Enter alone.
+    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.index = 0; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') overlayRedraw(o); else render(); },
+    onkeydown: (e: KeyboardEvent) => {
+      const opt = o.kind === 'relay' && e.altKey && !e.ctrlKey && relayOpts.find(([, keys]) => e.code === `Key${keys.at(-1)}`);
+      if (opt) { e.preventDefault(); return relayToggle(o, opt[0]); }
+      if (o.kind === 'new' && o.group && e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); return createGroup(o); }
+      const rem = o.kind === 'new' && o.remote;
+      if (rem && e.key === 'Tab') {
+        e.preventDefault();
+        const all = remoteTargets().map(targetKey);
+        return remoteSwitch(o, all[(all.indexOf(rem.target) + (e.shiftKey ? -1 : 1) + all.length) % all.length]!);
+      }
+      if (rem && e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        // A result Karchi moved to opens; otherwise Enter asks the network about what is typed now.
+        const ask = remoteAsk(rem.target.split('|')[0]!, o.query!);
+        const shown = rem.state === 'done' && rem.query === o.query!.trim() && rem.asked === (ask.kind ? `${rem.target}|${ask.kind}:${ask.value.toLowerCase()}` : '');
+        return shown && o.flat?.length ? o.flat[o.index!]?.() : remoteSearch(o);
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        o.touched = false; // its scrolling into sight is no finger's
+        const n = o.flat?.length || 0;
+        // Down from the last row shows more where a list has more (o.grow), else goes round to the top.
+        if (n) { o.index = e.key === 'ArrowDown' && o.index === n - 1 && o.grow?.() ? n : (o.index! + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; overlayMark(o); }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        o.flat?.[o.index!]?.();
+      }
+    },
+  });
+}
+
+/** The first rows of a list (`first`, then `step` more each time): going down past the last one or the wheel at the
+ *  end shows more (o.grow), so a long list never stops short and never builds every row at once. */
+export function shownPart<T>(o: Overlay, all: T[], first: number, step = first): T[] {
+  const shown = o.shown || first;
+  o.grow = all.length > shown ? () => { o.shown = shown + step; return true; } : null;
+  return all.slice(0, shown);
+}
+// Only the wheel or a finger (a scroll after a touch): the scrolls Weft makes itself (the keyboard's choice coming into
+// sight, a redraw keeping its place, a new query at the top) must not show more on their own.
+export function growAtEnd(o: Overlay, e: Event) {
+  const b = e.currentTarget as HTMLElement;
+  if (!b.isConnected || !b.clientHeight) return; // a list a redraw already took away (its late scroll reads as the end)
+  // A finger pushing a list that does not scroll (five rows) up by 30 px counts as going down too.
+  const down = e.type === 'wheel' ? (e as WheelEvent).deltaY > 0 : e.type === 'touchmove' ? o.touchY! - ((e as TouchEvent).touches[0]?.clientY ?? o.touchY!) > 30 : !!o.touched;
+  if (down && searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 40) searchDrawRest(); // rows not drawn yet come first
+  if (down && o.grow && S.overlay === o && !(searchRest?.box === b) && b.scrollTop + b.clientHeight > b.scrollHeight - 40 && o.grow()) render();
+}
+/** A picker's list of chats; more of them come as it is scrolled. */
+export const growsAtEnd = (o: Overlay) => ({ onwheel: (e: WheelEvent) => growAtEnd(o, e), ontouchstart: (e: TouchEvent) => { o.touched = true; o.touchY = e.touches[0]?.clientY ?? 0; },
+  ontouchmove: (e: TouchEvent) => growAtEnd(o, e), onscroll: (e: Event) => growAtEnd(o, e) });
+export const pickResults = (o: Overlay, body: Child) => h('div', { class: 'results', ...listScroll(o), ...growsAtEnd(o) }, body);
+
+// Results past the first screenful are drawn only when they are reached: a keystroke lays out one screenful.
+export const SEARCH_FIRST_ROWS = 16;
+export let searchRest: SearchRest | null = null; // { results element, row builders still to draw }
+export function searchDrawRest() {
+  const rest = searchRest;
+  searchRest = null;
+  if (rest?.box.isConnected) rest.box.append(...rest.make.map((make) => make()));
+}
+
+export function searchView(o: Overlay) {
+  const sections = searchResults(o);
+  o.flat = [];
+  const body: Node[] = [];
+  const later: (() => Node)[] = [];
+  const put = (make: () => Node) => { if (o.flat!.length <= SEARCH_FIRST_ROWS) body.push(make()); else later.push(make); };
+  const mixed = mixedMail(sections.flatMap(([, rows]) => rows.filter((x) => !x.ev && !x.who && !x.e.merged).map((x) => x.e.room)));
+  for (const [title, rows] of sections) {
+    if (!rows.length) continue;
+    const recent = title === T('Nedávne');
+    put(() => h('div', { class: 'rsec' }, title,
+      // The field keeps the focus, so ↓ and typing go on after a click.
+      recent && o.grow ? h('button', { class: 'more', onmousedown: (e: Event) => e.preventDefault(), onclick: () => o.grow?.() }, T('Ukáž viac')) : null));
+    for (const x of rows) {
+      const i = o.flat!.length;
+      o.flat!.push(() => openResult(x));
+      // Recent chats and the people and groups a search finds are one line each, as in Beeper: the name (its match
+      // in bold), the network, or the person's own name when that matched instead, and the network's icon.
+      if (recent || (!x.ev && !x.who && x.e.kind === 'room')) {
+        const apps = (x.e.apps || [x.e.app]).map((id) => APPS.find((a) => a.id === id)).filter(Boolean) as (typeof APPS)[number][];
+        const account = !x.e.merged && mixed.has(x.e.app) ? x.e.room!.mailAddress : '';
+        put(() => resultRow(o, x, i, [
+          x.e.kind === 'thread' ? iconOf(x.e.thread!) : avatar(roomAvatar(x.e.merged ? x.e.rooms!.find(roomAvatar) || x.e.room! : x.e.room!), x.e.title, 28),
+          h('div', { class: 'rmeta' }, h('b', recent ? {} : { class: 'hit' }, h('span', { class: 'rname' }, recent ? x.e.title : highlighted(x.e.title, o.query)),
+            h('small', {}, x.person ? highlighted(x.person, o.query) : [apps.map((a) => a.name).join(', '), account ? ` · ${account}` : null]))),
+          apps.map((a) => h('img', { class: 'rnet', src: a.icon, alt: '' })),
+        ], ' mini'));
+        continue;
+      }
+      put(() => resultRow(o, x, i, [
+        entryAvatar(x.e),
+        h('div', { class: 'rmeta' },
+          h('b', {}, x.ev ? x.e.title : highlighted(x.e.title, o.query)),
+          h('small', {}, x.ev ? [`${x.sender}: `, highlighted(snippet(x.text!, o.query), o.query)] : x.who ? ['obsahuje ', highlighted(x.who, o.query)] : entryPreview(x.e))),
+        h('time', {}, x.ev ? listDate(x.ev.origin_server_ts) : x.e.sortTs ? listDate(x.e.sortTs) : ''),
+      ]));
+    }
+  }
+  if (o.index! >= o.flat!.length) o.index = 0;
+  // The rest comes when the list is scrolled towards its end or the highlight moves past the first screenful.
+  const box = h('div', { class: 'results', ...growsAtEnd(o), onscroll: (e: Event) => { const b = e.currentTarget as HTMLElement; if (searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 300) searchDrawRest(); growAtEnd(o, e); } },
+    body.length ? body : h('div', { class: 'empty' }, T('Nič sa nenašlo.')));
+  searchRest = later.length ? { box, make: later } : null;
+  return [cmdInput(o, T('Hľadať chaty, ľudí a správy')), box];
+}
+
+/** People Karchi can write to: everyone he has a one-to-one chat with, plus the bridges' contacts. */
+/** A bridge ghost's network id as `messenger:123`, the way a bridge's search result is `${app}:${id}`. */
+export function ghostKey(id: string) {
+  const m = id.match(/^@(facebook|instagram|whatsapp|teams|discord)_([a-z0-9-]+):/);
+  return m && `${({ facebook: 'messenger', instagram: 'instagram', whatsapp: 'whatsapp', teams: 'teams', discord: 'discord' })[m[1] as 'facebook' | 'instagram' | 'whatsapp' | 'teams' | 'discord']}:${m[2]}`;
+}
+/** The people Karchi has a one-to-one chat with, by ghostKey, to that chat's room. */
+export function dmGhosts(): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const r of S.rooms.values()) {
+    const p = !r.archiveOnly && isChat(r) && dmPartner(r);
+    const k = p && ghostKey(p[0]);
+    if (k) out.set(k, r.id);
+  }
+  return out;
+}
+
+export function contactList(o: Overlay): ContactRow[] {
+  const out: ContactRow[] = [];
+  const ghosts: (string | null)[] = [];
+  // Per network: picking someone's WhatsApp opens their merged chat writing through WhatsApp.
+  for (const e of entries(true, true)) {
+    if (e.kind !== 'room') continue;
+    const p = dmPartner(e.room);
+    if (p) out.push({ name: memberName(e.room, p[0]), app: e.app, avatar: p[1].avatar, key: e.key, sortTs: e.sortTs });
+    if (p && ghostKey(p[0])) ghosts.push(ghostKey(p[0]));
+  }
+  // EduPage: everyone who has written to Karchi there; the bridge sends only to people it knows.
+  const lastBy = new Map<string, number>();
+  for (const t of threads()) lastBy.set(t.root.sender, Math.max(lastBy.get(t.root.sender) || 0, t.last));
+  for (const [id, name] of S.names) {
+    if (/^@edupage_(ucitel|student|rodic)/.test(id)) out.push({ name, app: 'edupage', key: `edu:${id}`, sortTs: lastBy.get(id) || 0 });
+  }
+  // Every teacher of the school, also those who never wrote to Karchi.
+  for (const [id, name] of S.eduPeople) {
+    if (!S.names.has(id)) out.push({ name, app: 'edupage', key: `edu:${id}`, sortTs: 0 });
+  }
+  // A bridge's contact or search result Karchi already has a chat with is that chat, not a second row.
+  const known = new Set<string | null | undefined>([...out.map((x) => x.key), ...ghosts]);
+  for (const c of [...(o.contacts || []), ...(o.found || [])]) {
+    if ((c.dm_room_mxid && known.has(c.dm_room_mxid)) || known.has(`${c.app}:${c.id}`)) continue;
+    known.add(c.dm_room_mxid || `${c.app}:${c.id}`);
+    out.push({ name: (c.name || c.id) as string, app: c.app, avatar: c.avatar_url, contact: c, note: c.note || '', sortTs: 0 });
+  }
+  return out.filter((x) => !hiddenApps().has(x.app as string));
+}
+
+/** The bridges that can start chats (Messenger, Instagram) list their contacts once the overlay opens. */
+export async function loadContacts(o: Overlay) {
+  discordContacts().then((rows) => {
+    o.contacts!.push(...rows);
+    if (rows.length && S.overlay === o) render();
+  });
+  loadEduSchool().then(() => { if (S.overlay === o) render(); });
+  await refreshLinks();
+  for (const app of LINKS.filter((a) => !a.legacy && !a.noContactList && S.links[a.id]?.length)) {
+    prov<{ contacts?: BridgeContact[] }>(app, 'GET', '/contacts').then((data) => {
+      o.contacts!.push(...(data.contacts || []).map((c) => ({ ...c, app: app.id })));
+      if (S.overlay === o) render();
+    }).catch(() => {});
+  }
+}
+
+
+export const setSearchRest = (v: typeof searchRest) => (searchRest = v);

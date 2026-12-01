@@ -79,8 +79,8 @@ const MERGES = 'sk.karchi.merges'; // {"groups": [{id, rooms}]}: one person's ch
 export const DISCORD_SERVERS = 'sk.karchi.discord.servers'; // {"off": {guild id: name}}: servers switched off in Weft
 const NICKS = 'sk.karchi.nicknames'; // names Karchi gave: {user id: name} for a person, {room id: name} for a group
 const DRAFTS = 'sk.karchi.drafts'; // {"items": [{id, room, body, files?, at, by}]}; Weft moves each into the stash as agent:<id>
-const STASH = 'sk.karchi.stash'; // {"items": [{id, room, body, files?, at, pos, by?}], "gone": {id: ms}} (app/stash.js)
-const STASH_GONE_MS = 30 * 864e5; // tombstones kept this long, as in app/stash.js
+const STASH = 'sk.karchi.stash'; // {"items": [{id, room, body, files?, at, pos, by?}], "gone": {id: ms}} (app/src/stash.ts)
+const STASH_GONE_MS = 30 * 864e5; // tombstones kept this long, as in app/src/stash.ts
 const RELAY = 'sk.karchi.relay'; // {"items": [{id, room, from_ts, to_room, note, expires, status}]}; server/relay/index.ts
 const RELAY_STATUS: Record<string, string> = {
   waiting: 'čaká na odpoveď', captured: 'odpoveď je v koncepte', sent: 'obrázok odpovede ide kamošovi', cancelled: 'zrušené', expired: 'vypršalo',
@@ -567,7 +567,7 @@ export async function findChat(rooms: Rooms, text: string) {
   throw new Fail(`„${text}“ sedí na ${hits.length} chatov, zadaj room id:\n${lines}`);
 }
 
-// ------------------------------------------------------------------ shared links (the same cards as app/links.js)
+// ------------------------------------------------------------------ shared links (the same cards as app/src/links.ts)
 
 const LINK_NAMES: Record<string, string> = { instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', x: 'X' };
 const LINK_KINDS: Record<string, string> = {
@@ -642,7 +642,7 @@ export function linkHref(url: string) {
   return urlunsplit(scheme, netloc, enc(p.path || '/', '"<>`{}'), enc(p.query, '"<>\''), enc(p.fragment, '"<>`'));
 }
 
-/** One page under two spellings, as app/links.js same(): ?v= and ?id= name the page. */
+/** One page under two spellings, as app/src/links.ts same(): ?v= and ?id= name the page. */
 function same(a: string, b: string) {
   const k = (url: string) => {
     const u = urlsplit(url);
@@ -653,7 +653,7 @@ function same(a: string, b: string) {
   return k(a) === k(b);
 }
 
-/** [platform, kind] from the address alone, as app/links.js classify(). */
+/** [platform, kind] from the address alone, as app/src/links.ts classify(). */
 export function linkClassify(url: string): [string, string] {
   let u;
   try {
@@ -1099,7 +1099,7 @@ function setpos(rule: Json, dates: number[]) {
   return [...new Set(pos.filter((p) => p && Math.abs(p) <= dates.length).map((p) => (p > 0 ? dates[p - 1]! : dates[dates.length + p]!)))].sort((a, b) => a - b);
 }
 
-/** The event's [start, end] overlapping [lo, hi): the same reading of the rule as Weft (app/calendar.js) and Kalendarix
+/** The event's [start, end] overlapping [lo, hi): the same reading of the rule as Weft (app/src/calendar.ts) and Kalendarix
  *  2: FREQ, INTERVAL, COUNT, UNTIL, BYDAY (2TU, -1FR), BYMONTHDAY, BYMONTH, BYSETPOS, EXDATE days. */
 export function occurrences(ev: Json, lo: Zoned, hi: Zoned): [Zoned, Zoned][] {
   const start = fromIso(ev.start);

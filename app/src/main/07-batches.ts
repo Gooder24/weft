@@ -1,0 +1,549 @@
+import { T } from '../i18n.ts';
+import { icon } from '../icons.ts';
+import type { Content, Ev, Member, Obj, Room, RoomModel, Entry, Inbox } from '../types.ts';
+import { BATCHES, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, dc, failReason, feed, firstName, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, setChatState, timeLabel, typingMine } from './all.ts';
+// ------------------------------------------------------------------ batches
+
+/** Messages from others come when Karchi wants them: when he asks ('manual': the eye) or at the times he sets
+ *  ('times'). "Hneď" ('live') is gone on purpose (Karchi, 16. 11.): a stored 'live', or none, shows everything
+ *  until the first sync turns it into 'manual' (keepBatchesHeld), so nothing seen before is hidden. Either opens a reading window: for its few minutes messages come right away, also
+ *  replies to what he wrote; outside one, what comes in a chat after Karchi wrote there comes at once until that
+ *  midnight (talkOf). The eye opens one of the day's few reading windows Feed shares (count and length set
+ *  in Settings, kept by the feed server); clicking during one adds nothing. Mode and times change from tomorrow
+ *  (`pending: {mode, times, from}`), so a change never opens anything today.
+ *  One that arrived after a window stays out of sight (no unread mark, preview, move to the top or read receipt);
+ *  what came before its end stays seen. Writing is never held. EduPage stays live unless he holds it too, and live
+ *  it adds nothing to the window title's count. `since` is when he last saw everything: nothing before it is held. */
+/** A change of the batch settings waiting for its day (`from`, a YYYY-MM-DD). */
+export type BatchChange = { mode: string; times: string[]; edupage?: boolean; from: string };
+/** The batch settings as account data keeps them (sk.karchi.batches), with the defaults of BATCH_DEFAULT filled in. */
+export type BatchPrefs = {
+  mode: string; times: string[]; edupage: boolean; since?: number; eduSince?: number; timesFrom?: number; on?: boolean;
+  pending?: BatchChange | null;
+};
+/** The reading window the feed server gave (sk.karchi.window). */
+export type ReadingWindow = { day: string; start: number; end: number; used?: number; count?: number; minutes?: number };
+/** { cut: messages from others up to it show (Infinity while live), next: the coming batch time (0 when none),
+ *  until: the end of the window that runs now (0 when none) }. */
+export type BatchWindow = { cut: number; next: number; until: number };
+/** One entry of „Práca“ (sk.karchi.work): `until` is set once it is unmarked. */
+export type WorkEntry = { name?: string; since?: number; until?: number };
+
+export const BATCH_DEFAULT = { mode: 'live', times: ['07:00', '14:00', '20:00'], edupage: false };
+// Asked for by every chat on every render: kept until the stored settings object is replaced (never mutate it).
+export let batchPrefsMemo: { src: Obj | undefined; day: string; b: BatchPrefs } | null = null;
+export function batchPrefs(): BatchPrefs {
+  const src = S.account[BATCHES] as Partial<BatchPrefs> | undefined;
+  const day = src?.pending ? calYmd(Date.now()) : '';
+  if (batchPrefsMemo && batchPrefsMemo.src === src && batchPrefsMemo.day === day) return batchPrefsMemo.b;
+  let b: BatchPrefs = { ...BATCH_DEFAULT, ...(src || {}) };
+  // The first version stored only `on` (times).
+  if (!src?.mode && b.on) b.mode = 'times';
+  if (b.pending && b.pending.from <= day) b = takePending(b);
+  batchPrefsMemo = { src, day, b };
+  return b;
+}
+/** A waiting change on its day: what the old way showed by that midnight stays seen, and the new times count only
+ *  from that midnight on (yesterday's new times would show what waited, without any window). */
+export function takePending(b: BatchPrefs): BatchPrefs {
+  const { from, ...change } = b.pending!;
+  const midnight = new Date(`${from}T00:00`).getTime();
+  const { cut } = scheduledCut(b, midnight, windowMinutes() * 60000);
+  return { ...b, ...change, pending: null, timesFrom: midnight, since: Math.max(b.since || 0, cut === Infinity ? midnight : cut) };
+}
+/** What Settings show and edit: the mode and times from tomorrow on when a change waits. */
+export function batchTarget() {
+  const { from, ...change } = (batchPrefs().pending || {}) as Partial<BatchChange>;
+  return { ...batchPrefs(), ...change };
+}
+export const tomorrowYmd = () => { const d = new Date(); d.setDate(d.getDate() + 1); return calYmd(d); };
+export const BATCH_MODES = [['manual', T('Keď chcem')], ['times', T('V časoch')]];
+/** No more "Hneď": an old setting, an older Weft window or a fresh account moves to "Keď chcem" from now on. */
+export function keepBatchesHeld() {
+  if (batchPrefs().mode === 'live') return saveBatches({ mode: 'manual', pending: null }, true);
+  // A change whose day came: stored as the settings now, so other devices and older windows see it too.
+  if (S.account[BATCHES]?.pending && !batchPrefs().pending) {
+    S.account[BATCHES] = batchPrefs();
+    putAccount(BATCHES, S.account[BATCHES]).catch(() => {});
+  }
+}
+
+/** The newest reading window this device knows: from account data or the feed server's last answer. */
+export const readingWindow = (): ReadingWindow | null => (S.account[WINDOW] as ReadingWindow | undefined) || null;
+export const windowMinutes = () => readingWindow()?.minutes || 10;
+export const windowOpen = (now: number = Date.now()) => { const w = readingWindow(); return !!w && now >= w.start && now < w.end; };
+/** Today's windows not used yet (`count` and `used` come from the feed server; one from yesterday leaves all of today's). */
+export function windowsLeft() {
+  const w = readingWindow();
+  const today = calYmd(Date.now());
+  if (w?.day === today) return Math.max(0, (w.count || 1) - (w.used || 1));
+  const p = feed.policy() as { count: number; minutes: number; next?: { from: string; count: number } } | undefined;
+  return (p?.next?.from! <= today ? p!.next!.count : p?.count) || w?.count || 1;
+}
+/** "1 okno", "2 okná", "5 okien". */
+export const windowsWord = (n: number) => `${n} ${n === 1 ? T('okno') : n >= 2 && n <= 4 ? T('okná') : T('okien')}`;
+/** The eye can open one of today's windows: some are left and none runs now. The feed server decides in the end. */
+export const canOpenWindow = () => !windowOpen() && windowsLeft() > 0;
+/** Takes a window the feed server gave. A late answer never brings back an older window or a later end; the same
+ *  window may come again with a new day's count and length. */
+export function takeWindow(w: Obj | null | undefined) {
+  const old = S.account[WINDOW] as ReadingWindow | undefined;
+  if (!w || typeof w.start !== 'number' || typeof w.end !== 'number' || typeof w.day !== 'string') return false;
+  if (old && (old.start > w.start || (old.start === w.start && old.end < w.end))) return false;
+  if (old && old.start === w.start && old.end === w.end && old.used === w.used && old.count === w.count && old.minutes === w.minutes) return false;
+  S.account[WINDOW] = w;
+  return true;
+}
+/** Opens one of today's reading windows for waiting messages and Feed together; Feed's server keeps the count. */
+export function openWindow() {
+  if (S.offline) return alert(T('Okno na čítanie sa otvorí, keď budeš online.'));
+  feed.openWindow();
+}
+
+export const LIVE: BatchWindow = { cut: Infinity, next: 0, until: 0 };
+export let batchMemo: { b: BatchPrefs; rw: ReadingWindow | null; w: BatchWindow; from: number; until: number } | null = null; // the same until the next batch time or the end of a window
+export function batchWindow(now: number = Date.now()): BatchWindow {
+  // No feed server for this account, so no window could ever open: nothing waits. Only the feed's own 404 in this
+  // run says so (feedGone); a kept flag hides the eye at once but never releases what the owner's windows hold.
+  if (S.feedGone) return LIVE;
+  const b = batchPrefs();
+  const rw = readingWindow();
+  if (batchMemo && batchMemo.b === b && batchMemo.rw === rw && now >= batchMemo.from && now < batchMemo.until) return batchMemo.w;
+  const w = batchWindowAt(b, now, rw);
+  batchMemo = { b, rw, w, from: now, until: Math.min(w.next || Infinity, w.until || Infinity, rw && now < rw.start ? rw.start : Infinity) };
+  return w;
+}
+export function batchWindowAt(b: BatchPrefs, now: number, rw: ReadingWindow | null): BatchWindow {
+  if (b.mode === 'live') return { cut: Infinity, next: 0, until: 0 };
+  const base = scheduledCut(b, now, (rw?.minutes || 10) * 60000);
+  // The eye's window: live while it runs, and what came before its end stays seen afterwards.
+  if (rw && now >= rw.start && now < rw.end) return { cut: Infinity, next: base.next, until: Math.max(rw.end, base.until) };
+  if (base.until) return base;
+  return { ...base, cut: Math.max(base.cut, rw && rw.end <= now ? rw.end : 0) };
+}
+/** The cut of the chosen mode alone; a batch time opens a window of the same few minutes as the eye's. */
+export function scheduledCut(b: BatchPrefs, now: number, dur: number): BatchWindow {
+  if (b.mode === 'manual') return { cut: b.since || 0, next: 0, until: 0 };
+  const times = (b.times || []).filter((t) => /^\d\d:\d\d$/.test(t));
+  if (!times.length) return { cut: b.since || 0, next: 0, until: 0 }; // no valid time: waits for the eye, never live
+  // Turning batches on hides nothing that came before (he may have read it already): `since` is when he did.
+  let cut = -Infinity;
+  let next = Infinity;
+  for (const days of [-1, 0, 1]) {
+    for (const t of times) {
+      const d = new Date(now);
+      d.setDate(d.getDate() + days);
+      d.setHours(Number(t.slice(0, 2)), Number(t.slice(3)), 0, 0);
+      const at = d.getTime();
+      if (at <= now) { if (at >= (b.timesFrom || 0)) cut = Math.max(cut, at); }
+      else next = Math.min(next, at);
+    }
+  }
+  if (cut + dur > now) return { cut: Infinity, next, until: cut + dur };
+  return { cut: Math.max(cut + dur, b.since || 0), next, until: 0 };
+}
+// „Práca“ (chat menu, Settings → Správy and → Účty): { [key]: { name, until? } }. A key is a person's user id (what
+// they write never waits, in their own chat and in groups alike), a group's room id (everything in it), `net:<app>`
+// (a whole account: every chat of that network) or `mail:<address>` (a Gmail or Outlook address: every mail thread
+// that gets a new mail after `since`, when it was marked, comes into the inbox unread). Unmarked, a key keeps `until`
+// (when): what came before it stays seen. Weft on every device reads the same account data.
+export const WORK = 'sk.karchi.work';
+export let workMemo: { src: Obj | undefined; times: Map<string, number> } | null = null;
+export let workVer = 0; // counts the lists seen, for the inbox rows' memo
+/** User id -> the time up to which their messages come at once (Infinity while marked); kept until the stored
+ *  object is replaced (never mutate it). */
+export function workTimes(): Map<string, number> {
+  const src = S.account[WORK];
+  if (!workMemo || workMemo.src !== src) {
+    workVer++;
+    workMemo = { src, times: new Map(Object.entries((src || {}) as Record<string, WorkEntry | undefined>).map(([id, w]): [string, number] => [id, w?.until || Infinity])) };
+  }
+  return workMemo.times;
+}
+export const isWork = (id: string) => workTimes().get(id) === Infinity;
+export const workPeople = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('@') && isWork(id));
+export const workRooms = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('!') && isWork(id));
+export const workNets = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('net:') && isWork(id));
+export const workMails = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('mail:') && isWork(id));
+export const mailWorkKey = (address: string | null | undefined) => `mail:${String(address || '').toLowerCase()}`;
+/** A mail thread of a work address with a mail since it was marked: in the inbox, unread until opened. */
+export function workMailNew(r: Room) {
+  const w = r?.mailKey && (S.account[WORK] as Record<string, WorkEntry | undefined> | undefined)?.[r.mailKey];
+  return !!w && !w.until && r.archiveLast! > (w.since || 0);
+}
+export const workMailUnread = (r: Room) => workMailNew(r) && !r.archiveLastMine && r.archiveLast! > (inboxState()[r.id]?.seen || 0);
+/** The whole-account key of a room's network (a Priamo chat is the Matrix account's). */
+export const netKey = (app: string | null) => `net:${app === 'priamo' ? 'matrix' : app}`;
+/** Up to when a room shows everything at once for work: its group's mark or its network's (Infinity while marked). */
+export const roomWork = (r: Room) => Math.max(workTimes().get(r.id) || 0, r.app ? workTimes().get(netKey(r.app)) || 0 : 0,
+  r.mailKey ? workTimes().get(r.mailKey) || 0 : 0);
+/** The people a chat entry is with (a merged chat's on each network); none for a group. */
+export const entryPeople = (e: Entry | null | undefined) => (e?.kind === 'room' ? (e.rooms || [e.room]).map((r) => dmPartner(r)).filter(Boolean) as [string, Member][] : []);
+export const entryRooms = (e: Entry | null | undefined) => (e?.kind === 'room' ? (e.rooms || [e.room]).filter(Boolean) as Room[] : []);
+/** A group on its network, also while only one other person of it has joined (WhatsApp, Messenger and Instagram
+ *  name the receiver only of one-to-one portals; read from the kept room state, so an offline copy agrees), so
+ *  „Práca“ marks the group itself, not that person. */
+export const isNetGroup = (r: Room) => !dmPartner(r) || !isDirect(r)
+  || (['whatsapp', 'messenger', 'instagram'].includes(r.app!) && ![...r.state].some(([key, c]) => key.startsWith('m.bridge|') && c.channel?.['fi.mau.receiver']));
+/** The people „Práca“ marks for an entry: a one-to-one or merged chat's, none for a group. */
+export const entryWorkPeople = (e: Entry) => { const rooms = entryRooms(e); return rooms.length === 1 && isNetGroup(rooms[0]!) ? [] : entryPeople(e); };
+/** Shows „práca“: its person is marked, or every room of it shows at once (a merged chat whose one network is a
+ *  whole-work account still waits on the others). */
+export const entryWork = (e: Entry) => entryWorkPeople(e).some(([id]) => isWork(id)) || (entryRooms(e).length > 0 && entryRooms(e).every((r) => roomWork(r) === Infinity));
+/** Marks or unmarks people (`[[user id, member?]]`), groups or accounts (`[[key, name]]`) as work; their waiting
+ *  messages show at once. */
+export function setWork(people: [string, (string | Member)?][], on: boolean) {
+  const next: Obj = { ...(S.account[WORK] || {}) };
+  for (const [id, m] of people) {
+    if (!on && !isWork(id)) continue; // a merged chat's other networks were never marked: they keep waiting
+    const name = (next[id] as WorkEntry | undefined)?.name || (typeof m === 'string' ? m : bareName(m?.name || S.names.get(id) || id));
+    next[id] = on ? { name, since: Date.now() } : { name, until: Date.now() };
+  }
+  putAccount(WORK, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
+  render();
+}
+/** Times Karchi wrote into a chat, oldest first: what comes there after one of them until that midnight is the
+ *  answer he is waiting for, so it never waits for a reading window (Karchi, 2026-11-27). Kept per room version. */
+export function talkOf(r: Room | null | undefined): number[] | null {
+  if (!r) return null;
+  if (r.talk?.version !== r.version) {
+    // His messages of the last two days stay known when a limited sync empties the room or the kept copy has only
+    // its newest events (`talkKept`, kept with the copy), so an answer that showed never waits again.
+    const from = Date.now() - 2 * 864e5;
+    const set = new Set((r.talkKept || []).filter((t) => t >= from));
+    for (const ev of r.events.values()) {
+      if (ev.sender !== S.userId || ev.localTs || !ev.event_id?.startsWith('$') || ev.content?.['m.relates_to']?.rel_type === 'm.replace') continue;
+      if (ev.type === 'm.room.message' || ev.type === 'm.sticker' || POLL_START.includes(ev.type)) set.add(ev.origin_server_ts);
+    }
+    const list = [...set].sort((a, b) => a - b);
+    r.talkKept = list.filter((t) => t >= from);
+    r.talk = { version: r.version, list };
+  }
+  return r.talk.list;
+}
+/** Whether an event came after Karchi's own last message before it, on the same day. */
+export function inTalk(ts: number, talk: number[] | null) {
+  if (!talk?.length || ts <= talk[0]!) return false;
+  let lo = 0, hi = talk.length - 1; // the last of his messages before ts
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (talk[mid]! < ts) lo = mid; else hi = mid - 1; }
+  const end = new Date(talk[lo]!);
+  end.setHours(24, 0, 0, 0);
+  return ts < end.getTime();
+}
+// A bridge's „not bridged“ notice is about Karchi's own message: it never waits; neither does anything from work,
+// nor an answer in a chat he wrote into that day (`talk`: talkOf the room).
+export const isHeld = (ev: Ev, cut: number, talk: number[] | null = null) => ev.origin_server_ts > cut && ev.sender !== S.userId && !bridgeFailure(ev)
+  && !(ev.origin_server_ts <= (workTimes().get(ev.sender) || 0)) && !inTalk(ev.origin_server_ts, talk);
+/** The time a bridged chat shows messages up to: the last batch, or later where Karchi chose "Ukázať teraz". */
+export function roomCut(r: Room) {
+  const { cut } = batchWindow();
+  if (cut === Infinity) return cut;
+  const work = workTimes().size ? roomWork(r) : 0;
+  return work === Infinity ? work : Math.max(cut, inboxState()[r.id]?.shown || 0, work);
+}
+export const eduCut = () => (batchPrefs().edupage ? Math.max(batchWindow().cut, batchPrefs().eduSince || 0) : Infinity);
+/** A receipt never passes a held message, not even with Karchi's own later message: a bridge marks read by time,
+ *  so a receipt on his reply would tell WhatsApp or Messenger he saw what still waits. */
+export function readUpTo(events: Ev[], cut: number, talk: number[] | null = null) {
+  let firstHeld = Infinity;
+  for (const ev of events) if (isHeld(ev, cut, talk) && ev.origin_server_ts < firstHeld) firstHeld = ev.origin_server_ts;
+  return events.filter((ev) => ev.origin_server_ts < firstHeld).sort((a, b) => b.origin_server_ts - a.origin_server_ts)[0];
+}
+/** The cut for any room id, for search results. */
+export const cutOf = (roomId: string) => (roomId === S.roomId ? eduCut() : S.rooms.has(roomId) ? roomCut(S.rooms.get(roomId)!) : Infinity);
+
+/** Karchi writes into a chat whose new messages wait: they would come in already read (his own message resets the
+ *  server's count and stands after them), so the chat is marked to come back unread with their batch. */
+export function noteHeldReply(r: Room) {
+  const m = roomModel(r);
+  if (m.held && !inboxState()[r.id]?.held) setChatState(r.id, { held: m.cut });
+}
+/** EduPage counts in the window title unless batches are on and it stays live, so it never draws the eye. */
+export const eduQuiet = () => batchPrefs().mode !== 'live' && !batchPrefs().edupage;
+
+export let batchTimer: ReturnType<typeof setTimeout> | number = 0;
+export let batchFor = 0;
+/** Wakes the page at the next batch time or the end of a window. Called on each render. */
+export function scheduleBatch() {
+  const { next: batch, until } = batchWindow();
+  const next = Math.min(batch || Infinity, until || Infinity, windowOpen() ? readingWindow()!.end : Infinity);
+  if (next === batchFor) return;
+  clearTimeout(batchTimer);
+  batchFor = next;
+  // Timers stall while the laptop sleeps; the focus event re-renders on waking anyway.
+  if (next && next !== Infinity) batchTimer = setTimeout(() => { batchFor = 0; S.view === 'main' && render(); }, Math.min(next - Date.now() + 500, 2 ** 31 - 1));
+}
+
+/** Saves batch settings. Mode, times and letting EduPage through wait for tomorrow (`now` only for moving off the
+ *  old "Hneď"), so a change never shows anything today; holding EduPage too starts at once. */
+export async function saveBatches(patch: Partial<BatchPrefs>, now: boolean = false) {
+  const before = batchPrefs();
+  // What he can see now stays seen: a change never hides it again (a later time, another mode, EduPage joining).
+  const { cut } = batchWindow();
+  const seen: { since: number; eduSince?: number } = { since: cut === Infinity ? Date.now() : Math.max(before.since || 0, cut) };
+  if (patch.edupage && !before.edupage) seen.eduSince = Date.now();
+  if (!now && ('mode' in patch || 'times' in patch || 'edupage' in patch)) {
+    const { mode, times, edupage, ...rest } = patch;
+    const target = batchTarget();
+    const to = { mode: mode ?? target.mode, times: times ?? target.times, edupage: !!(edupage ?? target.edupage) };
+    const edu = to.edupage || !!before.edupage;
+    const same = to.mode === before.mode && to.times.join() === before.times.join() && to.edupage === edu;
+    patch = { ...rest, edupage: edu, pending: same ? null : { ...to, from: tomorrowYmd() } };
+  }
+  const next: BatchPrefs = { ...before, ...seen, ...patch };
+  delete next.on;
+  S.account[BATCHES] = next;
+  render();
+  await putAccount(BATCHES, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
+}
+
+/** The bar in a chat with held messages: when they come, and the way to see them now (one of today's windows). */
+export function heldBar(r: Room, m: RoomModel) {
+  if (!m.held) return null;
+  const { next } = batchWindow();
+  const one = m.held === 1;
+  const can = canOpenWindow();
+  return h('div', { class: 'held' },
+    h('span', {}, next ? `${one ? T('Nová správa sa ukáže') : T('Nové správy sa ukážu')} o ${timeLabel(next)}.`
+      : can ? T`${one ? T('Nová správa čaká.') : T('Nové správy čakajú.')} Dnes ešte ${windowsWord(windowsLeft())} na čítanie.`
+      : T`${one ? T('Nová správa počká') : T('Nové správy počkajú')} na zajtrajšie okno.`),
+    can ? h('button', { class: 'ghost', onclick: openWindow }, T`Ukázať na ${windowMinutes()} min`) : null);
+}
+
+/** Who is typing in a chat now, as far as Karchi may see it: someone whose message would wait for a batch is
+ *  not shown typing either, and offline nothing is current. */
+export function typingIn(r: Room) {
+  if (S.offline || !r.typing.length) return [];
+  const cut = roomCut(r);
+  return r.typing.filter((sender) => !isHeld({ origin_server_ts: Date.now(), sender } as Ev, cut, talkOf(r)));
+}
+/** "píše…" for the status line's left half; in a group with names. */
+export function typingLine(parts: Room[], partner: ReturnType<typeof dmPartner>) {
+  const who = parts.flatMap((x) => typingIn(x).map((id): [Room, string] => [x, id]));
+  if (!who.length) return null;
+  const names = who.map(([x, id]) => firstName(memberName(x, id)));
+  return partner ? T('píše…') : names.length === 1 ? T`${names[0]} píše…` : T`${names.slice(0, -1).join(', ')} a ${names.at(-1)} píšu…`;
+}
+/** One line of a fixed height between the messages and the message box, outside the scrolled list, so nothing in it
+ *  ever moves a message: left who is typing, right what the other side sees of Karchi (his typing) or else one word
+ *  for his newest message's mark (`word`: sendWords). Always there, empty too. */
+export function chatStatus(parts: Room[], partner: ReturnType<typeof dmPartner>, word?: [string, string] | null) {
+  const theirs = typingLine(parts, partner);
+  const mine = typingMine(parts);
+  return h('div', { class: 'cstatus', 'data-key': '__cstatus' },
+    h('span', { class: 'theirs', role: 'status' }, theirs),
+    h('span', { class: 'own', role: 'status', title: mine ? null : word?.[1] || null }, mine || word?.[0] || null));
+}
+
+/** The eye beside the search: opens one of today's windows, shows while it runs, rests once all were used. */
+export function windowButton() {
+  const open = windowOpen();
+  const can = canOpenWindow();
+  const title = open ? T`Nové správy a feed sú otvorené do ${timeLabel(readingWindow()!.end)}`
+    : can ? T`Ukázať nové správy a feed na ${windowMinutes()} min (dnes ešte ${windowsWord(windowsLeft())})` : T('Dnešné okná na čítanie sa minuli. Ďalšie zajtra.');
+  return h('button', { class: `filter reveal${open ? ' on' : ''}`, title, 'aria-label': title, 'aria-pressed': String(open), disabled: !can, onclick: openWindow }, icon('eye'));
+}
+
+/** Unread count of a room: the server's, or for a muted room the messages from others since Karchi read it. */
+export function roomUnread(r: Room, m: RoomModel, muted: Set<string>) {
+  // The server counts held messages too; they are not unread until their batch comes.
+  if (r.unread || !muted.has(r.id)) return Math.max(0, r.unread - m.heldCounted);
+  // With batches the receipt's own message says how far he read: a receipt sent at 16:00 stops before a held 15:00
+  // message, so the time it was sent (readAt) must not count that message as read.
+  const at = r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts;
+  const read = m.cut !== Infinity && at ? at : Math.max(r.readAt, at || 0);
+  return m.messages.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > read).length;
+}
+
+/** Where a chat's unread messages start: others' first message after Karchi's read receipt and his own last one.
+ *  `receipt` is his receipt as it was when the chat opened (reading it moves the live one to the end).
+ *  Without the receipt's message the badge's `count` stands in; `short` means more are unread than loaded. */
+export function firstNew(r: Room, count: number, receipt: string | undefined) {
+  const list = roomModel(r).messages;
+  const mine = list.findLastIndex((ev) => ev.sender === S.userId);
+  const read = r.events.get(receipt!)?.origin_server_ts;
+  // By position, not time: an album's photos share one timestamp. A receipt on a reaction falls back to its time.
+  const at = list.findIndex((ev) => ev.event_id === receipt);
+  const after = read ? Math.max(mine, at >= 0 ? at : list.findLastIndex((ev) => ev.origin_server_ts <= read)) : mine;
+  const others = list.slice(after + 1).filter((ev) => ev.sender !== S.userId);
+  const ev = read ? others[0] : others.at(-Math.min(count, others.length));
+  return { room: r.id, event: ev?.event_id, receipt, count, short: !read && mine < 0 && count > others.length && !r.matrixDone };
+}
+
+/** The bridge filling in media Weft asked for (a reel's video, a shared post's photos): the same sender replaces
+ *  a picture that waited for it with a picture or video. No news, so it never waits for a reading window. */
+export function mediaFillIn(r: Room, ev: Ev) {
+  const orig = r.events.get(ev.content['m.relates_to']!.event_id!);
+  const next = ev.content['m.new_content'];
+  return !!(orig?.content?.['com.beeper.unresolved_media'] && orig.sender === ev.sender && ev.content['com.beeper.dont_render_edited']
+    && ['m.image', 'm.video'].includes(next?.msgtype as string) && next!.body === orig.content.body);
+}
+
+/** Messages of a room with edits, reactions and deletions applied; cached per room version. */
+export function roomModel(r: Room): RoomModel {
+  const cut = roomCut(r);
+  const work = workTimes();
+  const talk = talkOf(r);
+  if (r.model?.version === r.version && r.model.pending === r.pending.size && r.model.cut === cut && r.model.work === work) return r.model;
+  const all = [...r.events.values()].sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+  const redacted = new Set<string | undefined>();
+  for (const ev of all) if (ev.type === 'm.room.redaction') redacted.add(ev.redacts || ev.content?.redacts);
+  const edits = new Map<string, Ev>();
+  const editCount = new Map<string, number>(); // event id -> how many times it was edited
+  const reactions = new Map<string, Map<string, string[]>>(); // event id -> Map(key -> [sender])
+  const ownReacts = new Map<string, string>(); // `${event id}|${key}` -> id of Karchi's own reaction
+  const votes = new Map<string, Map<string, string[]>>(); // poll id -> Map(sender -> answer ids of their last vote)
+  const votedAt = new Map<string, number>(); // poll id -> when Karchi last voted
+  const ended = new Set<string>(); // poll ids
+  const memberEvents: Ev[] = [];
+  let messages: Ev[] = [];
+  for (const ev of all) {
+    const isMessage = ev.type === 'm.room.message' || POLL_START.includes(ev.type);
+    // Others' reactions, votes and edits wait for the batch too; their messages are counted and left out below.
+    if (!isMessage && ev.type !== 'm.sticker' && ev.type !== 'm.room.member' && ev.type !== 'm.room.redaction' && isHeld(ev, cut, talk)) continue;
+    if (isMessage && ev.content?.['m.relates_to']?.rel_type === 'm.replace' && !mediaFillIn(r, ev) && isHeld(ev, cut, talk)) continue;
+    if (redacted.has(ev.event_id) && !isMessage) continue;
+    const rel = ev.content?.['m.relates_to'];
+    if (ev.type === 'm.reaction') {
+      if (rel?.rel_type !== 'm.annotation' || !rel.key) continue;
+      const byKey = reactions.get(rel.event_id!) || new Map<string, string[]>();
+      if ((byKey.get(rel.key) || []).includes(ev.sender)) continue;
+      byKey.set(rel.key, [...(byKey.get(rel.key) || []), ev.sender]);
+      reactions.set(rel.event_id!, byKey);
+      if (ev.sender === S.userId) ownReacts.set(`${rel.event_id}|${rel.key}`, ev.event_id);
+    } else if (POLL_RESPONSE.includes(ev.type)) {
+      // A vote replaces the sender's earlier one; votes after the end do not count.
+      const answers = (ev.content?.['org.matrix.msc3381.poll.response'] as { answers?: string[] } | undefined)?.answers ?? ev.content?.['m.selections'];
+      if (rel?.rel_type !== 'm.reference' || !Array.isArray(answers) || ended.has(rel.event_id!)) continue;
+      if (!votes.has(rel.event_id!)) votes.set(rel.event_id!, new Map());
+      votes.get(rel.event_id!)!.set(ev.sender, answers as string[]);
+      if (ev.sender === S.userId) votedAt.set(rel.event_id!, ev.origin_server_ts);
+    } else if (ev.type === 'm.room.member') {
+      memberEvents.push(ev);
+    } else if (POLL_END.includes(ev.type)) {
+      if (rel?.rel_type === 'm.reference') ended.add(rel.event_id!);
+    } else if (isMessage && rel?.rel_type === 'm.replace') {
+      if (!redacted.has(ev.event_id)) { edits.set(rel.event_id!, ev); editCount.set(rel.event_id!, (editCount.get(rel.event_id!) || 0) + 1); }
+    } else if (isMessage || ev.type === 'm.sticker') {
+      if (!isSetupChatter(r, ev)) messages.push(ev);
+    }
+  }
+  // A bridge's notice that Karchi's message did not go out is no message (and never waits for a batch): his own
+  // bubble says it, with „Znova odoslať“. One sent again or deleted leaves the chat, and so does the notice about
+  // that deletion.
+  const failed = new Map<string, { reason: string; sure: boolean }>(); // own event id -> { reason, sure }
+  const own = new Map(messages.filter((ev) => ev.sender === S.userId).map((ev): [string, Ev] => [ev.event_id, ev]));
+  // A message being sent again (still on its way or waiting for the network) already stands in for the old one.
+  const resent = new Set([...messages, ...r.pending.values()].map((ev) => ev.content?.[RESEND_OF]).filter(Boolean));
+  // Notices that name no message (legacy Discord) come in order: a run of N of them belongs to the last N of
+  // Karchi's messages before it (two quick messages, or a bridge catching up after it was disconnected); only his
+  // next message ends a run.
+  const paired = new Map<string, string>(); // notice id -> own event id
+  let ownRun: string[] = [];
+  let noteRun: string[] = [];
+  const pair = () => {
+    noteRun.forEach((id, i) => { const to = ownRun[ownRun.length - noteRun.length + i]; if (to) paired.set(id, to); });
+    ownRun = [];
+    noteRun = [];
+  };
+  for (const ev of messages) {
+    const f = bridgeFailure(ev);
+    if (f && !f.target && f.kind === 'message') { noteRun.push(ev.event_id); continue; }
+    if (ev.sender !== S.userId) continue; // a person's message between them ends no run
+    if (noteRun.length) pair();
+    ownRun.push(ev.event_id);
+  }
+  pair();
+  messages = messages.filter((ev) => {
+    const f = bridgeFailure(ev);
+    if (!f) return true;
+    const id = f.target || paired.get(ev.event_id);
+    const target = own.get(id!) || r.events.get(id!);
+    const about = target?.type === 'm.room.redaction' ? (target.redacts || target.content?.redacts) : null;
+    if (about ? !failed.has(about) : !own.has(id!)) return true;
+    // „may not have been bridged“ and then the bridge's SUCCESS (a retry that went through): it went.
+    if (!about && (f.sure || !r.sent?.get(id!)?.ok)) failed.set(id!, { reason: failReason(f.reason), sure: f.sure });
+    return false;
+  });
+  for (const [id, said] of r.sent || []) {
+    if (said.fail && !said.ok && own.has(id) && !failed.has(id)) failed.set(id, { reason: failReason(said.fail.reason) || T('sieť ju neprijala'), sure: said.fail.sure });
+  }
+  if (failed.size || resent.size) messages = messages.filter((ev) => !resent.has(ev.event_id) && !(failed.has(ev.event_id) && redacted.has(ev.event_id)));
+  // Messages waiting for their batch are left out here, so the list, previews and the chat agree.
+  const waiting = messages.filter((ev) => isHeld(ev, cut, talk) && !redacted.has(ev.event_id));
+  const held = waiting.length;
+  // The server counts only what came after Karchi's own last message and his receipt (also one from another
+  // device): held ones before them are not in its count.
+  const counted = Math.max(talk!.at(-1) || 0, r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts || 0);
+  const heldCounted = waiting.filter((ev) => ev.origin_server_ts > counted).length;
+  if (held) messages = messages.filter((ev) => !isHeld(ev, cut, talk));
+  for (const p of r.pending.values()) messages.push(p);
+  const byId = new Map(messages.map((m): [string, Ev] => [m.event_id, m]));
+  // Only the sender may edit a message.
+  for (const [id, edit] of edits) if (byId.get(id)?.sender !== edit.sender) edits.delete(id);
+  const notes = memberNotes(r, memberEvents);
+  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, messages, byId, redacted, edits, editCount, reactions, ownReacts, votes, votedAt, ended, notes, failed };
+  return r.model;
+}
+
+/** Who came into or left a group, from the bridge's member events. Bridges also add, drop and re-add people
+ *  while they sync a chat; that is hidden: a room's first minutes, bots and what they send, changes the bridge
+ *  marks as sync, and a change undone within ten minutes. Discord servers come and go too much to show. */
+export function memberNotes(r: Room, evs: Ev[]) {
+  if (r.app === 'discord' || r.app === 'edupage') return [];
+  // A one-to-one chat never had a third person; a group that shrank to two still had.
+  if ([...r.members.keys()].filter((id) => id !== S.userId && !isBot(id)).length < 2) return [];
+  const inside = (ev: Ev) => ev.content?.membership === 'join';
+  const wasInside = (ev: Ev) => (ev.unsigned?.prev_content as Content | undefined)?.membership === 'join';
+  const notes: { id: string; ts: number; text: string }[] = [];
+  const runs = new Map<string, { from: boolean; last: Ev }>(); // user -> { from, last }: their changes less than ten minutes apart
+  const close = (user: string, run: { from: boolean; last: Ev }) => {
+    const c: Content = run.last.content || {};
+    if (inside(run.last) === run.from || c['com.beeper.exclude_from_timeline']) return;
+    const name = nickOf(user) || bareName(c.displayname || (run.last.unsigned?.prev_content as Content | undefined)?.displayname || memberName(r, user));
+    notes.push({ id: run.last.event_id, ts: run.last.origin_server_ts, text: `${name} ${inside(run.last) ? T('je teraz v skupine') : T('už nie je v skupine')}` });
+  };
+  for (const ev of evs) {
+    const user = ev.state_key!;
+    if (isBot(user) || isBot(ev.sender) || ev.origin_server_ts - r.created < 5 * 60e3 || inside(ev) === wasInside(ev)) continue;
+    const run = runs.get(user);
+    if (run && ev.origin_server_ts - run.last.origin_server_ts < 10 * 60e3) { run.last = ev; continue; }
+    if (run) close(user, run);
+    runs.set(user, { from: wasInside(ev), last: ev });
+  }
+  for (const [user, run] of runs) close(user, run);
+  return notes.sort((a, b) => a.ts - b.ts).slice(-200);
+}
+
+/** Setting a room up (the bot's greeting, `!discord bridge …` and its answer) is not part of the chat. */
+export const isSetupChatter = (r: Room, ev: Ev) => r.created > 0 && ev.origin_server_ts - r.created < 120000
+  && (isBot(ev.sender) || (ev.sender === S.userId && /^!discord\s/.test(ev.content?.body || '')));
+
+export const isRedacted = (m: RoomModel, ev: Ev) => m.redacted.has(ev.event_id) || !!ev.unsigned?.redacted_because || (!ev.pending && !Object.keys(ev.content || {}).length);
+/** What a message says now: its last edit, if any. */
+export const contentOf = (m: RoomModel, ev: Ev): Content => m.edits.get(ev.event_id)?.content?.['m.new_content'] || ev.content || {};
+
+export const joinedPeople = (r: Room) => [...r.members].filter(([id, mem]) => mem.membership === 'join' && id !== S.userId && !isBot(id));
+/** The other person of a one-to-one chat, or null for a group. */
+export function dmPartner(r: Room | null | undefined): [string, Member] | null {
+  // A Discord server's channel is never someone's DM, however few of its people the bridge has in it.
+  if (r?.serverId || (r?.app === 'discord' && (dc.channels as Record<string, { type?: number } | undefined> | null)?.[r.id] && (dc.channels as Record<string, { type?: number } | undefined> | null)![r.id]!.type !== DC_DM)) return null;
+  const people = joinedPeople(r!);
+  return people.length === 1 ? people[0]! : null;
+}
+// Names Karchi gives (Prezývka…): { [user id]: name } for a person, { [room id]: name } for a group chat. Only Weft
+// shows them; the networks and the people in the chats keep their own names.
+export const NICKS = 'sk.karchi.nicknames';
+export const nickOf = (id: string): string => (S.account[NICKS] as Record<string, string | undefined> | undefined)?.[id] || '';
+/** A name as its network gives it, without the WhatsApp bridge's „(WA)“ tag. */
+export const bareName = (s: string) => String(s).replace(/\s+\(WA\)$/, '');
+/** A person's name as the network gives it, never a nickname. A Messenger or Instagram ghost the bridge never
+ *  named (its localpart as the name) gets the name the archive knows for it (peopleOf), else its localpart; with
+ *  `guess` false never the archive's, which comes from an export and does not prove who it is (merging). */
+export function networkName(r: Room | null | undefined, id: string, guess: boolean = true) {
+  if (id === S.userId) return T('Ja');
+  const local = id.slice(1).split(':')[0]!;
+  const name = r?.members.get(id)?.name || S.names.get(id) || dc.names.get(id) || '';
+  if ((name && name !== local) || !guess) return bareName(name || local);
+  return bareName((META_GHOST.test(local) && peopleOf(r)?.[id]?.name) || name || local);
+}

@@ -1645,7 +1645,7 @@ button.prof-status:hover { background: var(--hover); }
 .bclist { display: flex; align-items: center; gap: 10px; }
 .bclist small { color: var(--muted); }
 
-/* The board („Nástenka“, app/board.js): send box, default devices as chips, then what went and came. */
+/* The board („Nástenka“, app/src/board.ts): send box, default devices as chips, then what went and came. */
 .board { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
 .board h2 { margin: 0; padding-right: 32px; font-size: var(--fs-2); font-weight: 400; }
 .board-status, .board-keys, .board-empty { margin: 0; color: var(--muted); font-size: var(--fs); line-height: var(--lh); overflow-wrap: anywhere; }

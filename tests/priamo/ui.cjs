@@ -243,7 +243,8 @@ logging:
 
     // Weft as on asus.
     const stage = path.join(base, 'app');
-    fs.cpSync(process.env.APP_DIR || path.join(ROOT, 'app'), stage, { recursive: true });
+    // the client built from app/src (APP_DIR: another tree's app/, built from that tree)
+    execFileSync('bun', ['tools/build-app.ts', '--flat', stage], { cwd: process.env.APP_DIR ? path.dirname(path.resolve(process.env.APP_DIR)) : ROOT, stdio: 'inherit' });
     fs.appendFileSync(path.join(stage, 'app.js'), '\nwindow.__weft = { S, select, mergeData, saveMerges, viaRoom, roomModel, refreshLinks, render, downAccounts };\n');
     browser = await puppeteer.launch({ executablePath: '/usr/bin/chromium', headless: true, args: ['--no-sandbox', '--lang=sk-SK'] });
     const page = await browser.newPage();

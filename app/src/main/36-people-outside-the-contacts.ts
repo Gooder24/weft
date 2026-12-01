@@ -1,0 +1,204 @@
+import { T } from '../i18n.ts';
+import type { CallError, LinkApp, Login, Overlay, RemoteResult, RemoteStatus } from '../types.ts';
+import { LINKS, S, avatar, call, cmdInput, dmGhosts, followWindow, h, listScroll, profileLink, q, render, resultRow, startChat, togglePanel } from './all.ts';
+// ------------------------------------------------------------------ people outside the contacts
+
+/* Ctrl+N filters only what Weft already has. Looking someone up on a network is its own mode ("Hľadať mimo
+ * kontaktov"): one network and login at a time, and only when Karchi presses Enter. What each bridge can do was
+ * read from its /v3/capabilities on 16. 11. 2026 (mautrix-meta v26.10+dev, mautrix-whatsapp v26.10):
+ *   Messenger, Instagram: search by name or username (search_users), a numeric id (resolve_identifier), new DM;
+ *                          no username or phone lookup, no friend or follow requests.
+ *   WhatsApp:            only a full phone number (lookup_phone, resolve_identifier), new DM; no search.
+ *   Teams (server/microsoft): people of Karchi's school or work directory by name or mail, a full address, new DM. */
+export const HOME_CC = '421'; // the country code of a number typed without one
+export const REMOTE: Record<string, { hint: string; note: string }> = {
+  instagram: { hint: T('Meno, @používateľ alebo odkaz na profil'), note: T('Kto ťa nesleduje, dostane správu ako žiadosť o správu. Sledovať ho Weft nevie: to sa dá iba v Instagrame.') },
+  messenger: { hint: T('Meno na Facebooku alebo číselné ID profilu'), note: T('Kto nie je tvoj priateľ, dostane správu ako žiadosť o správu, ak ju jeho súkromie pustí. Žiadosť o priateľstvo Weft poslať nevie: to sa dá iba na Facebooku.') },
+  whatsapp: { hint: T('Celé číslo, napr. 0900 123 456 alebo +421 900 123 456'), note: T('WhatsApp nájde človeka iba podľa celého čísla; mená a priateľstvá tu nie sú.') },
+  teams: { hint: T('Meno alebo e-mail v škole či firme'), note: T('Teams nájde ľudí z adresára tvojej školy alebo firmy; ľudí mimo nej Weft nepridá.') },
+};
+// The same notes when profiles open in Weft's follow window (Settings → Prístupnosť).
+export const FOLLOW_NOTE: Record<string, string> = {
+  instagram: T('Kto ťa nesleduje, dostane správu ako žiadosť o správu. Sledovať ho môžeš v okne Weftu: napíš jeho @používateľa a klikni na „Sledovať @…“.'),
+  messenger: T('Kto nie je tvoj priateľ, dostane správu ako žiadosť o správu, ak ju jeho súkromie pustí. Žiadosť o priateľstvo pošleš v okne Weftu cez „Pridať priateľa…“ pri človeku.'),
+};
+export const REMOTE_TIMEOUT = 15e3;
+export const REMOTE_TTL = 60e3; // the same question to the same login is answered from memory this long
+export const REMOTE_MAX = 20;
+export const remoteCache = new Map<string, { at: number; results: RemoteResult[] }>(); // `${app}|${login}|${kind}:${value}` → { at, results }
+export let remoteLast = ''; // the network chosen last, offered first next time
+
+/** What remoteAsk() makes of the typed text: a request (its `kind`, `value`, `user` for Instagram's own @name) or an `error`. */
+export type RemoteAsk = { kind: 'id' | 'search'; value: string; user?: string; error?: undefined } | { kind?: undefined; value?: undefined; user?: undefined; error: string };
+/** A network's answer to a search: a person, or `results` of one (a search). */
+type RemoteAnswer = RemoteResult & { results?: RemoteResult[] };
+/** One login a network mode may ask: its app, the login (null when none is connected) and why it cannot be asked (`down`). */
+export type RemoteTarget = { app: LinkApp; login: Login | null; down: string };
+
+/** What Karchi typed, as the one request this network supports for it, or why it has none. */
+export function remoteAsk(app: string, text: string): RemoteAsk {
+  const t = text.trim();
+  if (app === 'teams') {
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) return { kind: 'id', value: t };
+    return t.length < 2 ? { error: T('Napíš aspoň dve písmená.') } : { kind: 'search', value: t, user: '' };
+  }
+  if (app === 'whatsapp') {
+    const n = t.replace(/^(?:https?:\/\/)?(?:api\.)?wa\.me\//i, '+').replace(/[\s\-().\/]/g, '');
+    const m = n.match(/^(?:\+|00)([1-9]\d{7,14})$/); // no country code starts with 0
+    if (m) return { kind: 'id', value: m[1]! };
+    // A number written as at home (0900 123 456) is a Slovak one.
+    const home = n.match(/^0([1-9]\d{7,9})$/);
+    return home ? { kind: 'id', value: `${HOME_CC}${home[1]}` } : { error: T('WhatsApp nájde človeka iba podľa celého čísla, napr. 0900 123 456 alebo +421 900 123 456.') };
+  }
+  const fb = t.match(/^(?:https?:\/\/)?(?:[a-z]+\.)?(?:facebook\.com\/profile\.php\?(?:.*&)?id=|messenger\.com\/t\/|m\.me\/)(\d+)/i);
+  if (app === 'messenger' && fb) return { kind: 'id', value: fb[1]! };
+  if (app === 'messenger' && /facebook\.com\//i.test(t)) return { error: T('Adresu profilu s menom most nepozná. Napíš meno alebo číselné ID profilu.') };
+  const ig = app === 'instagram' && t.match(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\/([A-Za-z0-9._]+)/i);
+  const name = ig ? ig[1]! : t.replace(/^@(?=[A-Za-z0-9._]+$)/, '');
+  if (/^\d{5,}$/.test(name)) return { kind: 'id', value: name };
+  if (name.length < 2) return { error: T('Napíš aspoň dve písmená.') };
+  return { kind: 'search', value: name, user: ig || /^@?[A-Za-z0-9._]+$/.test(t) && /[._]|^@/.test(t) ? name : '' };
+}
+
+/** The networks Ctrl+N can look people up on, each login its own choice. */
+export function remoteTargets(): RemoteTarget[] {
+  return LINKS.filter((a) => REMOTE[a.id]).flatMap((app): RemoteTarget[] => {
+    const logins = S.links[app.id];
+    if (!logins?.length) return [{ app, login: null, down: logins === null ? T('nedostupný') : T('nepripojený') }];
+    return logins.map((l) => ({ app, login: l, down: ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l.state?.state_event || 'CONNECTED') as string) ? '' : T('odpojený') }));
+  });
+}
+export const targetKey = (t: RemoteTarget) => `${t.app.id}|${t.login?.id || ''}`;
+
+/** `app`: the network Karchi chose; it stays chosen when it is disconnected (the mode then says so), only the last
+ *  used one gives way to a network that works. */
+export function openRemote(o: Overlay, app?: string) {
+  const all = remoteTargets();
+  const want = app || remoteLast;
+  const t = all.find((x) => x.app.id === want && !x.down) || (app && all.find((x) => x.app.id === app)) || all.find((x) => !x.down) || all[0]!;
+  o.remote = { target: targetKey(t), seq: 0, state: 'idle', results: [], asked: '' };
+  o.index = 0;
+  render();
+}
+/** Leaves the network mode or switches it: an answer still on its way is no longer wanted. */
+export function remoteDrop(o: Overlay | null) {
+  const rem = o?.remote;
+  if (!rem) return;
+  rem.seq++;
+  rem.abort?.abort();
+  rem.abort = null;
+}
+export function remoteSwitch(o: Overlay, key: string) {
+  remoteDrop(o);
+  Object.assign(o.remote!, { target: key, state: 'idle', results: [], asked: '', error: '' });
+  o.index = 0;
+  remoteLast = key.split('|')[0]!;
+  render();
+}
+
+/** Enter in the network mode: one request to the chosen login. The same question while it runs sends nothing. */
+export async function remoteSearch(o: Overlay) {
+  const rem = o.remote!;
+  const t = remoteTargets().find((x) => targetKey(x) === rem.target);
+  if (!t) return;
+  remoteLast = t.app.id;
+  const ask = remoteAsk(t.app.id, o.query!);
+  const key = ask.kind ? `${rem.target}|${ask.kind}:${ask.value.toLowerCase()}` : '';
+  if (key && rem.state === 'loading' && rem.asked === key) return;
+  remoteDrop(o);
+  const seq = rem.seq;
+  Object.assign(rem, { asked: key, query: o.query!.trim(), user: ask.user || '', error: '', code: 0, results: [] });
+  o.index = 0;
+  if (t.down) { rem.state = 'down'; return render(); }
+  if (ask.error) { rem.state = 'unsupported'; rem.error = ask.error; return render(); }
+  const hit = remoteCache.get(key);
+  if (hit && Date.now() - hit.at < REMOTE_TTL) { rem.state = 'done'; rem.results = hit.results; return render(); }
+  rem.state = 'loading';
+  render();
+  const abort = rem.abort = new AbortController();
+  const timer = setTimeout(() => abort.abort('timeout'), REMOTE_TIMEOUT);
+  const path = ask.kind === 'id' ? `/resolve_identifier/${q(ask.value)}` : '/search_users';
+  let state: RemoteStatus = 'done';
+  let results: RemoteResult[] = [];
+  try {
+    const data = await call<RemoteAnswer>(ask.kind === 'id' ? 'GET' : 'POST', `${path}?user_id=${q(S.userId!)}&login_id=${q(t.login!.id)}`,
+      ask.kind === 'id' ? undefined : { query: ask.value }, t.app.base, abort.signal);
+    results = (ask.kind === 'id' ? [data] : data.results || []).filter((c) => typeof c?.id === 'string')
+      .slice(0, REMOTE_MAX).map((c) => ({ id: c.id, name: c.name || '', avatar_url: c.avatar_url, dm_room_mxid: c.dm_room_mxid }));
+    remoteCache.set(key, { at: Date.now(), results });
+  } catch (err) {
+    if (abort.signal.aborted && abort.signal.reason !== 'timeout') return; // Karchi moved on
+    state = abort.signal.reason === 'timeout' ? 'timeout'
+      : (err as CallError).status === 404 ? 'done'
+      : (err as CallError).status === 429 ? 'limit'
+      : (err as CallError).status === 403 || (err as CallError).errcode === 'FI.MAU.NOT_LOGGED_IN' ? 'down'
+      : 'error';
+    if (state === 'done') remoteCache.set(key, { at: Date.now(), results });
+    rem.error = state === 'error' ? (err as CallError).message : '';
+    rem.code = (err as CallError).status || 0;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (S.overlay !== o || o.remote !== rem || rem.seq !== seq) return;
+  rem.abort = null;
+  rem.state = state;
+  rem.results = results;
+  render();
+}
+
+/** The network mode of Ctrl+N: which network, what to look for, and what it found. */
+export function remoteView(o: Overlay) {
+  const rem = o.remote!;
+  const targets = remoteTargets();
+  const t = (targets.find((x) => targetKey(x) === rem.target) || targets[0])!;
+  const app = t.app;
+  const ask = remoteAsk(app.id, o.query!);
+  const askKey = ask.kind ? `${rem.target}|${ask.kind}:${ask.value.toLowerCase()}` : '';
+  const fresh = rem.state !== 'idle' && rem.asked === askKey && rem.query === o.query!.trim();
+  const dms = dmGhosts();
+  const rows = fresh && rem.state === 'done' ? rem.results : [];
+  o.flat = rows.map((c) => () => startChat({ app: app.id, login: t.login?.id, contact: { ...c, dm_room_mxid: c.dm_room_mxid || dms.get(`${app.id}:${c.id}`) } }));
+  if (o.index! >= o.flat.length) o.index = 0;
+  const many = targets.filter((x) => x.app.id === app.id).length > 1;
+  const label = (x: RemoteTarget) => `${x.app.name}${targets.filter((y) => y.app === x.app).length > 1 ? ` · ${x.login?.name || x.login?.id}` : ''}${x.down ? ` · ${x.down}` : ''}`;
+  const where = many ? label(t) : app.name;
+  const retry = h('button', { class: 'linkbtn', onclick: () => { remoteSearch(o); document.querySelector<HTMLInputElement>('.cmd.new .cmdinput')?.focus(); } }, T('Skúsiť znova'));
+  const status = !fresh
+    ? h('div', { class: 'rnote' }, o.query!.trim() ? T`Enter hľadá na ${where}.` : `${REMOTE[app.id]!.hint}.`, T(' Tab prepne sieť, Esc sa vráti k tvojim kontaktom.'))
+    : rem.state === 'loading' ? h('div', { class: 'rnote' }, T`Hľadám na ${where}…`)
+    : rem.state === 'down' ? h('div', { class: 'rnote' }, `${app.name} ${t.down === T('nepripojený') ? T('nie je pripojený') : t.down === T('nedostupný') ? T('teraz neodpovedá') : T('je odpojený')}. `,
+      h('button', { class: 'linkbtn', onclick: () => togglePanel('settings', 'accounts') }, T('Nastavenia → Účty')))
+    : rem.state === 'unsupported' ? h('div', { class: 'rnote' }, rem.error)
+    : rem.state === 'timeout' ? h('div', { class: 'rnote' }, T`${app.name} neodpovedal do ${REMOTE_TIMEOUT / 1000} s. `, retry)
+    : rem.state === 'limit' ? h('div', { class: 'rnote' }, T`${app.name} teraz obmedzuje hľadanie. Skús o chvíľu. `, retry)
+    // WhatsApp answers an unknown number with an internal error (500 M_UNKNOWN, checked live 16. 11.), not 404.
+    : rem.state === 'error' && app.id === 'whatsapp' && rem.code === 500 ? h('div', { class: 'rnote' }, T('WhatsApp toto číslo nepozná (alebo práve neodpovedá). '), retry)
+    : rem.state === 'error' ? h('div', { class: 'rnote' }, T`Hľadanie zlyhalo: ${rem.error || T('neznáma chyba')}. `, retry)
+    : !rows.length ? h('div', { class: 'rnote' }, app.id === 'whatsapp' ? T('Toto číslo WhatsApp nemá, alebo ho most nenašiel.') : T`Na ${where} sa nikto nenašiel.`)
+    : null;
+  // A profile page in the network's own app, for what Weft cannot do (follow, friend request). Only links that are
+  // certain: the profile of the username Karchi typed, a Facebook profile by its id.
+  const profile = (c: RemoteResult) => app.id === 'messenger' && /^\d+$/.test(c.id) ? `https://www.facebook.com/profile.php?id=${c.id}` : '';
+  const typedUser = fresh && app.id === 'instagram' && rem.user;
+  return [
+    cmdInput(o, REMOTE[app.id]!.hint),
+    h('div', { class: 'chips' }, targets.map((x) => h('button', {
+      class: `chip${targetKey(x) === rem.target ? ' on' : ''}`, onclick: () => { remoteSwitch(o, targetKey(x)); document.querySelector<HTMLInputElement>('.cmd.new .cmdinput')?.focus(); },
+    }, label(x))), h('button', { class: 'chip go', disabled: rem.state === 'loading' && fresh, onclick: () => { remoteSearch(o); document.querySelector<HTMLInputElement>('.cmd.new .cmdinput')?.focus(); } }, T('Hľadať'))),
+    h('div', { class: 'results', ...listScroll(o) },
+      status,
+      rows.length ? [h('div', { class: 'rsec' }, T`Na ${where}`), rows.map((c, i) => {
+        const room = c.dm_room_mxid || dms.get(`${app.id}:${c.id}`);
+        const link = profile(c);
+        return h('div', { class: 'rrow', 'data-key': c.id },
+          resultRow(o, c, i, [
+            h('div', { class: 'avwrap' }, avatar(c.avatar_url!, c.name || c.id, 40), h('img', { class: 'badge', src: app.icon, alt: '' })),
+            h('div', { class: 'rmeta' }, h('b', {}, c.name || c.id),
+              h('small', {}, room ? T('Už máte chat · otvorí ho') : app.id === 'whatsapp' ? T('Nový chat') : T('Nový chat · môže prísť ako žiadosť o správu'))),
+          ]),
+          link ? profileLink('facebook', c.id, link, { class: 'rlink', title: T('Profil na Facebooku') }, T('Profil ↗'), T('Pridať priateľa…')) : null);
+      })] : null,
+      typedUser ? profileLink('instagram', rem.user!, `https://www.instagram.com/${encodeURIComponent(rem.user!)}/`, { class: 'rnote rlink' }, T`Profil @${rem.user} v Instagrame ↗`, T`Sledovať @${rem.user}…`) : null,
+      h('div', { class: 'rnote dim' }, (followWindow(app.id === 'messenger' ? 'facebook' : app.id) && FOLLOW_NOTE[app.id]) || REMOTE[app.id]!.note)),
+  ];
+}

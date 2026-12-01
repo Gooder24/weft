@@ -1,0 +1,128 @@
+import { T } from '../i18n.ts';
+import type { CallError, Login } from '../types.ts';
+import type { Snapshot } from './03-offline.ts';
+import { S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, persistDrafts, readSnapshot, refresh, refreshLinks, render, show, stopRing, syncLoop, takeAbsent } from './all.ts';
+// ------------------------------------------------------------------ boot
+
+export let bootRun = 0;
+export async function boot() {
+  if (!S.token) {
+    // The old client on this origin was already logged in; take over its session once.
+    const token = localStorage.getItem('cinny_access_token');
+    const user = localStorage.getItem('cinny_user_id');
+    if (token && user) saveSession(token, user);
+  }
+  // Not signed in: the welcome with the language first, unless this device already chose one and has no new server to set up.
+  // A device that chose „Mám už účet“ before opens on the login form; a language picked on the welcome screen keeps it.
+  if (!S.token) return show(localStorage.getItem('ep_lang') && !localStorage.getItem(SETUP_KEY) && !sessionStorage.getItem('ep_welcome') ? 'login' : 'welcome');
+  const run = ++bootRun; // "Prihlásiť sa znova" and a later boot() end this one
+  // The kept profile pictures come with the copy, so its first frame has them (both ways it is drawn, below).
+  const kept = Promise.all([readSnapshot(), avatarsReady()]).then(([snap]) => snap);
+  // The inbox opens from the copy kept on this computer while asus answers; the first sync replaces it.
+  const keptUser = S.userId;
+  takeAbsent();
+  kept.then((snap) => {
+    if (run !== bootRun || S.homeSynced || S.fromSnapshot || !keptUser || snap?.user !== keptUser || S.userId !== keptUser) return;
+    hydrate(snap);
+    cal.view = calDefault();
+    show('main');
+  });
+  keptArchive(run);
+  for (let tries = 0; ; tries++) {
+    try {
+      // The first answer gets 4 s; after that Weft waits as long as asus needs.
+      const me = (await call<{ user_id: string }>('GET', '/account/whoami', undefined, undefined, AbortSignal.timeout(tries ? 30000 : 4000))).user_id;
+      if (run !== bootRun) return;
+      // The kept copy was someone else's (never, unless the session changed under it): start over without it.
+      if (S.fromSnapshot && S.userId !== me) { saveSession(S.token!, me); await forgetSnapshot(); return location.reload(); }
+      if (S.userId !== me) { loadDrafts(me); S.editing = null; S.userId = me; S.edupage = undefined; takeAbsent(); }
+      break;
+    } catch (err) {
+      if (run !== bootRun) return;
+      if ((err as CallError).status === 401) {
+        clearSession();
+        return show('login');
+      }
+      // No network or asus asleep: Weft opens from the copy kept on this computer and catches up later.
+      const snap = await kept;
+      if (run !== bootRun) return;
+      if (isNetErr(err) && snap?.user === S.userId) {
+        if (!S.fromSnapshot) hydrate(snap);
+        S.bootedOffline = true;
+        goOffline(snap.at);
+        cal.view = calDefault();
+        show('main');
+        syncLoop();
+        codesLoop(); // waits while offline
+        return;
+      }
+      // No copy yet (the first start, or the copy was never written): keep asking, never the login form.
+      S.waiting = T('Čakám na asus… Weft sa otvorí sám, keď odpovie.');
+      render();
+      await new Promise((r) => setTimeout(r, Math.min(15000, 1000 * 2 ** tries)));
+      if (run !== bootRun) return;
+    }
+  }
+  await refreshLogins();
+  if (run !== bootRun) return;
+  S.waiting = null;
+  // Shown from the kept copy already, the window stays: a bridge that did not answer is no reason to leave it.
+  if (!(S.fromSnapshot && S.view === 'main')) show(S.logins.length || S.edupage === false ? 'main' : 'connect');
+  refreshLinks().then(refresh); // chat accounts' states, for the disconnected bar
+  syncLoop();
+  codesLoop();
+}
+
+export function saveSession(token: string, user: string) {
+  if (S.userId !== user) { loadDrafts(user); S.editing = null; }
+  S.token = token;
+  S.userId = user;
+  localStorage.setItem('ep_token', token);
+  localStorage.setItem('ep_user', user);
+}
+
+export function clearSession() {
+  persistDrafts();
+  S.drafts.clear();
+  S.editing = null;
+  S.userId = null;
+  feed.clear();
+  S.homeReady = S.homeSynced = false;
+  S.rooms.clear(); // also what a kept copy showed before asus said the session had ended
+  for (const it of S.forwards || []) clearTimeout(it.gone as ReturnType<typeof setTimeout>);
+  S.forwards = [];
+  S.archiveTag = null; S.archiveAt = 0;
+  S.fromSnapshot = false;
+  cal.doc = null; cal.loaded = false;
+  cal.absent = false; S.feedAbsent = S.feedGone = false; S.automationsAbsent = false; S.edupage = undefined; S.linksAbsent.clear();
+  forgetCodes();
+  stopRing();
+  S.token = null;
+  localStorage.removeItem('ep_token');
+  localStorage.removeItem('ep_user');
+  localStorage.removeItem('cinny_access_token');
+  localStorage.removeItem('ep_opened');
+  localStorage.removeItem('ep_outbox');
+  localStorage.removeItem('ep_account_out');
+  forgetSnapshot();
+}
+
+/** Chats in the order they were last opened, newest first; Ctrl+K lists them so Enter goes back to the previous one. */
+export function opened(): string[] {
+  try { return JSON.parse(localStorage.getItem('ep_opened') as string) || []; } catch { return []; }
+}
+
+export function noteOpened(id: string | null | undefined) {
+  if (id) localStorage.setItem('ep_opened', JSON.stringify([id, ...opened().filter((k) => k !== id)].slice(0, 30)));
+}
+
+export async function refreshLogins() {
+  const token = S.token; // an answer for a session that has since ended changes nothing
+  // A server without the EduPage bridge (a new install) or one kept for its owner: then EduPage is simply not offered.
+  const logins = await bridge<{ logins?: Login[] }>('GET', '/whoami').then((r) => { S.edupage = true; return r.logins || []; }, (err: CallError) => { if (notOffered(err.status)) S.edupage = false; return []; });
+  keepAbsent();
+  if (S.token === token) S.logins = logins;
+}
+
+
+export const setBootRun = (v: typeof bootRun) => (bootRun = v);

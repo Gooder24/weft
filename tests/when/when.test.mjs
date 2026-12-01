@@ -1,9 +1,9 @@
-// The corpus for app/when.js: sentences that must offer a calendar entry, with what it holds, and sentences that
-// must offer none. Run: node --test tests/when/when.test.mjswhen.test.mjs
+// The corpus for app/src/when.ts: sentences that must offer a calendar entry, with what it holds, and sentences that
+// must offer none. Run: bun test tests/when
 process.env.TZ = 'Europe/Bratislava'; // Karchi's clock; read before the first date is made
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findWhen } from '../../app/when.js';
+import { findWhen } from '../../app/src/when.ts';
 
 // Wednesday 18 November 2026, 10:00: Thursday is the 19th, Friday the 20th, next week's Monday the 23rd.
 const REF = new Date(2026, 10, 18, 10, 0).getTime();

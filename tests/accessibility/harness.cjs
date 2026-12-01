@@ -1,4 +1,4 @@
-// Shared setup for the accessibility checks: serves app/ on 127.0.0.1 and runs Chromium so that nothing leaves the
+// Shared setup for the accessibility checks: serves the built client on 127.0.0.1 and runs Chromium so that nothing leaves the
 // static server. Every request that is not to that origin is aborted; every write (non-GET) is answered with a fake.
 'use strict';
 const fs = require('node:fs');
@@ -6,7 +6,13 @@ const http = require('node:http');
 const path = require('node:path');
 const puppeteer = require('puppeteer-core');
 
-const APP = path.resolve(__dirname, '..', '..', 'app');
+// The client as built from app/src (WEFT_APP: one already built by `bun tools/build-app.ts --flat DIR`).
+const APP = process.env.WEFT_APP ? path.resolve(process.env.WEFT_APP) : (() => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'weft-a11y-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  require('node:child_process').execFileSync('bun', ['tools/build-app.ts', '--flat', path.join(dir, 'app')], { cwd: path.resolve(__dirname, '..', '..'), stdio: 'ignore' });
+  return path.join(dir, 'app');
+})();
 const CHROME_CANDIDATES = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon',

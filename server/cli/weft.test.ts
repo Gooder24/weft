@@ -1,6 +1,6 @@
 // weft's own rules: what the old weft.py printed for the same input (taken from it before it went, 2026-12), the
 // repeat flags as overenie/calendar-repeat/cli_rules.py checked them, and the calendar read as Weft reads it
-// (app/calendar.js), as overenie/calendar-repeat/parity.py did. The whole CLI against weft.py:
+// (app/src/calendar.ts), as overenie/calendar-repeat/parity.py did. The whole CLI against weft.py:
 // overenie/prepis-faza2/diff.ts.
 process.env.TZ = 'Europe/Bratislava';
 import { describe, expect, test } from 'bun:test';
@@ -50,8 +50,8 @@ describe('repeat flags give the rules Weft’s editor writes', () => {
   });
 });
 
-test('weft cal reads repeating events as Weft does (app/calendar.js)', async () => {
-  const C = (await import(String(new URL('../../app/calendar.js', import.meta.url)))) as {
+test('weft cal reads repeating events as Weft does (app/src/calendar.ts)', async () => {
+  const C = (await import(String(new URL('../../app/src/calendar.ts', import.meta.url)))) as {
     occurrences: (e: unknown, from: number, to: number) => { start: number; end: number }[];
   };
   const L = (y: number, mo: number, d: number, h = 0, mi = 0) => z.local(y, mo, d, h, mi);

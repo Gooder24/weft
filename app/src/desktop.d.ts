@@ -1,0 +1,26 @@
+// The desktop shell's bridge (desktop/preload.js, contextBridge 'desktop'): only in the Electron app, so every use
+// asks `window.desktop?.…` first.
+type BoardEvent = { type: string; [k: string]: unknown };
+interface DesktopBridge {
+  /** A login window that gives back the cookies or fields `spec` names (main.js collect). */
+  collect(spec: Record<string, unknown>): Promise<Record<string, string>>;
+  cancelCollect(): Promise<void>;
+  focus(): Promise<void>;
+  callNetworks: string[];
+  call(spec: { network: string; id: string; beta?: boolean }): Promise<void>;
+  forgetCalls(): Promise<void>;
+  followNetworks: string[];
+  follow(spec: { network: string; who: string }): Promise<void>;
+  beeperFind(): Promise<{ files: Record<string, number> } | null>;
+  beeperPiece(name: string, offset: number, length: number): Promise<Uint8Array>;
+  beeperMedia(ids: string[]): Promise<Record<string, number>>;
+  beeperDone(): Promise<void>;
+  board: {
+    call(op: string, ...args: unknown[]): Promise<unknown>;
+    send(what: { files?: Iterable<File>; text?: string; to?: unknown }): Promise<unknown>;
+    on(fn: (ev: BoardEvent) => void): () => void;
+  };
+}
+interface Window {
+  desktop?: DesktopBridge;
+}

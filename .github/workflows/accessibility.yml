@@ -21,6 +21,12 @@ jobs:
       - name: Documentation checks (Testing 5)
         run: python3 .github/scripts/check-docs.py
 
+      # the client is built from app/src (tools/build-app.ts) before the checks serve it
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22

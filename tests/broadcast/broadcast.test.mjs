@@ -1,7 +1,7 @@
-// Rozoslať's parts without a window (app/broadcast.js): run with `node --test tests/broadcast/*.test.mjs`.
+// Rozoslať's parts without a window (app/src/broadcast.ts): run with `bun test tests/broadcast`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { firstName, guessGreeting, personalText, laterItemsOf, addOnce, dayCounts, guessRsvp, batchOf, BC_DAY } from '../../app/broadcast.js';
+import { firstName, guessGreeting, personalText, laterItemsOf, addOnce, dayCounts, guessRsvp, batchOf, BC_DAY } from '../../app/src/broadcast.ts';
 
 test('the greeting is guessed from the first name, a title stays whole', () => {
   assert.equal(guessGreeting('Janka Testová'), 'Ahoj Janka,');

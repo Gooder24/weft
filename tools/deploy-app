@@ -1,16 +1,40 @@
 #!/usr/bin/env bash
-# Publish a complete immutable client before switching the entry page. Keeps old releases for open windows.
+# Usage: tools/deploy-app           build the client of this commit (tools/build-app.ts) and publish it on asus
+#        tools/deploy-app --check   is what asus serves exactly the build of the commit its build.json names? (OK or
+#                                   every file that differs; tools/check-app.ts)
+# Publishes a complete immutable release before switching the entry page; keeps old releases for open windows. The
+# root's stable copies (/app.js and the rest, for old windows) come from the same build; a root file the build no
+# longer has moves into the backup. Only a committed app/ is published, so --check can always rebuild it; a live
+# build.json whose commit this one does not contain (another thread deployed meanwhile) stops it.
+# Way back from release <id> (its release folder stays for open windows; the root returns as it was before it):
+#   ssh asus 'cd ~/matrix-spike/app && rm -f build.json && tar -xzf ~/matrix-spike/backups/app-<id>/root-before.tgz'
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[ "${1:-}" = --check ] && exec bun tools/check-app.ts
+if [ -n "$(git status --porcelain -- app tools/build-app.ts package.json bun.lock)" ]; then
+  echo "deploy-app: commit app/ first (--check rebuilds the live client from the commit in its build.json)" >&2
+  exit 1
+fi
+commit=$(git rev-parse HEAD)
+live=$(ssh asus 'cat ~/matrix-spike/app/build.json 2>/dev/null' | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
+if [ -n "$live" ] && ! git merge-base --is-ancestor "$live" "$commit" 2>/dev/null; then
+  echo "deploy-app: asus serves $live, which this commit does not contain: pull --rebase first" >&2
+  exit 1
+fi
+bun install --frozen-lockfile --silent
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-python3 tools/release-app.py "$work/app" > "$work/id"
-release=$(cat "$work/id")
-ssh asus "mkdir -p ~/matrix-spike/app/releases ~/matrix-spike/backups/app-$release; cp ~/matrix-spike/app/index.html ~/matrix-spike/app/sw.js ~/matrix-spike/backups/app-$release/"
-tar -C "$work/app/releases" -c "$release" | ssh asus 'tar -x -C ~/matrix-spike/app/releases'
-# Stable assets remain for old clients and their existing update checks.
-tar -C app -c --exclude=index.html --exclude=sw.js . | ssh asus 'tar -x -C ~/matrix-spike/app'
-scp -q "$work/app/release.json" "$work/app/sw.js" asus:matrix-spike/app/
+release=$(bun tools/build-app.ts "$work/app" --commit "$commit")
+# Everything this deploy may overwrite or move, as it was (the way back, at the top).
+ssh asus "set -e; mkdir -p ~/matrix-spike/app/releases ~/matrix-spike/backups/app-$release; cd ~/matrix-spike/app; tar -czf ~/matrix-spike/backups/app-$release/root-before.tgz --exclude=./releases --exclude='./next*' --exclude=./overenie --exclude='*.bak*' --exclude=./gifs.json ."
+# The release appears whole (a folder renamed into place), and one already there is never written again.
+tar -C "$work/app/releases" -c "$release" | ssh asus "set -e; cd ~/matrix-spike/app/releases; if [ ! -d $release ]; then rm -rf .next-$release; mkdir .next-$release; tar -x -C .next-$release; mv .next-$release/$release $release; rmdir .next-$release; else cat > /dev/null; fi"
+# Stable root copies for old windows and their update checks.
+tar -C "$work/app" -c --exclude=./releases --exclude=./index.html --exclude=./sw.js --exclude=./release.json --exclude=./build.json . | ssh asus 'tar -x -C ~/matrix-spike/app'
+(cd "$work/app" && find . -type f ! -path './releases/*' | sed 's#^\./##' | LC_ALL=C sort) > "$work/root.list"
+scp -q "$work/root.list" asus:matrix-spike/backups/app-$release/root.list
+ssh asus "cd ~/matrix-spike/app && find . -type f ! -path './releases/*' ! -path './next*' ! -path './overenie/*' ! -name '*.bak*' ! -name gifs.json | sed 's#^\./##' | LC_ALL=C sort | LC_ALL=C comm -23 - ~/matrix-spike/backups/app-$release/root.list | while read -r f; do mkdir -p ~/matrix-spike/backups/app-$release/old-root/\$(dirname \"\$f\"); mv \"\$f\" ~/matrix-spike/backups/app-$release/old-root/\"\$f\"; echo \"moved to the backup: \$f\"; done"
+scp -q "$work/app/release.json" "$work/app/sw.js" "$work/app/build.json" asus:matrix-spike/app/
 scp -q "$work/app/index.html" asus:matrix-spike/app/index.html.next
 ssh asus 'mv ~/matrix-spike/app/index.html.next ~/matrix-spike/app/index.html'
-printf 'Published release %s\n' "$release"
+printf 'Published release %s (commit %s)\n' "$release" "$commit"

@@ -2,7 +2,7 @@
 //
 //   POST /_when/judge {"text": "...", "when": "št 19. 11. 17:00"}  ->  {"plan": true, "title": "Tréning"}
 //
-// app/when.js finds the time on the device; this only answers what words cannot: "zajtra o 17:00 tréning, nemôžem
+// app/src/when.ts finds the time on the device; this only answers what words cannot: "zajtra o 17:00 tréning, nemôžem
 // ostať dlho" is a plan, "tréning sa presúva" and "pošlem ti video, preskoč na 12:34" are not. A small language model
 // runs on asus itself (llama.cpp's llama-server, unit matrix-spike-when-llm, set up by setup.sh), so the text never
 // leaves Karchi's machines. For the people of this server, checked with the homeserver. Only the verdict is kept, by a

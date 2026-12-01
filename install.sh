@@ -103,8 +103,15 @@ if [ "$("$ROOT/bin/bun" --version 2>/dev/null)" != "$BUN_VERSION" ]; then
   install -m 755 "$tmp/bun" "$ROOT/bin/bun"
   rm -rf "$tmp"
 fi
-# The archive's npm packages, exactly as bun.lock has them.
+# The archive's and the app's npm packages, exactly as bun.lock has them.
 (cd "$SRC" && BUN_INSTALL_CACHE_DIR="$ROOT/bun-cache" "$ROOT/bin/bun" install --production --frozen-lockfile --silent) || die "bun install failed"
+# The app, built from app/src (tools/build-app.ts) into $ROOT/app, which Caddy serves; the old build goes only once
+# the new one is whole.
+rm -rf "$ROOT/app.next" "$ROOT/app.old"
+(cd "$SRC" && "$ROOT/bin/bun" tools/build-app.ts --flat "$ROOT/app.next" > /dev/null) || die "building the app failed"
+[ ! -d "$ROOT/app" ] || mv "$ROOT/app" "$ROOT/app.old"
+mv "$ROOT/app.next" "$ROOT/app"
+rm -rf "$ROOT/app.old"
 
 # The token that lets the first account be created; made once, kept with the configuration.
 if [ ! -s "$ETC/registration-token" ]; then
@@ -142,7 +149,7 @@ cat > "$ETC/Caddyfile" <<EOF
 		reverse_proxy 127.0.0.1:29324
 	}
 	handle {
-		root * $SRC/app
+		root * $ROOT/app
 		file_server
 	}
 }

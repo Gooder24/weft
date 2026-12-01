@@ -32,11 +32,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`instagram`, `messenger`, `beeper`, `collect`, `import-history`, `estimate`; list at its top), each backing up
   archive.db first. `server/archive/import-messenger-from-x270` (deployed beside it) takes Messenger's export from x270.
   Check `bun test server/archive`; Python against TS on real exports `overenie/prepis-faza3/imports.ts`, `beeper-diff.ts`.
-- `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
-  of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
+- `app/` is the live client: TypeScript without a framework in `app/src/` (`app.ts` the entry, `main/NN-*.ts` the
+  sections of the old app.js in their order through the barrel `main/all.ts`, beside them the modules that were files
+  of their own: calendar, stash, when, feed, board…), static files (`app.css`, `index.html`, icons, fonts) beside it.
+  `bun tools/build-app.ts` bundles it (`bun run build` → `dist/app`, what tests and `tools/demo` serve); chrono-node
+  and qrcode-generator come from npm (`bun.lock`). The sections still start with `// @ts-nocheck` until each is typed
+  (plan `docs/navrhy/2026-12-prepis/`, phase 4). Identifiers this file places „in app.js“ live in `app/src/main/`
+  (`rg` finds them). This folder is the source of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
   with `/release.json`; updates never automatically discard drafts, attachments or open editors.
-- Rendering in `app/app.js`: views build a fresh tree with `h()` and `render()` patches it into the live DOM
+- Rendering (`app/src/main/`): views build a fresh tree with `h()` and `render()` patches it into the live DOM
   (`patchChildren`), keeping focus, caret and scroll. A handler must not use an element built in the same render
   (the patch may keep the old one): find it from the event (`e.currentTarget`, `closest`). Views that wire
   elements by hand are wrapped in `opaque()` and replaced whole. Lists pair children by `data-key`/`data-event`.
@@ -47,8 +52,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - Look: Weft wears Karchi's desktop (karchi-os `DESIGN.md`, desktop-future palette, Departure Mono 11 px),
   the same theme Kalendarix takes, with Kalendarix's rounding. New CSS uses the tokens at the top of `app.css`
   (`--accent` is a fill with `--accent-text` on it, `--link` the accent as text), no other colours, no shadows.
-  Every button, row, icon and text follows `DESIGN.md` (icons only from `app/icons.js`, pixelarticons at 24 px;
-  texts Slovak in `T()` with English in `app/i18n-en.js`, Settings → Správy → Jazyk); `tools/ui-check` checks it.
+  Every button, row, icon and text follows `DESIGN.md` (icons only from `app/src/icons.ts`, pixelarticons at 24 px;
+  texts Slovak in `T()` with English in `app/src/i18n-en.ts`, Settings → Správy → Jazyk); `tools/ui-check` checks it.
 - `next/` is the old Svelte 5 demo (/next/index.html); it is no longer developed, the speed work happens in app/.
 - Invited people use Karchi's server through Weft.exe (`desktop/`, built by `.github/workflows/windows-app.yml` into the
   release `windows`; the repository variable `WEFT_SERVER` is the address it opens). They make an account with the
@@ -76,7 +81,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - The board („Nástenka“, Ctrl+B, desktop app only): files and text to Karchi's own devices that run the LocalSend app,
   without picking one (devices of the tailnet are defaults; a click on a device adds or removes it), kept on the board
   (newest 200) until Delete. The shell is a LocalSend v2 peer over HTTPS (`desktop/localsend.js`, wired in `main.js`,
-  the page's side `app/board.js`) with its own self-signed certificate in `board.json`, whose SHA-256 is its
+  the page's side `app/src/board.ts`) with its own self-signed certificate in `board.json`, whose SHA-256 is its
   fingerprint (LocalSend 1.19 lets in only clients that show one); a device known by its certificate must show the
   same one again, and only a claim that certificate proves moves it to another address or off HTTPS. It finds LocalSend by asking each online tailnet device on 53317 (multicast cannot cross
   Tailscale). It takes without asking what a device `tailscale status` lists sends over this machine's Tailscale
@@ -144,7 +149,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   device); Settings → Účty → Gmail sets per account window / window and system notification / nothing. Codes
   stay in the bridge's memory only. Every mail thread of both (the archive's) is listed only in the view „Maily“ (the
   inbox head's menu, `BOXES`), newest first, its subject as the row; check: `overenie/outlook-odkazy/link.cjs`. „Window and notification“ also reaches a closed Weft: an empty Web Push
-  (`server/gmail/push.py`, own VAPID key) to each phone or browser that allowed notifications, shown by `app/sw.js`
+  (`server/gmail/push.py`, own VAPID key) to each phone or browser that allowed notifications, shown by `app/src/sw.ts`
   without the code; the desktop shell has no push and hears codes only while it is open (closing its window with
   Super+W or ✕ quits it, like Ctrl+Q; Karchi, 2026-11-23). Checks: `overenie/gmail-codes/` (`heuristic_test.py`, `bridge.sh`,
   `ui.cjs`, `sw-push.cjs`).
@@ -182,20 +187,20 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - `server/calendar/` is Weft's calendar (in weft-api, its data in asus `~/matrix-spike/calendar/data/`,
   127.0.0.1:29327 behind Caddy's `/_calendar/`; `core.ts` merge and edits, `index.ts` the file, its lock, the timetable
   and HTTP): Kalendarix's `calendars.json` layout, kept on asus on its own (Weft needs no Kalendarix; the first change or timetable round starts an empty file). The merge code in `server/calendar/x270/` is tested but its timer is not installed:
-  ongoing two-way sync is still pending. The timetable calendar `lifeos-edupage` (uids `…@lifeos`) is not Karchi's to edit: the service mirrors it every 2 minutes from Kalendarix EduPage's backend on dell (`TIMETABLE_URL`, github.com/Gooder24/kalendarix-edupage, the same source x270's Kalendarix reads), substitutions („Suplovanie:“ with the substitute), cancelled („Odpadlo:“, not drawn: Karchi, 2026-11-23) and moved lessons included, and in a merge asus's copy of it wins; an open Weft rechecks `/_calendar/doc?have=<version>` every 2 minutes. Checks: `server/calendar/calendar.test.ts`, `tests/hostia/calendar_test.py` (each person's own), `overenie/timetable/ui.cjs`. The shared workspace shows the message list and calendar at startup, and retains the calendar beside an open conversation (stacked in narrow windows); Ctrl+D focuses it (`app/calendar.js` +
+  ongoing two-way sync is still pending. The timetable calendar `lifeos-edupage` (uids `…@lifeos`) is not Karchi's to edit: the service mirrors it every 2 minutes from Kalendarix EduPage's backend on dell (`TIMETABLE_URL`, github.com/Gooder24/kalendarix-edupage, the same source x270's Kalendarix reads), substitutions („Suplovanie:“ with the substitute), cancelled („Odpadlo:“, not drawn: Karchi, 2026-11-23) and moved lessons included, and in a merge asus's copy of it wins; an open Weft rechecks `/_calendar/doc?have=<version>` every 2 minutes. Checks: `server/calendar/calendar.test.ts`, `tests/hostia/calendar_test.py` (each person's own), `overenie/timetable/ui.cjs`. The shared workspace shows the message list and calendar at startup, and retains the calendar beside an open conversation (stacked in narrow windows); Ctrl+D focuses it (`app/src/calendar.ts` +
   the calendar section of app.js); checks: `overenie/kalendar/run.sh`. Its editor does what Kalendarix's does: repetition
   (weekdays, nth/last weekday of the month, count or end date), reminder, category and second colour, and changing or
   deleting only one occurrence, it and the following, or the whole series; events move by dragging (a series moves
-  whole); Settings → Kalendár adds and deletes calendars of Karchi's own (ops `addcal`, `delcal`; not the timetable, nor „Testy“, which the EduPage bridge finds by name), hides calendars in Weft only (`sk.karchi.calendar.shown`) and turns off single timetable subjects, by `titleKey` so their substituted lessons go too (`hiddenSubjects`; not drawn, no reminder). Check: `overenie/kalendar-kategorie/`. The rest of Kalendarix is there too (`app/kalendarix-files.js`, its ics, phone, details and search code): a year view, a click opens an event's detail (lessons, place, parsed fields, neighbours, second colour, delete), `/` searches, Settings → Kalendár edits a calendar (name, category, colour, second colour by name: ops `updcal`, `accent`), keeps Karchi's own categories (`addcat`, `updcat`, `delcat`), imports and exports .ics (also dropped on the calendar), writes a file for an old phone (`sk.karchi.calendar.phone`) and subscribes to an .ics address, which asus downloads for the page (`/_calendar/fetch`, public addresses only) and Weft refreshes every 30 minutes (`feed`). Not taken over: the ActivityWatch lane and the mini-month (the year view jumps). Check: `overenie/kalendar-parity/run.sh`. Off by default (Kalendarix gives every event 120 minutes for the phone), once Settings → Kalendár `notify` turns it on an event's reminder (`alarmMinutes`) shows a system notification at its time on each device where Weft runs
+  whole); Settings → Kalendár adds and deletes calendars of Karchi's own (ops `addcal`, `delcal`; not the timetable, nor „Testy“, which the EduPage bridge finds by name), hides calendars in Weft only (`sk.karchi.calendar.shown`) and turns off single timetable subjects, by `titleKey` so their substituted lessons go too (`hiddenSubjects`; not drawn, no reminder). Check: `overenie/kalendar-kategorie/`. The rest of Kalendarix is there too (`app/src/kalendarix-files.ts`, its ics, phone, details and search code): a year view, a click opens an event's detail (lessons, place, parsed fields, neighbours, second colour, delete), `/` searches, Settings → Kalendár edits a calendar (name, category, colour, second colour by name: ops `updcal`, `accent`), keeps Karchi's own categories (`addcat`, `updcat`, `delcat`), imports and exports .ics (also dropped on the calendar), writes a file for an old phone (`sk.karchi.calendar.phone`) and subscribes to an .ics address, which asus downloads for the page (`/_calendar/fetch`, public addresses only) and Weft refreshes every 30 minutes (`feed`). Not taken over: the ActivityWatch lane and the mini-month (the year view jumps). Check: `overenie/kalendar-parity/run.sh`. Off by default (Kalendarix gives every event 120 minutes for the phone), once Settings → Kalendár `notify` turns it on an event's reminder (`alarmMinutes`) shows a system notification at its time on each device where Weft runs
   (on x270 only while the desktop app is open; a missed one still comes until the event starts; a click
   opens the event with the keys in it); no Web Push to phones for it yet. Check: `overenie/pripomienky/run.sh`. A message that names a time
   („zajtra o 17:00 tréning“, „v piatok test z mat“) gets „Pridať do kalendára“ under it: on the device chrono-node
-  (`app/chrono.js`, vendored) reads English and `app/when-sk.js` is its Slovak, and `app/when.js` judges what they
+  (npm) reads English and `app/src/when-sk.ts` is its Slovak, and `app/src/when.ts` judges what they
   found (rather none than a wrong one; corpus `tests/when/`); whether a doubted one („nemôžem“, „presúva sa“) is a
   plan the judge on asus decides (`server/when/` in weft-api, POST `/_when/judge`, a small model in llama.cpp, unit
   `matrix-spike-when-llm`, set up by `server/when/setup.sh`; without it Weft offers only the
   undoubted ones); the click opens the editor filled over the chat, ✕ and Settings → Kalendár turn it off (`sk.karchi.calendar` `dismissed`, `suggest`); check `overenie/kalendar-navrh/run.sh`. `weft cal-*` reads and writes
-  the same rules. Checks: `overenie/calendar-repeat/` (`ui.cjs`, `check_ops.py`, `live.cjs`), `server/cli/weft.test.ts` (`weft cal-*` and its repetition against `app/calendar.js`). Offline: `app/sw.js` keeps the app's files,
+  the same rules. Checks: `overenie/calendar-repeat/` (`ui.cjs`, `check_ops.py`, `live.cjs`), `server/cli/weft.test.ts` (`weft cal-*` and its repetition against `app/src/calendar.ts`). Offline: `app/src/sw.ts` keeps the app's files,
   app.js keeps the inbox in IndexedDB; check: `overenie/offline/offline.cjs`.
 - Merged chats (like Beeper): one person's DMs on Messenger, Instagram, WhatsApp and Discord become one inbox row
   and one history. Clear cases merge on their own after each sync (`autoMerge`: the same full name, also with a middle
@@ -325,7 +330,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   the message bridge's credentials. Connect/disconnect in Feed → Zdroje a filtre using the desktop login
   window. Connecting clears the previous IG cache and today's collection limit, not the reading window; disconnecting clears
   IG content and media while retaining RSS. Only an explicit feed refresh collects a bounded batch. Reconnect messages through Settings → Accounts →
-  Instagram → Znova prihlásiť, retaining the existing login_id. Colours match Kalendarix 2 category/accent rules (`app/kalendarix-colors.js`); legacy school calendars
+  Instagram → Znova prihlásiť, retaining the existing login_id. Colours match Kalendarix 2 category/accent rules (`app/src/kalendarix-colors.ts`); legacy school calendars
   default to automatic subject accents unless explicitly disabled. Checks: `overenie/shared-workspace/run.sh`.
 - `server/cli/weft.ts` is `weft`, Weft for agents (TypeScript on Bun since 2026-12-01; `args.ts` reads the command
   line as argparse did, `zoned.ts` keeps Europe/Bratislava times): chats, read, search, draft, send (with files;
@@ -336,7 +341,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   each on top of the chat's stash once (only `weft` prunes that list). Checks: `server/cli/weft.test.ts`,
   `overenie/weft-cli/sends.sh`, `mail-drafts.sh`, `wrapper.sh`, `writes.ts` (on asus: a copy of the calendar, test
   account-data keys, sends intercepted).
-- Stash („Odložené“, `app/stash.js`, account data `sk.karchi.stash`): drafts kept per chat for later, the same in every
+- Stash („Odložené“, `app/src/stash.ts`, account data `sk.karchi.stash`): drafts kept per chat for later, the same in every
   window and device; the message box itself stays per window. Ctrl+S (or „Odložiť“) asks when to remind: Ctrl+S
   again or Enter only stashes the box, 1–4 are Ctrl+L's times, and the chat goes away like Ctrl+L and comes back with
   that draft chosen (item `remind`, chat state `remind`). Ctrl+S in an empty box takes the only item or opens the list (Enter take, Ctrl+Enter send now, E edit, Alt+↑/↓ move, Delete, Ctrl+Z).
@@ -362,7 +367,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - `server/links/` reads shared links (in weft-api, 127.0.0.1:29329 behind Caddy's `/_links/`; every person of the
   server, each with a cache and limits of their own, so friends never use up Karchi's): one normalized card for IG/YouTube/TikTok/X/web
   from public pages only (no logins), refusing inside addresses and re-checking each redirect, with cache, dedup
-  and its own rate limit. Weft asks for a card when it comes into sight (`app/links.js`), `weft read/search` print
+  and its own rate limit. Weft asks for a card when it comes into sight (`app/src/links.ts`), `weft read/search` print
   the same lines, `weft link <url>` reads one. A mail's generic links are read only on purpose (click tracking).
   Cards say plainly whether a transcript was read (TikTok subtitles) or only listed (YouTube). Check:
   `server/links/links.test.ts`.
@@ -414,7 +419,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `sk.karchi.people.look`) and maybe one extra sentence. Saved lists of people, at most 30 people per network a day.
   The confirmation writes send-later items `bc-<broadcast>-<person>-<seq>` with `gap`, 25–70 s apart, so a second
   confirmation sends nothing more; step 4 shows what went, answers (held ones say only that they came) and yes/no/maybe
-  (A/N/M correct it). `app/broadcast.js` + the „Rozoslať (beta)“ section of app.js; design
+  (A/N/M correct it). `app/src/broadcast.ts` + the „Rozoslať (beta)“ section of app.js; design
   `docs/navrhy/2026-11-rozoslat/`. Checks: `overenie/rozoslat/run.sh`, `tests/broadcast/`.
 - Voice messages play from the keyboard too: Space or K on the player, ← → 5 s, Ctrl+S downloads, and Ctrl+Shift+Space
   anywhere plays or pauses the one in hand (else the open chat's first unheard; heard ones are kept per device in
@@ -430,13 +435,15 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 
 ## Deploying app/
 
-Compare the served stable app.js/app.css with the last deployment before writing; stop on concurrent changes.
-Run `tools/deploy-app`: it builds immutable, content-addressed assets with `tools/release-app.py`, publishes
-those first, retains stable root assets for old windows, then atomically switches index.html last. Keep old
-release directories and shell caches for open/offline clients. Never publish app.js and app.css independently:
-that can combine incompatible layouts. The generated release metadata and build directories are deployment
-artifacts, not tracked source. Checks: `overenie/calendar-vanish/run.sh` covers old/new release transition,
-draft protection and offline conversation/calendar.
+Commit app/ first, then run `tools/deploy-app`: it refuses uncommitted client files and a live `build.json` whose
+commit HEAD does not contain (another thread deployed meanwhile: pull --rebase), builds the commit with
+`tools/build-app.ts` (an immutable, content-addressed release, pinned asset paths, stable root copies for old windows),
+publishes the release whole first, moves root files the build no longer has into `~/matrix-spike/backups/app-<id>/`,
+then writes `release.json`, `sw.js`, `build.json` (`{ id, commit }`) and switches index.html last. Keep old release
+directories and shell caches for open/offline clients. `tools/deploy-app --check` rebuilds the commit in the live
+`build.json` from a clean `git archive` and compares the SHA-256 of every served file (OK, or each difference). The
+way back is deploying an older commit the same way (its release folder is still there). Checks:
+`overenie/calendar-vanish/run.sh` covers old/new release transition, draft protection and offline conversation/calendar.
 
 ## Rules that never bend
 
@@ -473,6 +480,8 @@ background and wait on the task. On asus `ssh asus` works too, so `tools/deploy-
 
 For a mouse-driven desktop look, launch with `--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4`.
 
-The release builder also rewrites absolute static resource paths inside published JS/CSS (lazy QR import,
-emoji JSON, icons and font). Its own source participates in the release hash so changed transformation rules
-never overwrite an existing immutable release.
+The release builder (`tools/build-app.ts`) also rewrites absolute static resource paths inside published JS/CSS
+(emoji JSON, icons and font; bun's chunks such as the lazy QR code load relative to their module). Its own source
+participates in the release hash so changed transformation rules never overwrite an existing immutable release.
+Browser checks serve a built client: `bun tools/build-app.ts --flat <dir>` and the check's `STAGE=<dir>` (tests in
+`tests/` build their own).

@@ -1,0 +1,28 @@
+import { T } from '../i18n.ts';
+import type { Inbox, InboxEntry } from '../types.ts';
+import { INBOX, S, preview, putAccount, render } from './all.ts';
+// ------------------------------------------------------------------ inbox
+
+export const inboxState = () => (S.account[INBOX] || {}) as Inbox;
+export let inboxTimer: ReturnType<typeof setTimeout> | undefined;
+/** A change of one chat's inbox state: a field set, or null or false to clear it. */
+export type InboxPatch = { [K in keyof InboxEntry]?: InboxEntry[K] | null };
+/** Changes a chat's inbox state (null clears a field) and saves it a moment later. */
+export function setChatState(key: string, patch: InboxPatch) {
+  if (preview()) (S.previewPatches ||= []).push([key, patch]); // laid over the server's inbox state after the first sync
+  S.account[INBOX] = patchInbox({ ...inboxState() }, key, patch);
+  saveInboxSoon();
+  render();
+}
+/** `all` (a copy of the inbox state) with one chat's fields changed; null or false clears a field. */
+export function patchInbox(all: Inbox, key: string, patch: InboxPatch) {
+  const next = { ...all[key], ...patch } as Record<string, unknown>;
+  for (const k of Object.keys(next)) if (next[k] == null || next[k] === false) delete next[k];
+  if (Object.keys(next).length) all[key] = next as InboxEntry;
+  else delete all[key];
+  return all;
+}
+export function saveInboxSoon() {
+  clearTimeout(inboxTimer);
+  inboxTimer = setTimeout(() => putAccount(INBOX, S.account[INBOX]).catch(() => alert(T('Zmena sa neuložila.'))), 300);
+}

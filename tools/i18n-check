@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Weft's language check: every Slovak text in app/*.js is wrapped in T(...) or T`...` and has its English in
-app/i18n-en.js (see app/i18n.js). Prints what is missing and exits 1; `--stale` also lists English nobody uses.
+"""Weft's language check: every Slovak text in app/src/**/*.ts is wrapped in T(...) or T`...` and has its English in
+app/src/i18n-en.ts (see app/src/i18n.ts). Prints what is missing and exits 1; `--stale` also lists English nobody uses.
 A string that must stay Slovak (data sent to people, a key the bridge compares) gets `// i18n-ignore` on its line."""
 import json, re, sys
 from pathlib import Path
 
-APP = Path(__file__).resolve().parent.parent / 'app'
-FILES = [p for p in sorted(APP.glob('*.js')) if p.name not in ('i18n.js', 'i18n-en.js', 'qrcode.js', 'sw.js')]
+APP = Path(__file__).resolve().parent.parent / 'app' / 'src'
+FILES = [p for p in sorted(APP.rglob('*.ts')) if p.name not in ('i18n.ts', 'i18n-en.ts', 'sw.ts', 'automatizacie.ts')]
 SK = re.compile(r'[áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ]')
 # Slovak's short words that a sentence without diacritics still has („8 z 10“, „denne po“).
 SMALL = re.compile(r'(?:^|\s)(z|zo|v|vo|do|od|pre|po|je|sa|nie|alebo|cez|za|pri|ku|so|aj|ani|ako|už|len|dnes|teraz)\s', re.I)
@@ -85,7 +85,7 @@ def unescape(s):
 
 def main():
     en = {}
-    for line in (APP / 'i18n-en.js').read_text().splitlines():
+    for line in (APP / 'i18n-en.ts').read_text().splitlines():
         m = re.match(r'\s*("(?:[^"\\]|\\.)*"): ("(?:[^"\\]|\\.)*"),$', line)
         if m: en[json.loads(m.group(1))] = json.loads(m.group(2))
     vocab = {w for k in en for w in re.findall(r'\w{3,}', k.lower())} - {w for v in en.values() for w in re.findall(r'\w{3,}', v.lower())}
@@ -103,17 +103,17 @@ def main():
             if prev == 'import' or src[max(0, start - 5):start].strip().endswith('from'): continue
             if wrapped:
                 used.add(text)
-                if text not in en: bad.append(f'{path.name}:{line}: no English for {json.dumps(text, ensure_ascii=False)}')
-                elif text.count('{}') != len(re.findall(r'\{\d*\}', en[text])): bad.append(f'{path.name}:{line}: English has other placeholders than {json.dumps(text, ensure_ascii=False)}')
+                if text not in en: bad.append(f'{path.relative_to(APP)}:{line}: no English for {json.dumps(text, ensure_ascii=False)}')
+                elif text.count('{}') != len(re.findall(r'\{\d*\}', en[text])): bad.append(f'{path.relative_to(APP)}:{line}: English has other placeholders than {json.dumps(text, ensure_ascii=False)}')
                 continue
             words = re.findall(r'\w{3,}', text.lower())
             if re.fullmatch(r'[a-z0-9 ]+', text) and text.count(' ') >= 2: continue  # search keywords (Ctrl+K), both languages
             bare = re.sub(r'\{\}', ' ', text)
             if SK.search(bare) or (words and any(w in vocab for w in words) and ' ' in text.strip()) or SMALL.search(bare) or (text.rstrip('.:…') in en and text not in en):
-                bad.append(f'{path.name}:{line}: not wrapped in T: {json.dumps(text, ensure_ascii=False)[:90]}')
+                bad.append(f'{path.relative_to(APP)}:{line}: not wrapped in T: {json.dumps(text, ensure_ascii=False)[:90]}')
     print('\n'.join(bad))
     if '--stale' in sys.argv:
-        for k in sorted(set(en) - used): print(f'i18n-en.js: unused {json.dumps(k, ensure_ascii=False)}')
+        for k in sorted(set(en) - used): print(f'i18n-en.ts: unused {json.dumps(k, ensure_ascii=False)}')
     print(f'{len(bad)} problems, {len(used)} texts wrapped, {len(en)} English entries', file=sys.stderr)
     sys.exit(1 if bad else 0)
 
