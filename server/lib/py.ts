@@ -34,7 +34,8 @@ const EDGES = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, 'g');
 
 export const pyStrip = (s: string) => s.replace(EDGES, '');
 
-export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** A JSON object (a dict); a PyFloat is a number, not one. */
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof PyFloat);
 
 export const truthy = (v: unknown) => (Array.isArray(v) ? v.length > 0 : isRecord(v) ? Object.keys(v).length > 0 : Boolean(v));
 
@@ -829,7 +830,18 @@ export function pyLoads(text: string): unknown {
   }
 }
 
-function pySlowLoads(text: string): unknown {
+/** json.loads for a value that is written back out (stored or hashed): a number written as a float (1.0, 2e3) stays a
+ *  PyFloat, so pyDumps writes it as Python did ("1.0"), not as an int. */
+export function pyLoadsFloats(text: string): unknown {
+  const float = (v: number) => new PyFloat(v);
+  try {
+    return JSON.parse(text, (_k, v: unknown, ctx?: { source?: string }) => (typeof v === 'number' && /[.eE]/.test(ctx?.source ?? '') ? float(v) : v));
+  } catch {
+    return pySlowLoads(text, true); // NaN, Infinity and Python's errors
+  }
+}
+
+function pySlowLoads(text: string, floats = false): unknown {
   const s = [...text];
   const ws = (i: number) => {
     while (i < s.length && ' \t\n\r'.includes(s[i]!)) i++;
@@ -927,10 +939,10 @@ function pySlowLoads(text: string): unknown {
     }
     const rest = s.slice(i, i + 9).join('');
     for (const [word, v] of [['null', null], ['true', true], ['false', false], ['NaN', NaN], ['Infinity', Infinity], ['-Infinity', -Infinity]] as const) {
-      if (rest.startsWith(word)) return [v, i + word.length];
+      if (rest.startsWith(word)) return [floats && typeof v === 'number' ? new PyFloat(v) : v, i + word.length];
     }
     const m = NUMBER.exec(s.slice(i, i + 400).join(''));
-    if (m) return [Number(m[0]), i + m[0].length];
+    if (m) return [floats && /[.eE]/.test(m[0]) ? new PyFloat(Number(m[0])) : Number(m[0]), i + m[0].length];
     throw new Stop(i);
   };
   const start = ws(0);
@@ -958,7 +970,29 @@ export function pyJsonText(b: Uint8Array) {
     for (let i = skip; i < b.length; i += 4) s += String.fromCodePoint(v.getUint32(i, le));
     return s;
   };
-  const dec = (enc: string, from = 0) => new TextDecoder(enc, { fatal: true, ignoreBOM: true }).decode(b.subarray(from));
+  // decode(..., 'surrogatepass'): a lone surrogate passes (UTF-16's unpaired units, UTF-8's ED A0..BF xx), nothing else
+  const utf16 = (le: boolean, from: number) => {
+    if ((b.length - from) % 2) throw new TypeError('truncated UTF-16');
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const units: number[] = [];
+    for (let i = from; i < b.length; i += 2) units.push(v.getUint16(i, le));
+    let s = '';
+    for (let i = 0; i < units.length; i += 4096) s += String.fromCharCode(...units.slice(i, i + 4096));
+    return s;
+  };
+  const utf8 = (from: number) => {
+    const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    let s = '', start = from;
+    for (let i = from; i + 2 < b.length; i++) {
+      if (b[i] === 0xed && b[i + 1]! >= 0xa0 && b[i + 1]! <= 0xbf && b[i + 2]! >= 0x80 && b[i + 2]! <= 0xbf) {
+        s += strict.decode(b.subarray(start, i)) + String.fromCharCode(0xd000 | ((b[i + 1]! & 0x3f) << 6) | (b[i + 2]! & 0x3f));
+        start = i + 3;
+        i += 2;
+      }
+    }
+    return s + strict.decode(b.subarray(start));
+  };
+  const dec = (enc: string, from = 0) => (enc === 'utf-8' ? utf8(from) : utf16(enc === 'utf-16le', from));
   if (starts(0, 0, 0xfe, 0xff)) return utf32(false, 4);
   if (starts(0xff, 0xfe, 0, 0)) return utf32(true, 4);
   if (starts(0xfe, 0xff)) return dec('utf-16be', 2);

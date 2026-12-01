@@ -18,7 +18,7 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { guessExtension, guessType, splitext } from '../lib/mimetypes.ts';
-import { byCodePoint, isRecord, pyDumps, pyLoads, PY_SPACE } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyDumps, pyLoads, pyLoadsFloats, PY_SPACE } from '../lib/py.ts';
 import { open, write, type Row } from './db.ts';
 import { OVERHEAD } from './estimate.ts';
 import { backupBeside, bump, digest, fileChunks, isFile, norm, packed, storeFile, type Counter } from './importing.ts';
@@ -129,7 +129,7 @@ export function scrub(raw: unknown) {
   };
   if (typeof raw !== 'string') return '{}';
   try {
-    return pyDumps(clean(pyLoads(raw)), null);
+    return pyDumps(clean(pyLoadsFloats(raw)), null);
   } catch {
     return '{}';
   }

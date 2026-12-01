@@ -10,7 +10,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { guessType } from '../lib/mimetypes.ts';
-import { byCodePoint, isRecord, pyLoads } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyLoads, pyLoadsFloats } from '../lib/py.ts';
 import { Zip, type ZipEntry } from '../lib/zip.ts';
 import { open, write } from './db.ts';
 import { backupBeside, bump, digest, norm, packed, pathSuffix, storeFile, type Counter } from './importing.ts';
@@ -55,7 +55,7 @@ export function readThreads(zips: string[]) {
       }
       for (const item of z.entries) {
         if (item.name.endsWith('/') || purePosix(item.name).parts.length !== 1 || !item.name.endsWith('.json')) continue;
-        const data = pyLoads(decode(z.bytes(item)));
+        const data = pyLoadsFloats(decode(z.bytes(item))); // 1.0 stays 1.0, as Python keeps it, so a message's key is Python's
         if (!isRecord(data) || !['threadName', 'participants', 'messages'].every((k) => k in data)) throw new Error(`Not a Messenger secure-storage thread: ${item.name}`);
         const { participants: people, threadName: title, messages } = data;
         if (typeof title !== 'string' || !Array.isArray(people) || !people.length || !people.every((p) => typeof p === 'string')) {
@@ -160,7 +160,7 @@ export function assignChats(threads: Thread[], database: string) {
         }
         for (const [chat, raw] of c.query(`SELECT m.chat,d.data FROM messenger_message_data d
             JOIN messages m ON m.id=d.message JOIN messenger_export_threads t ON t.chat=m.chat`).values()) {
-          stored.get(String(chat))!.keys.add(messageKey(pyLoads(String(raw)) as Json));
+          stored.get(String(chat))!.keys.add(messageKey(pyLoadsFloats(String(raw)) as Json));
         }
       }
     } finally {

@@ -82,7 +82,11 @@ try {
   if (!(e instanceof ArgExit)) throw e;
   process.stdout.write(e.out);
   process.stderr.write(e.err);
-  process.exit(e.code);
+  // archive.py's own commands (and an unknown one) answered a wrong call with its usage and exit 1; the importers
+  // came from argparse scripts, which exit 2
+  const cmd = process.argv[2];
+  const IMPORTERS = ['messenger', 'beeper', 'collect', 'import-history', 'estimate'];
+  process.exit(e.code === 2 && !(cmd && IMPORTERS.includes(cmd)) ? 1 : e.code);
 }
 const str = (k: string) => a[k] as string;
 const list = (k: string) => (a[k] ?? []) as string[];
@@ -187,4 +191,12 @@ async function main() {
   process.exit(0);
 }
 
-await main();
+try {
+  await main();
+} catch (e) {
+  // Like Python's traceback: its last line names the error ("SQLiteError: no such table: …"), which the server's
+  // Beeper upload reads (beeper.ts) to tell a wrong file from a failed import.
+  const err = e instanceof Error ? e : new Error(String(e));
+  process.stderr.write(`${err.stack ?? ''}\n${err.name}: ${err.message}\n`);
+  process.exit(1);
+}

@@ -15,7 +15,7 @@ import { existsSync, fsyncSync, linkSync, closeSync, openSync, readFileSync, sta
 import { join } from 'node:path';
 import { homeserver, q, tokenLogin, type Call } from '../lib/hs.ts';
 import { fail, json } from '../lib/http.ts';
-import { isRecord, parseQs, PY_SPACE, pyInt, pyJsonText, pySlice, unquote } from '../lib/py.ts';
+import { isRecord, parseQs, PY_SPACE, pyInt, pyJsonText, pyLoads, pySlice, unquote } from '../lib/py.ts';
 import { Beeper, BadPiece, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
 import { BridgeDown, bridgeState, fetchMore, StillEmpty, type Bridges } from './bridges.ts';
 import { acceptsGzip, conversations, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
@@ -339,7 +339,7 @@ export class Archive {
     const token = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '').trim();
     let chat: string, room: string;
     try {
-      const body: unknown = JSON.parse((await capped(req, 65536)) || '{}');
+      const body: unknown = pyLoads((await capped(req, 65536)) || '{}');
       if (!isRecord(body) || !('chat' in body) || !('room' in body)) throw new Error('missing');
       chat = String(body.chat);
       room = String(body.room);
@@ -434,7 +434,7 @@ export class Archive {
     if (!['plan', 'import', 'forget'].includes(what)) return fail(404, 'not found');
     let upload: unknown;
     try {
-      const body: unknown = JSON.parse((await capped(req, 4096)) || '{}');
+      const body: unknown = pyLoads((await capped(req, 4096)) || '{}');
       if (!isRecord(body)) throw new Error('not an object');
       upload = body.upload;
     } catch {

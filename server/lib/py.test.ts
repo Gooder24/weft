@@ -2,7 +2,7 @@
 // unless told otherwise); overenie/ compares many more.
 process.env.TZ = 'Europe/Bratislava';
 import { expect, test } from 'bun:test';
-import { fromisoformat, parsedateToDatetime, pyDumps, pyInt, pyJsonText, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
+import { fromisoformat, parsedateToDatetime, pyDumps, pyInt, pyJsonText, pyLoadsFloats, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
 
 const utc = (s: string) => {
   try {
@@ -76,4 +76,18 @@ test('pyJsonText reads bytes as json.loads does: UTF-8 with or without a BOM, UT
   expect(pyJsonText(Buffer.from([0x31, 0]))).toBe('1');
   expect(pyJsonText(new Uint8Array())).toBe('');
   expect(() => pyJsonText(Buffer.from([0xc3, 0x28]))).toThrow();
+});
+
+test("pyJsonText passes lone surrogates as decode(..., 'surrogatepass') does", () => {
+  const units = (b: number[]) => [...pyJsonText(new Uint8Array(b))].map((c) => c.charCodeAt(0));
+  expect(units([0x22, 0xed, 0xa0, 0x80, 0x22])).toEqual([0x22, 0xd800, 0x22]);
+  expect(units([0xff, 0xfe, 0x22, 0, 0x00, 0xd8, 0x22, 0])).toEqual([0x22, 0xd800, 0x22]);
+  expect(units([0x22, 0, 0x00, 0xd8, 0x22, 0])).toEqual([0x22, 0xd800, 0x22]);
+  expect(() => pyJsonText(new Uint8Array([0x22, 0xe2, 0xed, 0xa0, 0x80, 0x22]))).toThrow();
+});
+
+test('pyLoadsFloats keeps a float a float, so pyDumps writes it back as Python', () => {
+  const back = (t: string) => pyDumps(pyLoadsFloats(t), null, { compact: true, sortKeys: true });
+  expect(back('{"a":1.0,"b":2,"c":[1e3,1.5]}')).toBe('{"a":1.0,"b":2,"c":[1000.0,1.5]}');
+  expect(back('{"a":1.0,"n":NaN,"i":-Infinity,"b":2}')).toBe('{"a":1.0,"b":2,"i":-Infinity,"n":NaN}');
 });

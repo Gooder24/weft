@@ -164,9 +164,9 @@ export class Beeper {
         throw new OtherOffset(have);
       }
     }
+    const fd = openSync(path, 'a', 0o600); // a failed open leaves nothing registered for later pieces to wait on
     let written = () => {};
     this.writing.set(path, new Promise<void>((resolve) => (written = resolve)));
-    const fd = openSync(path, 'a', 0o600);
     let ok = false;
     try {
       let total = 0;
@@ -180,14 +180,20 @@ export class Beeper {
       if (total !== length) throw new BadPiece('the piece ended early');
       ok = true;
     } finally {
-      if (!ok) {
-        await reader?.cancel().catch(() => {});
-        if (upload === null) rmSync(path, { force: true });
-        else ftruncateSync(fd, have);
+      try {
+        if (!ok) {
+          await reader?.cancel().catch(() => {});
+          if (upload === null) rmSync(path, { force: true });
+          else ftruncateSync(fd, have);
+        }
+      } finally {
+        try {
+          closeSync(fd);
+        } finally {
+          this.writing.delete(path);
+          written();
+        }
       }
-      closeSync(fd);
-      this.writing.delete(path);
-      written();
     }
     if (upload === null) {
       // One synchronous stretch: the new upload appears whole, and older ones go (one person's archive, one move at a time).

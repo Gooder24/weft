@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,10 @@ import { Archive, config } from './index.ts';
 import { exportText } from './local.ts';
 import { draft, jpegOrientation, pillowFormat } from './media.ts';
 import { mirrorRoom } from './mirror.ts';
+import { scrub } from './beeper-import.ts';
+import { importMessenger } from './messenger.ts';
 import { Reader } from './query-worker.ts';
+import { zip } from './zip-fixture.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'archive-test-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -112,6 +116,13 @@ describe('HTTP', async () => {
     expect(live.messages.map((m) => m.body)).toEqual(['stará správa']);
     expect((await get('/_archive/rooms/x/messages?limit=nie')).status).toBe(400);
     expect((await (await get('/_archive/search?q=ahoj&limit=2')).json())).toMatchObject({ results: [{ id: 'ig1:29' }, { id: 'ig1:28' }] });
+  });
+
+  test("a body json.loads takes (NaN, a lone surrogate as surrogatepass reads it) is read, not refused", async () => {
+    for (const body of [Buffer.from('{"chat":"archive:ig1","room":"!room:test","n":NaN}'), Buffer.from([...Buffer.from('{"chat":"archive:ig1","room":"!room:test","x":"'), 0xed, 0xa0, 0x80, ...Buffer.from('"}')])]) {
+      const r = await a.fetch(new Request('http://archive/_archive/chats/link', { method: 'POST', body, headers: { Authorization: 'Bearer good', 'Content-Length': String(body.length) } }));
+      expect(await r.text()).toContain('the homeserver did not answer'); // past the body, at the fake homeserver
+    }
   });
 });
 
@@ -293,4 +304,22 @@ test('a stopped query worker starts again for the next ask', async () => {
     r.stop();
     c.close();
   }
+});
+
+describe('floats as Python keeps them', () => {
+  test("a Messenger message with 1.0 gets Python's key, and a second import adds nothing", async () => {
+    const z = join(dir, 'float.zip'), db = join(dir, 'float.db');
+    zip(z, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":1700000000000,"text":"ahoj","score":1.0}]}' });
+    const first = await importMessenger([z], db, join(dir, 'float-media'), null, 'B');
+    expect(first.added_messages).toBe(1);
+    const key = createHash('sha256').update('{"score":1.0,"senderName":"A","text":"ahoj","timestamp":1700000000000}').digest('hex');
+    const c = open(db);
+    expect(c.query('SELECT id FROM messages').values().map(([id]) => String(id).split(':').slice(-2).join(':'))).toEqual([`${key}:1`]);
+    c.close();
+    expect((await importMessenger([z], db, join(dir, 'float-media'), null, 'B')).added_messages).toBe(0);
+  });
+
+  test("Beeper's message JSON keeps 1.0 and NaN", () => {
+    expect(scrub('{"b":1.0,"a":NaN,"n":2}')).toBe('{"b": 1.0, "a": NaN, "n": 2}');
+  });
 });
