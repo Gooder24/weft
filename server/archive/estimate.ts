@@ -19,7 +19,7 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
-import { byCodePoint, isRecord, pyAdd, pyDiv, PyFloat, PyInt, pyIntValue, pyIsInt, pyLess, pyLoads, pyLoadsFloats, pyMul, pyNum, pyRound, pyRoundInt, pySub, pySum, pyTrue, type PyV } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyAdd, pyDiv, PyFloat, PyInt, pyIntValue, pyIsInt, pyLess, pyLoads, pyLoadsFloats, pyMul, pyNum, pyRound, pyRoundInt, pySub, pySum, pyTrue, PyValueError, type PyV } from '../lib/py.ts';
 import { Zip } from '../lib/zip.ts';
 import { igThreads, KeyError } from './instagram.ts';
 import { body as messengerBody, mediaName, purePosix, readThreads } from './messenger.ts';
@@ -215,16 +215,16 @@ export type Mailbox = {
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// imaplib.InternalDate, matched from the start of the value as Internaldate2tuple does on its line
-const INTERNALDATE = /^([ 0123][0-9])-([A-Z][a-z][a-z])-([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([-+])([0-9]{2})([0-9]{2})/;
+// imaplib.InternalDate: the quoted value is the date alone (its closing quote follows the zone)
+const INTERNALDATE = /^([ 0123][0-9])-([A-Z][a-z][a-z])-([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([-+])([0-9]{2})([0-9]{2})$/;
 /** int(time.mktime(imaplib.Internaldate2tuple(line)) * 1000): calendar.timegm minus the zone, in milliseconds. */
 function internalDateMs(text: string): number | null {
   const m = INTERNALDATE.exec(text);
   if (!m) return null;
   const [, day, mon, year, hour, min, sec, sign, zh, zm] = m as unknown as string[];
   const month = MONTHS.indexOf(mon!);
-  if (month < 0) throw new KeyError(`b'${mon}'`); // Mon2num[...]
-  if (Number(year) < 1) throw new Error('year 0 is out of range'); // datetime.date in calendar.timegm
+  if (month < 0) throw Object.assign(new KeyError(''), { message: `b'${mon}'` }); // Mon2num[b"Foo"]
+  if (Number(year) < 1) throw new PyValueError('year 0 is out of range'); // datetime.date in calendar.timegm
   const d = new Date(0);
   d.setUTCFullYear(Number(year), month, Number(day));
   d.setUTCHours(Number(hour), Number(min), Number(sec), 0);
@@ -251,9 +251,10 @@ export async function* fromGmail(conn: Mailbox): AsyncGenerator<Item> {
   for (const pairs of rows) {
     let size: bigint | null = null, when: number | null = null;
     for (let i = 0; i + 1 < pairs.length; i += 2) {
-      const key = atomText(pairs[i])?.toUpperCase(), value = atomText(pairs[i + 1]);
-      if (key === 'RFC822.SIZE' && value !== null && /^[0-9]+$/.test(value) && size === null) size = BigInt(value);
-      if (key === 'INTERNALDATE' && value !== null && when === null) when = internalDateMs(value);
+      // As imaplib's byte patterns read the line: case-sensitive names, the size an unquoted number, the date quoted
+      const key = atomText(pairs[i]), value = atomText(pairs[i + 1]), type = (pairs[i + 1] as Atom | null)?.type;
+      if (key === 'RFC822.SIZE' && type === 'ATOM' && value !== null && /^[0-9]+$/.test(value) && size === null) size = BigInt(value);
+      if (key === 'INTERNALDATE' && type === 'STRING' && value !== null && when === null) when = internalDateMs(value);
     }
     if (size === null || when === null) continue;
     const body = size < BigInt(PROFILES.gmail!.body) ? size : BigInt(PROFILES.gmail!.body);

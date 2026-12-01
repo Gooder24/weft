@@ -148,6 +148,7 @@ async function main() {
       try {
         console.log(await estimate({ source, paths, db: str('db'), calibrate: Boolean(a.calibrate), text: Boolean(a.text), spike: cfg.spike }));
       } catch (e) {
+        if (e instanceof PyOverflow) throw e; // not among the errors estimate.py catches: its traceback
         fail(e instanceof Exit ? e.message : `estimate.py: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
       }
       return;

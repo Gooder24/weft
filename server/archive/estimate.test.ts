@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zip } from './zip-fixture.ts';
-import { pyDumps } from '../lib/py.ts';
+import { pyDumps, PyFloat, PyOverflow, PyValueError } from '../lib/py.ts';
 import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, fromWhatsapp, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item, type Mailbox } from './estimate.ts';
 
 const NOW = 1795521600000; // 2026-11-24 12:00 UTC
@@ -51,7 +51,8 @@ function fakeImap(mails: readonly (readonly [number, number | bigint, number, st
               const d = new Date(NOW - days * DAY);
               const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
               const when = written ?? `${String(d.getUTCDate()).padStart(2, '0')}-${mon}-${d.getUTCFullYear()} ${d.toISOString().slice(11, 19)} +0000`;
-              out.push(`* ${i + 1} FETCH (UID ${uid} RFC822.SIZE ${size} INTERNALDATE "${when}")`);
+              // a written value naming its own fields is the whole reply (a case imaplib's patterns refuse)
+              out.push(/internaldate/i.test(when) ? `* ${i + 1} FETCH (UID ${uid} ${when})` : `* ${i + 1} FETCH (UID ${uid} RFC822.SIZE ${size} INTERNALDATE "${when}")`);
             });
           } else if (cmd === 'LOGOUT') {
             s.write(`* BYE\r\n${tag} OK bye\r\n`);
@@ -103,6 +104,38 @@ describe('estimate', () => {
       [Date.UTC(2026, 2, 5, 17), 6900n, [6917529027641073681n]],
       [Date.UTC(2026, 2, 5, 8, 30), 0n, []],
     ]);
+  });
+
+  test("Gmail: replies imaplib's patterns do not match are skipped; a bad month or year 0 is Python's error", async () => {
+    const run = async (mails: [number, number, number, string][]) => {
+      const { server } = fakeImap(mails);
+      const spike = join(dir, `spike-odd-${mails[0]![0]}`);
+      mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
+      writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
+      const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
+      try {
+        return await all(fromGmail(conn as unknown as Mailbox)).then((items) => items.map((i) => i.body), (e: Error) => `${e.name}: ${e.message}`);
+      } finally {
+        await conn.logout();
+        server.stop(true);
+      }
+    };
+    expect(await run([
+      [1, 0, 0, 'rfc822.size 60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
+      [2, 0, 0, 'RFC822.SIZE "60000" INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
+      [3, 0, 0, 'RFC822.SIZE 60000 internaldate "05-Mar-2026 10:00:00 +0000"'],
+      [4, 0, 0, 'RFC822.SIZE 60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000 x"'],
+      [5, 0, 0, 'RFC822.SIZE 60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
+    ])).toEqual([6900n]);
+    expect(await run([[6, 0, 0, 'RFC822.SIZE 1 INTERNALDATE "05-Foo-2026 10:00:00 +0000"']])).toBe("KeyError: b'Foo'");
+    expect(await run([[7, 0, 0, 'RFC822.SIZE 1 INTERNALDATE "05-Mar-0000 10:00:00 +0000"']])).toBe('ValueError: year 0 is out of range');
+  });
+
+  test("archive: infinite sizes are Python's errors (inf - inf is NaN: ValueError; one inf: OverflowError)", () => {
+    const item = (media: unknown[]): Item => ({ network: 'x', ts: NOW, body: 1, raw: 0, media });
+    expect(() => summarize([item([new PyFloat(Infinity), new PyFloat(-Infinity)])], NOW)).toThrow(new PyValueError('cannot convert float NaN to integer'));
+    expect(() => summarize([item([new PyFloat(Infinity)])], NOW)).toThrow(new PyOverflow('cannot convert float infinity to integer'));
+    expect(() => summarize([item([new PyFloat(1), 10n ** 400n])], NOW)).toThrow(new PyOverflow('int too large to convert to float'));
   });
 
   test('Gmail: sizes and dates only, read-only, through imapflow', async () => {

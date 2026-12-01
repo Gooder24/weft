@@ -226,12 +226,19 @@ export const pyOut = (v: PyV): number | bigint | PyFloat =>
 export const pyLess = (a: PyV, b: PyV) => a < b;
 /** Python's truth of a number: NaN is true. */
 export const pyTrue = (v: PyV) => (typeof v === 'bigint' ? v !== 0n : v !== 0);
+/** float(v): an int past the largest float is Python's OverflowError, never infinity. */
+export function pyFloat(v: PyV) {
+  if (typeof v === 'number') return v;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new PyOverflow('int too large to convert to float');
+  return n;
+}
 /** a + b, a - b, a * b as Python: int with int exact, anything with a float a float. */
-export const pyAdd = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a + b : Number(a) + Number(b));
-export const pySub = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a - b : Number(a) - Number(b));
-export const pyMul = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a * b : Number(a) * Number(b));
+export const pyAdd = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a + b : pyFloat(a) + pyFloat(b));
+export const pySub = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a - b : pyFloat(a) - pyFloat(b));
+export const pyMul = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a * b : pyFloat(a) * pyFloat(b));
 /** a / b as Python (always a float); b is not zero. */
-export const pyDiv = (a: PyV, b: PyV) => Number(a) / Number(b);
+export const pyDiv = (a: PyV, b: PyV) => pyFloat(a) / pyFloat(b);
 /** a // b by a positive int b: ints exact, floats as Python's float floor division (float_divmod; NaN and infinities
  *  give NaN). */
 export function pyFloorDiv(a: PyV, b: number): PyV {
@@ -265,7 +272,7 @@ export function pySqlite(v: PyV): PyV {
 /** round(v) as Python: an int stays, a float rounds halves to even into an int (NaN and infinities refuse). */
 export function pyRoundInt(v: PyV): bigint {
   if (typeof v === 'bigint') return v;
-  if (Number.isNaN(v)) throw new Error('cannot convert float NaN to integer');
+  if (Number.isNaN(v)) throw new PyValueError('cannot convert float NaN to integer');
   if (!Number.isFinite(v)) throw new PyOverflow('cannot convert float infinity to integer');
   return BigInt(pyRound(v));
 }
