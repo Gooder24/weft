@@ -11,6 +11,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod board;
+mod calls;
+mod cdp;
+mod login;
+mod route;
+mod web;
 
 use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{
@@ -44,6 +49,17 @@ struct Shell {
     done: Mutex<bool>,
     beeper: std::sync::Arc<Mutex<weft_beeper::Beeper>>,
     board: board::BoardShell,
+    logins: login::Logins,
+    calls: calls::Calls,
+    routes: web::Routes,
+}
+
+/// 16 hex digits nobody can guess ahead (labels, copies, probe paths).
+fn rand_hex() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    format!("{:016x}", h.finish())
 }
 
 /// The page's API (preload.js in Electron). It is made only in the main window's top frame and only on the server's
@@ -53,16 +69,18 @@ fn desktop_api(origin: &str) -> String {
         r#"(() => {{
   if (window.top !== window || location.origin !== {origin}) return;
   const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
-  const notYet = () => Promise.reject(new Error('Toto Weft pre Windows ešte nevie.'));
   const PIECE = 4 << 20;
   const boardListeners = new Set();
   // the board's events come by the shell's eval (board.rs on_event)
   Object.defineProperty(window, '__weftBoard', {{ value: (ev) => {{ for (const fn of boardListeners) {{ try {{ fn(ev); }} catch (e) {{ console.error(e); }} }} }} }});
   window.desktop = Object.freeze({{
     focus: () => invoke('focus_main'),
-    collect: notYet, cancelCollect: () => Promise.resolve(),
-    callNetworks: [], call: notYet, forgetCalls: notYet,
-    followNetworks: [], follow: notYet,
+    // Login windows (login.rs): a bridge's sign-in page; resolves with the fields it asked for.
+    collect: (spec) => invoke('collect', {{ spec }}),
+    cancelCollect: () => invoke('cancel_collect'),
+    // Call and follow windows (calls.rs): one chat or profile each; forgetCalls signs them all out.
+    callNetworks: {call_nets}, call: (spec) => invoke('call', {{ spec }}), forgetCalls: () => invoke('forget_calls'),
+    followNetworks: {follow_nets}, follow: (spec) => invoke('follow', {{ spec }}),
     // „Prejsť z Beeperu“ (beeper/): a copy of Beeper Desktop's index.db and the cached files asked for, read in
     // pieces; beeperDone deletes the copy.
     beeperFind: () => invoke('beeper_find'),
@@ -103,7 +121,9 @@ fn desktop_api(origin: &str) -> String {
     window.open(to.href, '_blank', 'noopener');
   }});
 }})();"#,
-        origin = serde_json::to_string(origin).unwrap()
+        origin = serde_json::to_string(origin).unwrap(),
+        call_nets = calls::networks()["call"],
+        follow_nets = calls::networks()["follow"],
     )
 }
 
@@ -283,7 +303,7 @@ fn main() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false), beeper: Default::default(), board: Default::default() })
+        .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false), beeper: Default::default(), board: Default::default(), logins: Default::default(), calls: Default::default(), routes: Default::default() })
         .invoke_handler(tauri::generate_handler![
             focus_main,
             quit_app,
@@ -295,7 +315,12 @@ fn main() {
             board::board_call,
             board::board_file,
             board::board_put,
-            board::board_send
+            board::board_send,
+            login::collect,
+            login::cancel_collect,
+            calls::call,
+            calls::forget_calls,
+            calls::follow
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -326,16 +351,23 @@ fn main() {
                     .permission("allow-board-call")
                     .permission("allow-board-file")
                     .permission("allow-board-put")
-                    .permission("allow-board-send"),
+                    .permission("allow-board-send")
+                    .permission("allow-collect")
+                    .permission("allow-cancel-collect")
+                    .permission("allow-call")
+                    .permission("allow-forget-calls")
+                    .permission("allow-follow"),
             )?;
             open_main(&handle, url)?;
             board::start(&handle);
             if app.state::<Shell>().selftest.is_some() {
                 let h = handle.clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_secs(60));
+                    // SPRAVY_SELFTEST_WAIT: seconds the page has (tests/windows.ts needs more)
+                    let wait = std::env::var("SPRAVY_SELFTEST_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
+                    std::thread::sleep(Duration::from_secs(wait));
                     let shell = h.state::<Shell>();
-                    finish_selftest(&h, &shell, Err("the page never called the shell (60 s)".into()));
+                    finish_selftest(&h, &shell, Err(format!("the page never called the shell ({wait} s)")));
                 });
             }
             Ok(())
