@@ -21,9 +21,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { env, expandHome } from '../lib/config.ts';
 import { openDb } from '../lib/sqlite.ts';
-import { byCodePoint, PY_SPACE, pyDumps, pyIter, pyStrip, truthy } from '../lib/py.ts';
+import { byCodePoint, combining, PY_SPACE, pyDumps, pyIter, pyStrip, truthy } from '../lib/py.ts';
 import { Zip } from '../lib/zip.ts';
-import COMBINING from './combining.json' with { type: 'json' };
 
 type Obj = Record<string, unknown>;
 type Fact = Obj & { b?: unknown; was?: unknown };
@@ -38,19 +37,6 @@ const WA = new RegExp(`${S}*\\(WA\\)(?=\\n?$)`); // Python's $ also stands befor
 const SPACES = new RegExp(`${S}+`, 'g');
 const SKIP = /^(\+|instagram user|pouzivatel facebooku|wordle|webhook)|\(bot\)$/iu;
 const sorted = (xs: Iterable<string>) => [...xs].sort(byCodePoint);
-
-/** unicodedata.combining(ch) != 0, from Python's own table (ranges of code points). */
-const combining = (cp: number) => {
-  let lo = 0, hi = COMBINING.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    const [a = 0, b = 0] = COMBINING[mid]!;
-    if (cp < a) hi = mid - 1;
-    else if (cp > b) lo = mid + 1;
-    else return true;
-  }
-  return false;
-};
 
 /** One key for a person's names across networks: 'Tomáš Kováč (WA)' and 'Tomas Kovac' meet. */
 export function norm(name: string | null | undefined) {

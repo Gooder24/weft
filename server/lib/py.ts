@@ -8,6 +8,26 @@
 
 import { isIP } from 'node:net';
 
+import CASEFOLD from './casefold.json' with { type: 'json' };
+import COMBINING from './combining.json' with { type: 'json' };
+
+/** unicodedata.combining(ch) != 0, from Python's own table (ranges of code points). */
+export const combining = (cp: number) => {
+  let lo = 0, hi = COMBINING.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const [a = 0, b = 0] = COMBINING[mid]!;
+    if (cp < a) hi = mid - 1;
+    else if (cp > b) lo = mid + 1;
+    else return true;
+  }
+  return false;
+};
+
+const folds: Record<string, string> = CASEFOLD;
+/** str.casefold(), by Python's own table (every character it changes). */
+export const casefold = (s: string) => [...s].map((ch) => folds[ch] ?? ch).join('');
+
 /** The characters str.isspace() calls whitespace, as a regex class body. */
 export const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const EDGES = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, 'g');
@@ -362,13 +382,12 @@ export const pySplit = (s: string) => s.split(new RegExp(`[${PY_SPACE}]+`)).filt
 /** s[:n] (code points, not UTF-16 units). */
 export const pySlice = (s: string, n: number) => {
   if (s.length <= n) return s;
-  let out = '';
-  let count = 0;
-  for (const ch of s) {
-    if (count++ >= n) break;
-    out += ch;
+  let i = 0;
+  for (let count = 0; count < n && i < s.length; count++) {
+    const c = s.charCodeAt(i);
+    i += c >= 0xd800 && c <= 0xdbff && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00 ? 2 : 1;
   }
-  return out;
+  return s.slice(0, i);
 };
 
 // ------------------------------------------------------------------ datetime
@@ -763,3 +782,148 @@ export class PyDict<V> {
 
 /** list(dict.fromkeys(xs)): each value once, first spelling and place kept. */
 export const pyUnique = (xs: Iterable<unknown>) => [...new PyDict(Array.from(xs, (x) => [x, null] as const)).keys()];
+
+// ------------------------------------------------------------------ json
+
+/** json.JSONDecodeError: its message says where, as Python's does ("Expecting value: line 1 column 1 (char 0)"). */
+export class PyJsonError extends SyntaxError {
+  override name = 'JSONDecodeError';
+  constructor(msg: string, doc: string[], pos: number) {
+    const before = doc.slice(0, pos);
+    const line = before.filter((c) => c === '\n').length + 1;
+    super(`${msg}: line ${line} column ${pos - before.lastIndexOf('\n')} (char ${pos})`);
+  }
+}
+
+const HEX4 = /^[0-9a-fA-F]{4}$/;
+const NUMBER = /^(-?(?:0|[1-9][0-9]*))(\.[0-9]+)?([eE][-+]?[0-9]+)?/;
+const ESCAPES: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+
+/** json.loads: what Python accepts (NaN, Infinity, any whitespace-free nesting) and the same JSONDecodeError for the
+ *  rest. Positions count code points, as Python's str does. */
+export function pyLoads(text: string): unknown {
+  // JSON.parse takes the same texts, save NaN and Infinity, and gives the same values: only what it refuses is read
+  // here, by code points (Python's positions), to tell those two or Python's error.
+  try {
+    return JSON.parse(text);
+  } catch {
+    return pySlowLoads(text);
+  }
+}
+
+function pySlowLoads(text: string): unknown {
+  const s = [...text];
+  const ws = (i: number) => {
+    while (i < s.length && ' \t\n\r'.includes(s[i]!)) i++;
+    return i;
+  };
+  class Stop {
+    constructor(readonly at: number) {}
+  }
+  const string = (begin: number): [string, number] => {
+    let out = '';
+    let i = begin;
+    for (;;) {
+      if (i >= s.length) throw new PyJsonError('Unterminated string starting at', s, begin - 1);
+      const c = s[i]!;
+      if (c === '"') return [out, i + 1];
+      if (c.codePointAt(0)! < 0x20) throw new PyJsonError('Invalid control character at', s, i);
+      if (c !== '\\') {
+        out += c;
+        i++;
+        continue;
+      }
+      const esc = s[i + 1];
+      if (esc === undefined) throw new PyJsonError('Unterminated string starting at', s, begin - 1);
+      if (esc !== 'u') {
+        if (!Object.hasOwn(ESCAPES, esc)) throw new PyJsonError('Invalid \\escape', s, i);
+        out += ESCAPES[esc];
+        i += 2;
+        continue;
+      }
+      const hex = s.slice(i + 2, i + 6).join('');
+      if (!HEX4.test(hex)) throw new PyJsonError('Invalid \\uXXXX escape', s, i + 1);
+      let cp = parseInt(hex, 16);
+      i += 6;
+      if (cp >= 0xd800 && cp <= 0xdbff && s[i] === '\\' && s[i + 1] === 'u') {
+        const low = s.slice(i + 2, i + 6).join('');
+        if (!HEX4.test(low)) throw new PyJsonError('Invalid \\uXXXX escape', s, i + 1);
+        const lo = parseInt(low, 16);
+        if (lo >= 0xdc00 && lo <= 0xdfff) {
+          cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
+          i += 6;
+        }
+      }
+      out += String.fromCodePoint(cp);
+    }
+  };
+  const value = (i: number): [unknown, number] => {
+    const c = s[i];
+    if (c === '"') return string(i + 1);
+    if (c === '{') {
+      const obj: Record<string, unknown> = {};
+      i = ws(i + 1);
+      if (s[i] === '}') return [obj, i + 1];
+      for (;;) {
+        if (s[i] !== '"') throw new PyJsonError('Expecting property name enclosed in double quotes', s, i);
+        const [k, after] = string(i + 1);
+        i = ws(after);
+        if (s[i] !== ':') throw new PyJsonError("Expecting ':' delimiter", s, i);
+        i = ws(i + 1);
+        let v: unknown;
+        try {
+          [v, i] = value(i);
+        } catch (e) {
+          if (e instanceof Stop) throw new PyJsonError('Expecting value', s, e.at);
+          throw e;
+        }
+        Object.defineProperty(obj, k, { value: v, enumerable: true, writable: true, configurable: true });
+        i = ws(i);
+        if (s[i] === '}') return [obj, i + 1];
+        if (s[i] !== ',') throw new PyJsonError("Expecting ',' delimiter", s, i);
+        const comma = i;
+        i = ws(i + 1);
+        if (s[i] === '}') throw new PyJsonError('Illegal trailing comma before end of object', s, comma);
+      }
+    }
+    if (c === '[') {
+      const arr: unknown[] = [];
+      i = ws(i + 1);
+      if (s[i] === ']') return [arr, i + 1];
+      for (;;) {
+        let v: unknown;
+        try {
+          [v, i] = value(i);
+        } catch (e) {
+          if (e instanceof Stop) throw new PyJsonError('Expecting value', s, e.at);
+          throw e;
+        }
+        arr.push(v);
+        i = ws(i);
+        if (s[i] === ']') return [arr, i + 1];
+        if (s[i] !== ',') throw new PyJsonError("Expecting ',' delimiter", s, i);
+        const comma = i;
+        i = ws(i + 1);
+        if (s[i] === ']') throw new PyJsonError('Illegal trailing comma before end of array', s, comma);
+      }
+    }
+    const rest = s.slice(i, i + 9).join('');
+    for (const [word, v] of [['null', null], ['true', true], ['false', false], ['NaN', NaN], ['Infinity', Infinity], ['-Infinity', -Infinity]] as const) {
+      if (rest.startsWith(word)) return [v, i + word.length];
+    }
+    const m = NUMBER.exec(s.slice(i, i + 400).join(''));
+    if (m) return [Number(m[0]), i + m[0].length];
+    throw new Stop(i);
+  };
+  const start = ws(0);
+  let v: unknown, end: number;
+  try {
+    [v, end] = value(start);
+  } catch (e) {
+    if (e instanceof Stop) throw new PyJsonError('Expecting value', s, e.at);
+    throw e;
+  }
+  end = ws(end);
+  if (end !== s.length) throw new PyJsonError('Extra data', s, end);
+  return v;
+}
