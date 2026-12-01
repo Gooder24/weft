@@ -16,7 +16,7 @@ if [ -n "$(git status --porcelain -- app tools/build-app.ts package.json bun.loc
   exit 1
 fi
 commit=$(git rev-parse HEAD)
-live=$(ssh asus 'cat ~/matrix-spike/app/build.json 2>/dev/null' | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
+live=$(ssh asus 'cat ~/matrix-spike/app/build.json 2>/dev/null || true' | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
 if [ -n "$live" ] && ! git merge-base --is-ancestor "$live" "$commit" 2>/dev/null; then
   echo "deploy-app: asus serves $live, which this commit does not contain: pull --rebase first" >&2
   exit 1
