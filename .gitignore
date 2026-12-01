@@ -8,4 +8,5 @@ server/matrix/state/
 server/cli/token
 GOAL-*.md
 tests/demo/out/
+tests/bench/out/
 desktop/server.json

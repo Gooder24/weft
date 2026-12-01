@@ -1,0 +1,527 @@
+// A pretend Weft server: a homeserver, the bridges, archive, calendar and Feed in one Bun server on 127.0.0.1, filled
+// with made-up people and chats on every network. `tools/demo` serves it for trying Weft; tests/bench measures the
+// desktop shells against it (`extra` adds generated chats so the inbox is as long as a real one).
+// Nothing leaves the machine: the page asks only this server, and it asks no one. What is sent stays in its memory;
+// the people answer with canned lines. Every name, chat and mail here is invented.
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { join, sep } from 'node:path';
+
+export const HS = 'demo.localhost';
+export const ME = `@you:${HS}`;
+export const TOKEN = 'demo-token';
+const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
+
+type Json = Record<string, unknown>;
+type MEvent = { event_id: string; room_id: string; sender: string; origin_server_ts: number; type: string; content: Json; unsigned: Json; state_key?: string };
+type Room = { id: string; state: MEvent[]; timeline: MEvent[]; members: Map<string, string>; receipts: Map<string, string> };
+type Change = { seq: number; room: string | null; kind: 'timeline' | 'typing' | 'receipt' | 'account'; payload: unknown };
+type Said = [minutesAgo: number, who: string | null, text: string];
+type Chat = { id: string; net: string; people: string[]; name?: string; server?: [string, string]; messages: Said[] };
+
+// Each chat: its network (the m.bridge protocol the client knows), its people (ghost id, name) and its messages as
+// (minutes ago, person or null for you, text). A group has a name; a one-to-one chat takes its person's.
+const PEOPLE: Record<string, [string, string]> = {
+  tomas_m: [`@facebook_100001:${HS}`, 'Tomáš Hruška'],
+  tomas_w: [`@whatsapp_421900111222:${HS}`, 'Tomáš Hruška'],
+  lucia: [`@instagram_200002:${HS}`, 'Lucia Králiková'],
+  zuzka: [`@facebook_100003:${HS}`, 'Zuzana Poláková'],
+  peter: [`@facebook_100004:${HS}`, 'Peter Malý'],
+  marek: [`@whatsapp_421900333444:${HS}`, 'Marek Bielik'],
+  mama: [`@whatsapp_421900555666:${HS}`, 'Mama'],
+  oco: [`@whatsapp_421900777888:${HS}`, 'Oco'],
+  nova: [`@discord_900000000000000001:${HS}`, 'nova_byte'],
+  kubo: [`@discord_900000000000000002:${HS}`, 'kubo'],
+  vargova: [`@teams_6f1c2a4e-0000-4000-8000-000000000001:${HS}`, 'Ing. Jana Vargová'],
+  ema: [`@matrix_ema=3aexample.org:${HS}`, 'Ema Rybárová'],
+  hermes: [`@hermes:${HS}`, 'Hermes'],
+  teacher: [`@edupage_ucitel_1001:${HS}`, 'Mgr. Eva Šimková'],
+  teacher2: [`@edupage_ucitel_1002:${HS}`, 'Mgr. Juraj Kollár'],
+};
+const BRIDGES: Record<string, [string, string]> = {
+  messenger: ['facebookgo', 'Messenger'], instagram: ['instagramgo', 'Instagram'], whatsapp: ['whatsapp', 'WhatsApp'],
+  discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'],
+};
+const CHATS: Chat[] = [
+  { id: 'tomas-m', net: 'messenger', people: ['tomas_m'], messages: [
+    [190, 'tomas_m', 'Ideš v sobotu na ten koncert?'], [186, null, 'Asi hej, ešte riešim lístok'],
+    [40, 'tomas_m', 'Lístky sú ešte na stránke, ale miznú'], [39, 'tomas_m', 'Zajtra o 17:00 pred vchodom?']] },
+  { id: 'tomas-w', net: 'whatsapp', people: ['tomas_w'], messages: [
+    [3 * DAY / MIN, 'tomas_w', 'Pošli mi potom tie fotky z výletu'], [3 * DAY / MIN - 5, null, 'Jasné, večer']] },
+  { id: 'lucia', net: 'instagram', people: ['lucia'], messages: [
+    [300, 'lucia', 'videla si ten reel o kreslení svetla? 😄'], [290, null, 'hahaha áno, skúsim to cez víkend'],
+    [12, 'lucia', 'tak čo, vyšlo to?']] },
+  { id: 'krivan', net: 'messenger', name: 'Výlet na Kriváň', people: ['tomas_m', 'zuzka', 'peter'], messages: [
+    [26 * 60, 'zuzka', 'Kto má na Kriváň čelovku navyše?'], [25 * 60, 'peter', 'Ja mám dve'], [25 * 60 - 3, null, 'Super, beriem jednu'],
+    [95, 'zuzka', 'Odchod v piatok o 6:30 zo stanice'], [90, 'tomas_m', '👍']] },
+  { id: 'marek', net: 'whatsapp', people: ['marek'], messages: [
+    [8 * 60, 'marek', 'Máš ešte ten kábel na projektor?'], [7 * 60, null, 'Mám, prinesiem ho zajtra'],
+    [6 * 60, 'marek', 'Ďakujem!']] },
+  { id: 'rodina', net: 'whatsapp', name: 'Rodina', people: ['mama', 'oco'], messages: [
+    [5 * 60, 'mama', 'Kto príde v nedeľu na obed?'], [4 * 60, 'oco', 'Ja určite'], [61, 'mama', 'Upečiem koláč 🍰']] },
+  { id: 'nova', net: 'discord', people: ['nova'], messages: [
+    [2 * DAY / MIN, 'nova', 'gg, zajtra ďalšie kolo?'], [2 * DAY / MIN - 10, null, 'jasne, o ôsmej']] },
+  { id: 'pixel', net: 'discord', name: '#general', server: ['800000000000000001', 'Pixel Club'], people: ['nova', 'kubo'], messages: [
+    [70, 'kubo', 'nová verzia pixel editora je vonku'], [68, 'nova', 'konečne vrstvy!'], [20, 'kubo', 'kto robí výzvu na tento týždeň?']] },
+  { id: 'vargova', net: 'teams', people: ['vargova'], messages: [
+    [22 * 60, 'vargova', 'Dobrý deň, pošlete mi prosím do piatka prezentáciu?'], [21 * 60, null, 'Dobrý deň, áno, pošlem ju do štvrtka.']] },
+  { id: 'ema', net: 'matrix', people: ['ema'], messages: [
+    [9 * 60, 'ema', 'Skúšam ten tvoj most na Matrix, ide to aj šifrovane?'], [8 * 60, null, 'Áno, Weft má vlastné zariadenie s kľúčmi'],
+    [50, 'ema', 'Paráda, tak píšem sem']] },
+  { id: 'hermes', net: 'hermes', people: ['hermes'], messages: [
+    [30, 'hermes', 'Ranný prehľad: 3 nové správy, zajtra test z matematiky, v piatok výlet.']] },
+];
+const EDUPAGE: Said[] = [
+  [2 * DAY / MIN, 'teacher', 'Dobrý deň, v pondelok píšeme test z derivácií. Prineste si kalkulačky.'],
+  [DAY / MIN, 'teacher2', 'Exkurzia do planetária sa presúva na štvrtok, odchod o 8:00 pred školou.'],
+  [150, 'teacher', 'Domáca úloha: príklady 4 až 9 na strane 112, do stredy.'],
+];
+// Gmail and Outlook threads, read-only archive chats: network, id, subject, messages (minutes ago, sender or null, text)
+const MAIL: [string, string, string, [number, string | null, string][]][] = [
+  ['gmail', 'kurz', 'Fotky z kurzu fotografie', [[9 * 60, 'Martin Novotný', 'Ahoj, posielam odkaz na fotky z kurzu. Najlepšie sú tie zo západu slnka.']]],
+  ['gmail', 'kniznica', 'Pripomienka: vrátenie knihy', [[30 * 60, 'Mestská knižnica', 'Dobrý deň, výpožička „Malý princ“ končí o 3 dni.']]],
+  ['outlook', 'rozvrh', 'Zmena rozvrhu na budúci týždeň', [[4 * 60, 'Študijné oddelenie', 'V utorok odpadá 3. hodina, náhradou je konzultácia v piatok.']]],
+];
+const REPLIES = ['Super, ďakujem!', 'Jasné 👍', 'Dobre, dám vedieť.', 'Haha, presne tak', 'Ok, platí.'];
+
+// Generated chats for a long inbox (`extra`): names and lines picked by a fixed sequence, so every run is the same.
+const FIRST = ['Adam', 'Barbora', 'Cyril', 'Dana', 'Erik', 'Filip', 'Gabriela', 'Hana', 'Igor', 'Jana', 'Kamil', 'Lenka', 'Matej', 'Nina', 'Oskar', 'Petra', 'Róbert', 'Simona', 'Tibor', 'Veronika'];
+const LAST = ['Novák', 'Horváth', 'Kováč', 'Varga', 'Tóth', 'Nagy', 'Baláž', 'Molnár', 'Szabó', 'Lukáč', 'Kráľ', 'Gajdoš'];
+const LINES = ['Ahoj, máš chvíľu?', 'Zajtra o 17:00 pri fontáne?', 'Poslal som ti tie poznámky.', 'Vďaka, presne toto som hľadal 🙂',
+  'Kedy sa vrátiš z výletu?', 'Neviem, ešte uvidím podľa počasia.', 'Videl si ten nový film?', 'Hej, bol fakt dobrý, hlavne koniec.',
+  'Prídeš v piatok na tréning?', 'Asi áno, ak stihnem autobus.', 'Pošli mi prosím ten odkaz ešte raz.', 'Super, dám vedieť večer.',
+  'Toto je trochu dlhšia správa, aby sa bublina zalomila na viac riadkov a meranie videlo aj taký text v zozname aj v chate.',
+  'ok', 'Haha 😄', 'Kde ste teraz?', 'Už idem, som tam o desať minút.', 'Máš ešte ten kábel?', 'Jasné, prinesiem ho.', 'Dobrú noc!'];
+const NETS = ['messenger', 'whatsapp', 'instagram', 'discord', 'teams', 'matrix'];
+const GHOST: Record<string, (n: number) => string> = {
+  messenger: (n) => `@facebook_${110000 + n}:${HS}`, whatsapp: (n) => `@whatsapp_4219011${String(n).padStart(5, '0')}:${HS}`,
+  instagram: (n) => `@instagram_${210000 + n}:${HS}`, discord: (n) => `@discord_9100000000000${String(n).padStart(5, '0')}:${HS}`,
+  teams: (n) => `@teams_7f1c2a4e-0000-4000-8000-${String(n).padStart(12, '0')}:${HS}`, matrix: (n) => `@matrix_gen${n}=3aexample.org:${HS}`,
+};
+
+function generated(count: number, messages: number): { people: Record<string, [string, string]>; chats: Chat[] } {
+  const people: Record<string, [string, string]> = {};
+  const chats: Chat[] = [];
+  let r = 7;
+  const next = () => (r = (r * 1103515245 + 12345) % 2147483648);
+  for (let i = 0; i < count; i++) {
+    const net = NETS[i % NETS.length]!;
+    const key = `gen${i}`;
+    people[key] = [GHOST[net]!(i), `${FIRST[i % FIRST.length]!} ${LAST[Math.floor(i / FIRST.length) % LAST.length]!}`];
+    // the newest message of chat i is i hours ago, its others before it, a few minutes apart
+    const newest = 60 * (i + 1) + (next() % 50);
+    const said: Said[] = [];
+    for (let k = messages - 1; k >= 0; k--) said.push([newest + k * (3 + (next() % 40)), next() % 3 ? key : null, LINES[next() % LINES.length]!]);
+    chats.push({ id: `gen-${i}`, net, people: [key], messages: said });
+  }
+  return { people, chats };
+}
+
+/** An ISO time `days` from today at hour:minute, local time. */
+function dayAt(days: number, hour: number, minute = 0): string {
+  const d = new Date();
+  d.setHours(hour, minute, 0, 0);
+  d.setDate(d.getDate() + days);
+  const off = -d.getTimezoneOffset();
+  const pad = (n: number) => String(Math.abs(n)).padStart(2, '0');
+  const local = new Date(d.getTime() + off * MIN).toISOString().slice(0, 19);
+  return off ? `${local}${off < 0 ? '-' : '+'}${pad(Math.trunc(off / 60))}${pad(off % 60)}` : `${local}Z`;
+}
+
+function calendarDoc() {
+  const ev = (uid: string, title: string, days: number, h: number, m: number, mins: number, more: Json = {}) => ({
+    uid, title, start: dayAt(days, h, m), end: dayAt(days, h + Math.floor((m + mins) / 60), (m + mins) % 60),
+    allDay: false, rrule: null, exdates: [], alarmMinutes: '', description: '', notes: '', location: '', ...more });
+  return { schema: 2, calendars: [
+    { id: 'osobne', name: 'Osobné', color: '#628790', visible: true, events: [
+      ev('koncert', 'Koncert', 1, 17, 0, 120, { location: 'Mestská hala' }),
+      ev('zbor', 'Zbor', 0, 18, 0, 90, { rrule: { FREQ: 'WEEKLY', BYDAY: ['MO', 'WE'] } }),
+      ev('krivan', 'Výlet na Kriváň', 3, 6, 30, 600)] },
+    { id: 'skola', name: 'Škola', color: '#4fae6b', category: 'school', visible: true, events: [
+      ev('mat', 'Matematika', 0, 8, 0, 45, { rrule: { FREQ: 'WEEKLY', BYDAY: ['MO', 'TU', 'TH'] } }),
+      ev('fyz', 'Fyzika', 0, 9, 50, 45, { rrule: { FREQ: 'WEEKLY', BYDAY: ['MO', 'WE', 'FR'] } }),
+      ev('test', 'Test: derivácie', 4, 10, 45, 45),
+      ev('planetarium', 'Exkurzia: planetárium', 2, 8, 0, 240)] },
+  ] };
+}
+
+const SVG = (bg: string, fg: string, x: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><rect width="640" height="640" fill="${bg}"/><circle cx="${x}" cy="300" r="140" fill="${fg}"/><rect x="0" y="470" width="640" height="170" fill="${fg}" opacity=".5"/></svg>`;
+// source, kind, minutes ago, author, title, text, picture colours or null
+const FEED_ITEMS: [string, string, number, string, string, string, [string, string] | null][] = [
+  ['blog', 'rss', 50, 'Malý technický blog', 'Prečo si postaviť vlastný domáci server', 'Stačí starý notebook, pár hodín a chuť skúšať. Tu je, čo sa nám osvedčilo.', ['#0a1512', '#628790']],
+  ['kanal', 'youtube', 180, 'Kreslenie svetlom', 'Ako odfotiť svetelné kresby mobilom', '', ['#1a2320', '#e2c08d']],
+  ['x', 'x', 240, 'opensource_sk', 'Open-source víkend v Bratislave: prihlasovanie je otvorené.', 'Open-source víkend v Bratislave: prihlasovanie je otvorené. Prídu aj ľudia z Matrixu.', null],
+  ['blog', 'rss', 26 * 60, 'Malý technický blog', 'Matrix mosty v praxi', 'Ako spojiť chaty z rôznych sietí do jedného klienta a čo pritom stráži pred banom.', ['#26302c', '#abe7e6']],
+  ['kanal', 'youtube', 30 * 60, 'Kreslenie svetlom', 'Dlhá expozícia bez statívu', '', ['#000a07', '#a1d289']],
+];
+const SOURCES = [{ id: 'blog', url: 'https://blog.example.org/feed.xml', name: 'Malý technický blog' },
+  { id: 'kanal', url: 'https://www.youtube.com/feeds/videos.xml?channel_id=UCdemo', name: 'Kreslenie svetlom', kind: 'youtube' },
+  { id: 'x', url: 'https://x.com/opensource_sk', name: '@opensource_sk', kind: 'x', category: 'Open-source platby' }];
+
+const LOGINS: Record<string, Json[]> = {
+  edupage: [{ id: 'demo', name: 'Ty (Gymnázium Príklad)', state: { state_event: 'CONNECTED' } }],
+  messenger: [{ id: '100000', name: 'Ty', state: { state_event: 'CONNECTED' } }],
+  instagram: [{ id: '200000', name: 'ty.demo', state: { state_event: 'CONNECTED' } }],
+  whatsapp: [{ id: '421900000000', name: '+421 900 000 000', state: { state_event: 'CONNECTED' } }],
+  teams: [{ id: 'demo-teams', name: 'ty@skola.example.org', state: { state_event: 'CONNECTED' } }],
+  gmail: [{ id: 'ty@example.com', name: 'ty@example.com', state: { state_event: 'CONNECTED' } }],
+  outlook: [{ id: 'demo-outlook', name: 'ty@skola.example.org', state: { state_event: 'CONNECTED' } }],
+  matrix: [{ id: 'ty_example_org', name: '@ty:example.org', state: { state_event: 'CONNECTED' } }],
+};
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** Rooms, account data and every change in order: a sync after `since` gets the changes after it. */
+export class World {
+  readonly now = Date.now();
+  seq = 0;
+  changes: Change[] = [];
+  rooms = new Map<string, Room>();
+  account = new Map<string, unknown>();
+  media = new Map<string, [ArrayBuffer, string]>();
+  calendar = { version: 1, doc: calendarDoc() };
+  writes = 0;
+  private n = 0;
+  private waiting = new Set<() => void>();
+
+  constructor(extra = 0, perChat = 30) {
+    const start = this.now - 2 * MIN;
+    this.account.set('sk.karchi.window', { day: today(), start, end: start + 8 * HOUR, used: 1, count: 3, minutes: 480 });
+    this.account.set('sk.karchi.batches', { mode: 'manual', times: [], edupage: false });
+    const gen = generated(extra, perChat);
+    this.build({ ...PEOPLE, ...gen.people }, [...CHATS, ...gen.chats]);
+  }
+
+  private eid() { return `$demo${++this.n}`; }
+
+  private event(room: string, sender: string, ts: number, type: string, content: Json, stateKey?: string): MEvent {
+    const e: MEvent = { event_id: this.eid(), room_id: room, sender, origin_server_ts: ts, type, content, unsigned: {} };
+    if (stateKey !== undefined) e.state_key = stateKey;
+    return e;
+  }
+
+  private room(rid: string, creator: string, members: [string, string][], name?: string, bridge?: Json, created = this.now - 30 * DAY): Room {
+    const r: Room = { id: rid, state: [], timeline: [], members: new Map(), receipts: new Map() };
+    r.state.push(this.event(rid, creator, created, 'm.room.create', { creator, room_version: '10' }, ''));
+    for (const [uid, display] of [[ME, 'Ty'] as [string, string], ...members]) {
+      r.state.push(this.event(rid, uid, created, 'm.room.member', { membership: 'join', displayname: display }, uid));
+      r.members.set(uid, display);
+    }
+    if (name) r.state.push(this.event(rid, creator, created, 'm.room.name', { name }, ''));
+    if (bridge) r.state.push(this.event(rid, creator, created, 'm.bridge', bridge, String((bridge.channel as Json).id)));
+    this.rooms.set(rid, r);
+    return r;
+  }
+
+  private build(people: Record<string, [string, string]>, chats: Chat[]) {
+    const person = (k: string): [string, string] => {
+      const p = people[k];
+      if (!p) throw new Error(`no person ${k}`);
+      return p;
+    };
+    const edu = this.room(`!edupage:${HS}`, `@edupagebot:${HS}`, [person('teacher'), person('teacher2')]);
+    for (const [ago, who, text] of EDUPAGE) edu.timeline.push(this.event(edu.id, person(who ?? '')[0], this.now - ago * MIN, 'm.room.message', { msgtype: 'm.text', body: text }));
+    for (const c of chats) {
+      const rid = `!${c.id}:${HS}`;
+      const members = c.people.map(person);
+      const [first] = members as [[string, string]];
+      let bridge: Json | undefined;
+      const b = BRIDGES[c.net];
+      if (b) {
+        bridge = { bridgebot: `@${c.net}bot:${HS}`, protocol: { id: b[0], displayname: b[1] }, channel: { id: c.name ?? first[0], displayname: c.name ?? first[1] } };
+        if (c.server) bridge.network = { id: c.server[0], displayname: c.server[1] };
+      }
+      const r = this.room(rid, ME, members, c.name, bridge);
+      for (const [ago, who, text] of c.messages) r.timeline.push(this.event(rid, who ? person(who)[0] : ME, this.now - ago * MIN, 'm.room.message', { msgtype: 'm.text', body: text }));
+      // What you wrote last, and everything before it, counts as read; what came after waits for you.
+      const mine = r.timeline.findLast((e) => e.sender === ME);
+      if (mine) r.receipts.set(ME, mine.event_id);
+    }
+  }
+
+  change(room: string | null, kind: Change['kind'], payload: unknown) {
+    this.changes.push({ seq: ++this.seq, room, kind, payload });
+    for (const wake of this.waiting) wake();
+    this.waiting.clear();
+  }
+
+  send(rid: string, type: string, content: Json, txn: string, answer: boolean): string {
+    const r = this.rooms.get(rid)!;
+    const e = this.event(rid, ME, Date.now(), type, content);
+    e.unsigned = { transaction_id: txn };
+    r.timeline.push(e);
+    r.receipts.set(ME, e.event_id);
+    this.change(rid, 'timeline', e);
+    const other = [...r.members.keys()].find((u) => u !== ME);
+    if (answer && type === 'm.room.message' && other && !rid.startsWith('!edupage')) void this.answer(rid, other);
+    return e.event_id;
+  }
+
+  /** The other side types for a moment and answers with a canned line. */
+  private async answer(rid: string, who: string) {
+    await Bun.sleep(1200);
+    this.change(rid, 'typing', [who]);
+    await Bun.sleep(2000);
+    this.change(rid, 'typing', []);
+    const e = this.event(rid, who, Date.now(), 'm.room.message', { msgtype: 'm.text', body: REPLIES[this.n % REPLIES.length] });
+    this.rooms.get(rid)!.timeline.push(e);
+    this.change(rid, 'timeline', e);
+  }
+
+  private unread(r: Room) {
+    const read = r.receipts.get(ME);
+    const at = r.timeline.findIndex((e) => e.event_id === read);
+    return r.timeline.slice(at + 1).filter((e) => e.sender !== ME).length;
+  }
+
+  private joined(r: Room, events: MEvent[]) {
+    const out = { state: { events: r.state }, timeline: { events, limited: false, prev_batch: `p_${r.id}` },
+      ephemeral: { events: [] as Json[] }, account_data: { events: [] }, unread_notifications: { notification_count: this.unread(r), highlight_count: 0 } };
+    if (r.receipts.size) out.ephemeral.events.push({ type: 'm.receipt', content: Object.fromEntries([...r.receipts].map(([u, eid]) => [eid, { 'm.read': { [u]: { ts: this.now } } }])) });
+    return out;
+  }
+
+  async sync(since: string | null, timeout: number, signal?: AbortSignal) {
+    if (since === null) {
+      return { next_batch: String(this.seq), account_data: { events: [...this.account].map(([type, content]) => ({ type, content })) },
+        rooms: { join: Object.fromEntries([...this.rooms].map(([rid, r]) => [rid, this.joined(r, r.timeline)])) } };
+    }
+    const after = Number(since);
+    if (this.seq <= after && timeout > 0) {
+      await new Promise<void>((resolve) => {
+        const done = () => { clearTimeout(t); this.waiting.delete(done); resolve(); };
+        const t = setTimeout(done, Math.min(timeout, 30_000));
+        this.waiting.add(done);
+        signal?.addEventListener('abort', done);
+      });
+    }
+    const out = { next_batch: String(this.seq), account_data: { events: [] as unknown[] }, rooms: { join: {} as Record<string, { timeline: { events: unknown[]; limited: boolean }; ephemeral: { events: Json[] }; unread_notifications: Json }> } };
+    for (const c of this.changes) {
+      if (c.seq <= after) continue;
+      if (c.kind === 'account') { out.account_data.events.push(c.payload); continue; }
+      const r = this.rooms.get(c.room!)!;
+      const j = (out.rooms.join[c.room!] ??= { timeline: { events: [], limited: false }, ephemeral: { events: [] }, unread_notifications: { notification_count: this.unread(r), highlight_count: 0 } });
+      if (c.kind === 'timeline') j.timeline.events.push(c.payload);
+      else if (c.kind === 'typing') j.ephemeral.events.push({ type: 'm.typing', content: { user_ids: c.payload } });
+      else if (c.kind === 'receipt') j.ephemeral.events.push({ type: 'm.receipt', content: { [String(c.payload)]: { 'm.read': { [ME]: { ts: Date.now() } } } } });
+    }
+    return out;
+  }
+
+  search(term: string) {
+    const t = term.toLowerCase();
+    const hits = [...this.rooms.values()].flatMap((r) => r.timeline).filter((e) => String(e.content.body ?? '').toLowerCase().includes(t))
+      .sort((a, b) => b.origin_server_ts - a.origin_server_ts);
+    return { search_categories: { room_events: { count: hits.length, results: hits.slice(0, 50).map((result) => ({ rank: 1, result })) } } };
+  }
+
+  archiveChats() {
+    return MAIL.map(([net, cid, subject, msgs]) => {
+      const [ago, sender, body] = msgs[msgs.length - 1]!;
+      return { id: `archive:${net}:demo-${cid}`, network: net, title: subject,
+        last: { id: `arch-${cid}-${msgs.length - 1}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body } };
+    });
+  }
+
+  archiveMessages(room: string) {
+    const m = MAIL.find(([net, cid]) => room === `archive:${net}:demo-${cid}`);
+    return m ? m[3].map(([ago, sender, body], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body })) : [];
+  }
+
+  feedDoc() {
+    const items = FEED_ITEMS.map(([source, kind, ago, author, title, text, pic], n) => ({
+      id: `demo-${n}`, source, kind, at: this.now - ago * MIN, author, title, text, url: 'https://example.org/',
+      ...(kind === 'x' ? { name: author } : {}), ...(pic ? { media: [{ type: 'image' }] } : {}) }));
+    const w = this.account.get('sk.karchi.window') as { count: number; minutes: number };
+    return { day: today(), today: today(), at: this.now - 10 * MIN, due: false, items, hiddenItems: [], users: [], errors: [],
+      settings: { sources: SOURCES, instagram: false, daily: true, limitOnce: true, hiddenStories: {} },
+      policy: { count: w.count, minutes: w.minutes, next: null }, access: true, canOpen: false, locked: false,
+      window: w, now: Date.now(), busy: false, instagramPaused: true, instagramConnected: false };
+  }
+}
+
+const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
+  json: 'application/json; charset=utf-8', svg: 'image/svg+xml; charset=utf-8', png: 'image/png', ico: 'image/x-icon', webp: 'image/webp',
+  woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
+
+export type Options = {
+  /** A client built by `bun tools/build-app.ts --flat DIR`. */
+  app: string;
+  port?: number;
+  /** Generated chats added to the made-up ones, and messages in each (a long inbox for tests/bench). */
+  extra?: number;
+  perChat?: number;
+  /** The people answer what is sent (the demo); tests/bench keeps them quiet. */
+  answer?: boolean;
+};
+
+/** Serves the client and the pretend server on 127.0.0.1. `/demo` signs a browser in and opens Weft. */
+export function serve(o: Options) {
+  const world = new World(o.extra ?? 0, o.perChat ?? 30);
+  const app = realpathSync(o.app);
+  const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body ?? {}), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
+  const startPage = `<!doctype html><meta charset="utf-8"><title>Weft demo</title><script>
+localStorage.setItem('ep_token', ${JSON.stringify(TOKEN)}); localStorage.setItem('ep_user', ${JSON.stringify(ME)});
+if (localStorage.getItem('ep_show_all') === null) localStorage.setItem('ep_show_all', '1'); // the inbox lists every chat, not only unread ones
+location.replace('/');
+</script>`;
+
+  function file(raw: string) {
+    let rel = decodeURIComponent(raw).replace(/^\/+/, '') || 'index.html';
+    let full = join(app, rel);
+    try { full = realpathSync(full); } catch { return new Response('not found', { status: 404 }); }
+    if (!full.startsWith(app + sep) || !statSync(full).isFile()) return new Response('not found', { status: 404 });
+    rel = full.split('.').pop() ?? '';
+    return new Response(Bun.file(full), { headers: { 'Content-Type': TYPES[rel] ?? 'application/octet-stream', 'Cache-Control': 'no-store' } });
+  }
+
+  async function matrix(req: Request, path: string, q: URLSearchParams) {
+    const p = path.replace(/^\/_matrix\/client\/(v3|r0|v1)/, '');
+    const m = req.method;
+    if (path === '/_matrix/client/versions') return json({ versions: ['v1.11', 'v1.12'] });
+    if (p === '/login') return m === 'GET' ? json({ flows: [{ type: 'm.login.password' }] }) : json({ access_token: TOKEN, user_id: ME, device_id: 'DEMO' });
+    if (req.headers.get('Authorization') !== `Bearer ${TOKEN}`) return json({ errcode: 'M_UNKNOWN_TOKEN', error: 'Sign in through /demo' }, 401);
+    if (p === '/logout' || p === '/logout/all') return json({});
+    if (p === '/account/whoami') return json({ user_id: ME, device_id: 'DEMO' });
+    if (p === '/sync') return json(await world.sync(q.get('since'), Number(q.get('timeout') || 0), req.signal));
+    if (p === '/pushrules/' || p === '/pushrules') return json({ global: {} });
+    if (p === '/capabilities') return json({ capabilities: {} });
+    const body = async () => { try { return (await req.json()) as Json; } catch { return {} as Json; } };
+    if (p === '/search') {
+      const b = await body();
+      return json(world.search(String(((b.search_categories as Json | undefined)?.room_events as Json | undefined)?.search_term ?? '')));
+    }
+    if (p.startsWith('/profile/')) {
+      const who = decodeURIComponent(p.split('/')[2] ?? '');
+      for (const r of world.rooms.values()) if (r.members.has(who)) return json({ displayname: r.members.get(who) });
+      return json({ displayname: null });
+    }
+    const acc = p.match(/^\/user\/([^/]+)\/account_data\/(.+)$/);
+    if (acc) {
+      const kind = decodeURIComponent(acc[2] ?? '');
+      if (m === 'PUT') {
+        world.writes++;
+        world.account.set(kind, await body());
+        world.change(null, 'account', { type: kind, content: world.account.get(kind) });
+        return json({});
+      }
+      return world.account.has(kind) ? json(world.account.get(kind)) : json({ errcode: 'M_NOT_FOUND' }, 404);
+    }
+    const room = p.match(/^\/rooms\/([^/]+)\/(.+)$/);
+    if (room) {
+      const rid = decodeURIComponent(room[1] ?? '');
+      const rest = room[2] ?? '';
+      const r = world.rooms.get(rid);
+      if (!r) return json({ errcode: 'M_NOT_FOUND', error: 'no such room in the demo' }, 404);
+      if (m !== 'GET') world.writes++;
+      if (rest === 'messages') return json({ chunk: [], start: q.get('from') ?? '', state: [] });
+      if (rest === 'joined_members') return json({ joined: Object.fromEntries([...r.members].map(([u, n]) => [u, { display_name: n }])) });
+      if (rest === 'members') return json({ chunk: r.state.filter((e) => e.type === 'm.room.member') });
+      if (rest.startsWith('state')) return json(rest === 'state' ? r.state : {});
+      const send = rest.match(/^send\/([^/]+)\/(.+)$/);
+      if (send && m === 'PUT') return json({ event_id: world.send(rid, decodeURIComponent(send[1] ?? ''), await body(), send[2] ?? '', o.answer ?? true) });
+      if (rest.startsWith('receipt/') || rest === 'read_markers') {
+        const b = rest === 'read_markers' ? await body() : {};
+        const eid = String(b['m.read'] ?? b['m.fully_read'] ?? decodeURIComponent(rest.split('/').pop()!));
+        r.receipts.set(ME, eid);
+        world.change(rid, 'receipt', eid);
+        return json({});
+      }
+      if (rest.startsWith('context/') || rest.startsWith('event/')) {
+        const eid = decodeURIComponent(rest.split('/').slice(1).join('/'));
+        const ev = r.timeline.find((e) => e.event_id === eid);
+        if (!ev) return json({ errcode: 'M_NOT_FOUND' }, 404);
+        return json(rest.startsWith('event/') ? ev : { event: ev, events_before: [], events_after: [], state: [] });
+      }
+      return json({});
+    }
+    return json({ errcode: 'M_UNRECOGNIZED', error: 'not in the demo' }, 404);
+  }
+
+  async function media(req: Request, path: string) {
+    if (path.endsWith('/upload') && req.method === 'POST') {
+      world.writes++;
+      const id = `demo${world.media.size + 1}`;
+      world.media.set(id, [await req.arrayBuffer(), req.headers.get('Content-Type') ?? 'application/octet-stream']);
+      return json({ content_uri: `mxc://${HS}/${id}` });
+    }
+    const got = world.media.get(path.replace(/\/+$/, '').split('/').pop()!);
+    return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ errcode: 'M_NOT_FOUND' }, 404);
+  }
+
+  async function bridge(req: Request, path: string) {
+    const net = path.split('/')[2] ?? '';
+    if (net === 'discord' && path.endsWith('/ping')) return json({ Discord: { logged_in: true, connected: true, id: '900000000000000000' } });
+    if (path.endsWith('/whoami')) return json({ logins: LOGINS[net] ?? [] });
+    if (net === 'gmail' && path.includes('/codes')) {
+      await Bun.sleep(5000); // a long poll that never brings a code
+      return json({ seq: 0, codes: [], ttl: 600, now: Date.now() });
+    }
+    if (req.method === 'GET') return json({});
+    world.writes++;
+    return json({ errcode: 'M_FORBIDDEN', error: 'Accounts cannot be changed in the demo.' }, 403);
+  }
+
+  async function calendar(req: Request, path: string, q: URLSearchParams) {
+    const c = world.calendar;
+    if (path === '/_calendar/doc') return q.get('have') === String(c.version) ? json({ version: c.version, same: true }) : json(c);
+    if (path === '/_calendar/ops' && req.method === 'POST') {
+      world.writes++;
+      const b = (await req.json().catch(() => ({}))) as { ops?: { op?: string; cal?: string; uid?: string; event?: { uid: string } }[] };
+      for (const op of b.ops ?? []) {
+        const cal = c.doc.calendars.find((x) => x.id === op.cal) as { events: { uid: string }[] } | undefined;
+        if (!cal) continue;
+        if (op.op === 'put' && op.event) cal.events = [...cal.events.filter((e) => e.uid !== op.event!.uid), op.event];
+        else if (op.op === 'del') cal.events = cal.events.filter((e) => e.uid !== op.uid);
+      }
+      c.version++;
+      return json(c);
+    }
+    return json({ error: 'not in the demo' }, 404);
+  }
+
+  function feed(path: string, q: URLSearchParams) {
+    if (path === '/_feed/media') {
+      const n = Number((q.get('id') ?? 'demo-0').split('-').pop()) || 0;
+      const [bg, fg] = FEED_ITEMS[n]?.[6] ?? ['#0a1512', '#628790'];
+      return new Response(SVG(bg, fg, 200 + 60 * n), { headers: { 'Content-Type': 'image/svg+xml' } });
+    }
+    if (['/_feed/doc', '/_feed/refresh', '/_feed/window', '/_feed/settings', '/_feed/policy', '/_feed/window/close'].includes(path)) return json(world.feedDoc());
+    return json({ error: 'not in the demo' }, 404);
+  }
+
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: o.port ?? 0,
+    idleTimeout: 60,
+    async fetch(req) {
+      const u = new URL(req.url);
+      const path = decodeURIComponent(u.pathname);
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (path === '/demo') return new Response(startPage, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+      if (!path.startsWith('/_')) return file(u.pathname);
+      if (path.startsWith('/_matrix/client/')) return matrix(req, path, u.searchParams);
+      if (path.startsWith('/_matrix/media/') || path.startsWith('/_matrix/client/v1/media/')) return media(req, path);
+      if (path.startsWith('/_bridges/')) return bridge(req, path);
+      if (path === '/_archive/chats') return json({ chats: world.archiveChats() });
+      const msgs = path.match(/^\/_archive\/rooms\/([^/]+)\/messages$/);
+      if (msgs?.[1]) {
+        const before = Number(u.searchParams.get('before') || 9e15);
+        return json({ messages: world.archiveMessages(msgs[1]).filter((x) => x.ts < before).reverse(), until: 0 });
+      }
+      if (path === '/_archive/search') return json({ results: [] });
+      if (path.startsWith('/_archive/')) return json({});
+      if (path.startsWith('/_calendar/')) return calendar(req, path, u.searchParams);
+      if (path.startsWith('/_feed/')) return feed(path, u.searchParams);
+      return json({ errcode: 'M_UNRECOGNIZED', error: 'not in the demo' }, 404);
+    },
+  });
+  return { server, world, url: `http://127.0.0.1:${server.port}` };
+}
+
+/** Builds the client from app/src into `dir` (the npm packages first, once). */
+export function buildApp(root: string, dir: string) {
+  if (!existsSync(join(root, 'node_modules', 'chrono-node'))) Bun.spawnSync(['bun', 'install', '--frozen-lockfile', '--silent'], { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] });
+  const r = Bun.spawnSync(['bun', 'tools/build-app.ts', '--flat', dir], { cwd: root, stdout: 'ignore', stderr: 'inherit' });
+  if (r.exitCode !== 0) throw new Error('tools/build-app.ts failed');
+}

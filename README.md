@@ -7,7 +7,7 @@ Teams, Outlook, Gmail and Matrix) in one keyboard-first inbox next to a calendar
 
 ## Try it in a minute
 
-You need only Git, Python 3, [Bun](https://bun.sh) and a browser. Nothing leaves your machine and every person in it is made up:
+You need only Git, [Bun](https://bun.sh) and a browser. Nothing leaves your machine and every person in it is made up:
 
 ```sh
 git clone https://github.com/Gooder24/weft && cd weft && tools/demo
@@ -82,7 +82,7 @@ installs the homeserver and the app so far; `CLAUDE.md` describes how the owner'
 
 ## Requirements
 
-- To try it: Python 3 and Bun (`tools/demo` builds the client, then uses only Python's standard library).
+- To try it: Bun (`tools/demo` builds the client and serves it beside a pretend server, `tests/fixtures/homeserver.ts`).
 - To run the checks: Node.js 22.12 or newer, npm, and Chrome or Chromium. If it is not in `/usr/bin/chromium`,
   `/usr/bin/chromium-browser`, `/usr/bin/google-chrome` or `/usr/bin/google-chrome-stable`, set `CHROME_PATH`.
 - The Matrix bridge test needs a Tuwunel binary and python3-olm (see `tests/matrix/run.py`).

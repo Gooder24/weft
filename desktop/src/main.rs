@@ -8,6 +8,7 @@
 //                                      opens SPRAVY_URL or example.com (never the built-in server), lets the page call the shell once
 //                                      and writes "selftest ok" or "selftest failed: …" to the file, then quits;
 //                                      SPRAVY_SELFTEST=page: the page calls selftestDone() when it is done (tests/shell.ts)
+//   SPRAVY_DEVTOOLS_PORT=<port> weft  (Windows) the main window answers the DevTools protocol on 127.0.0.1 (tests/bench)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod board;
@@ -233,7 +234,15 @@ fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
     let links = app.clone();
     let own = origin.clone();
     let loaded_origin = origin.clone();
-    let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url));
+    // SPRAVY_DEVTOOLS_PORT: the main window answers the DevTools protocol on 127.0.0.1:<port> (tests/bench measures
+    // it the way it measures Electron's window); WebView2 only, WebKitGTK has no such protocol.
+    #[cfg(windows)]
+    let builder = match std::env::var("SPRAVY_DEVTOOLS_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {
+        Some(port) => builder.additional_browser_args(&format!("{} --remote-debugging-port={port}", web::browser_args(None, false))),
+        None => builder,
+    };
+    let win = builder
         .title("Weft")
         .inner_size(1280.0, 820.0)
         // Behind other windows it still hears of codes at once.

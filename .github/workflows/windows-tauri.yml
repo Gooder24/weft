@@ -5,10 +5,10 @@ name: windows-tauri
 # (windows-app.yml) until the Tauri shell passes every phase-5a check.
 on:
   pull_request:
-    paths: [desktop/**, tests/localsend/cli.sh, .github/workflows/windows-tauri.yml]
+    paths: [desktop/**, tests/localsend/cli.sh, tests/bench/**, tests/fixtures/**, .github/workflows/windows-tauri.yml]
   push:
     branches: [main]
-    paths: [desktop/**, tests/localsend/cli.sh, .github/workflows/windows-tauri.yml]
+    paths: [desktop/**, tests/localsend/cli.sh, tests/bench/**, tests/fixtures/**, .github/workflows/windows-tauri.yml]
   workflow_dispatch:
 
 jobs:
@@ -57,6 +57,30 @@ jobs:
       - name: Login, call and follow windows against stand-in sites through a stand-in tunnel (tests/windows.ts)
         timeout-minutes: 15
         run: bun tests/windows.ts target/release/weft.exe
+
+      # Speed: the same client against the pretend server of tests/fixtures (made-up chats), in the Electron shell of
+      # tag electron-last and in this one, alternately, twice each at CPU 4x; this one may not be more than 10 % slower.
+      - name: The Electron shell to compare with (tag electron-last)
+        working-directory: .
+        run: |
+          git fetch --depth=1 origin refs/tags/electron-last:refs/tags/electron-last
+          git worktree add --detach ../electron-last electron-last
+          npm ci --prefix ../electron-last/desktop --no-audit --no-fund
+          bun install --frozen-lockfile
+
+      - name: Speed against Electron (tests/bench)
+        working-directory: .
+        timeout-minutes: 25
+        run: |
+          bun tests/bench/bench.ts --window electron:../electron-last/desktop --label electron --window tauri:desktop/target/release/weft.exe --label tauri --cpu 4 --rounds 2 --idle 15000 --csv tests/bench/out/windows.csv
+          bun tests/bench/bench.ts compare tests/bench/out/windows.csv electron tauri
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-windows
+          path: tests/bench/out/windows.csv
+          if-no-files-found: ignore
 
   # The board on Linux, and against the official LocalSend CLI in a network namespace of its own (tests/localsend/cli.sh).
   board-linux:

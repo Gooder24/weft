@@ -134,13 +134,13 @@ const tryIt = (p) => p.then((v) => ({ ok: v }), (e) => ({ error: String(e && e.m
     const got = await tryIt(desktop.collect(login({})));
     await report('login: the bridge gets the header, cookie and localStorage', got.ok && got.ok.token === 'Bearer t0k' && got.ok.session === 's3ss' && got.ok.ls === 'l0cal', JSON.stringify(got.ok ? Object.keys(got.ok) : got));
     let s = await state();
-    const login = s.hits.filter((h) => h.host === 'login.weft.test' || h.host === 'frame.weft.test');
+    const loginHits = s.hits.filter((h) => h.host === 'login.weft.test' || h.host === 'frame.weft.test');
     await report('login: through the tunnel only', s.ssh.includes('login.weft.test:443') && s.ssh.includes('frame.weft.test:443'), s.ssh.join(' '));
     await report('login: the cookies Electron\\'s profile had are there', s.hits.some((h) => h.path === '/start' && /(^|; )olddev=1/.test(h.cookie)));
     await report('login: the bridge\\'s cookies were there first', s.hits.some((h) => h.path === '/start' && /(^|; )pre=1/.test(h.cookie)));
-    await report('login: one browser in the page, a frame of another site and their requests', login.length > 3 && login.every((h) => h.ua === UA && h.chua.includes('"Google Chrome";v="141"') && !/Edge|WebView/.test(h.chua))
+    await report('login: one browser in the page, a frame of another site and their requests', loginHits.length > 3 && loginHits.every((h) => h.ua === UA && h.chua.includes('"Google Chrome";v="141"') && !/Edge|WebView/.test(h.chua))
       && [s.reports['login.weft.test/page'], s.reports['frame.weft.test/frame']].every((r) => r && r.ua === UA && r.platform === 'Windows' && r.brands.some((b) => b.brand === 'Google Chrome' && b.version === '141')),
-      JSON.stringify({ hits: login.map((h) => h.path + ' ' + h.chua).slice(0, 4), page: s.reports['login.weft.test/page'], frame: s.reports['frame.weft.test/frame'] }));
+      JSON.stringify({ hits: loginHits.map((h) => h.path + ' ' + h.chua).slice(0, 4), page: s.reports['login.weft.test/page'], frame: s.reports['frame.weft.test/frame'] }));
     await report('login: its page cannot call the shell', s.reports['login.weft.test/ipc'] !== 'called', s.reports['login.weft.test/ipc']);
     // the next login window of that service: only the device's id is left
     const again = await tryIt(desktop.collect({ url: 'https://login.weft.test/again', user_agent: UA, wait_for_url_pattern: '/again-done', fields: [{ id: 'd', required: true, sources: [{ type: 'cookie', name: 'datr' }] }] }));

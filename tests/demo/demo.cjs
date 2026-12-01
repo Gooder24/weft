@@ -21,7 +21,7 @@ const freePort = () => new Promise((resolve) => { const s = net.createServer().l
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const port = Number(process.env.PORT) || await freePort();
-  const demo = spawn('python3', [path.join(ROOT, 'tools/demo'), '--port', String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const demo = spawn('bun', [path.join(ROOT, 'tools/demo'), '--port', String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
   const base = await new Promise((resolve, reject) => {
     demo.stdout.on('data', (d) => { const m = /http:\/\/127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) resolve(`http://127.0.0.1:${m[1]}`); });
     demo.on('exit', (code) => reject(new Error(`tools/demo ended (${code})`)));
