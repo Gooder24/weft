@@ -12,18 +12,20 @@
 // Known problems live in .github/a11y-baseline.json and do not fail the check; anything new does.
 // --update-baseline rewrites that file from the current state. Exits 1 on a new problem.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { byCodePoint, splitLines, strip, WORD } from './py-text.ts';
+import { byCodePoint, rstrip, S, splitLines, strip, WORD } from './py-text.ts';
 
 const BASELINE = '.github/a11y-baseline.json';
 const VAGUE = new Set(['here', 'click here', 'link', 'this link', 'read more', 'more', 'this', 'click',
   'tu', 'sem', 'tu.', 'kliknite sem', 'klikni sem', 'viac', 'odkaz', 'tento odkaz']);
-const HEADING = /^(#{1,6})(?:\s+(.*?))?\s*#*\s*$/u;
+const HEADING = new RegExp(`^(#{1,6})(?:${S}+(.*?))?${S}*#*${S}*$`, 'u');
 const IMG_MD = /!\[([^\]]*)\]\(/gu;
-const IMG_HTML = /<img\b[^>]*>/giu;
+const IMG_HTML = new RegExp(`<img(?![${WORD}])[^>]*>`, 'giu');
 const LINK_MD = /(?<!!)\[([^\]]+)\]\([^)]+\)/gu;
-const LINK_HTML = /<a\b[^>]*>(.*?)<\/a>/giu;
-// a YAML key as Python's [\w-]+\s*: reads it
-const KEY = new RegExp(`^[${WORD}-]+\\s*:`, 'u');
+const LINK_HTML = new RegExp(`<a(?![${WORD}])[^>]*>(.*?)</a>`, 'giu');
+// Python's \s and \b (a boundary of its \w), which reach past ASCII: a YAML key as [\w-]+\s*: reads it
+const KEY = new RegExp(`^[${WORD}-]+${S}*:`, 'u');
+const YAMLISH = new RegExp(`^(${S}|-(${S}|$)|#)`, 'u');
+const ALT = new RegExp(`(?<![${WORD}])alt${S}*=`, 'iu');
 
 function markdownFiles(): string[] {
   const out = Bun.spawnSync(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '*.md'], { stderr: 'inherit' });
@@ -39,14 +41,14 @@ function problems(path: string): Problem[] {
   const found: Problem[] = [];
   let level = 0;
   let fence: string | null = null;
-  const lines = splitLines(new TextDecoder().decode(readFileSync(path)));
+  const lines = splitLines(new TextDecoder('utf-8', { ignoreBOM: true }).decode(readFileSync(path)));
   // YAML front matter is metadata, not rendered Markdown: a first line ---, a key: on the next line, then only
   // key:, indented, list, comment or blank lines up to a closing --- or ... at the start of a line (as in
   // SKILL.md). Anything else is a thematic break and the text after it is checked.
-  const closing = lines.slice(1).findIndex((l) => ['---', '...'].includes(l.trimEnd()));
+  const closing = lines.slice(1).findIndex((l) => ['---', '...'].includes(rstrip(l)));
   const end = closing < 0 ? 0 : closing + 1;
-  const yamlish = (l: string) => !strip(l) || KEY.test(l) || /^(\s|-(\s|$)|#)/u.test(l);
-  const front = lines.length > 1 && lines[0]!.trimEnd() === '---' && KEY.test(lines[1]!) && lines.slice(1, end).every(yamlish) ? end : 0;
+  const yamlish = (l: string) => !strip(l) || KEY.test(l) || YAMLISH.test(l);
+  const front = lines.length > 1 && rstrip(lines[0]!) === '---' && KEY.test(lines[1]!) && lines.slice(1, end).every(yamlish) ? end : 0;
   lines.forEach((line, i) => {
     const n = i + 1;
     const stripped = strip(line);
@@ -66,7 +68,7 @@ function problems(path: string): Problem[] {
       level = depth;
     }
     for (const [, alt] of text.matchAll(IMG_MD)) if (!strip(alt!)) found.push([n, 'img-alt', stripped]);
-    for (const [tag] of text.matchAll(IMG_HTML)) if (!/\balt\s*=/iu.test(tag)) found.push([n, 'img-alt', stripped]);
+    for (const [tag] of text.matchAll(IMG_HTML)) if (!ALT.test(tag)) found.push([n, 'img-alt', stripped]);
     for (const [, label] of [...text.matchAll(LINK_MD), ...text.matchAll(LINK_HTML)]) {
       const plain = strip(label!.replace(/<[^>]+>|[*_`]/gu, '')).toLowerCase();
       if (VAGUE.has(plain)) found.push([n, 'link-text', stripped]);
