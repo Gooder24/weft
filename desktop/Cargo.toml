@@ -10,7 +10,7 @@ rust-version = "1.92"
 publish = false
 
 [workspace]
-members = [".", "beeper"]
+members = [".", "beeper", "board"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -29,3 +29,9 @@ weft-beeper = { path = "beeper" }
 codegen-units = 1
 lto = true
 strip = true
+
+# A new board certificate is an RSA key: in a debug build (tests) its maths would take seconds.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+[profile.dev.package.rsa]
+opt-level = 3

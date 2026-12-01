@@ -5,10 +5,10 @@ name: windows-tauri
 # (windows-app.yml) until the Tauri shell passes every phase-5a check.
 on:
   pull_request:
-    paths: [desktop/**, .github/workflows/windows-tauri.yml]
+    paths: [desktop/**, tests/localsend/cli.sh, .github/workflows/windows-tauri.yml]
   push:
     branches: [main]
-    paths: [desktop/**, .github/workflows/windows-tauri.yml]
+    paths: [desktop/**, tests/localsend/cli.sh, .github/workflows/windows-tauri.yml]
   workflow_dispatch:
 
 jobs:
@@ -44,6 +44,28 @@ jobs:
       - name: Beeper's copy and reading (made-up Beeper folder)
         run: cargo test -p weft-beeper
 
+      - name: The board (LocalSend v2 against itself, a fake LocalSend 1.19 and senders written by hand, on 127.0.0.x)
+        run: cargo test -p weft-board
+
       - name: The page drives the shell (tests/shell.ts; a frame of another site cannot call it)
         timeout-minutes: 3
         run: bun tests/shell.ts target/release/weft.exe
+
+  # The board on Linux, and against the official LocalSend CLI in a network namespace of its own (tests/localsend/cli.sh).
+  board-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: The board's tests
+        working-directory: desktop
+        run: cargo test -p weft-board
+
+      - name: Against the LocalSend CLI (Ubuntu keeps user namespaces from unprivileged users unless told)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          tests/localsend/cli.sh
