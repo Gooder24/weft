@@ -36,8 +36,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   sections of the old app.js in their order through the barrel `main/all.ts`, beside them the modules that were files
   of their own: calendar, stash, when, feed, board…), static files (`app.css`, `index.html`, icons, fonts) beside it.
   `bun tools/build-app.ts` bundles it (`bun run build` → `dist/app`, what tests and `tools/demo` serve); chrono-node
-  and qrcode-generator come from npm (`bun.lock`). The sections still start with `// @ts-nocheck` until each is typed
-  (plan `docs/navrhy/2026-12-prepis/`, phase 4). Identifiers this file places „in app.js“ live in `app/src/main/`
+  and qrcode-generator come from npm (`bun.lock`); `bun run check` typechecks all of it strict. Identifiers this file places „in app.js“ live in `app/src/main/`
   (`rg` finds them). This folder is the source of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
   with `/release.json`; updates never automatically discard drafts, attachments or open editors.
