@@ -183,4 +183,5 @@ writeFileSync(join(out, 'all.ts'), `// The sections of app.js in its order: ever
 // the sections.
 const firsts = sf.statements.filter(ts.isImportDeclaration).map((d) => `import '${relative(dirname(out), join(dirname(out), (d.moduleSpecifier as ts.StringLiteral).text.replace(/^\.\//, '').replace(/\.js$/, '.ts'))).replace(/^(?!\.)/, './')}';`);
 writeFileSync(join(dirname(out), 'app.ts'), `// Weft's client: what app.js imported, then its sections in their order (main/all.ts).\n${firsts.join('\n')}\nimport './${relative(dirname(out), join(out, 'all.ts'))}';\n`);
+rmSync(dirname(file), { recursive: true });
 console.log(`${sections.length} sections, ${owner.size} top-level names, setters: ${[...setters.values()].join(', ') || 'none'}; files in ${relative(ROOT, out)} (${readdirSync(out).length})`);

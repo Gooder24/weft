@@ -13,8 +13,14 @@
 # restore first keeps the root as it was in ~/matrix-spike/backups/app-<id>/root-before-<time>.tgz.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ "${1:-}" = --check ] && exec bun tools/check-app.ts
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
+case "${1:-}" in
+  '') ;;
+  --check) exec bun tools/check-app.ts ;;
+  --back | --restore) [ -n "${2:-}" ] || { echo "deploy-app: $1 needs an argument (usage at the top of tools/deploy-app)" >&2; exit 1; } ;;
+  *) echo "deploy-app: unknown argument $1 (usage at the top of tools/deploy-app)" >&2; exit 1 ;;
+esac
+# Names of this run's backups: to the nanosecond, and a folder is never reused (mkdir without -p).
+stamp=$(date -u +%Y%m%dT%H%M%S.%NZ)
 # What the root holds besides the client: kept by every deploy and restore, left out of backups and --check.
 keep="! -path './releases/*' ! -path './next*' ! -path './overenie/*' ! -name '*.bak*' ! -name gifs.json"
 excl="--exclude=./releases --exclude='./next*' --exclude=./overenie --exclude='*.bak*' --exclude=./gifs.json"
@@ -26,10 +32,10 @@ if [ "${1:-}" = --restore ]; then
   ssh asus "set -euo pipefail; b=~/matrix-spike/backups/app-$id; cd ~/matrix-spike/app
     from=\$( (ls -1tr \$b/root-before.tgz \$b/root-before-*.tgz 2>/dev/null || true) | head -1)
     [ -n \"\$from\" ] || { echo 'deploy-app: no backup of the root before $id' >&2; exit 1; }
-    out=~/matrix-spike/backups/app-restore-$stamp; mkdir -p \$out
+    out=~/matrix-spike/backups/app-restore-$stamp; mkdir \$out
     tar -czf \$out/root-before.tgz $excl .
     tar -tzf \"\$from\" | grep -v '/\$' | sed 's#^\./##' | LC_ALL=C sort > \$out/root.list
-    find . -type f $keep | sed 's#^\./##' | LC_ALL=C sort | LC_ALL=C comm -23 - \$out/root.list | while read -r f; do
+    find . -type f $keep | sed 's#^\./##' | LC_ALL=C sort | LC_ALL=C comm -23 - \$out/root.list | while IFS= read -r f; do
       mkdir -p \"\$out/old-root/\$(dirname \"\$f\")\"; mv \"\$f\" \"\$out/old-root/\$f\"; echo \"moved to \$out: \$f\"; done
     tar -xzf \"\$from\" --exclude=./index.html
     tar -xzf \"\$from\" ./index.html 2>/dev/null || true
@@ -67,7 +73,7 @@ else
   bun tools/build-app.ts "$work/app" --commit "$commit" > "$work/id"
 fi
 release=$(tail -1 "$work/id")
-bk='~/matrix-spike/backups/app-'$release # expanded on asus
+bk='$HOME/matrix-spike/backups/app-'$release # expanded on asus, also inside quotes
 # Everything this deploy may overwrite or move, as it was (tools/deploy-app --restore <id> puts it back).
 ssh asus "set -e; mkdir -p ~/matrix-spike/app/releases $bk; cd ~/matrix-spike/app; tar -czf $bk/root-before-$stamp.tgz $excl ."
 # The release appears whole (a folder renamed into place), and one already there is never written again.
@@ -76,7 +82,7 @@ tar -C "$work/app/releases" -c "$release" | ssh asus "set -e; cd ~/matrix-spike/
 tar -C "$work/app" -c --exclude=./releases --exclude=./index.html --exclude=./sw.js --exclude=./release.json --exclude=./build.json . | ssh asus 'tar -x -C ~/matrix-spike/app'
 (cd "$work/app" && find . -type f ! -path './releases/*' | sed 's#^\./##' | LC_ALL=C sort) > "$work/root.list"
 scp -q "$work/root.list" "asus:matrix-spike/backups/app-$release/root-$stamp.list"
-ssh asus "cd ~/matrix-spike/app && find . -type f $keep | sed 's#^\./##' | LC_ALL=C sort | LC_ALL=C comm -23 - $bk/root-$stamp.list | while read -r f; do mkdir -p $bk/old-root-$stamp/\$(dirname \"\$f\"); mv \"\$f\" $bk/old-root-$stamp/\"\$f\"; echo \"moved to the backup: \$f\"; done"
+ssh asus "cd ~/matrix-spike/app && find . -type f $keep | sed 's#^\./##' | LC_ALL=C sort | LC_ALL=C comm -23 - $bk/root-$stamp.list | while IFS= read -r f; do mkdir -p \"$bk/old-root-$stamp/\$(dirname \"\$f\")\" && mv \"\$f\" \"$bk/old-root-$stamp/\$f\" && echo \"moved to the backup: \$f\" || exit 1; done"
 scp -q "$work/app/release.json" "$work/app/sw.js" "$work/app/build.json" asus:matrix-spike/app/
 scp -q "$work/app/index.html" asus:matrix-spike/app/index.html.next
 ssh asus 'mv ~/matrix-spike/app/index.html.next ~/matrix-spike/app/index.html'
