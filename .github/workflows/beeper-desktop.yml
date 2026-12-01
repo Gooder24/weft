@@ -5,10 +5,10 @@ name: beeper-desktop
 # tests/beeper/desktop.cjs, the Tauri shell's crate desktop/beeper by its own tests.
 on:
   pull_request:
-    paths: [desktop/main.js, desktop/beeper/**, tests/beeper/**, .github/workflows/beeper-desktop.yml]
+    paths: [desktop/**, tests/beeper/**, .github/workflows/beeper-desktop.yml]
   push:
     branches: [main]
-    paths: [desktop/main.js, desktop/beeper/**, tests/beeper/**, .github/workflows/beeper-desktop.yml]
+    paths: [desktop/**, tests/beeper/**, .github/workflows/beeper-desktop.yml]
   workflow_dispatch:
 
 permissions:
