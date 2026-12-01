@@ -188,7 +188,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   plan the judge on asus decides (`server/when/` in weft-api, POST `/_when/judge`, a small model in llama.cpp, unit
   `matrix-spike-when-llm`, set up by `server/when/setup.sh`; without it Weft offers only the
   undoubted ones); the click opens the editor filled over the chat, ✕ and Settings → Kalendár turn it off (`sk.karchi.calendar` `dismissed`, `suggest`); check `overenie/kalendar-navrh/run.sh`. `weft cal-*` reads and writes
-  the same rules. Checks: `overenie/calendar-repeat/` (`ui.cjs`, `check_ops.py`, `parity.py`, `cli_rules.py`, `live.cjs`). Offline: `app/sw.js` keeps the app's files,
+  the same rules. Checks: `overenie/calendar-repeat/` (`ui.cjs`, `check_ops.py`, `live.cjs`), `server/cli/weft.test.ts` (`weft cal-*` and its repetition against `app/calendar.js`). Offline: `app/sw.js` keeps the app's files,
   app.js keeps the inbox in IndexedDB; check: `overenie/offline/offline.cjs`.
 - Merged chats (like Beeper): one person's DMs on Messenger, Instagram, WhatsApp and Discord become one inbox row
   and one history. Clear cases merge on their own after each sync (`autoMerge`: the same full name, also with a middle
@@ -320,12 +320,15 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   IG content and media while retaining RSS. Only an explicit feed refresh collects a bounded batch. Reconnect messages through Settings → Accounts →
   Instagram → Znova prihlásiť, retaining the existing login_id. Colours match Kalendarix 2 category/accent rules (`app/kalendarix-colors.js`); legacy school calendars
   default to automatic subject accents unless explicitly disabled. Checks: `overenie/shared-workspace/run.sh`.
-- `server/cli/weft.py` is `weft`, Weft for agents (asus `~/matrix-spike/cli/`, its own device „Weft: agenti“,
-  token in `cli/token`): chats, read, search, draft, send (with files; EduPage `--to` a teacher or `--reply`), Gmail
-  mail, calendar. Every machine runs it as `weft` through
-  karchi-skills `weft/` (over `ssh asus`). Drafts go to account data `sk.karchi.drafts`; Weft puts each on top of
-  the chat's stash once (only `weft` prunes that list). Checks:
-  `overenie/weft-cli/sends.sh`, `overenie/weft-cli/wrapper.sh`, `overenie/weft-cli/writes.py` (on asus) and `overenie/stash/cli.sh`.
+- `server/cli/weft.ts` is `weft`, Weft for agents (TypeScript on Bun since 2026-12-01; `args.ts` reads the command
+  line as argparse did, `zoned.ts` keeps Europe/Bratislava times): chats, read, search, draft, send (with files;
+  EduPage `--to` a teacher or `--reply`), Gmail mail, calendar. `tools/deploy-api` copies it with weft-api and writes
+  asus `~/matrix-spike/cli/weft`, the launcher every machine runs through karchi-skills `weft/` (over `ssh asus`); its
+  own device „Weft: agenti“, token in `~/matrix-spike/cli/token`. The old `~/matrix-spike/cli/weft.py` stays there as
+  the way back (comment at the top of `tools/deploy-api`). Drafts go to account data `sk.karchi.drafts`; Weft puts
+  each on top of the chat's stash once (only `weft` prunes that list). Checks: `server/cli/weft.test.ts`,
+  `overenie/weft-cli/sends.sh`, `mail-drafts.sh`, `wrapper.sh`, `writes.ts` (on asus: a copy of the calendar, test
+  account-data keys, sends intercepted).
 - Stash („Odložené“, `app/stash.js`, account data `sk.karchi.stash`): drafts kept per chat for later, the same in every
   window and device; the message box itself stays per window. Ctrl+S (or „Odložiť“) asks when to remind: Ctrl+S
   again or Enter only stashes the box, 1–4 are Ctrl+L's times, and the chat goes away like Ctrl+L and comes back with
@@ -348,7 +351,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `~/matrix-spike/bin/mautrix-discord` (the plain 0.7.7 is `mautrix-discord.bak-20261119-polls`). Check: `overenie/discord-ankety/run.sh`. Settings → Účty → Discord (its row
   opens) switches each server on or off himself: on bridges a server the bridge does not have yet (provisioning
   `POST /v1/guilds/<id>`, all channels, no channel history), off only hides it in Weft and `weft`
-  (`sk.karchi.discord.servers`; the bridge keeps it). Checks: `overenie/discord-servers/` (`run.sh`, `cli.py`).
+  (`sk.karchi.discord.servers`; the bridge keeps it). Checks: `overenie/discord-servers/` (`run.sh`, `cli.ts`).
 - `server/links/` reads shared links (in weft-api, 127.0.0.1:29329 behind Caddy's `/_links/`; every person of the
   server, each with a cache and limits of their own, so friends never use up Karchi's): one normalized card for IG/YouTube/TikTok/X/web
   from public pages only (no logins), refusing inside addresses and re-checking each redirect, with cache, dedup

@@ -45,7 +45,7 @@ and what still has to be tried there.
 - **Own bridges** next to the mautrix ones: EduPage (messages, notices, homework, grades and tests in the
   calendar), Teams, Outlook, Gmail (with one-time codes in a small window) and Matrix (an account on matrix.org or
   beeper.com with its own encrypted device).
-- **`weft` for agents.** A command-line client (`server/cli/weft.py`) reads, searches, drafts and sends, so an AI
+- **`weft` for agents.** A command-line client (`server/cli/weft.ts`) reads, searches, drafts and sends, so an AI
   agent can work with the same inbox under its own device.
 - **Import from Beeper.** `server/archive/import_beeper.py` reads a copy of Beeper Desktop's data folder into
   Weft's archive, without duplicates.

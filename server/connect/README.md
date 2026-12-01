@@ -18,7 +18,7 @@ read. Settings → Účty → „Z mailov“ turns each one on or off (`GET`/`PU
 2. A line in `connectors/index.ts`, a test with made-up mails in `connect.test.ts`, `bun dry-run.ts` on asus to
    see what the last 30 days would give (writes nothing).
 3. Its icon in `app/` and a line in `CONNECTORS` in `app/app.js` (and `NETWORKS`), and its id in `NETWORKS`
-   and `READ_ONLY` of `server/cli/weft.py`.
+   and `READ_ONLY` of `server/cli/weft.ts`.
 
 Checks: `bun install && bun run check` in the repo's root (tsc strict and `bun test`: the rules, then the host against a fake
 homeserver and a throwaway archive).

@@ -4,7 +4,7 @@ Plán, ako prepísať samotný Weft (klienta, desktopovú appku, služby na serv
 najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (rozhodnutie z 30. 11.): mautrix, `matrix-edupage`,
 `matrix-matrix`, a do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a Outlook s Teams. Napísané a schválené
 30. 11. 2026 (Karchi: cieľ je stabilná, predvídateľná verzia v jednom štýle, nie zmiešanina). Fáza 0 je hotová
-30. 11., ďalšie idú po poradí; každá končí celá, takže medzi fázami je časť, ktorej sa týkala, už len v novom jazyku.
+30. 11., fáza 1 a 2 1. 12., ďalšie idú po poradí; každá končí celá, takže medzi fázami je časť, ktorej sa týkala, už len v novom jazyku.
 
 ## Hlavná myšlienka
 
