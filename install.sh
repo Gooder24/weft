@@ -15,6 +15,9 @@ PORT=${WEFT_PORT:-8790}
 BIND=${WEFT_BIND:-127.0.0.1 [::1]} # only tests in a container widen it
 TUWUNEL_VERSION=1.9.4
 TUWUNEL_SHA256=0c6fad8c69aaf8d8e6cc0c58a6d1f407c0009aafe53517b4d7784367a092664b
+# Bun runs the archive; the baseline build runs on every x86-64 processor (no AVX2 needed).
+BUN_VERSION=1.4.5
+BUN_SHA256=dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463
 ROOT=/opt/weft SRC=/opt/weft/src DATA=/var/lib/weft ETC=/etc/weft UNITS=/etc/systemd/system
 
 say() { printf 'weft: %s\n' "$*"; }
@@ -48,11 +51,11 @@ fi
 [ -d /run/systemd/system ] || die "needs a machine that runs systemd"
 [ "$(uname -m)" = x86_64 ] || die "only x86_64 for now (this is $(uname -m))"
 
-say "installing packages (git, curl, zstd, caddy, python3 with Pillow)"
+say "installing packages (git, curl, zstd, unzip, caddy, ffmpeg)"
 export DEBIAN_FRONTEND=noninteractive
 had_caddy=$(dpkg-query -W -f='${Status}' caddy 2>/dev/null | grep -c 'install ok installed' || true)
 apt-get update -qq
-apt-get install -y -qq git curl zstd caddy ca-certificates python3 python3-pil >/dev/null
+apt-get install -y -qq --no-install-recommends git curl zstd unzip caddy ca-certificates ffmpeg >/dev/null
 # Debian's caddy package also starts its own caddy.service on port 80 of every interface. Weft runs a separate Caddy,
 # so when this installed the package, that one is switched off; a Caddy that was here before stays as it was.
 [ "$had_caddy" = 1 ] || systemctl disable -q --now caddy.service
@@ -89,6 +92,19 @@ if [ "$("$ROOT/bin/tuwunel" --version 2>/dev/null)" != "tuwunel $TUWUNEL_VERSION
   zstd -dq "$tmp/tuwunel.zst" -o "$tmp/tuwunel"
   install -m 755 "$tmp/tuwunel" "$ROOT/bin/tuwunel"
 fi
+
+if [ "$("$ROOT/bin/bun" --version 2>/dev/null)" != "$BUN_VERSION" ]; then
+  say "downloading Bun $BUN_VERSION"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL -o "$tmp/bun.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64-baseline.zip"
+  echo "$BUN_SHA256  $tmp/bun.zip" | sha256sum -c --quiet || die "the Bun download does not match its checksum"
+  unzip -q -j "$tmp/bun.zip" '*/bun' -d "$tmp"
+  install -m 755 "$tmp/bun" "$ROOT/bin/bun"
+  rm -rf "$tmp"
+fi
+# The archive's npm packages, exactly as bun.lock has them.
+(cd "$SRC" && BUN_INSTALL_CACHE_DIR="$ROOT/bun-cache" "$ROOT/bin/bun" install --production --frozen-lockfile --silent) || die "bun install failed"
 
 # The token that lets the first account be created; made once, kept with the configuration.
 if [ ! -s "$ETC/registration-token" ]; then
@@ -163,7 +179,7 @@ WantedBy=multi-user.target
 EOF
 # The archive keeps old chats and takes Beeper's history in (Settings → Účty → Prejsť z Beeperu). It belongs to the
 # first account whose Weft calls it, written in $DATA/archive/owner; to give it to another, delete that file and
-# restart weft-archive. Pillow makes its photo previews; without ffmpeg (not installed) videos have no preview frame.
+# restart weft-archive. ffmpeg makes its photo and video previews (server/archive/main.ts, in Bun).
 # Its import runs as a child process and may need much memory for a big Beeper: when it runs out, only the child ends.
 cat > "$UNITS/weft-archive.service" <<EOF
 [Unit]
@@ -175,7 +191,8 @@ User=weft
 WorkingDirectory=$DATA/archive
 Environment=HS=http://127.0.0.1:6167 ARCHIVE_DB=$DATA/archive/archive.db ARCHIVE_MEDIA=$DATA/archive/media
 Environment=ARCHIVE_THUMBS=$DATA/archive/thumbs ARCHIVE_OWNER_FILE=$DATA/archive/owner ARCHIVE_SPIKE=$DATA/bridges
-ExecStart=/usr/bin/python3 -u $SRC/server/archive/archive.py serve
+Environment=ARCHIVE_HOME=$DATA/archive
+ExecStart=$ROOT/bin/bun $SRC/server/archive/main.ts serve
 Restart=on-failure
 MemoryMax=2500M
 OOMPolicy=continue
