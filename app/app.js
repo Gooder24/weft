@@ -5964,7 +5964,9 @@ function kindIcon(kind, look, notice = true) {
 
 const firstName = (name) => String(name).split(/\s+/)[0];
 const hue = (text) => [...String(text)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7);
-const initialsOf = (name) => String(name).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('') || '?';
+/** Two letters for a picture-less chat; a Discord channel („#general · Server“) takes its server's, as Discord does. */
+const initialsOf = (name) => String(name).replace(/^#.* · (?=.)/, '').split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean)
+  .slice(0, 2).map((ch) => ch.toUpperCase()).join('') || [...String(name).trim()][0] || '?';
 /** Round picture of a chat or person: their avatar, or initials on a color of their own. */
 function avatar(mxc, name, size, cls = 'av') {
   return mediaInPlace(mxc, size > 48 ? 96 : 64, (url) => h('img', { class: cls, src: url, alt: '' }),
