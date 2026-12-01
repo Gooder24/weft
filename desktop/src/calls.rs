@@ -495,13 +495,13 @@ impl Lock {
     fn stays(&self, e: &Entry, url: &str) -> bool {
         url == "about:blank" || url.starts_with("data:") || proving(e.ready, url) || if self.popup { test(url, self.net.popup) } else { self.ours(e, url) || test(url, self.net.allows) }
     }
-    /// Only on the way in (the window's own load of its chat, or from a login page) may a page pass the start page.
-    fn passes(&self, url: &str, own: bool) -> bool {
+    /// Only on the way in (the window's own load of its chat, or from a login page) may a page pass the start page;
+    /// `at` is the window's address before this load.
+    fn passes(&self, url: &str, own: bool, at: &str) -> bool {
         if self.popup || !test(url, self.net.passes) {
             return false;
         }
-        let at = self.here();
-        own || at.is_empty() || at == "about:blank" || (test(&at, self.net.allows) && !test(&at, self.net.popup))
+        own || at.is_empty() || at == "about:blank" || (test(at, self.net.allows) && !test(at, self.net.popup))
     }
     /// Signing in (Discord's page moves to /login in the page): the click's call waits for no login.
     fn signing_in(&self, e: &mut Entry, url: &str) {
@@ -514,6 +514,9 @@ impl Lock {
 
     /// Whether a main-frame load (a page's link, a redirect step, back or forward, the window's own load) may go on.
     fn navigating(self: &Arc<Self>, url: &str) -> bool {
+        // Read before the lock: a window getter waits for the window's thread, and a task holding the lock may be
+        // waiting there too (auto_call's at_chat did, which hung the Discord window on CI).
+        let at = self.here();
         let mut e = self.entry.lock().unwrap();
         let from = if e.loading { e.hop.clone() } else { String::new() };
         if !e.loading {
@@ -537,7 +540,7 @@ impl Lock {
             }
         }
         let own = e.own_nav;
-        if self.stays(&e, url) || self.passes(url, own) {
+        if self.stays(&e, url) || self.passes(url, own, &at) {
             return true;
         }
         e.hop = from;
@@ -955,9 +958,11 @@ fn auto_call(app: AppHandle, network: &'static str, net: &'static CallNet, entry
         let label = format!("call-{network}");
         let until = token.at + Duration::from_millis(wait);
         let wanted = || entry.lock().unwrap().call_wanted.as_ref() == Some(&token);
+        // the address before the lock: the window's thread may be waiting for the lock (Lock::navigating)
         let at_chat = |w: &WebviewWindow| {
+            let shown = w.url().ok().and_then(|u| (net.chat_id)(&u));
             let e = entry.lock().unwrap();
-            !e.dead && e.id == token.id && w.url().ok().and_then(|u| (net.chat_id)(&u)).as_deref() == Some(token.id.as_str())
+            !e.dead && e.id == token.id && shown.as_deref() == Some(token.id.as_str())
         };
         let mut r = Rand::new();
         while Instant::now() < until {
