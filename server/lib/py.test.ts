@@ -2,7 +2,7 @@
 // unless told otherwise); overenie/ compares many more.
 process.env.TZ = 'Europe/Bratislava';
 import { expect, test } from 'bun:test';
-import { fromisoformat, parsedateToDatetime, pyDumps, pyInt, pyJsonText, pyLoadsFloats, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
+import { fromisoformat, parsedateToDatetime, pyDumps, pyInt, pyJsonText, pyLoads, pyLoadsFloats, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
 
 const utc = (s: string) => {
   try {
@@ -99,8 +99,29 @@ test('two passed surrogates never join into one character (Python keeps them two
   expect(pyJsonText(new TextEncoder().encode('"😀"'))).toBe('"😀"');
 });
 
+test('a passed surrogate beside a \\u escape of the other half stays apart too (json.loads joins only two escapes)', () => {
+  const enc = new TextEncoder();
+  const read = (...parts: (string | number[])[]) =>
+    pyLoads(pyJsonText(new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...enc.encode(p)] : p)))));
+  expect(read('"', [0xed, 0xa0, 0xbd], '\\ude00"')).not.toBe('😀');
+  expect(read('"\\ud83d', [0xed, 0xb8, 0x80], '"')).not.toBe('😀');
+  expect(read('"\\\\ud83d', [0xed, 0xb8, 0x80], '"')).toBe('\\ud83d\ude00'); // an escaped backslash: no escape
+  expect(read('"\\ud83d\\ude00"')).toBe('😀');
+});
+
 test('pyLoadsFloats keeps -0.0, 1e16 and ints past 2^53 as Python writes them', () => {
   const back = (t: string) => pyDumps(pyLoadsFloats(t), null, { compact: true });
   expect(back('[-0.0,1e16,1E-7,12345678901234567890,-0,3.0e0]')).toBe('[-0.0,1e+16,1e-07,12345678901234567890,0,3.0]');
   expect(back('[NaN,-0.0,12345678901234567890]')).toBe('[NaN,-0.0,12345678901234567890]');
+});
+
+test('a number of any length is read whole; an int of more than 4300 digits is refused as int() refuses it', () => {
+  const back = (t: string) => pyDumps(pyLoadsFloats(t), null, { compact: true });
+  const long = '1'.repeat(4300);
+  expect(back(`[NaN,${long}]`)).toBe(`[NaN,${long}]`);
+  expect(back(`[NaN,-${'9'.repeat(1000)}]`)).toBe(`[NaN,-${'9'.repeat(1000)}]`);
+  expect(back(`[NaN,${'1'.repeat(500)}.5]`)).toBe('[NaN,Infinity]');
+  expect(() => pyLoadsFloats(`[${long}1]`)).toThrow('Exceeds the limit (4300 digits)');
+  expect(() => pyLoads(`[NaN,${long}1]`)).toThrow('Exceeds the limit (4300 digits)');
+  expect(pyLoads(`["${long}1"]`)).toEqual([`${long}1`]);
 });

@@ -153,6 +153,8 @@ async function main() {
     }
   }
 
+  // archive.py: export(args[0]) fails with IndexError before it opens the database
+  if (a.cmd === 'export' && !str('dir')) fail('export: no folder given');
   const arc = new Archive(cfg);
   switch (a.cmd) {
     case 'serve':
@@ -181,7 +183,6 @@ async function main() {
       await fixSizes(arc.c, arc.paths);
       break;
     case 'export':
-      if (!str('dir')) fail('export: no folder given'); // archive.py: IndexError, exit 1
       exportText(arc.c, str('dir'));
       break;
     case 'local':

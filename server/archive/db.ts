@@ -4,7 +4,7 @@ import type { Database } from 'bun:sqlite';
 import { chmodSync, closeSync, openSync } from 'node:fs';
 import { openDb } from '../lib/sqlite.ts';
 
-export type Row = (string | number | null)[];
+export type Row = (string | number | bigint | null)[];
 
 /** archive.db at `path`, made or migrated; every caller's own connection (a write transaction never spans an await). */
 export function open(path: string) {

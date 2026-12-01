@@ -10,13 +10,13 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { guessType } from '../lib/mimetypes.ts';
-import { byCodePoint, isRecord, pyLoads, pyLoadsFloats } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyIntValue, pyIsInt, pyLoads, pyLoadsFloats, type PyInt } from '../lib/py.ts';
 import { Zip, type ZipEntry } from '../lib/zip.ts';
 import { open, write } from './db.ts';
 import { backupBeside, bump, digest, norm, packed, pathSuffix, storeFile, type Counter } from './importing.ts';
 
 type Json = Record<string, unknown>;
-type Message = Json & { senderName: string; timestamp: number };
+type Message = Json & { senderName: string; timestamp: number | PyInt };
 type Thread = {
   zip: string; member: string; data: { threadName: string; participants: string[]; messages: Message[] }; identity: string;
   keys?: Set<string>; room?: string | null; chat?: string;
@@ -40,7 +40,10 @@ export function mediaName(uri: string) {
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+// type(v) is int: no bool; an int past 2^53 stays exact (PyInt)
+const isInt = (v: unknown): v is number | PyInt => typeof v !== 'boolean' && pyIsInt(v);
+/** A message's millisecond time as a number, for matching rooms (exact up to 2^53, like every real one). */
+export const msOf = (m: { timestamp: number | PyInt }) => Number(pyIntValue(m.timestamp));
 
 export function readThreads(zips: string[]) {
   const threads: Thread[] = [];
@@ -63,7 +66,7 @@ export function readThreads(zips: string[]) {
         }
         if (!Array.isArray(messages)) throw new Error('Invalid messages list');
         for (const m of messages) {
-          if (!isRecord(m) || typeof m.senderName !== 'string' || !isInt(m.timestamp) || m.timestamp < 0) throw new Error('Invalid message sender or millisecond timestamp');
+          if (!isRecord(m) || typeof m.senderName !== 'string' || !isInt(m.timestamp) || pyIntValue(m.timestamp) < 0) throw new Error('Invalid message sender or millisecond timestamp');
           if (typeof (m.text ?? '') !== 'string' || !Array.isArray(m.media ?? [])) throw new Error('Invalid message text or media');
           if (typeof (m.isUnsent ?? false) !== 'boolean' || !Array.isArray(m.reactions ?? [])) throw new Error('Invalid removed-message flag or reactions');
           for (const a of (m.media ?? []) as unknown[]) {
@@ -114,7 +117,7 @@ export function chooseRoom(thread: Thread, rooms: Room[], owner: string, nameCou
   const names = new Set([norm(data.threadName)]);
   if (data.participants.length === 2) for (const p of data.participants) if (p !== owner) names.add(norm(p));
   const named = rooms.filter((r) => r.name && names.has(r.name));
-  const times = new Set(data.messages.map((m) => m.timestamp));
+  const times = new Set(data.messages.map(msOf));
   const ranked = rank(rooms, (r) => overlap(r.times, times));
   if (ranked.length) {
     const [best, room] = ranked[0]!;
@@ -342,7 +345,7 @@ export async function importMessenger(zips: string[], database: string, mediaRoo
           const signature = messageKey(m);
           bump(occurrences, signature);
           const mid = `${id}:${signature}:${occurrences[signature]}`;
-          added += message.run(mid, id, m.timestamp, m.senderName, m.senderName === owner ? 1 : 0, body(m)).changes;
+          added += message.run(mid, id, pyIntValue(m.timestamp), m.senderName, m.senderName === owner ? 1 : 0, body(m)).changes;
           data.run(mid, packed(m));
           for (const [position, a] of ((m.media ?? []) as Json[]).entries()) {
             const [path, size] = saved.get(`${t.zip}\0${mediaName(String(a.uri))}`) ?? [null, null];

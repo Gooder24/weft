@@ -18,7 +18,7 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { guessExtension, guessType, splitext } from '../lib/mimetypes.ts';
-import { byCodePoint, isRecord, pyDumps, pyLoads, pyLoadsFloats, PY_SPACE } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyDumps, pyIntValue, pyIsInt, pyLoads, pyLoadsFloats, PY_SPACE } from '../lib/py.ts';
 import { open, write, type Row } from './db.ts';
 import { OVERHEAD } from './estimate.ts';
 import { backupBeside, bump, digest, fileChunks, isFile, norm, packed, storeFile, type Counter } from './importing.ts';
@@ -42,7 +42,9 @@ const has = (o: object, k: string) => Object.hasOwn(o, k);
 /** d[key] when it is an object, else an empty one: Beeper's JSON is read without trusting its shape. */
 const obj = (d: Json, key: string): Json => (isRecord(d[key]) ? (d[key] as Json) : {});
 const string = (d: Json, key: string) => (typeof d[key] === 'string' ? (d[key] as string) : '');
-const isPyInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+const isPyInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v); // a column's value
+/** isinstance(v, int) and lo <= v < hi, exactly, of a JSON value (pyLoadsFloats). */
+const intIn = (v: unknown, lo: number, hi: number) => pyIsInt(v) && pyIntValue(v) >= lo && pyIntValue(v) < hi;
 
 function networkOf(bridge: Json): [string, string | null] {
   const proto = string(obj(bridge, 'protocol'), 'id');
@@ -138,11 +140,12 @@ export function scrub(raw: unknown) {
 /** The bare id of a Beeper media address: the cache keeps the decrypted file under it. */
 export const fileId = (a: Json) => cutKey(String(a.srcURL)).split(/[?#&;]/)[0]!.split('/').at(-1)!;
 
-/** A JSON column of Beeper's as an object; anything else (NULL, broken, a list) as an empty one. */
-function asObject(raw: unknown): Json {
+/** A JSON column of Beeper's as an object; anything else (NULL, broken, a list) as an empty one. `floats`: numbers as
+ *  pyLoadsFloats reads them, so an int check is Python's. */
+function asObject(raw: unknown, floats = false): Json {
   if (typeof raw !== 'string') return {};
   try {
-    const x = pyLoads(raw);
+    const x = floats ? pyLoadsFloats(raw) : pyLoads(raw);
     return isRecord(x) ? x : {};
   } catch {
     return {};
@@ -244,7 +247,7 @@ export function plan(source: string, database: string, spike: string) {
       const fid = fileId(a);
       if (!SAFE_ID.test(fid)) return;
       const stated = a.fileSize;
-      wanted.set(fid, isPyInt(stated) && stated >= 0 && stated < 2 ** 62 ? stated : null);
+      wanted.set(fid, intIn(stated, 0, 2 ** 62) ? stated : null);
     });
   };
   const b = readBeeper(source);
@@ -272,7 +275,7 @@ export function plan(source: string, database: string, spike: string) {
       const rows: [Record<string, Val>, Json, string][] = [];
       for (const m of b.query('SELECT * FROM mx_room_messages WHERE roomID = ? AND isDeleted = 0 ORDER BY timestamp, id').all(t.threadID ?? null) as Record<string, Val>[]) {
         if (SKIP.has(String(m.type)) || !isPyInt(m.timestamp) || m.timestamp <= 0) continue;
-        const msg = asObject(m.message);
+        const msg = asObject(m.message, true);
         rows.push([m, msg, body(String(m.type), msg)]);
       }
       bump(s, 'messages', rows.length);
@@ -420,8 +423,8 @@ export async function importBeeper(source: string, database: string, spike: stri
           const top = mime.split('/')[0]!;
           const kind = ['image', 'video', 'audio'].includes(top) ? top : 'file';
           const box = obj(a, 'size');
-          const dim = (k: string) => (isPyInt(box[k]) && box[k] > 0 && box[k] < 2 ** 31 ? box[k] : null); // the picture's
-          const stated = isPyInt(a.fileSize) && a.fileSize >= 0 && a.fileSize < 2 ** 62 ? a.fileSize : null;
+          const dim = (k: string) => (intIn(box[k], 1, 2 ** 31) ? Number(box[k]) : null); // the picture's
+          const stated = intIn(a.fileSize, 0, 2 ** 62) ? pyIntValue(a.fileSize as number) : null;
           // "beeper:<id>", not the mxc: Beeper's media server is not Weft's homeserver, so the archive must not try to
           // fetch it there; without a copied file the label stays. Ending in Beeper's file name, the archive's
           // download keeps that name.

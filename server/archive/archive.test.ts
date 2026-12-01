@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -317,6 +318,15 @@ describe('floats as Python keeps them', () => {
     expect(c.query('SELECT id FROM messages').values().map(([id]) => String(id).split(':').slice(-2).join(':'))).toEqual([`${key}:1`]);
     c.close();
     expect((await importMessenger([z], db, join(dir, 'float-media'), null, 'B')).added_messages).toBe(0);
+  });
+
+  test('a Messenger timestamp past 2^53 is imported exactly, as Python stores it', async () => {
+    const z = join(dir, 'bigts.zip'), db = join(dir, 'bigts.db');
+    zip(z, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":9007199254740993,"text":"x"}]}' });
+    expect((await importMessenger([z], db, join(dir, 'bigts-media'), null, 'B')).added_messages).toBe(1);
+    const c = new Database(db, { readonly: true, safeIntegers: true });
+    expect(c.query('SELECT ts FROM messages').values()).toEqual([[9007199254740993n]]);
+    c.close();
   });
 
   test("Beeper's message JSON keeps 1.0 and NaN", () => {

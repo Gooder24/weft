@@ -22,7 +22,7 @@ import { ImapFlow } from 'imapflow';
 import { byCodePoint, isRecord, pyLoads, PyFloat, pyRound } from '../lib/py.ts';
 import { Zip } from '../lib/zip.ts';
 import { igThreads } from './instagram.ts';
-import { body as messengerBody, mediaName, purePosix, readThreads } from './messenger.ts';
+import { body as messengerBody, mediaName, msOf, purePosix, readThreads } from './messenger.ts';
 import { pyDumps } from '../lib/py.ts';
 
 const PERIODS: [string, number | null][] = [['30', 30], ['90', 90], ['365', 365], ['all', null]];
@@ -250,7 +250,7 @@ export function* fromMessenger(zips: string[]): Generator<Item> {
       // As the importer keeps them: a removed message stays as a line, a file the export lacks has none.
       const names = ((m.media ?? []) as { uri: string }[]).map((a) => mediaName(a.uri));
       const files = names.flatMap((n) => (n ? [lookup(sizes.get(t.zip)!, n)] : [])).filter((s) => s !== null);
-      yield { network: 'messenger', ts: m.timestamp, body: utf8(messengerBody(m)), raw: utf8(pyDumps(m, null)), media: files };
+      yield { network: 'messenger', ts: msOf(m), body: utf8(messengerBody(m)), raw: utf8(pyDumps(m, null)), media: files };
     }
   }
 }

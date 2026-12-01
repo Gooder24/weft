@@ -124,6 +124,12 @@ export class PyInt {
   }
 }
 
+/** isinstance(v, int) of a value pyLoadsFloats read: an integer, one past 2^53, or a bool (Python's bool is an int). */
+export const pyIsInt = (v: unknown): v is number | PyInt | boolean =>
+  typeof v === 'boolean' || v instanceof PyInt || (typeof v === 'number' && Number.isInteger(v));
+/** Such an int's exact value, as Python's sqlite3 stores it (True is 1). */
+export const pyIntValue = (v: number | PyInt | boolean): number | bigint => (v instanceof PyInt ? BigInt(v.text) : Number(v));
+
 /** round(x) and round(x, n) of a float: halves to even, as Python's. */
 export function pyRound(x: number, digits = 0) {
   const scale = 10 ** digits, s = x * scale, floor = Math.floor(s);
@@ -831,13 +837,17 @@ export class PyJsonError extends SyntaxError {
 
 const HEX4 = /^[0-9a-fA-F]{4}$/;
 const NUMBER = /^(-?(?:0|[1-9][0-9]*))(\.[0-9]+)?([eE][-+]?[0-9]+)?/;
+// int('…') refuses more than 4300 digits (sys.get_int_max_str_digits()); a text with such a run is read slowly
+const MAX_DIGITS = 4300;
+const LONG = new RegExp(`[0-9]{${MAX_DIGITS + 1}}`);
 const ESCAPES: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
 
 /** json.loads: what Python accepts (NaN, Infinity, any whitespace-free nesting) and the same JSONDecodeError for the
  *  rest. Positions count code points, as Python's str does. */
 export function pyLoads(text: string): unknown {
   // JSON.parse takes the same texts, save NaN and Infinity, and gives the same values: only what it refuses is read
-  // here, by code points (Python's positions), to tell those two or Python's error.
+  // here, by code points (Python's positions), to tell those two or Python's error. So is an int too long for Python.
+  if (LONG.test(text)) return pySlowLoads(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -849,6 +859,7 @@ export function pyLoads(text: string): unknown {
  *  PyFloat, so pyDumps writes it as Python did ("1.0"), not as an int. */
 export function pyLoadsFloats(text: string): unknown {
   const float = (v: number) => new PyFloat(v);
+  if (LONG.test(text)) return pySlowLoads(text, true);
   try {
     return JSON.parse(text, (_k, v: unknown, ctx?: { source?: string }) => {
       if (typeof v !== 'number') return v;
@@ -960,8 +971,14 @@ function pySlowLoads(text: string, floats = false): unknown {
     for (const [word, v] of [['null', null], ['true', true], ['false', false], ['NaN', NaN], ['Infinity', Infinity], ['-Infinity', -Infinity]] as const) {
       if (rest.startsWith(word)) return [floats && typeof v === 'number' ? new PyFloat(v) : v, i + word.length];
     }
-    const m = NUMBER.exec(s.slice(i, i + 400).join(''));
+    let to = i;
+    while (to < s.length && '-+.eE0123456789'.includes(s[to]!)) to++;
+    const m = NUMBER.exec(s.slice(i, to).join(''));
     if (m) {
+      const digits = m[1]!.replace('-', '').length;
+      if (!m[2] && !m[3] && digits > MAX_DIGITS) {
+        throw new PyValueError(`Exceeds the limit (${MAX_DIGITS} digits) for integer string conversion: value has ${digits} digits; use sys.set_int_max_str_digits() to increase the limit`);
+      }
       const n = Number(m[0]);
       return [!floats ? n : /[.eE]/.test(m[0]) ? new PyFloat(n) : Number.isSafeInteger(n) ? n : new PyInt(m[0]), i + m[0].length];
     }
@@ -1022,17 +1039,26 @@ export function pyJsonText(b: Uint8Array) {
     return s + strict.decode(b.subarray(start));
   };
   const dec = (enc: string, from = 0) => (enc === 'utf-8' ? utf8(from) : utf16(enc === 'utf-16le', from));
-  if (starts(0, 0, 0xfe, 0xff)) return utf32(false, 4);
-  if (starts(0xff, 0xfe, 0, 0)) return utf32(true, 4);
-  if (starts(0xfe, 0xff)) return dec('utf-16be', 2);
-  if (starts(0xff, 0xfe)) return dec('utf-16le', 2);
-  if (starts(0xef, 0xbb, 0xbf)) return dec('utf-8', 3);
-  if (b.length >= 4) {
-    if (!at(0)) return at(1) ? dec('utf-16be') : utf32(false, 0);
-    if (!at(1)) return at(2) || at(3) ? dec('utf-16le') : utf32(true, 0);
-  } else if (b.length === 2) {
-    if (!at(0)) return dec('utf-16be');
-    if (!at(1)) return dec('utf-16le');
-  }
-  return dec('utf-8');
+  const text = () => {
+    if (starts(0, 0, 0xfe, 0xff)) return utf32(false, 4);
+    if (starts(0xff, 0xfe, 0, 0)) return utf32(true, 4);
+    if (starts(0xfe, 0xff)) return dec('utf-16be', 2);
+    if (starts(0xff, 0xfe)) return dec('utf-16le', 2);
+    if (starts(0xef, 0xbb, 0xbf)) return dec('utf-8', 3);
+    if (b.length >= 4) {
+      if (!at(0)) return at(1) ? dec('utf-16be') : utf32(false, 0);
+      if (!at(1)) return at(2) || at(3) ? dec('utf-16le') : utf32(true, 0);
+    } else if (b.length === 2) {
+      if (!at(0)) return dec('utf-16be');
+      if (!at(1)) return dec('utf-16le');
+    }
+    return dec('utf-8');
+  };
+  // The same for a passed surrogate beside a \u escape of the other half: json.loads joins only two escapes.
+  return text().replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, (c, i: number, s: string) => {
+    const high = c < '\udc00';
+    const escaped = high ? /^\\u[dD][c-fC-F][0-9a-fA-F]{2}/.test(s.slice(i + 1, i + 7))
+      : /\\u[dD][89abAB][0-9a-fA-F]{2}$/.test(s.slice(Math.max(0, i - 6), i)) && /(^|[^\\])(\\\\)*$/.test(s.slice(Math.max(0, i - 64), i - 6));
+    return escaped ? '\ufffd' : c;
+  });
 }
