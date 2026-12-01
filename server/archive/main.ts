@@ -23,7 +23,7 @@
 // Data in ARCHIVE_HOME (default ~/matrix-spike/archive): archive.db, token, bridge-token, media/, thumbs/, local/.
 import { join } from 'node:path';
 import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
-import { pyDumps } from '../lib/py.ts';
+import { pyDumps, PyOverflow } from '../lib/py.ts';
 import { importBeeper } from './beeper-import.ts';
 import { BridgeDown, HISTORY_AHEAD, historyAhead } from './bridges.ts';
 import { joinChat, unlinkChat } from './core.ts';
@@ -83,7 +83,7 @@ function asArchivePy(argv: string[]): Parsed | null {
   if (['serve', 'mirror', 'thumbs', 'sizes', 'local'].includes(cmd)) return { cmd };
   if (cmd === 'instagram' || cmd === 'instagram-media') return { cmd, zip: args };
   if (cmd === 'history' && args.length) return { cmd, network: args[0]! };
-  if (cmd === 'export') return { cmd, dir: args[0] ?? '' };
+  if (cmd === 'export') return { cmd, dir: args[0] ?? null };
   if (cmd === 'unlink' && args.length) return { cmd, chat: args[0]! };
   if (cmd === 'join' && args.length === 2) return { cmd, chat: args[0]!, into: args[1]! };
   if (['messenger', 'beeper', 'collect', 'import-history', 'estimate'].includes(cmd)) return null;
@@ -114,6 +114,7 @@ async function main() {
       try {
         console.log(pyDumps(await importMessenger(list('zip'), str('db'), str('media_dir'), str('bridge_db'), a.owner as string | null, Boolean(a.dry_run)), 2));
       } catch (e) {
+        if (e instanceof PyOverflow) throw e; // not among the errors import_messenger.py catches
         fail(`Messenger import failed: ${e instanceof Error ? e.message : String(e)}`);
       }
       return;
@@ -153,15 +154,15 @@ async function main() {
     }
   }
 
-  // archive.py: export(args[0]) fails with IndexError before it opens the database
-  if (a.cmd === 'export' && !str('dir')) fail('export: no folder given');
+  // archive.py: export(args[0]) fails with IndexError before it opens the database (export '' opens it, then fails)
+  if (a.cmd === 'export' && a.dir === null) fail('export: no folder given');
   const arc = new Archive(cfg);
   switch (a.cmd) {
     case 'serve':
       await arc.serve();
       return;
     case 'mirror':
-      await mirror(arc.c, arc.call, (await arc.login()).token);
+      { const { token } = await arc.login(); await mirror(arc.c, arc.call, token); } // login first: a failed one leaves no db
       break;
     case 'history': {
       const net = str('network');
@@ -196,12 +197,14 @@ async function main() {
       break;
     case 'instagram':
     case 'instagram-media': {
-      const w = { db: open(cfg.db), dbPath: cfg.db, media: cfg.media, spike: cfg.spike };
+      // opened when the import first needs it, as archive.py's db() after reading the ZIPs
+      const opened = { db: null as ReturnType<typeof open> | null };
+      const w = { get db() { return (opened.db ??= open(cfg.db)); }, dbPath: cfg.db, media: cfg.media, spike: cfg.spike };
       try {
         if (a.cmd === 'instagram') await importInstagram(w, list('zip'));
         else await importInstagramMedia(w, list('zip'));
       } finally {
-        w.db.close();
+        opened.db?.close();
       }
       break;
     }

@@ -10,7 +10,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { guessType } from '../lib/mimetypes.ts';
-import { byCodePoint, isRecord, pyIntValue, pyIsInt, pyLoads, pyLoadsFloats, type PyInt } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyIntValue, pyIsInt, pyLoads, pyLoadsFloats, PyOverflow, type PyInt } from '../lib/py.ts';
 import { Zip, type ZipEntry } from '../lib/zip.ts';
 import { open, write } from './db.ts';
 import { backupBeside, bump, digest, norm, packed, pathSuffix, storeFile, type Counter } from './importing.ts';
@@ -21,7 +21,9 @@ type Thread = {
   zip: string; member: string; data: { threadName: string; participants: string[]; messages: Message[] }; identity: string;
   keys?: Set<string>; room?: string | null; chat?: string;
 };
-type Room = { room: string; name: string; times: Set<number> };
+type Room = { room: string; name: string; times: Set<bigint> };
+/** Python's // on ints. */
+const floorDiv = (a: bigint, b: bigint) => (a % b !== 0n && a < 0n !== b < 0n ? a / b - 1n : a / b);
 
 /** str(PurePosixPath(p)) and its parts. */
 export function purePosix(p: string) {
@@ -96,7 +98,7 @@ export function portals(path: string | null): Room[] {
       let entry = rooms.get(key);
       if (!entry) rooms.set(key, (entry = { room: key, name: norm(name === null ? '' : String(name)), times: new Set() }));
       // bridgev2 stores nanoseconds; older bridge databases may store milliseconds.
-      if (ts !== null) entry.times.add(Number(BigInt(ts as bigint) > 10n ** 17n ? BigInt(ts as bigint) / 1_000_000n : BigInt(ts as bigint)));
+      if (ts !== null) { const t = BigInt(ts as bigint); entry.times.add(t > 10n ** 17n ? floorDiv(t, 1_000_000n) : t); }
     }
     return [...rooms.values()];
   } finally {
@@ -117,7 +119,7 @@ export function chooseRoom(thread: Thread, rooms: Room[], owner: string, nameCou
   const names = new Set([norm(data.threadName)]);
   if (data.participants.length === 2) for (const p of data.participants) if (p !== owner) names.add(norm(p));
   const named = rooms.filter((r) => r.name && names.has(r.name));
-  const times = new Set(data.messages.map(msOf));
+  const times = new Set(data.messages.map((m) => BigInt(pyIntValue(m.timestamp)))); // exact, as Python compares ints
   const ranked = rank(rooms, (r) => overlap(r.times, times));
   if (ranked.length) {
     const [best, room] = ranked[0]!;
@@ -127,8 +129,8 @@ export function chooseRoom(thread: Thread, rooms: Room[], owner: string, nameCou
   }
   // Some older Messenger portals only retained whole seconds. Require several distinct shared seconds, a clear
   // winner, and a matching participant/title before using that precision.
-  const seconds = new Set([...times].map((ts) => Math.floor(ts / 1000)));
-  const rounded = rank(rooms, (r) => overlap(new Set([...r.times].map((ts) => Math.floor(ts / 1000))), seconds));
+  const seconds = new Set([...times].map((ts) => floorDiv(ts, 1000n)));
+  const rounded = rank(rooms, (r) => overlap(new Set([...r.times].map((ts) => floorDiv(ts, 1000n))), seconds));
   if (rounded.length) {
     const [best, room] = rounded[0]!;
     const runner = rounded[1]?.[0] ?? 0;
@@ -345,7 +347,10 @@ export async function importMessenger(zips: string[], database: string, mediaRoo
           const signature = messageKey(m);
           bump(occurrences, signature);
           const mid = `${id}:${signature}:${occurrences[signature]}`;
-          added += message.run(mid, id, pyIntValue(m.timestamp), m.senderName, m.senderName === owner ? 1 : 0, body(m)).changes;
+          const ts = pyIntValue(m.timestamp);
+          // sqlite3 binds only 64-bit ints: Python's import ends here and its transaction writes nothing
+          if (BigInt(ts) > 2n ** 63n - 1n) throw new PyOverflow('Python int too large to convert to SQLite INTEGER');
+          added += message.run(mid, id, ts, m.senderName, m.senderName === owner ? 1 : 0, body(m)).changes;
           data.run(mid, packed(m));
           for (const [position, a] of ((m.media ?? []) as Json[]).entries()) {
             const [path, size] = saved.get(`${t.zip}\0${mediaName(String(a.uri))}`) ?? [null, null];

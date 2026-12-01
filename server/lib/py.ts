@@ -129,6 +129,8 @@ export const pyIsInt = (v: unknown): v is number | PyInt | boolean =>
   typeof v === 'boolean' || v instanceof PyInt || (typeof v === 'number' && Number.isInteger(v));
 /** Such an int's exact value, as Python's sqlite3 stores it (True is 1). */
 export const pyIntValue = (v: number | PyInt | boolean): number | bigint => (v instanceof PyInt ? BigInt(v.text) : Number(v));
+/** A number pyLoadsFloats read, as a JS number (sum() over a report's sizes). */
+export const pyNumberValue = (v: unknown) => (v instanceof PyInt ? Number(v.text) : v instanceof PyFloat ? v.value : Number(v));
 
 /** round(x) and round(x, n) of a float: halves to even, as Python's. */
 export function pyRound(x: number, digits = 0) {
@@ -196,6 +198,11 @@ export const sortedJson = (v: unknown) => JSON.stringify(sortKeys(v));
 /** Python's ValueError (a refused address, a number that is not one). */
 export class PyValueError extends Error {
   override name = 'ValueError';
+}
+
+/** Python's OverflowError (an int sqlite3 cannot bind); nothing catches it, as in Python. */
+export class PyOverflow extends Error {
+  override name = 'OverflowError';
 }
 
 export type Split = {
@@ -1054,11 +1061,17 @@ export function pyJsonText(b: Uint8Array) {
     }
     return dec('utf-8');
   };
+  // Whether the backslash at `at` starts an escape: an odd run of backslashes ends there, however long.
+  const escapes = (s: string, at: number) => {
+    let n = 0;
+    while (at - n >= 0 && s[at - n] === '\\') n++;
+    return n % 2 === 1;
+  };
   // The same for a passed surrogate beside a \u escape of the other half: json.loads joins only two escapes.
   return text().replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, (c, i: number, s: string) => {
     const high = c < '\udc00';
     const escaped = high ? /^\\u[dD][c-fC-F][0-9a-fA-F]{2}/.test(s.slice(i + 1, i + 7))
-      : /\\u[dD][89abAB][0-9a-fA-F]{2}$/.test(s.slice(Math.max(0, i - 6), i)) && /(^|[^\\])(\\\\)*$/.test(s.slice(Math.max(0, i - 64), i - 6));
+      : /\\u[dD][89abAB][0-9a-fA-F]{2}$/.test(s.slice(Math.max(0, i - 6), i)) && escapes(s, i - 6);
     return escaped ? '\ufffd' : c;
   });
 }

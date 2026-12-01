@@ -15,7 +15,7 @@ import { existsSync, fsyncSync, linkSync, closeSync, openSync, readFileSync, sta
 import { join } from 'node:path';
 import { homeserver, q, tokenLogin, type Call } from '../lib/hs.ts';
 import { fail, json } from '../lib/http.ts';
-import { isRecord, parseQs, PY_SPACE, pyInt, pyJsonText, pyLoads, pySlice, unquote } from '../lib/py.ts';
+import { isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pyJsonText, pyLoads, pySlice, unquote } from '../lib/py.ts';
 import { Beeper, BadPiece, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
 import { BridgeDown, bridgeState, fetchMore, StillEmpty, type Bridges } from './bridges.ts';
 import { acceptsGzip, conversations, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
@@ -48,7 +48,11 @@ const log = (...a: unknown[]) => console.log(...a);
 const errText = (e: unknown) => (e instanceof Error ? `${e.name} ${e.message}` : String(e));
 
 export class Archive {
-  readonly c: Database;
+  private db: Database | null = null;
+  /** The archive's database, opened (and made) on first use: as archive.py's db(), a command that fails first leaves none. */
+  get c(): Database {
+    return (this.db ??= open(this.cfg.db));
+  }
   readonly call: Call;
   readonly paths: Paths;
   readonly bridges: Bridges;
@@ -63,7 +67,6 @@ export class Archive {
   readonly queries: Reader;
 
   constructor(readonly cfg: Config) {
-    this.c = open(cfg.db);
     this.chatReader = new Reader(cfg.db);
     this.queries = new Reader(cfg.db);
     this.call = homeserver(cfg.hs);
@@ -455,7 +458,8 @@ export class Archive {
       const report = await bp.run(folder, what === 'plan');
       if (report === null) return fail(409, 'another count or import is running');
       if (what === 'import') this.chatsChanged();
-      return json(report);
+      // json.dumps of what json.loads read: ints past 2^53 exact
+      return new Response(pyDumps(report, null), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     } catch (e) {
       if (e instanceof TooLong) return fail(504, e.message);
       if (e instanceof ImportFailed) return fail(e.message.includes('not Beeper') ? 422 : 500, e.message);

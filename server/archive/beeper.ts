@@ -8,6 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
+import { isRecord, pyLoadsFloats, pyNumberValue } from '../lib/py.ts';
 
 export const BEEPER_FILES: Record<string, Uint8Array[]> = {
   'index.db': [new TextEncoder().encode('SQLite format 3\0')],
@@ -287,11 +288,11 @@ export class Beeper {
         if (code === 137 || p.signalCode === 'SIGKILL') throw new ImportFailed('the import ran out of memory'); // its scope's MemoryMax
         throw new ImportFailed(last.includes('no such table') || last.includes('not a database') ? "not Beeper's index.db" : 'the import stopped');
       }
-      const report: unknown = JSON.parse(out);
-      const r = typeof report === 'object' && report !== null && !Array.isArray(report) ? (report as Record<string, unknown>) : {};
+      const report = pyLoadsFloats(out); // ints past 2^53 stay exact in the answer, as json.loads keeps them
+      const r = isRecord(report) ? report : {};
       if (dryRun) {
-        const nets = typeof r.networks === 'object' && r.networks !== null ? Object.values(r.networks) : [];
-        this.planned.set(folder, nets.reduce((n: number, x) => n + Number((x as Record<string, unknown>)?.archive_bytes ?? 0), 0));
+        const nets = isRecord(r.networks) ? Object.values(r.networks) : [];
+        this.planned.set(folder, nets.reduce((n: number, x) => n + pyNumberValue(isRecord(x) ? (x.archive_bytes ?? 0) : 0), 0));
       } else this.forget(folder);
       return r;
     } finally {

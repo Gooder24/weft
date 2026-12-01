@@ -16,6 +16,7 @@ import { draft, jpegOrientation, pillowFormat } from './media.ts';
 import { mirrorRoom } from './mirror.ts';
 import { scrub } from './beeper-import.ts';
 import { importMessenger } from './messenger.ts';
+import { PyOverflow } from '../lib/py.ts';
 import { Reader } from './query-worker.ts';
 import { zip } from './zip-fixture.ts';
 
@@ -329,7 +330,50 @@ describe('floats as Python keeps them', () => {
     c.close();
   });
 
+  test('a Messenger timestamp past 2^63-1 ends the import as Python does (OverflowError), writing no message', async () => {
+    const z = join(dir, 'hugets.zip'), db = join(dir, 'hugets.db');
+    zip(z, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":1,"text":"a"},{"senderName":"A","timestamp":9223372036854775808,"text":"x"}]}' });
+    const err = await importMessenger([z], db, join(dir, 'hugets-media'), null, 'B').catch((e: Error) => e);
+    expect(err).toBeInstanceOf(PyOverflow);
+    const c = open(db);
+    expect(c.query('SELECT count(*) FROM messages').values()).toEqual([[0]]);
+    c.close();
+  });
+
+  test("timestamps past 2^53 pair with a bridge's portal only when they are the same ints (no rounding)", async () => {
+    const bridge = join(dir, 'pair-bridge.db');
+    const b = new Database(bridge);
+    b.run('CREATE TABLE portal (id TEXT, receiver TEXT, mxid TEXT, name TEXT)');
+    b.run('CREATE TABLE message (room_id TEXT, room_receiver TEXT, timestamp INTEGER)');
+    b.run("INSERT INTO portal VALUES ('p', 'r', '!room:x', 'Someone else')");
+    for (const t of [9007199254740992n, 9007199254740996n, 9007199254741000n]) b.query("INSERT INTO message VALUES ('p', 'r', ?)").run(t);
+    b.close();
+    const thread = (ts: string[]) => `{"threadName":"A","participants":["A","B"],"messages":[${ts.map((t) => `{"senderName":"A","timestamp":${t},"text":"${t}"}`).join(',')}]}`;
+    const room = async (name: string, ts: string[]) => {
+      const z = join(dir, `${name}.zip`), db = join(dir, `${name}.db`);
+      zip(z, { '1.json': thread(ts) });
+      await importMessenger([z], db, join(dir, `${name}-media`), bridge, 'B');
+      const c = open(db);
+      try { return c.query('SELECT room FROM chats').values() as unknown[][]; } finally { c.close(); }
+    };
+    expect(await room('pair-off', ['9007199254740993', '9007199254740997', '9007199254741001'])).toEqual([[null]]); // each a double of a bridge time
+    expect(await room('pair-on', ['9007199254740992', '9007199254740996', '9007199254741000'])).toEqual([['!room:x']]);
+  });
+
   test("Beeper's message JSON keeps 1.0 and NaN", () => {
     expect(scrub('{"b":1.0,"a":NaN,"n":2}')).toBe('{"b": 1.0, "a": NaN, "n": 2}');
   });
+});
+
+test("a command archive.py refuses before its db() leaves no archive.db; export '' makes one, as there", () => {
+  const run = (...args: string[]) => {
+    const home = mkdtempSync(join(dir, 'cli-'));
+    const p = Bun.spawnSync([process.execPath, join(import.meta.dir, 'main.ts'), ...args],
+      { env: { ...process.env, ARCHIVE_HOME: home, ARCHIVE_SPIKE: home, HS: 'http://127.0.0.1:9' }, stdout: 'ignore', stderr: 'ignore' });
+    return [p.exitCode, readdirSync(home).includes('archive.db')];
+  };
+  for (const args of [['mirror'], ['mirror', 'a', 'b'], ['instagram'], ['instagram', 'missing.zip', 'x'], ['instagram-media', 'missing.zip'], ['history', 'a', 'b'], ['export']]) {
+    expect([args, ...run(...args)]).toEqual([args, 1, false]);
+  }
+  expect(run('export', '')).toEqual([1, true]);
 });

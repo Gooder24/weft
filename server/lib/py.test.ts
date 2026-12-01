@@ -109,6 +109,13 @@ test('a passed surrogate beside a \\u escape of the other half stays apart too (
   expect(read('"\\ud83d\\ude00"')).toBe('😀');
 });
 
+test('however many backslashes stand before it, only an odd run makes \\u an escape', () => {
+  const enc = new TextEncoder();
+  const read = (n: number) => pyLoads(pyJsonText(new Uint8Array([...enc.encode(`"${'\\'.repeat(n)}ud83d`), 0xed, 0xb8, 0x80, ...enc.encode('"')])));
+  expect(read(60)).toBe(`${'\\'.repeat(30)}ud83d\ude00`); // literal "ud83d", the raw half stays itself
+  expect(read(61)).toBe(`${'\\'.repeat(30)}\ud83d\ufffd`); // an escape: never one character with the raw half
+});
+
 test('pyLoadsFloats keeps -0.0, 1e16 and ints past 2^53 as Python writes them', () => {
   const back = (t: string) => pyDumps(pyLoadsFloats(t), null, { compact: true });
   expect(back('[-0.0,1e16,1E-7,12345678901234567890,-0,3.0e0]')).toBe('[-0.0,1e+16,1e-07,12345678901234567890,0,3.0]');
