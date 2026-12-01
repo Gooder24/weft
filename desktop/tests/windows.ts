@@ -31,7 +31,7 @@ const built = spawnSync('bun', ['build', '--compile', join(import.meta.dir, 'fix
 if (built.status !== 0) throw new Error('fake ssh did not build');
 const sshLog = join(home, 'ssh.log');
 
-type Hit = { host: string; path: string; ua: string; chua: string; cookie: string; auth: string };
+type Hit = { host: string; path: string; ua: string; chua: string; cookie: string; auth: string; dest: string; purpose: string };
 const hits: Hit[] = [];
 const reports: Record<string, unknown> = {};
 let leak = 0;
@@ -44,7 +44,7 @@ const uaReport = `({ ua: navigator.userAgent, brands: navigator.userAgentData &&
 async function site(req: Request): Promise<Response> {
   const u = new URL(req.url);
   const host = (req.headers.get('host') || '').split(':')[0];
-  hits.push({ host, path: u.pathname, ua: req.headers.get('user-agent') || '', chua: req.headers.get('sec-ch-ua') || '', cookie: req.headers.get('cookie') || '', auth: req.headers.get('authorization') || '' });
+  hits.push({ host, path: u.pathname, ua: req.headers.get('user-agent') || '', chua: req.headers.get('sec-ch-ua') || '', cookie: req.headers.get('cookie') || '', auth: req.headers.get('authorization') || '', dest: req.headers.get('sec-fetch-dest') || '', purpose: req.headers.get('sec-purpose') || req.headers.get('purpose') || '' });
   if (u.pathname === '/r') { reports[`${host}${u.searchParams.get('k')}`] = await req.json().catch(() => null); return new Response('ok'); }
   if (host === 'login.weft.test') {
     // strict CSP like Discord's: no inline script, connections to its own origin only
@@ -159,7 +159,7 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     s = await until((s) => s.reports['www.messenger.com/still'] && s.reports['www.messenger.com/camera/popup'] && s);
     await report('call: the chat has the camera', s && s.reports['www.messenger.com/camera/chat'] === 'ok', s && s.reports['www.messenger.com/camera/chat']);
     await report('call: its call opens, with the camera', s && s.reports['www.messenger.com/camera/popup'] === 'ok', s && s.reports['www.messenger.com/camera/popup']);
-    await report('call: the window stays on its chat', s && s.reports['www.messenger.com/still'] === '/t/123' && !s.hits.some((h) => h.path === '/marketplace' || h.path === '/t/124'), s && JSON.stringify({ still: s.reports['www.messenger.com/still'], paths: s.hits.filter((h) => h.host === 'www.messenger.com').map((h) => h.path) }));
+    await report('call: the window stays on its chat', s && s.reports['www.messenger.com/still'] === '/t/123' && !s.hits.some((h) => h.path === '/marketplace' || h.path === '/t/124'), s && JSON.stringify({ still: s.reports['www.messenger.com/still'], paths: s.hits.filter((h) => h.host === 'www.messenger.com').map((h) => [h.path, h.dest, h.purpose].filter(Boolean).join(' ')) }));
     await report('call: never this machine', s && s.leak === 0, s && s.leak);
     // the tunnel falls mid-call
     await fetch('/kill-ssh');

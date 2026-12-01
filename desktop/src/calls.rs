@@ -1183,9 +1183,11 @@ impl FollowLock {
     fn strip(self: &Arc<Self>) {
         let Some(win) = self.win() else { return };
         let here = win.url().map(|u| u.to_string()).unwrap_or_default();
+        // home() takes the entry's lock itself: asked before this function takes it (std's Mutex is not reentrant)
+        let home = self.home(&here);
         let (net, network, wait) = {
             let mut e = self.entry.lock().unwrap();
-            if e.stripped || !self.home(&here) {
+            if e.stripped || !home {
                 return;
             }
             e.stripped = true;

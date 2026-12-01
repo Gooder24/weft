@@ -238,7 +238,7 @@ Kontroly fázy 5, každá na svojej platforme:
 - Rýchlosť: `tests/bench/bench.ts` hovorí s oknom cez CDP (Chromium, Electron, Tauri na WebView2 cez
   `SPRAVY_DEVTOOLS_PORT`) a pamäť číta z PID okna a jeho podprocesov; podvrhnutý server je
   `tests/fixtures/homeserver.ts` (ten istý ako `tools/demo`, so 150 vymyslenými chatmi navyše). Windows CI: Electron z tagu
-  `electron-last` a Tauri striedavo, dvakrát každý pri CPU 4×; rozhoduje lepší medián z dvoch a Tauri nesmie byť
+  `electron-last` a Tauri striedavo, trikrát každý pri CPU 4×; rozhoduje najlepší medián z troch a Tauri nesmie byť
   pomalší o viac než 10 % (rozdiel pod jeden snímok, 16 ms, sa nepočíta: časovače runnera). Linux: `tests/bench/run.sh`
   so skutočnými dátami cez asus, Tauri s CEF proti Electronu pri CPU 4×, keď vyjde Tauri 3 (5b).
 - Hovor medzi dvoma oknami appky na miestnej testovacej stránke WebRTC s falošnou kamerou
