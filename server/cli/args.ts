@@ -222,23 +222,27 @@ export class Parser {
         this.error(`argument ${flag}: invalid ${type} value: ${repr(s)}`);
       }
     };
-    const takePositionals = (run: string[]) => {
+    const takePositionals = (run: string[], beforeOption: boolean) => {
       // As many positionals as the run can fill, in order: each takes what its nargs wants, * and + take the rest
       // but what the following ones need at least.
       let i = 0;
-      while (pending.length) {
-        const p = pending[0]!;
+      const plan: [Pos, string[]][] = [];
+      for (const [n, p] of pending.entries()) {
         const left = run.length - i;
-        const need = pending.slice(1).reduce((n, x) => n + (x.nargs === null || x.nargs === '+' ? 1 : 0), 0);
+        const need = pending.slice(n + 1).reduce((s, x) => s + (x.nargs === null || x.nargs === '+' ? 1 : 0), 0);
         let take: number;
         if (p.nargs === null) take = left >= 1 ? 1 : -1;
         else if (p.nargs === '?') take = left >= 1 ? 1 : 0;
         else if (p.nargs === '*') take = Math.max(0, left - need);
         else take = left - need >= 1 ? left - need : -1;
         if (take < 0) break;
-        if (left === 0 && i === 0 && run.length === 0) break; // an empty run fills nothing
-        const vals = run.slice(i, i + take);
+        plan.push([p, run.slice(i, i + take)]);
         i += take;
+      }
+      // Python 3.13: positionals that would match nothing right before an option wait for the run after it
+      // (`send CHAT --yes text`).
+      if (beforeOption) while (plan.length && !plan[plan.length - 1]![1].length) plan.pop();
+      for (const [p, vals] of plan) {
         pending.shift();
         seen.add(p.dest);
         if (p.nargs === null || p.nargs === '?') out[p.dest] = vals.length ? value(p.dest, p.type, vals[0]!, p.dest) : null;
@@ -271,7 +275,7 @@ export class Parser {
           k = argv.length;
           break;
         }
-        const used = takePositionals(run);
+        const used = takePositionals(run, j < argv.length);
         extras.push(...run.slice(used));
         k = j;
         continue;
