@@ -519,6 +519,12 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 /* A quoted message never widens its bubble: the reply's own text does, and every reply is at least this wide. */
 .quote { contain: inline-size; }
 .bubble:has(> .quote) { min-width: min(240px, 55vw); }
+/* A message forwarded on Discord: where it came from over its text, the quoted look of a reply. */
+.mfwd { padding: 3px 8px; border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: var(--radius-s); background: color-mix(in srgb, currentColor 8%, transparent); }
+.mfwdfrom { display: flex; align-items: center; gap: 4px; max-width: 100%; margin: 0 0 2px; padding: 0; border: 0; background: none; color: inherit; font-size: var(--fs); text-align: left; opacity: .85; }
+.mfwdfrom span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.mfwdfrom { cursor: pointer; }
+button.mfwdfrom:hover span { text-decoration: underline; }
 .mimg { position: relative; display: block; max-width: 100%; padding: 0; border: 0; border-radius: var(--radius); overflow: hidden; background: var(--soft); cursor: zoom-in; }
 .mimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mimg + .mimg { margin-top: 4px; } /* an old message with several photos */

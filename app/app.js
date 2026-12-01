@@ -2377,6 +2377,55 @@ function sharedVideo(c) {
     || (['instagram', 'facebook'].includes(platform) && /\/(reels?|stories)\/|^\/share\/(r|v|reel)\//.test(new URL(link).pathname));
 }
 
+/** A message the Discord bridge forwarded (mautrix-discord writes it as a quote: "↷ Forwarded", the text, then
+ *  "#channel • time" linked to the original when the bridge has it): { text, name, ts, room, event }, else null. */
+const fwdMemo = new Map();
+function forwardOf(c) {
+  const body = typeof c.body === 'string' ? c.body : '';
+  if (!body.startsWith('> ↷ Forwarded\n')) return null;
+  const html = c.format === 'org.matrix.custom.html' && typeof c.formatted_body === 'string' ? c.formatted_body : '';
+  const key = `${body}\0${html}`;
+  if (fwdMemo.has(key)) return fwdMemo.get(key);
+  if (fwdMemo.size > 500) fwdMemo.clear();
+  const lines = body.split('\n').map((l) => l.replace(/^> ?/, ''));
+  let origin = lines.pop().trim();
+  const text = lines.slice(1).join('\n').trim();
+  let href = /^https:\/\/matrix\.to\//.test(origin) ? origin : '';
+  if (href) origin = '';
+  const ps = html ? new DOMParser().parseFromString(html, 'text/html').querySelectorAll('blockquote > p') : [];
+  if (ps.length >= 2) {
+    origin = ps[ps.length - 1].textContent.trim();
+    href = ps[ps.length - 1].querySelector('a')?.getAttribute('href') || href;
+  }
+  let room = '';
+  let event = '';
+  const uri = /^matrix:roomid\/([^/?#]+)(?:\/e\/([^/?#]+))?/.exec(href);
+  const to = /^https:\/\/matrix\.to\/#\/(![^/?#]+)(?:\/(\$[^/?#]+))?/.exec(href);
+  try {
+    if (uri) { room = `!${decodeURIComponent(uri[1])}`; event = uri[2] ? `$${decodeURIComponent(uri[2])}` : ''; }
+    else if (to) { room = decodeURIComponent(to[1]); event = to[2] ? decodeURIComponent(to[2]) : ''; }
+  } catch { room = ''; event = ''; }
+  // "#math • 2026-11-22 06:45 +0000", "unknown channel • …", or "Server name • …" (the bridge's Go time format).
+  const at = /^(.*?)\s*•\s*(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) (?:([+-])(\d{2})(\d{2})|UTC)$/.exec(origin);
+  const ts = at ? Date.parse(`${at[2]}T${at[3]}:00${at[4] ? `${at[4]}${at[5]}:${at[6]}` : 'Z'}`) || 0 : 0;
+  const name = (at ? at[1] : origin).replace(/^unknown channel$/, '').trim();
+  const fwd = { text, name, ts, room, event };
+  fwdMemo.set(key, fwd);
+  return fwd;
+}
+
+/** A forwarded message's bubble: where it came from (a click opens the original when Weft has its chat), then its text. */
+function forwardView(r, ev, c, fwd) {
+  const target = fwd.room ? S.rooms.get(fwd.room) : null;
+  const when = fwd.ts ? `${new Date(fwd.ts).toLocaleDateString(LOCALE, { day: 'numeric', month: 'numeric' })} ${timeLabel(fwd.ts)}` : '';
+  const head = [icon('forward'), h('span', {}, [fwd.name ? T`Preposlané z ${fwd.name}` : T('Preposlané'), when].filter(Boolean).join(' · '))];
+  return [h('div', { class: 'mfwd' },
+    target ? h('button', { class: 'mfwdfrom', title: T('Ukázať pôvodnú správu'), onclick: () => { select(keyOfRoom(target.id)); if (fwd.event) jumpTo(target, fwd.event); } }, head)
+      : h('div', { class: 'mfwdfrom' }, head),
+    fwd.text ? h('div', { class: 'mtext' }, linkified(fwd.text, findIn(ev))) : null),
+  linkCards(r, ev, c, fwd.text)];
+}
+
 function messageSummary(m, ev) {
   if (isRedacted(m, ev)) return T('Správa bola odstránená');
   const c = contentOf(m, ev);
@@ -2395,6 +2444,8 @@ function messageSummary(m, ev) {
     if (!caption && length) return `${kinds[c.msgtype]} · ${mmss(length)}`;
     return caption || (c.msgtype === 'm.file' ? `${kinds[c.msgtype]}: ${c.filename || c.body || ''}` : kinds[c.msgtype]);
   }
+  const fwd = forwardOf(c);
+  if (fwd) return T`Preposlané: ${fwd.text.replace(/\s+/g, ' ')}`;
   return String(c.body || '').replace(/^(> .*\n)+\n/, '').replace(/\s+/g, ' ').trim();
 }
 
@@ -6890,6 +6941,8 @@ function bubbleBody(r, m, ev) {
   if (c.msgtype === 'm.file') {
     return [h('button', { class: 'mfile', onclick: c.url ? () => download(c.url, c.filename || c.body) : null }, icon('file'), `${c.filename || c.body || T('Súbor')}${sizeNote(c.info?.size)}`), caption];
   }
+  const fwd = forwardOf(c);
+  if (fwd) return forwardView(r, ev, c, fwd);
   let text = String(c.body || '').replace(/^(> .*\n)+\n/, '');
   // An old message's attachments (the archive keeps them, or fetches them from Discord when asked): their
   // "[Súbor] name" lines become the files themselves.

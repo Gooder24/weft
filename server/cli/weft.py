@@ -46,7 +46,7 @@ more than one chat is refused with the list. TEXT `-` reads standard input. Ever
 Times are Europe/Bratislava. The tool logs in once as its own device ("Weft: agenti"); the token stays in
 ./token (0600) next to this file."""
 import argparse, datetime as dt, json, mimetypes, os, re, sqlite3, stat, subprocess, sys, time, unicodedata, uuid
-import urllib.error, urllib.parse, urllib.request
+import html as html_lib, urllib.error, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -177,9 +177,27 @@ def oneline(s):
     return re.sub(r"\s+", " ", str(s or "")).strip()
 
 
+def forward_of(c):
+    """A message the Discord bridge forwarded ("> ↷ Forwarded", the text, "#channel • time" or its matrix.to link):
+    (the channel it came from or "", its text), else None."""
+    body = str((c or {}).get("body", ""))
+    if not body.startswith("> ↷ Forwarded\n"): return None
+    lines = [re.sub(r"^> ?", "", line) for line in body.split("\n")]
+    origin = lines.pop().strip()
+    text = "\n".join(lines[1:]).strip()
+    html = c.get("formatted_body") if c.get("format") == "org.matrix.custom.html" else None
+    label = re.findall(r"<p>(?:<a [^>]*>)?([^<]*)(?:</a>)?</p>\s*</blockquote>\s*$", html or "")
+    if label: origin = label[0]
+    origin = html_lib.unescape(origin).strip()
+    name = "" if origin.startswith("https://") else re.sub(r"\s*•\s*\d{4}-\d{2}-\d{2} \d{2}:\d{2} \S+$", "", origin)
+    return ("" if name == "unknown channel" else name), text
+
+
 def summary(c):
     """One line for a message, as Weft's list shows it."""
     if not c: return "(odstránená)"
+    fwd = forward_of(c)
+    if fwd: return f"Preposlané{' z ' + fwd[0] if fwd[0] else ''}: {fwd[1]}"
     poll = c.get("org.matrix.msc3381.poll.start") or c.get("m.poll")
     if poll:
         question = poll.get("question", {})
@@ -549,7 +567,8 @@ def link_read(mx, url):
 def link_cards(mx, c, net=""):
     """Cards for the links of one message content; the original text and links stay as they are. In mail (gmail, outlook)
     only links to a known platform are read; others say how to read them on purpose."""
-    links = links_in(re.sub(r"^(> .*\n)+\n", "", str(c.get("body", ""))))
+    fwd = forward_of(c)
+    links = links_in(fwd[1] if fwd else re.sub(r"^(> .*\n)+\n", "", str(c.get("body", ""))))
     if isinstance(c.get("external_url"), str) and not any(_same(u, c["external_url"]) for u in links):
         links = (links + [c["external_url"]])[:3]
     if not links: return []
