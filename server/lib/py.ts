@@ -74,6 +74,7 @@ export function pyRepr(v: unknown): string {
   if (v === false) return 'False';
   if (typeof v === 'string') return quoteStr(v);
   if (typeof v === 'number') return pyNumber(v);
+  if (v instanceof PyFloat) return Number.isInteger(v.value) && Math.abs(v.value) < 1e16 ? `${v.value}.0` : pyNumber(v.value);
   if (Array.isArray(v)) return `[${v.map(pyRepr).join(', ')}]`;
   if (isRecord(v)) return `{${Object.entries(v).map(([k, x]) => `${quoteStr(k)}: ${pyRepr(x)}`).join(', ')}}`;
   return String(v);
@@ -99,11 +100,27 @@ export function pyNumber(v: number) {
 
 /** json.dumps(v, ensure_ascii=False, indent=…) of a value a JS program could have written (numbers by pyNumber);
  *  indent null is Python's one line with ", " and ": ". ascii: ensure_ascii=True (non-ASCII as \\uXXXX); compact:
- *  separators=(",", ":"). */
-export function pyDumps(v: unknown, indent: number | null = 2, opts: { ascii?: boolean; compact?: boolean } = {}, level = 0): string {
+ *  separators=(",", ":"); sortKeys: sort_keys=True. */
+/** A Python float in a value pyDumps writes: 1.0 stays "1.0" (a JS number that is whole is written as an int). */
+export class PyFloat {
+  constructor(readonly value: number) {}
+  toJSON() {
+    return this.value;
+  }
+}
+
+/** round(x) and round(x, n) of a float: halves to even, as Python's. */
+export function pyRound(x: number, digits = 0) {
+  const scale = 10 ** digits, s = x * scale, floor = Math.floor(s);
+  if (s - floor === 0.5) return (floor % 2 === 0 ? floor : floor + 1) / scale;
+  return digits ? Number(x.toFixed(digits)) : Math.round(s);
+}
+
+export function pyDumps(v: unknown, indent: number | null = 2, opts: { ascii?: boolean; compact?: boolean; sortKeys?: boolean } = {}, level = 0): string {
   if (v === null || v === undefined) return 'null';
   if (typeof v === 'boolean') return String(v);
   if (typeof v === 'number') return pyNumber(v);
+  if (v instanceof PyFloat) return Number.isInteger(v.value) && Math.abs(v.value) < 1e16 ? `${v.value}.0` : pyNumber(v.value);
   const str = (s: string) => {
     const out = JSON.stringify(s);
     return opts.ascii ? out.replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`) : out;
@@ -112,6 +129,7 @@ export function pyDumps(v: unknown, indent: number | null = 2, opts: { ascii?: b
   const [item, key] = opts.compact ? [',', ':'] : [', ', ': '];
   const inner = (x: unknown) => pyDumps(x, indent, opts, level + 1);
   const entries = Array.isArray(v) ? null : Object.entries(v as Record<string, unknown>);
+  if (entries && opts.sortKeys) entries.sort(([a], [b]) => byCodePoint(a, b)); // sort_keys=True, also "10" before "2"
   const parts = Array.isArray(v) ? v.map(inner) : entries!.map(([k, x]) => `${str(k)}${key}${inner(x)}`);
   const [open, close] = Array.isArray(v) ? ['[', ']'] : ['{', '}'];
   if (!parts.length) return open + close;

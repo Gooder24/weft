@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { Database } from 'bun:sqlite';
 import { build, collect, fix, full, norm, People } from './people.ts';
 import { Zip } from '../lib/zip.ts';
@@ -47,10 +47,10 @@ function zipFile(path: string, files: Record<string, string>) {
     const raw = Buffer.from(text), data = i % 2 ? deflateRawSync(raw) : raw, n = Buffer.from(name);
     const h = Buffer.alloc(30);
     h.writeUInt32LE(0x04034b50, 0), h.writeUInt16LE(0x800, 6), h.writeUInt16LE(i % 2 ? 8 : 0, 8);
-    h.writeUInt32LE(data.length, 18), h.writeUInt32LE(raw.length, 22), h.writeUInt16LE(n.length, 26);
+    h.writeUInt32LE(crc32(raw), 14), h.writeUInt32LE(data.length, 18), h.writeUInt32LE(raw.length, 22), h.writeUInt16LE(n.length, 26);
     const c = Buffer.alloc(46);
     c.writeUInt32LE(0x02014b50, 0), c.writeUInt16LE(0x800, 8), c.writeUInt16LE(i % 2 ? 8 : 0, 10);
-    c.writeUInt32LE(data.length, 20), c.writeUInt32LE(raw.length, 24), c.writeUInt16LE(n.length, 28), c.writeUInt32LE(at, 42);
+    c.writeUInt32LE(crc32(raw), 16), c.writeUInt32LE(data.length, 20), c.writeUInt32LE(raw.length, 24), c.writeUInt16LE(n.length, 28), c.writeUInt32LE(at, 42);
     local.push(h, n, data), central.push(c, n);
     at += 30 + n.length + data.length;
   }

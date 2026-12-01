@@ -4,7 +4,7 @@
 // overenie/prepis-faza2/diff.ts.
 process.env.TZ = 'Europe/Bratislava';
 import { describe, expect, test } from 'bun:test';
-import { Parser } from './args.ts';
+import { Parser } from '../lib/args.ts';
 import { alarmFrom, Fail, fold, iso, linkClassify, linksIn, occurrences, parseWhen, ruleFrom, sizeOf, summary } from './weft.ts';
 import * as z from './zoned.ts';
 

@@ -1,19 +1,21 @@
 // Reading entries of a zip file in place, without unpacking it (Instagram's exports are a few GB): the central
 // directory once, then each wanted entry alone. Stored and deflated entries, Zip64; names as Python's zipfile reads
 // them (UTF-8 when the entry says so, else cp437).
-import { closeSync, openSync, readSync, fstatSync } from 'node:fs';
-import { inflateRawSync } from 'node:zlib';
+import { closeSync, createReadStream, openSync, readSync, fstatSync } from 'node:fs';
+import { createInflateRaw, crc32, inflateRawSync } from 'node:zlib';
 
 const CP437 =
   'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';
 
-export type ZipEntry = { name: string; method: number; flags: number; compressed: number; size: number; offset: number };
+export type ZipEntry = { name: string; method: number; flags: number; compressed: number; size: number; offset: number; crc: number };
 
 export class Zip {
   private fd: number;
+  readonly path: string;
   readonly entries: ZipEntry[] = [];
 
   constructor(path: string) {
+    this.path = path;
     this.fd = openSync(path, 'r');
     try {
       this.readDirectory();
@@ -55,6 +57,7 @@ export class Zip {
       if (dir.readUInt32LE(p) !== 0x02014b50) throw new Error('zip: bad central directory');
       const flags = dir.readUInt16LE(p + 8);
       const method = dir.readUInt16LE(p + 10);
+      const crc = dir.readUInt32LE(p + 16);
       let compressed = dir.readUInt32LE(p + 20);
       let size = dir.readUInt32LE(p + 24);
       const nameLen = dir.readUInt16LE(p + 28);
@@ -75,20 +78,46 @@ export class Zip {
         }
         x += 4 + len;
       }
-      this.entries.push({ name, method, flags, compressed, size, offset });
+      this.entries.push({ name, method, flags, compressed, size, offset, crc });
       p += 46 + nameLen + extraLen + commentLen;
     }
   }
 
-  /** An entry's bytes. */
-  bytes(e: ZipEntry) {
+  /** Where an entry's data starts. */
+  private dataAt(e: ZipEntry) {
     const head = this.read(e.offset, 30);
     if (head.readUInt32LE(0) !== 0x04034b50) throw new Error(`zip: bad local header of ${e.name}`);
     if (e.flags & 1) throw new Error(`zip: ${e.name} is encrypted`);
-    const data = this.read(e.offset + 30 + head.readUInt16LE(26) + head.readUInt16LE(28), e.compressed);
-    if (e.method === 0) return data;
-    if (e.method === 8) return inflateRawSync(data);
-    throw new Error(`zip: ${e.name} uses compression ${e.method}`);
+    if (e.method !== 0 && e.method !== 8) throw new Error(`zip: ${e.name} uses compression ${e.method}`);
+    return e.offset + 30 + head.readUInt16LE(26) + head.readUInt16LE(28);
+  }
+
+  /** An entry's bytes. */
+  bytes(e: ZipEntry) {
+    const data = this.read(this.dataAt(e), e.compressed);
+    const out = e.method === 0 ? data : inflateRawSync(data);
+    if (out.length !== e.size || crc32(out) >>> 0 !== e.crc) throw new Error(`Bad CRC-32 for file '${e.name}'`);
+    return out;
+  }
+
+  /** An entry's bytes as they come, in pieces of about a megabyte, checked like Python's ZipFile.open: its size and
+   *  CRC-32 must be the directory's (else "Bad CRC-32", as zipfile.BadZipFile says). */
+  async *chunks(e: ZipEntry): AsyncGenerator<Buffer> {
+    const at = this.dataAt(e);
+    if (!e.compressed) {
+      if (e.size || e.crc) throw new Error(`Bad CRC-32 for file '${e.name}'`);
+      return;
+    }
+    const raw = createReadStream(this.path, { start: at, end: at + e.compressed - 1, highWaterMark: 1 << 20 });
+    const source = e.method === 0 ? raw : raw.pipe(createInflateRaw({ chunkSize: 1 << 20 }));
+    let crc = 0, size = 0;
+    for await (const piece of source as AsyncIterable<Buffer>) {
+      crc = crc32(piece, crc);
+      size += piece.length;
+      if (size > e.size) throw new Error(`Bad CRC-32 for file '${e.name}'`);
+      yield piece;
+    }
+    if (size !== e.size || crc >>> 0 !== e.crc) throw new Error(`Bad CRC-32 for file '${e.name}'`);
   }
 
   close() {

@@ -12,7 +12,7 @@ import { domainToASCII } from 'node:url';
 import { casefold, combining, isRecord, parseQs, PY_SPACE, pyDumps, pyInt, PyJsonError, pyLoads, pyRepr, pySlice, pyStr, pyStrip, truthy, unquote, urlsplit, urlunsplit, fromisoformat } from '../lib/py.ts';
 import { unescape } from '../lib/html.ts';
 import { guessType } from '../lib/mimetypes.ts';
-import { ArgExit, Parser, type Parsed } from './args.ts';
+import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
 import * as z from './zoned.ts';
 
 type Json = Record<string, unknown>;
@@ -852,7 +852,7 @@ async function matrixRaw(mx: Matrix, rid: string, limit: number) {
   return list(r.chunk ?? []).map(obj).reverse().filter((ev) => get(or(get(or(ev.content, {}), 'm.relates_to'), {}), 'rel_type') !== 'm.replace');
 }
 
-// The archive's own conditions (server/archive/archive.py), so an export row the homeserver also has shows once.
+// The archive's own conditions (server/archive/core.ts), so an export row the homeserver also has shows once.
 const NATIVE_DUPLICATE = `EXISTS (SELECT 1 FROM messages n JOIN chats nc ON nc.id=n.chat
     WHERE nc.room=c.room AND nc.source IN ('matrix','bridge')
       AND n.ts >= (m.ts/1000)*1000 AND n.ts < (m.ts/1000)*1000+1000
@@ -861,7 +861,7 @@ const HISTORY_VISIBLE = `(c.source!='history' OR c.room LIKE 'archive:%' OR NOT 
     SELECT 1 FROM history_native hn JOIN messages n ON n.id=hn.native_id WHERE hn.message=m.id))`;
 const DISCORD_CDN = /^https:\/\/cdn\.discordapp\.com\/attachments\/\d+\/\d+\/[^?#/\s]+$/;
 
-/** The name a downloaded attachment gets: Discord's own, else what the export or the bridge called it (archive.py). */
+/** The name a downloaded attachment gets: Discord's own, else what the export or the bridge called it (server/archive/core.ts). */
 function mediaName(uri: string, path: string | null) {
   if (uri.startsWith('gmail-attachment/')) return unquote(uri.split('/').slice(1).join('/'));
   if (DISCORD_CDN.test(uri)) return unquote(uri.slice(uri.lastIndexOf('/') + 1));

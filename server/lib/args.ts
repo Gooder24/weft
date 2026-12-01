@@ -6,7 +6,7 @@
 //   top.flag('--json', { help: 'JSON instead of lines' });
 //   const send = top.command('send'); send.positional('chat'); send.option('--file', { action: 'append', metavar: 'PATH' });
 //   const a = top.parse(Bun.argv.slice(2));   // { json: false, cmd: 'send', chat: 'Mamka', file: null, … }
-import { pyInt, PY_SPACE } from '../lib/py.ts';
+import { pyInt, PY_SPACE } from './py.ts';
 
 export type Value = string | number | boolean | null | string[];
 export type Parsed = Record<string, Value>;
