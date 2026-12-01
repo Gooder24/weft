@@ -30,7 +30,10 @@ describe('feeds', () => {
         return [(e as Error).name, (e as Error).message];
       }
     };
-    expect(refusal('<?xml version="2.0"?><rss/>')?.[0]).toBe('ParseError');
+    // Whether XML 2.0 is refused depends on the system's libexpat (2.9 on asus refuses it, Ubuntu 24.04's 2.6 does not),
+    // the library Python's pyexpat links too, so Python on the same machine says what the answer must be.
+    const py = Bun.spawnSync(['python3', '-I', '-c', 'import xml.etree.ElementTree as E\ntry: E.fromstring(b\'<?xml version="2.0"?><rss/>\'); print("ValueError")\nexcept E.ParseError: print("ParseError")']);
+    expect(refusal('<?xml version="2.0"?><rss/>')?.[0]).toBe(py.stdout.toString().trim());
     expect(refusal('<!DOCTYPE x><rss/>')).toEqual(['ValueError', 'RSS s externými entitami nie je podporované.']);
     expect(refusal('<?xml version="1.0" encoding="shift_jis"?><rss/>')).toEqual(['ValueError', 'multi-byte encodings are not supported']);
     expect(refusal('<html/>')).toEqual(['ValueError', 'Adresa neobsahuje RSS alebo Atom.']);
