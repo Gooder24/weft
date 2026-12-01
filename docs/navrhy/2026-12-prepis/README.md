@@ -25,7 +25,7 @@ appku, **Go** len v mostoch. Jedna sada nástrojov:
 | Matrix | jeden vlastný typovaný modul pre klienta, služby aj CLI | ručné volania v app.js, `matrix.ts` v connect, `urllib` v každej službe |
 | balíčky | jeden `package.json`, `tsconfig.json`, `bun.lock` v koreni repa; desktop má navyše `desktop/Cargo.toml` | `server/connect`, `server/priamo`, `desktop`, `tests/accessibility` každý zvlášť |
 | kontrola | `bun run check` = `tsc` + `bun test` (aj v CI); desktop `cargo test` | rôzne skripty v Pythone a Node |
-| testy v prehliadači | Playwright v TypeScripte cez `tools/browser-slot`, `/usr/bin/chromium` | `.cjs` skripty |
+| testy v prehliadači | `puppeteer-core` v TypeScripte cez `tools/browser-slot`, `/usr/bin/chromium` (testy ho už mali; desktop ho v CI ovláda priamo cez DevTools protokol) | `.cjs` skripty |
 | build klienta | `bun build` v `tools/deploy-app` (nemenné releasy ostávajú) | žiadny build, `release-app.py` |
 | desktop | Tauri v Ruste (R4) | Electron v JS |
 | vlastné mosty | Go, mautrix-go bridgev2 ako `matrix-edupage` (R2) | Python |
@@ -88,12 +88,12 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 |---|---|---|
 | čas v texte („zajtra o 17:00“) | `chrono-node` (dnes vložený minifikovaný) | klient |
 | QR prihlásenie mostov | `qrcode-generator` (dnes vložený) | klient |
-| emoji pre výber so slovenskými menami a hľadaním | `cldr-annotations-full`, `cldr-annotations-derived-full` (CLDR má `sk`; `emojibase-data` slovenčinu nemá), z nich a z Unicode `emoji-test.txt` (poradie, skupiny, verzie; stiahne sa z unicode.org ako dnes) `make-emoji` v TS postaví `emoji.json` ako dnes | nástroje |
+| emoji pre výber so slovenskými menami a hľadaním | CLDR `annotations` a `annotationsDerived` pre `sk` a `en` z `cldr-json` na GitHube v pevnej verzii (balíčky npm `cldr-annotations-*` majú ~155 MB všetkých jazykov), k tomu Unicode `emoji-test.txt` v pevnej verzii z unicode.org; `tools/make-emoji.ts` postaví `emoji.json` bajt po bajte ako Python (alebo číta priečinok so súbormi) | nástroje |
 | RSS, Atom, YouTube | systémový `libexpat` cez `bun:ffi` (ten, ktorý používa Python) | feed |
 | zip importy (Messenger, Instagram; exporty môžu mať gigabajty) | vlastný `server/lib/zip.ts` (centrálny adresár, `node:zlib` po kúskoch, kontrola CRC; číta len potrebné časti, nie celý súbor do pamäte) | archív, mapa ľudí |
 | obrázky: náhľady s otočením podľa EXIF (dnes Pillow) | `ffmpeg` (už na asuse; `install.sh` ho inštaluje), EXIF číta `server/archive/media.ts` sám | archív |
 | HTML entity v `<meta>` odkazov (Pythonov `html.unescape`) | `entities` | odkazy |
-| testy v prehliadači | `playwright-core` | testy |
+| testy v prehliadači | `puppeteer-core` | testy |
 | kontrola prístupnosti | `axe-core` (už dnes v `tests/accessibility`) | testy |
 | IMAP | vlastný `server/lib/imaplib.ts`, prenesený Pythonov `imaplib` 3.13 (CAPABILITY, LOGIN, XOAUTH2, LIST, EXAMINE, UID FETCH, LOGOUT); TCP cez libc (`server/lib/pysocket.ts`, ako Pythonov `socket`) a TLS cez systémové `libssl.so.3` (`server/lib/pyssl.ts`, nastavené ako `ssl.create_default_context()`) | archív (`estimate.ts` počíta Gmail cez IMAP) |
 | desktop | `tauri` 2 (okná, zásobník, notifikácie, `proxy_url`, cookies, povolenia kamery a mikrofónu), na LocalSend `axum` s `rustls` a `rcgen`, na Beeper `rusqlite` | desktop (Rust) |
@@ -305,7 +305,9 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript (R1
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
    (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `setup-node`, `npm`, `node` a `python3`). Aj
    meranie `tests/bench/` (do fázy 5 `overenie/rewrite/run.sh`; dnes Python na prihlasovací token a `.cjs` cez Node) prejde na Bun, aby kontrola 5
-   ostala spustiteľná; `tests/localsend/` prejde na Bun (na Nástenku Tauri ho prepne už fáza 5).
+   ostala spustiteľná; `tests/localsend/` prejde na Bun (na Nástenku Tauri ho prepne už fáza 5). Ostávajú len testy
+   toho, čo sa ešte nezmazalo: `tests/localsend/*.cjs` a `tests/beeper/desktop.cjs` testujú JS Electronu (do 5b),
+   `tests/hostia/services_test.py` Pythonových dvojčiat v `server/common/` (do fázy 7).
 7. **Mosty Gmail a Microsoft v Go (3 kolá, R2):** repá `matrix-gmail` a `matrix-microsoft`, každý most najprv vedľa
    starého na inom porte proti podvrhnutému Googlu a Microsoftu (`overenie/microsoft/check.py` a `overenie/gmail-*`
    ako čierna skrinka), potom výmena s `.bak-python` unitom ako pri EduPage.
