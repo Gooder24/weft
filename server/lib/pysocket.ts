@@ -110,6 +110,10 @@ export class PySocket {
         continue;
       }
       const sock = new PySocket(fd, timeoutMs);
+      if (timeoutMs < 0) {
+        sock.close();
+        throw new PyError('ValueError', 'Timeout value out of range'); // sock.settimeout; not an OSError, so not caught
+      }
       try {
         await sock.connect(a.addr);
         return sock;

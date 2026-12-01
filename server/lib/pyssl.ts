@@ -305,10 +305,7 @@ export class PySslSocket {
         [type, errstr, eof] = ['SSLEOFError', 'EOF occurred in violation of protocol', true];
       } else {
         if (verifyFailed) type = 'SSLCertVerificationError';
-        if (errLib(e) === ERR_LIB_SYS) {
-          libcrypto.ERR_clear_error();
-          return osError(errReason(e));
-        }
+        if (errLib(e) === ERR_LIB_SYS) return osError(errReason(e)); // the queue keeps it, as in _ssl.c
       }
     } else if (err === E.SSL) {
       if (e === 0n) errstr = 'A failure in the SSL library occurred';
@@ -316,10 +313,7 @@ export class PySslSocket {
       if (errLib(e) === ERR_LIB_SSL && errReason(e) === SSL_R_UNEXPECTED_EOF_WHILE_READING) {
         [type, errstr, eof] = ['SSLEOFError', 'EOF occurred in violation of protocol', true];
       }
-      if (errLib(e) === ERR_LIB_SYS) {
-        libcrypto.ERR_clear_error();
-        return osError(errReason(e));
-      }
+      if (errLib(e) === ERR_LIB_SYS) return osError(errReason(e));
     } else {
       errstr = 'Invalid error code';
     }
