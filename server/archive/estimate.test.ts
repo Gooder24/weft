@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zip } from './zip-fixture.ts';
 import { pyDumps } from '../lib/py.ts';
-import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, fromWhatsapp, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item } from './estimate.ts';
+import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, fromWhatsapp, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item, type Mailbox } from './estimate.ts';
 
 const NOW = 1795521600000; // 2026-11-24 12:00 UTC
 const DAY = 86_400_000;
@@ -22,8 +22,8 @@ const all = async <T>(it: AsyncIterable<T>) => {
 };
 
 /** Just enough of Gmail's IMAP: All Mail with three mails, each answered by size and date only. */
-function fakeImap() {
-  const mails = [[11, 5_000, 10], [12, 2_000_000, 60], [13, 30_000, 500]] as const; // uid, size, days old
+function fakeImap(mails: readonly (readonly [number, number | bigint, number, string?])[] = [[11, 5_000, 10], [12, 2_000_000, 60], [13, 30_000, 500]]) {
+  // uid, size, days old, the INTERNALDATE as written (else that day in UTC)
   const seen: string[] = [];
   const server = Bun.listen<{ buf: string }>({
     hostname: '127.0.0.1', port: 0,
@@ -47,10 +47,10 @@ function fakeImap() {
           else if (cmd === 'LIST') out.push('* LIST (\\HasNoChildren) "/" "INBOX"', '* LIST (\\All \\HasNoChildren) "/" "[Gmail]/All Mail"');
           else if (cmd === 'EXAMINE') out.push(`* ${mails.length} EXISTS`, '* OK [UIDVALIDITY 7] ok');
           else if (cmd === 'UID' && /^UID FETCH 1:\* \(/i.test(rest)) {
-            mails.forEach(([uid, size, days], i) => {
+            mails.forEach(([uid, size, days, written], i) => {
               const d = new Date(NOW - days * DAY);
               const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-              const when = `${String(d.getUTCDate()).padStart(2, '0')}-${mon}-${d.getUTCFullYear()} ${d.toISOString().slice(11, 19)} +0000`;
+              const when = written ?? `${String(d.getUTCDate()).padStart(2, '0')}-${mon}-${d.getUTCFullYear()} ${d.toISOString().slice(11, 19)} +0000`;
               out.push(`* ${i + 1} FETCH (UID ${uid} RFC822.SIZE ${size} INTERNALDATE "${when}")`);
             });
           } else if (cmd === 'LOGOUT') {
@@ -89,19 +89,35 @@ describe('estimate', () => {
     expect(text(r)).toContain('celá história: 3 správ');
   });
 
+  test("Gmail: RFC822.SIZE exactly past 2^63 as imaplib's digits, a size 0 counted, INTERNALDATE's zone subtracted", async () => {
+    const { server } = fakeImap([[1, 2n ** 63n, 0, '05-Mar-2026 10:00:00 -0700'], [2, 0, 0, ' 5-Mar-2026 10:00:00 +0130']]);
+    const spike = join(dir, 'spike-big');
+    mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
+    writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
+    const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
+    const items = await all(fromGmail(conn as unknown as Mailbox));
+    await conn.logout();
+    server.stop(true);
+    // python3: (2**63 - 6900 - 4000) * 3 // 4; calendar.timegm((2026, 3, 5, 10, 0, 0)) + 7 * 3600
+    expect(items.map((i) => [i.ts, i.body, i.media])).toEqual([
+      [Date.UTC(2026, 2, 5, 17), 6900n, [6917529027641073681n]],
+      [Date.UTC(2026, 2, 5, 8, 30), 0n, []],
+    ]);
+  });
+
   test('Gmail: sizes and dates only, read-only, through imapflow', async () => {
     const { server, seen } = fakeImap();
     const spike = join(dir, 'spike');
     mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
     writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
     const conn = await gmailConnect(spike, 'Someone@example.com', '127.0.0.1', server.port, false);
-    const items = await all(fromGmail(conn));
+    const items = await all(fromGmail(conn as unknown as Mailbox));
     await conn.logout();
     server.stop(true);
     expect(items.map((i) => Math.round((NOW - (i.ts as number)) / DAY)).sort((a, b) => a - b)).toEqual([10, 60, 500]);
     const big = items.filter((i) => i.media?.length);
     expect(big).toHaveLength(1);
-    expect(big[0]!.media![0]).toBe(Math.floor(((2_000_000 - Number(PROFILES.gmail!.body) - 4_000) * 3) / 4));
+    expect(big[0]!.media![0]).toBe(BigInt(Math.floor(((2_000_000 - Number(PROFILES.gmail!.body) - 4_000) * 3) / 4)));
     const sent = seen.join(' ').toUpperCase();
     // Read-only (EXAMINE, never SELECT), and no mail body, flag or move is ever asked for.
     expect(sent).toContain('EXAMINE');
@@ -244,6 +260,27 @@ describe('estimate', () => {
     b.close();
     expect(oldest(fromBeeper(folder))).toBe('{"whatsapp": 9007199254740993}');
     expect(() => summarize([{ network: 'x', ts: 'soon' }], NOW)).toThrow(TypeError); // now_ms - "soon"
+  });
+
+  test("archive: a file's size as sqlite3 reads it (an INTEGER exactly, text is sum()'s TypeError); WhatsApp NULL time is ts * 1000's", () => {
+    const make = (name: string, size: unknown, extra = '') => {
+      const db = join(dir, `${name}.db`);
+      const c = new Database(db, { create: true });
+      c.exec(`CREATE TABLE chats (id TEXT PRIMARY KEY, network TEXT, title TEXT, room TEXT, source TEXT NOT NULL);
+        CREATE TABLE messages (id TEXT PRIMARY KEY, chat TEXT NOT NULL, ts INTEGER NOT NULL, sender TEXT NOT NULL, me INTEGER NOT NULL, body TEXT NOT NULL);
+        CREATE TABLE message_media (message TEXT, idx INTEGER, path TEXT, bytes INTEGER);
+        CREATE TABLE whatsapp_history_sync_message (timestamp INTEGER, data BLOB);
+        INSERT INTO chats VALUES ('a', 'discord', 't', NULL, 'history');
+        INSERT INTO messages VALUES ('1', 'a', ${NOW}, 's', 0, 'x');${extra}`);
+      c.query("INSERT INTO message_media VALUES ('1', 0, 'p', ?)").run(size as bigint);
+      c.close();
+      return db;
+    };
+    const total = (db: string) => (summarize(fromArchive(db), NOW) as any).periods.all.total;
+    expect(total(make('size-big', 2n ** 63n - 1n)).media_bytes).toBe(2n ** 63n - 1n);
+    expect(() => total(make('size-text', '12 kB'))).toThrow("unsupported operand type(s) for +: 'int' and 'str'");
+    const wa = make('wa-null', 1n, "INSERT INTO whatsapp_history_sync_message VALUES (NULL, x'00');");
+    expect(() => [...fromWhatsapp(wa)]).toThrow("unsupported operand type(s) for *: 'NoneType' and 'int'");
   });
 
   test('the whole command: JSON by default, text on request', async () => {

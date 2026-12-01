@@ -19,9 +19,9 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
-import { byCodePoint, isRecord, pyAdd, pyDiv, PyFloat, PyInt, pyIntValue, pyIsInt, pyLess, pyLoads, pyLoadsFloats, pyMul, pyNum, pyRound, pyRoundInt, pySub, pyTrue, type PyV } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyAdd, pyDiv, PyFloat, PyInt, pyIntValue, pyIsInt, pyLess, pyLoads, pyLoadsFloats, pyMul, pyNum, pyRound, pyRoundInt, pySub, pySum, pyTrue, type PyV } from '../lib/py.ts';
 import { Zip } from '../lib/zip.ts';
-import { igThreads } from './instagram.ts';
+import { igThreads, KeyError } from './instagram.ts';
 import { body as messengerBody, mediaName, purePosix, readThreads } from './messenger.ts';
 import { pyDumps } from '../lib/py.ts';
 
@@ -53,8 +53,9 @@ const FALLBACK = profileOf(60n, 0n, 0.05, 1.0, 600_000n);
 /** One message a source would bring. ts: its milliseconds as the source has them (an int past 2^53 stays exact, an
  *  export may give a float; anything else is Python's TypeError when summarize subtracts it). media: the sizes of its
  *  files (null for a file of unknown size); null instead of a list when the source cannot tell whether the message has
- *  files at all. Sizes are ints: a JS number, a bigint or PyInt. */
-export type Item = { network: string; ts: unknown; body?: number | bigint | null; raw?: number | bigint | null; media?: (number | bigint | PyInt | null)[] | null };
+ *  files at all. Sizes as the source has them (a whole JS number is an int, a float is a PyFloat); summarize adds
+ *  them as Python's sum(). */
+export type Item = { network: string; ts: unknown; body?: number | bigint | null; raw?: number | bigint | null; media?: unknown[] | null };
 
 const profile = (network: string, profiles: Record<string, Profile>) => (Object.hasOwn(profiles, network) ? profiles[network]! : FALLBACK);
 type Sums = Record<string, PyV>; // a collections.Counter
@@ -77,10 +78,10 @@ export function summarize(items: Iterable<Item>, nowMs: number | bigint | null =
       const files = pyMul(p.mediaShare, p.files);
       add(row, { media_files: files, media_bytes: pyMul(files, p.fileBytes), thumb_bytes: pyMul(files, THUMB), guessed_media_bytes: pyMul(files, p.fileBytes) });
     } else {
-      const known = it.media.filter((b) => b !== null);
+      const known = it.media.filter((b) => b !== null && b !== undefined);
       const unknown = BigInt(it.media.length - known.length);
       add(row, {
-        media_files: BigInt(it.media.length), media_bytes: pyAdd(known.reduce((n: PyV, b) => pyAdd(n, pyNum(b, '+')), 0n), pyMul(unknown, p.fileBytes)),
+        media_files: BigInt(it.media.length), media_bytes: pyAdd(pySum(known), pyMul(unknown, p.fileBytes)),
         thumb_bytes: pyMul(BigInt(it.media.length), THUMB), guessed_media_bytes: pyMul(unknown, p.fileBytes),
       });
     }
@@ -139,12 +140,13 @@ export function* fromArchive(db: string): Generator<Item> {
       if (!hasTable(c, table)) continue;
       for (const [mid, n] of c.query(`SELECT message, length(CAST(${col} AS BLOB)) FROM ${table}`).values()) raw.set(String(mid), (raw.get(String(mid)) ?? 0) + Number(n));
     }
-    const media = new Map<string, (number | null)[]>();
+    const media = new Map<string, unknown[]>();
     if (hasTable(c, 'message_media')) {
       // Only files it holds: Discord's are fetched on request (the rows of the others carry their size anyway).
+      // Each size as sqlite3 reads it: an INTEGER exactly, a REAL a float, text as text (sum() refuses it).
       for (const [mid, size] of c.query('SELECT message, bytes FROM message_media WHERE path IS NOT NULL').values()) {
         const list = media.get(String(mid)) ?? [];
-        list.push(size === null ? null : Number(size));
+        list.push(typeof size === 'number' ? new PyFloat(size) : size);
         media.set(String(mid), list);
       }
     }
@@ -203,11 +205,35 @@ export function calibrate(db: string): [Record<string, Profile>, number] {
   return [profiles, overhead];
 }
 
-/** The IMAP part estimate needs: a read-only mailbox's messages by size and date. */
+/** The IMAP part estimate needs: a read-only mailbox and one raw UID FETCH, whose untagged replies come as imapflow
+ *  parses them (numbers stay their digits, so a size past 2^53 is exact, as imaplib's bytes were). */
+type Atom = { type?: string; value?: unknown };
 export type Mailbox = {
   list(): Promise<{ path: string; specialUse?: string; flags?: Set<string> }[]>;
   mailboxOpen(path: string, opts: { readOnly: boolean }): Promise<{ exists: number }>;
-  fetch(range: string, query: { size: true; internalDate: true; uid: true }, opts: { uid: true }): AsyncIterable<{ size?: number; internalDate?: Date | string }>;
+  exec(command: string, attributes: unknown[], opts: { untagged: { FETCH: (u: { attributes?: unknown[] }) => Promise<void> } }): Promise<{ next(): void }>;
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// imaplib.InternalDate, matched from the start of the value as Internaldate2tuple does on its line
+const INTERNALDATE = /^([ 0123][0-9])-([A-Z][a-z][a-z])-([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([-+])([0-9]{2})([0-9]{2})/;
+/** int(time.mktime(imaplib.Internaldate2tuple(line)) * 1000): calendar.timegm minus the zone, in milliseconds. */
+function internalDateMs(text: string): number | null {
+  const m = INTERNALDATE.exec(text);
+  if (!m) return null;
+  const [, day, mon, year, hour, min, sec, sign, zh, zm] = m as unknown as string[];
+  const month = MONTHS.indexOf(mon!);
+  if (month < 0) throw new KeyError(`b'${mon}'`); // Mon2num[...]
+  if (Number(year) < 1) throw new Error('year 0 is out of range'); // datetime.date in calendar.timegm
+  const d = new Date(0);
+  d.setUTCFullYear(Number(year), month, Number(day));
+  d.setUTCHours(Number(hour), Number(min), Number(sec), 0);
+  const zone = (Number(zh) * 60 + Number(zm)) * 60_000;
+  return d.getTime() - (sign === '-' ? -zone : zone);
+}
+const atomText = (a: unknown) => {
+  const v = (a as Atom | null)?.value;
+  return typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v).toString() : null;
 };
 
 /** Every mail in All Mail: its date and its exact size, from one metadata FETCH. The text Weft keeps is the mail's
@@ -217,13 +243,23 @@ export async function* fromGmail(conn: Mailbox): AsyncGenerator<Item> {
   if (!all) throw new Error('Required special-use mailbox missing');
   const box = await conn.mailboxOpen(all.path, { readOnly: true });
   if (!box.exists) return;
-  for await (const row of conn.fetch('1:*', { size: true, internalDate: true, uid: true }, { uid: true })) {
-    const when = row.internalDate === undefined ? NaN : new Date(row.internalDate).getTime();
-    if (!row.size || Number.isNaN(when)) continue;
-    const body = Math.min(row.size, Number(PROFILES.gmail!.body));
+  const rows: unknown[][] = [];
+  const done = await conn.exec('UID FETCH', [{ type: 'SEQUENCE', value: '1:*' }, [{ type: 'ATOM', value: 'RFC822.SIZE' }, { type: 'ATOM', value: 'INTERNALDATE' }]], {
+    untagged: { FETCH: async (u) => void rows.push(Array.isArray(u.attributes?.[1]) ? u.attributes[1] : []) },
+  });
+  done.next();
+  for (const pairs of rows) {
+    let size: bigint | null = null, when: number | null = null;
+    for (let i = 0; i + 1 < pairs.length; i += 2) {
+      const key = atomText(pairs[i])?.toUpperCase(), value = atomText(pairs[i + 1]);
+      if (key === 'RFC822.SIZE' && value !== null && /^[0-9]+$/.test(value) && size === null) size = BigInt(value);
+      if (key === 'INTERNALDATE' && value !== null && when === null) when = internalDateMs(value);
+    }
+    if (size === null || when === null) continue;
+    const body = size < BigInt(PROFILES.gmail!.body) ? size : BigInt(PROFILES.gmail!.body);
     // Attachments: what is left beyond the text and headers, decoded from base64 (3 bytes for every 4).
-    const rest = row.size - body - 4_000;
-    yield { network: 'gmail', ts: when, body, raw: 0, media: rest > 50_000 ? [Math.floor((rest * 3) / 4)] : [] };
+    const rest = size - body - 4_000n;
+    yield { network: 'gmail', ts: when, body, raw: 0, media: rest > 50_000n ? [(rest * 3n) / 4n] : [] };
   }
 }
 
@@ -309,7 +345,7 @@ export function* fromBeeper(folder: string): Generator<Item> {
       const ts = kind === 'real' ? new PyFloat(Number(raw)) : raw; // as sqlite3 reads it
       if (BEEPER_SKIP.has(type) || !raw || (raw instanceof Uint8Array && !raw.length) || !nets.has(room)) continue; // not m["timestamp"]
       const msg = pyLoadsFloats(message); // isinstance(size, int): 5.0 is no int
-      const files: (number | bigint | PyInt | null)[] = [];
+      const files: unknown[] = [];
       for (const a of (get(msg, 'attachments') || []) as unknown[]) {
         const src = get(a, 'srcURL');
         if (!src) continue;
@@ -339,6 +375,7 @@ export function* fromWhatsapp(db: string): Generator<Item> {
     const rows = c.query('SELECT timestamp, typeof(timestamp), length(data) AS n FROM whatsapp_history_sync_message');
     for (const [raw, kind, n] of arrayRows<[unknown, string, unknown]>(rows)) {
       // ts * 1000 as Python: an int exactly, a float as a float; None or text fails in summarize
+      if (raw === null) throw new TypeError("unsupported operand type(s) for *: 'NoneType' and 'int'"); // ts * 1000
       const ts = kind === 'real' ? new PyFloat(Number(raw) * 1000) : kind === 'integer' ? (raw as bigint) * 1000n : raw;
       yield { network: 'whatsapp', ts, body: null, raw: n === null ? null : Number(n), media: null };
     }

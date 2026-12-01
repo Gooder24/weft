@@ -2,7 +2,7 @@
 // unless told otherwise); overenie/ compares many more.
 process.env.TZ = 'Europe/Bratislava';
 import { expect, test } from 'bun:test';
-import { fromisoformat, parsedateToDatetime, pyAdd, pyDumps, PyFloat, pyFloatRepr, pyFloorDiv, PyInt, pyInt, pyJsonText, pyLess, pyLoads, pyLoadsFloats, pyNum, pyNumKey, pySqlite, pySub, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
+import { fromisoformat, parsedateToDatetime, pyAdd, pyDumps, PyFloat, pyFloatRepr, pyFloorDiv, PyInt, pyInt, pyJsonText, pyLess, pyLoads, pyLoadsFloats, pyNum, pyNumKey, pyRound, pySqlite, pySub, pySum, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
 
 const utc = (s: string) => {
   try {
@@ -154,4 +154,14 @@ test("Python's arithmetic on the numbers an export or a database gives: ints exa
   expect(() => pyNum('soon', '//', true)).toThrow("unsupported operand type(s) for //: 'str' and 'int'");
   expect(() => pyNum(null)).toThrow("unsupported operand type(s) for -: 'int' and 'NoneType'");
   expect(pyDumps({ a: 2n ** 64n }, null)).toBe('{"a": 18446744073709551616}');
+  // sum() as CPython 3.13: Neumaier over floats, small ints added plainly, the TypeError naming the sum's type
+  expect(pyFloatRepr(pySum([new PyFloat(9007199254740992), new PyFloat(1), new PyFloat(1)]) as number)).toBe('9007199254740994.0');
+  expect(pySum([1e16, 1n, 1n], true)).toBe(1e16);
+  expect(pySum([2n ** 63n - 1n], true)).toBe(2n ** 63n - 1n);
+  expect(pySum([1, new PyInt('9223372036854775808'), 1])).toBe(2n ** 63n + 2n);
+  expect(() => pySum([new PyFloat(1), null])).toThrow("unsupported operand type(s) for +: 'float' and 'NoneType'");
+  expect(() => pySum(['12'], true)).toThrow("unsupported operand type(s) for +: 'int' and 'str'");
+  // round() of the float's exact value, halves to even: 0.975 and 2.675 are a little below, 0.125 and 0.375 exact
+  expect([pyRound(0.975, 2), pyRound(2.675, 2), pyRound(0.125, 2), pyRound(0.375, 2), pyRound(1.5), pyRound(2.5), pyRound(1 - 1825000 / 73000000, 2)])
+    .toEqual([0.97, 2.67, 0.12, 0.38, 2, 2, 0.97]);
 });

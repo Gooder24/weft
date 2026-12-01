@@ -141,8 +141,8 @@ export type PyV = number | bigint;
 /** type(v).__name__ of a value that is no number, as Python's TypeErrors name it. */
 export const pyKind = (v: unknown) =>
   v === null || v === undefined ? 'NoneType' : typeof v === 'string' ? 'str' : v instanceof Uint8Array ? 'bytes' : Array.isArray(v) ? 'list' : 'dict';
-const opError = (v: unknown, op: string, left: boolean) =>
-  new TypeError(`unsupported operand type(s) for ${op}: '${left ? pyKind(v) : 'int'}' and '${left ? 'int' : pyKind(v)}'`);
+const opError = (v: unknown, op: string, left: boolean, other = 'int') =>
+  new TypeError(`unsupported operand type(s) for ${op}: '${left ? pyKind(v) : other}' and '${left ? other : pyKind(v)}'`);
 /** A raw value (JSON through pyLoads or pyLoadsFloats, a JS literal: a whole JS number is an int) as a PyV, or the
  *  TypeError Python raises when arithmetic meets a str, None, list or dict; left: v stands left of op (`ts // 1000`). */
 export function pyNum(v: unknown, op = '-', left = false): PyV {
@@ -152,6 +152,67 @@ export function pyNum(v: unknown, op = '-', left = false): PyV {
   if (v instanceof PyInt) return BigInt(v.text);
   if (v instanceof PyFloat) return v.value;
   throw opError(v, op, left);
+}
+const asNum = (v: unknown, sql: boolean): PyV | null => {
+  if (typeof v === 'bigint') return v;
+  if (typeof v === 'number') return sql || !Number.isInteger(v) ? v : BigInt(v);
+  if (typeof v === 'boolean') return BigInt(v);
+  if (v instanceof PyInt) return BigInt(v.text);
+  if (v instanceof PyFloat) return v.value;
+  return null;
+};
+const C_LONG = 2n ** 63n;
+/** sum(items) as CPython 3.13's builtin: ints add exactly, and once the sum is a float, floats add with Neumaier's
+ *  compensation (sum([2**53 + 0.0, 1.0, 1.0]) is 2**53 + 2), small ints without it, a big int as float + int. A value
+ *  that is no number is the TypeError naming the sum's type. sql: items are bun:sqlite values (a number is a REAL). */
+export function pySum(items: Iterable<unknown>, sql = false): PyV {
+  let result: PyV = 0n;
+  let fast: 'int' | 'float' | null = 'int';
+  let f = 0, c = 0;
+  const add = (v: unknown) => {
+    const x = asNum(v, sql);
+    if (x === null) throw opError(v, '+', false, typeof result === 'number' ? 'float' : 'int');
+    result = pyAdd(result, x);
+  };
+  for (const v of items) {
+    if (fast === 'int') {
+      const x = asNum(v, sql);
+      if (typeof x === 'bigint' && typeof result === 'bigint' && result + x < C_LONG && result + x >= -C_LONG && x < C_LONG && x >= -C_LONG) {
+        result += x;
+        continue;
+      }
+      fast = null;
+      add(v);
+      if (typeof result === 'number') {
+        fast = 'float';
+        f = result;
+        c = 0;
+      }
+      continue;
+    }
+    if (fast === 'float') {
+      const x = asNum(v, sql);
+      if (typeof x === 'number') {
+        const t = f + x;
+        c += Math.abs(f) >= Math.abs(x) ? f - t + x : x - t + f;
+        f = t;
+        continue;
+      }
+      if (typeof x === 'bigint' && x < C_LONG && x >= -C_LONG) {
+        f += Number(x);
+        continue;
+      }
+      if (c !== 0 && Number.isFinite(c)) f += c;
+      result = f;
+      fast = null;
+    }
+    add(v);
+  }
+  if (fast === 'float') {
+    if (c !== 0 && Number.isFinite(c)) f += c;
+    return f;
+  }
+  return result;
 }
 /** A value bun:sqlite read with safeIntegers (INTEGER a bigint, REAL a number) as a PyV, or Python's TypeError. */
 export function pySqlNum(v: unknown, op = '-', left = false): PyV {
@@ -209,11 +270,25 @@ export function pyRoundInt(v: PyV): bigint {
   return BigInt(pyRound(v));
 }
 
-/** round(x) and round(x, n) of a float: halves to even, as Python's. */
+/** round(x) and round(x, n) of a float as Python's: the exact binary value rounded, halves to even (round(0.975, 2)
+ *  is 0.97: the float is a little below 0.975). */
 export function pyRound(x: number, digits = 0) {
-  const scale = 10 ** digits, s = x * scale, floor = Math.floor(s);
-  if (s - floor === 0.5) return (floor % 2 === 0 ? floor : floor + 1) / scale;
-  return digits ? Number(x.toFixed(digits)) : Math.round(s);
+  if (!Number.isFinite(x) || x === 0) return x;
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x);
+  const bits = view.getBigUint64(0);
+  const biased = Number((bits >> 52n) & 0x7ffn);
+  let mant = bits & ((1n << 52n) - 1n);
+  if (biased) mant |= 1n << 52n;
+  const exp = (biased || 1) - 1075; // |x| = mant * 2^exp
+  let num = mant * 10n ** BigInt(digits), den = 1n;
+  if (exp >= 0) num <<= BigInt(exp);
+  else den <<= BigInt(-exp);
+  let q = num / den;
+  const twice = 2n * (num % den);
+  if (twice > den || (twice === den && q % 2n === 1n)) q += 1n;
+  const out = digits ? Number(`${q}e-${digits}`) : Number(q);
+  return x < 0 ? -out : out;
 }
 
 export function pyDumps(v: unknown, indent: number | null = 2, opts: { ascii?: boolean; compact?: boolean; sortKeys?: boolean } = {}, level = 0): string {

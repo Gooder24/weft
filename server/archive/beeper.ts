@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRecord, pyAdd, pyLoadsFloats, pyNum, type PyV } from '../lib/py.ts';
+import { isRecord, pyLoadsFloats, pySum, type PyV } from '../lib/py.ts';
 
 export const BEEPER_FILES: Record<string, Uint8Array[]> = {
   'index.db': [new TextEncoder().encode('SQLite format 3\0')],
@@ -22,8 +22,7 @@ const BEEPER_MEDIA = /^media\/([A-Za-z0-9_-][A-Za-z0-9._-]{0,199})$/; // a file 
 /** What a count (the importer's --dry-run report) says the new rows take in archive.db, as archive.py summed it:
  *  sum(n.get("archive_bytes", 0) for n in networks): ints exactly, one float makes it a float, None is its TypeError. */
 export const plannedBytes = (report: Record<string, unknown>): PyV =>
-  (isRecord(report.networks) ? Object.values(report.networks) : [])
-    .reduce((n: PyV, x) => pyAdd(n, pyNum(isRecord(x) && 'archive_bytes' in x ? x.archive_bytes : 0, '+')), 0n);
+  pySum((isRecord(report.networks) ? Object.values(report.networks) : []).map((x) => (isRecord(x) && 'archive_bytes' in x ? x.archive_bytes : 0)));
 
 export class BadPiece extends Error {}
 export class NoUpload extends Error {}

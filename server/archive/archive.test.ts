@@ -458,6 +458,8 @@ describe('floats as Python keeps them', () => {
     expect(sum('{"networks": {"a": {"archive_bytes": 1.0}, "b": {"archive_bytes": 9007199254740993}}}')).toBe(9007199254740992); // 9007199254740992.0
     expect(sum('{"networks": {"a": {"archive_bytes": 9007199254740993}, "b": {}}}')).toBe(9007199254740993n);
     expect(() => sum('{"networks": {"a": {"archive_bytes": null}}}')).toThrow("for +: 'int' and 'NoneType'");
+    expect(sum('{"networks": {"a": {"archive_bytes": 9007199254740992.0}, "b": {"archive_bytes": 1.0}, "c": {"archive_bytes": 1.0}}}')).toBe(9007199254740994);
+    expect(() => sum('{"networks": {"a": {"archive_bytes": 1.0}, "b": {"archive_bytes": null}}}')).toThrow("for +: 'float' and 'NoneType'");
   });
 
   test("Beeper's message JSON keeps 1.0 and NaN", () => {

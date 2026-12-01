@@ -139,7 +139,7 @@ async function main() {
       return;
     case 'estimate': {
       const source = str('source'), paths = list('paths');
-      const name = 'estimate';
+      const name = 'estimate.py'; // its argparse prog and SystemExit prefix, which callers may read
       if (!['archive', 'gmail', 'messenger', 'instagram', 'beeper', 'whatsapp'].includes(source)) return fail(`${name}: error: unknown source ${source}`, 2);
       if ((source === 'messenger' || source === 'instagram') && !paths.length) return fail(`${name}: error: ${source} takes one or more ZIP files`, 2);
       if (source === 'gmail' && paths.length !== 1) return fail(`${name}: error: gmail takes one address`, 2);
@@ -148,7 +148,7 @@ async function main() {
       try {
         console.log(await estimate({ source, paths, db: str('db'), calibrate: Boolean(a.calibrate), text: Boolean(a.text), spike: cfg.spike }));
       } catch (e) {
-        fail(e instanceof Exit ? e.message : `estimate: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
+        fail(e instanceof Exit ? e.message : `estimate.py: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
       }
       return;
     }
