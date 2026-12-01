@@ -7,9 +7,10 @@
 //
 // Bytes are latin1 strings (one character per byte). A row is a line, or [line, literal] when the line ended in one.
 
+import { lookup } from 'node:dns/promises';
 import net, { type Socket } from 'node:net';
 import { pyBytesRepr, pyIntDigits } from './py.ts';
-import { PySslSocket, TimeoutError } from './pyssl.ts';
+import { PySslSocket, TcpReset, TimeoutError } from './pyssl.ts';
 
 export class ImapError extends Error {
   override name = 'error';
@@ -119,7 +120,11 @@ export class Reader {
   private ended = false;
   private wake: (() => void) | null = null;
   private timedOut = false; // a timed-out socket file reads no more (Python's SocketIO)
-  constructor(private timeoutMs: number, private pull?: (timeoutMs: number) => Promise<string>) {}
+  constructor(
+    private timeoutMs: number,
+    private pull?: (timeoutMs: number) => Promise<string>,
+    private takeError?: () => Error | null, // a plain socket's reset, raised by the next raw read
+  ) {}
   push(chunk: Uint8Array | string) {
     if (this.timedOut) return;
     const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('latin1');
@@ -173,6 +178,8 @@ export class Reader {
       this.push(chunk);
       return true;
     }
+    const error = this.takeError?.();
+    if (error) this.fail(error);
     if (this.ended) return false;
     try {
       await new Promise<void>((resolve, reject) => {
@@ -218,11 +225,47 @@ export class Reader {
 
 type Transport = { send(bytes: Uint8Array): void; close(): void };
 
-/** socket.create_connection(timeout) through node:net, with Python's errors. A connect still pending at the timeout
- *  is dropped, as Python closes its socket. */
-function tcpConnect(host: string, port: number, timeoutMs: number): Promise<Socket> {
+/** The idna codec's ASCII fast path, which socket.getaddrinfo and ssl apply to a host name. Non-ASCII names
+ *  (nameprep, punycode) are not ported: the estimate's host is always imap.gmail.com. */
+function idnaAscii(host: string): string {
+  if (/[^\x00-\x7f]/.test(host)) throw new Error(`non-ASCII host names are not supported: ${host}`);
+  const labels = host.split('.');
+  let offset = 0;
+  for (const [i, label] of labels.entries()) {
+    if (i < labels.length - 1 && !label.length) {
+      throw new PyNamed('UnicodeEncodeError', `'idna' codec can't encode character '\\x2e' in position ${offset}: label empty`);
+    }
+    if (label.length >= 64) {
+      throw new PyNamed('UnicodeEncodeError', `'idna' codec can't encode characters in position ${offset}-${offset + label.length - 1}: label too long`);
+    }
+    offset += label.length + 1;
+  }
+  return host;
+}
+/** socket.create_connection((host, port), timeout) through node:net: each address getaddrinfo gives, in its order,
+ *  with the whole timeout; the last error if none connects. A connect still pending at its timeout is dropped, as
+ *  Python closes its socket. */
+async function tcpConnect(host: string, port: number, timeoutMs: number): Promise<Socket> {
+  let addresses: { address: string }[];
+  try {
+    addresses = await lookup(idnaAscii(host), { all: true, order: 'verbatim' });
+  } catch (e) {
+    throw connectError(e);
+  }
+  if (!addresses.length) throw new PyNamed('OSError', 'getaddrinfo returns an empty list');
+  let last: unknown;
+  for (const { address } of addresses) {
+    try {
+      return await connectTo(address, port, timeoutMs);
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last;
+}
+function connectTo(address: string, port: number, timeoutMs: number): Promise<Socket> {
   return new Promise((resolve, reject) => {
-    const sock = net.connect({ host, port });
+    const sock = net.connect({ host: address, port });
     const timer = setTimeout(() => {
       sock.destroy();
       reject(new TimeoutError('timed out'));
@@ -230,7 +273,7 @@ function tcpConnect(host: string, port: number, timeoutMs: number): Promise<Sock
     sock.once('connect', () => {
       clearTimeout(timer);
       sock.removeAllListeners('error');
-      sock.on('error', () => {}); // a reset after this shows as the end of the stream
+      sock.on('error', () => {}); // a reset is TcpReset's
       resolve(sock);
     });
     sock.once('error', (e) => {
@@ -280,12 +323,20 @@ export class IMAP4 {
       reader = new Reader(timeoutMs, (ms) => tls.recv(8192, ms));
       transport = { send: (b) => tls.sendall(b), close: () => tls.close() };
     } else {
-      const plain = new Reader(timeoutMs);
+      const plain = new Reader(timeoutMs, undefined, () => reset.take(false));
+      const reset = new TcpReset(sock, () => plain.end());
       sock.on('data', (chunk: Buffer) => plain.push(chunk));
       sock.on('end', () => plain.end());
       sock.on('close', () => plain.end());
       reader = plain;
-      transport = { send: (b) => void (sock.destroyed || sock.write(b)), close: () => sock.end(() => sock.destroy()) };
+      transport = {
+        send: (b) => {
+          const e = reset.take(true);
+          if (e) throw e;
+          if (!sock.destroyed) sock.write(b);
+        },
+        close: () => sock.end(() => sock.destroy()),
+      };
     }
     const conn = new IMAP4(transport, reader);
     try {

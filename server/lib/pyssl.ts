@@ -21,7 +21,7 @@ const openLibssl = () => dlopen('libssl.so.3', {
   SSL_CTX_clear_options: { args: [P, u64], returns: u64 },
   SSL_CTX_set_options: { args: [P, u64], returns: u64 },
   SSL_CTX_get_options: { args: [P], returns: u64 },
-  SSL_CTX_set_cipher_list: { args: [P, P], returns: i32 },
+  SSL_CTX_get_ciphers: { args: [P], returns: P },
   SSL_CTX_set_verify: { args: [P, i32, P], returns: V },
   SSL_CTX_set_default_verify_paths: { args: [P], returns: i32 },
   SSL_CTX_set_post_handshake_auth: { args: [P, i32], returns: V },
@@ -46,10 +46,10 @@ const openLibcrypto = () => dlopen('libcrypto.so.3', {
   BIO_read: { args: [P, P, i32], returns: i32 },
   BIO_ctrl: { args: [P, i32, i64, P], returns: i64 },
   ERR_peek_last_error: { args: [], returns: u64 },
+  OPENSSL_sk_num: { args: [P], returns: i32 },
   ERR_reason_error_string: { args: [u64], returns: cstring },
   ERR_clear_error: { args: [], returns: V },
   X509_VERIFY_PARAM_set_flags: { args: [P, u64], returns: i32 },
-  X509_VERIFY_PARAM_clear_flags: { args: [P, u64], returns: i32 },
   X509_VERIFY_PARAM_get_flags: { args: [P], returns: u64 },
   X509_VERIFY_PARAM_set_hostflags: { args: [P, u32], returns: V },
   X509_VERIFY_PARAM_set1_host: { args: [P, P, u64], returns: i32 },
@@ -68,12 +68,16 @@ const libs = () => {
   return { libssl: ssl_.symbols, libcrypto: crypto_.symbols };
 };
 
-// What `ssl.create_default_context()` of Debian's python3.13 (3.13.5, OpenSSL 3.5) holds: `ctx.options`,
-// `ctx.verify_flags` (TRUSTED_FIRST, PARTIAL_CHAIN, X509_STRICT), `ssl._DEFAULT_CIPHERS`; minimum_version is
-// OpenSSL's own (Debian builds Python with --with-ssl-default-suites=openssl) and post_handshake_auth is off.
-export const PY_OPTIONS = 0x82520050n;
-export const PY_VERIFY_FLAGS = 0x88020n;
-const PY_CIPHERS = 'ALL:!COMPLEMENTOFDEFAULT:!eNULL';
+// What SSLContext(PROTOCOL_TLS_CLIENT) of Debian's python3.13 (3.13.5) and create_default_context() do to the context
+// OpenSSL made (with the system's openssl.cnf): options set (SSL_OP_ALL without DONT_INSERT_EMPTY_FRAGMENTS,
+// NO_SSLv3, NO_COMPRESSION, CIPHER_SERVER_PREFERENCE) and cleared (LEGACY_SERVER_CONNECT), verify flags added
+// (TRUSTED_FIRST, then PARTIAL_CHAIN and X509_STRICT). Ciphers and the minimum version stay OpenSSL's (Debian builds
+// Python with --with-ssl-default-suites=openssl), and post_handshake_auth is off. Without openssl.cnf changes this
+// gives ctx.options 0x82520050 and ctx.verify_flags 0x88020.
+const PY_SET_OPTIONS = 0x82420054n;
+const PY_CLEAR_OPTIONS = 0x4n;
+const X509_V_FLAG_TRUSTED_FIRST = 0x8000n;
+const X509_V_FLAG_PARTIAL_CHAIN_STRICT = 0x80020n;
 const X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS = 0x4;
 const SSL_VERIFY_PEER = 1;
 const SSL_CTRL_MODE = 33;
@@ -128,24 +132,50 @@ function defaultContext(): Pointer {
   const ctx = libssl.SSL_CTX_new(libssl.TLS_client_method());
   if (!ctx) throw new Error('libssl: SSL_CTX_new failed');
   libssl.SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, null);
-  libssl.SSL_CTX_clear_options(ctx, 0xffffffffffffffffn);
-  libssl.SSL_CTX_set_options(ctx, PY_OPTIONS);
-  libssl.SSL_CTX_set_cipher_list(ctx, cstr(PY_CIPHERS));
+  libssl.SSL_CTX_set_options(ctx, PY_SET_OPTIONS);
+  libssl.SSL_CTX_clear_options(ctx, PY_CLEAR_OPTIONS);
   libssl.SSL_CTX_set_post_handshake_auth(ctx, 0);
   const param = libssl.SSL_CTX_get0_param(ctx);
-  libcrypto.X509_VERIFY_PARAM_clear_flags(param, 0xffffffffffffffffn);
-  libcrypto.X509_VERIFY_PARAM_set_flags(param, PY_VERIFY_FLAGS);
+  libcrypto.X509_VERIFY_PARAM_set_flags(param, X509_V_FLAG_TRUSTED_FIRST);
   libcrypto.X509_VERIFY_PARAM_set_hostflags(param, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+  libcrypto.X509_VERIFY_PARAM_set_flags(param, X509_V_FLAG_PARTIAL_CHAIN_STRICT);
   libssl.SSL_CTX_set_default_verify_paths(ctx); // load_default_certs: SSL_CERT_FILE / SSL_CERT_DIR or the system store
   libcrypto.ERR_clear_error();
   context = ctx;
   return ctx;
 }
-/** The context's settings, for the test that compares them with Python's. */
+/** The context's settings (ctx.options, ctx.verify_flags, len(ctx.get_ciphers())), to compare with Python's. */
 export function contextSettings() {
   const { libssl, libcrypto } = libs();
   const ctx = defaultContext();
-  return { options: BigInt(libssl.SSL_CTX_get_options(ctx)), verifyFlags: BigInt(libcrypto.X509_VERIFY_PARAM_get_flags(libssl.SSL_CTX_get0_param(ctx))) };
+  return {
+    options: BigInt(libssl.SSL_CTX_get_options(ctx)),
+    verifyFlags: BigInt(libcrypto.X509_VERIFY_PARAM_get_flags(libssl.SSL_CTX_get0_param(ctx))),
+    ciphers: libcrypto.OPENSSL_sk_num(libssl.SSL_CTX_get_ciphers(ctx)),
+  };
+}
+
+/** A TCP reset as a Linux socket reports it: the next read or write raises ECONNRESET once, then reads find the
+ *  end and writes EPIPE. */
+export class TcpReset {
+  private state: 0 | 1 | 2 = 0;
+  constructor(sock: Socket, onReset: () => void) {
+    sock.on('error', (e: Error & { code?: string }) => {
+      if (e.code !== 'ECONNRESET' || this.state) return;
+      this.state = 1;
+      onReset();
+    });
+  }
+  get pending() {
+    return this.state === 1;
+  }
+  take(write: boolean): Error | null {
+    if (this.state === 1) {
+      this.state = 2;
+      return osError(104);
+    }
+    return this.state === 2 && write ? osError(32) : null;
+  }
 }
 
 export class PySslSocket {
@@ -157,6 +187,7 @@ export class PySslSocket {
   private freed = false;
   private out = new Uint8Array(16384);
   private count = new BigUint64Array(1);
+  private reset: TcpReset;
 
   private constructor(private sock: Socket, private host: string) {
     const { libssl, libcrypto } = libs();
@@ -177,20 +208,33 @@ export class PySslSocket {
     if (ip) libcrypto.X509_VERIFY_PARAM_set1_ip_asc(param, name);
     else libcrypto.X509_VERIFY_PARAM_set1_host(param, name, BigInt(name.length - 1));
     libssl.SSL_set_connect_state(ssl);
+    // the reset first: its 'close' must not end the stream before the reset is reported
+    this.reset = new TcpReset(sock, () => this.wake?.());
     sock.on('data', (chunk: Buffer) => {
       if (this.freed) return;
       libcrypto.BIO_write(this.rbio, chunk, chunk.length);
       this.wake?.();
     });
     const ended = () => {
-      if (this.eof || this.freed) return;
-      this.eof = true;
-      libcrypto.BIO_ctrl(this.rbio, BIO_C_SET_BUF_MEM_EOF_RETURN, 0, null); // reading past the bytes now is the end
-      this.wake?.();
+      if (!this.reset.pending) this.markEof();
     };
     sock.on('end', ended);
     sock.on('close', ended);
     sock.on('error', ended);
+  }
+
+  /** Reading past the bytes that came is the end (recv() gives 0). */
+  private markEof() {
+    if (this.eof || this.freed) return;
+    this.eof = true;
+    libs().libcrypto.BIO_ctrl(this.rbio, BIO_C_SET_BUF_MEM_EOF_RETURN, 0, null);
+    this.wake?.();
+  }
+  /** recv() or send() meeting a reset: ECONNRESET once (after it, recv() gives 0), then EPIPE for send(). */
+  private takeReset(write: boolean): Error | null {
+    const e = this.reset.take(write);
+    if (e) this.markEof();
+    return e;
   }
 
   /** wrap_socket with do_handshake_on_connect: the handshake within `timeoutMs`. */
@@ -204,6 +248,8 @@ export class PySslSocket {
         tls.flush();
         const err = ret < 1 ? libssl.SSL_get_error(tls.ssl, ret) : E.NONE;
         if (err === E.WANT_READ) {
+          const reset = tls.takeReset(false);
+          if (reset) throw reset;
           if (!(await tls.waitData(deadline))) throw new TimeoutError('_ssl.c:1012: The handshake operation timed out');
           continue;
         }
@@ -228,6 +274,8 @@ export class PySslSocket {
       if (ret === 1) return Buffer.from(this.out.subarray(0, Number(this.count[0]))).toString('latin1');
       const err = libssl.SSL_get_error(this.ssl, ret);
       if (err === E.WANT_READ) {
+        const reset = this.takeReset(false);
+        if (reset) throw reset;
         if (!(await this.waitData(deadline))) throw new TimeoutError('The read operation timed out');
         continue;
       }
@@ -243,6 +291,8 @@ export class PySslSocket {
     const { libssl } = libs();
     if (this.freed) throw new SslError('OSError', '[Errno 9] Bad file descriptor');
     if (!data.length) return;
+    const reset = this.takeReset(true);
+    if (reset) throw reset;
     const ret = libssl.SSL_write_ex(this.ssl, data, BigInt(data.length), this.count);
     this.flush();
     if (ret !== 1) throw this.error(libssl.SSL_get_error(this.ssl, ret), LINE.write);
@@ -266,7 +316,7 @@ export class PySslSocket {
   }
   /** Until bytes or the end arrive (true), or the deadline passes (false). */
   private waitData(deadline: number): Promise<boolean> {
-    if (this.eof) return Promise.resolve(true);
+    if (this.eof || this.reset.pending) return Promise.resolve(true);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.wake = null;
@@ -342,7 +392,7 @@ const ERRNO: Record<number, [string, string]> = {
   110: ['TimeoutError', 'Connection timed out'],
   111: ['ConnectionRefusedError', 'Connection refused'],
 };
-function osError(errno: number): Error {
+export function osError(errno: number): Error {
   const [name, text] = ERRNO[errno] ?? ['OSError', `Unknown error ${errno}`];
   return new SslError(name, `[Errno ${errno}] ${text}`);
 }
