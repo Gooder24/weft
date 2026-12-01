@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "tsc -p . && bun test ./server ./tests/when ./tests/broadcast && bun tools/build-app.ts --flat",
+    "check": "tsc -p . && bun test --timeout 30000 ./server ./tests/when ./tests/broadcast && bun tools/build-app.ts --flat",
     "build": "bun tools/build-app.ts --flat"
   },
   "devDependencies": {

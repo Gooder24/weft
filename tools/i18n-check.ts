@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import { byCodePoint, byPathParts, splitLines, WORD } from './py-text.ts';
 
 const APP = join(import.meta.dir, '..', 'app', 'src');
-const FILES = [...new Bun.Glob('**/*.ts').scanSync(APP)]
+const FILES = [...new Bun.Glob('**/*.ts').scanSync({ cwd: APP, dot: true })]
   .filter((p) => !['i18n.ts', 'i18n-en.ts', 'sw.ts', 'automatizacie.ts'].includes(p.split('/').at(-1)!))
   .sort(byPathParts)
   .map((p) => join(APP, p));

@@ -12,7 +12,7 @@
 // Known problems live in .github/a11y-baseline.json and do not fail the check; anything new does.
 // --update-baseline rewrites that file from the current state. Exits 1 on a new problem.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { byCodePoint, splitLines, WORD } from './py-text.ts';
+import { byCodePoint, splitLines, strip, WORD } from './py-text.ts';
 
 const BASELINE = '.github/a11y-baseline.json';
 const VAGUE = new Set(['here', 'click here', 'link', 'this link', 'read more', 'more', 'this', 'click',
@@ -45,11 +45,11 @@ function problems(path: string): Problem[] {
   // SKILL.md). Anything else is a thematic break and the text after it is checked.
   const closing = lines.slice(1).findIndex((l) => ['---', '...'].includes(l.trimEnd()));
   const end = closing < 0 ? 0 : closing + 1;
-  const yamlish = (l: string) => !l.trim() || KEY.test(l) || /^(\s|-(\s|$)|#)/u.test(l);
+  const yamlish = (l: string) => !strip(l) || KEY.test(l) || /^(\s|-(\s|$)|#)/u.test(l);
   const front = lines.length > 1 && lines[0]!.trimEnd() === '---' && KEY.test(lines[1]!) && lines.slice(1, end).every(yamlish) ? end : 0;
   lines.forEach((line, i) => {
     const n = i + 1;
-    const stripped = line.trim();
+    const stripped = strip(line);
     if (front && n <= front + 1) return;
     const m = /^(```+|~~~+)/u.exec(stripped);
     if (m) {
@@ -61,14 +61,14 @@ function problems(path: string): Problem[] {
     const h = HEADING.exec(line);
     if (h && !line.startsWith('#!')) {
       const depth = h[1]!.length;
-      if (!(h[2] ?? '').trim()) found.push([n, 'heading-empty', stripped]);
+      if (!strip(h[2] ?? '')) found.push([n, 'heading-empty', stripped]);
       if (level && depth > level + 1) found.push([n, 'heading-skip', stripped]);
       level = depth;
     }
-    for (const [, alt] of text.matchAll(IMG_MD)) if (!alt!.trim()) found.push([n, 'img-alt', stripped]);
+    for (const [, alt] of text.matchAll(IMG_MD)) if (!strip(alt!)) found.push([n, 'img-alt', stripped]);
     for (const [tag] of text.matchAll(IMG_HTML)) if (!/\balt\s*=/iu.test(tag)) found.push([n, 'img-alt', stripped]);
     for (const [, label] of [...text.matchAll(LINK_MD), ...text.matchAll(LINK_HTML)]) {
-      const plain = label!.replace(/<[^>]+>|[*_`]/gu, '').trim().toLowerCase();
+      const plain = strip(label!.replace(/<[^>]+>|[*_`]/gu, '')).toLowerCase();
       if (VAGUE.has(plain)) found.push([n, 'link-text', stripped]);
     }
   });

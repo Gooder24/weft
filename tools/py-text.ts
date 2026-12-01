@@ -30,3 +30,22 @@ export function byPathParts(a: string, b: string): number {
 
 /** The characters of Python's \w (str.isalnum() and the underscore), for building regular expressions. */
 export const WORD = '\\p{L}\\p{N}_';
+
+/** Python's whitespace (str.isspace(), what str.strip() and str.split() take): JavaScript's lacks \x1c-\x1f and
+ * \x85 and adds \ufeff. */
+const SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+const EDGES = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, 'gu');
+/** Python's str.strip(). */
+export const strip = (text: string) => text.replace(EDGES, '');
+
+/** Whether a character has a canonical combining class other than 0 (Python's unicodedata.combining): NFD reorders
+ * it past U+0301 (class 230) or U+0334 (class 1); a class-0 mark such as U+034F blocks both. */
+const combiningCache = new Map<string, boolean>();
+export function combining(c: string): boolean {
+  let v = combiningCache.get(c);
+  if (v === undefined) {
+    v = ('a\u0301' + c).normalize('NFD') !== 'a\u0301' + c || ('a' + c + '\u0334').normalize('NFD') !== 'a' + c + '\u0334';
+    combiningCache.set(c, v);
+  }
+  return v;
+}

@@ -31,7 +31,7 @@ splitLines(readFileSync(join(APP, 'app.css'), 'utf8')).forEach((line, i) => {
 });
 
 const names = new Set([...readFileSync(join(APP, 'src', 'icons.ts'), 'utf8').matchAll(/^\s*'([a-z0-9-]+)': '/gmu)].map((m) => m[1]!));
-const files = [...new Bun.Glob('**/*.ts').scanSync(join(APP, 'src'))].sort(byPathParts);
+const files = [...new Bun.Glob('**/*.ts').scanSync({ cwd: join(APP, 'src'), dot: true })].sort(byPathParts);
 for (const rel of files) {
   if (['icons.ts', 'i18n-en.ts', 'automatizacie.ts'].includes(rel.split('/').at(-1)!)) continue; // automatizacie: its own page
   const where = `src/${rel}`;

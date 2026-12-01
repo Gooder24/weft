@@ -305,9 +305,12 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript (R1
 6. **Nástroje a testy (1–2 kolá):** `tools/*.py`, `check-docs.py`, Python a `.cjs` testy, aj ich spúšťanie v CI
    (`.github/workflows/accessibility.yml`, `beeper-desktop.yml` volajú `setup-node`, `npm`, `node` a `python3`). Aj
    meranie `tests/bench/` (do fázy 5 `overenie/rewrite/run.sh`; dnes Python na prihlasovací token a `.cjs` cez Node) prejde na Bun, aby kontrola 5
-   ostala spustiteľná; `tests/localsend/` prejde na Bun (na Nástenku Tauri ho prepne už fáza 5). Ostávajú len testy
-   toho, čo sa ešte nezmazalo: `tests/localsend/*.cjs` a `tests/beeper/desktop.cjs` testujú JS Electronu (do 5b),
-   `tests/hostia/services_test.py` Pythonových dvojčiat v `server/common/` (do fázy 7).
+   ostala spustiteľná; Nástenku Tauri testuje LocalSend CLI už vo fáze 5 (`board-linux` vo `windows-tauri.yml`). Ostávajú len testy
+   toho, čo sa ešte nezmazalo: `tests/localsend/*.cjs` a `tests/beeper/desktop.cjs` testujú JS Electronu (do 5b; preto
+   ešte `setup-node` v `beeper-desktop.yml`), `tests/hostia/services_test.py` s jeho `harness.py` Pythonové dvojčatá v
+   `server/common/` (do fázy 7), `tests/edupage/*_test.py` a `tests/matrix/run.py` mŕtve Python mosty (zmaže fáza 8).
+   `accessibility.yml` beží len na pull requesty (Karchiho pushe kontroluje stroj, ktorý ich robí); jeho príkazy
+   (`tests/accessibility/*.ts`) idú aj lokálne.
 7. **Mosty Gmail a Microsoft v Go (3 kolá, R2):** repá `matrix-gmail` a `matrix-microsoft`, každý most najprv vedľa
    starého na inom porte proti podvrhnutému Googlu a Microsoftu (`overenie/microsoft/check.py` a `overenie/gmail-*`
    ako čierna skrinka), potom výmena s `.bak-python` unitom ako pri EduPage.
