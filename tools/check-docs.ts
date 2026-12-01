@@ -19,13 +19,14 @@ const VAGUE = new Set(['here', 'click here', 'link', 'this link', 'read more', '
   'tu', 'sem', 'tu.', 'kliknite sem', 'klikni sem', 'viac', 'odkaz', 'tento odkaz']);
 const HEADING = new RegExp(`^(#{1,6})(?:${S}+(.*?))?${S}*#*${S}*$`, 'u');
 const IMG_MD = /!\[([^\]]*)\]\(/gu;
-const IMG_HTML = new RegExp(`<img(?![${WORD}])[^>]*>`, 'giu');
+// Python's re.I without its \b: case by hand (its `i` also matches İ and ı), so a lookaround never case-folds U+0345
+const IMG_HTML = new RegExp(`<[iIİı][mM][gG](?![${WORD}])[^>]*>`, 'gu');
 const LINK_MD = /(?<!!)\[([^\]]+)\]\([^)]+\)/gu;
-const LINK_HTML = new RegExp(`<a(?![${WORD}])[^>]*>(.*?)</a>`, 'giu');
+const LINK_HTML = new RegExp(`<[aA](?![${WORD}])[^>]*>(.*?)</[aA]>`, 'gu');
 // Python's \s and \b (a boundary of its \w), which reach past ASCII: a YAML key as [\w-]+\s*: reads it
 const KEY = new RegExp(`^[${WORD}-]+${S}*:`, 'u');
 const YAMLISH = new RegExp(`^(${S}|-(${S}|$)|#)`, 'u');
-const ALT = new RegExp(`(?<![${WORD}])alt${S}*=`, 'iu');
+const ALT = new RegExp(`(?<![${WORD}])[aA][lL][tT]${S}*=`, 'u');
 
 function markdownFiles(): string[] {
   const out = Bun.spawnSync(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '*.md'], { stderr: 'inherit' });
