@@ -13,6 +13,7 @@ import { casefold, combining, isRecord, parseQs, PY_SPACE, pyDumps, pyInt, PyJso
 import { unescape } from '../lib/html.ts';
 import { guessType } from '../lib/mimetypes.ts';
 import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
+import { MINT, mintCommand } from '../lib/hs.ts';
 import * as z from './zoned.ts';
 
 type Json = Record<string, unknown>;
@@ -72,7 +73,6 @@ const CALENDAR = env('CALENDAR', 'http://127.0.0.1:29327');
 const LINKS = env('LINKS', 'http://127.0.0.1:29329'); // server/links/index.ts (weft-api): what a shared link points to
 const BRIDGES = env('BRIDGES', 'http://127.0.0.1:8080/_bridges'); // Caddy: /_bridges/<net>/_matrix/provision/...
 const TOKEN_FILE = env('TOKEN_FILE', join(SPIKE, 'cli', 'token'));
-const MINT = join(SPIKE, 'homeserver', 'mint-login-token.py');
 const ARCHIVE_DB = env('ARCHIVE_DB', join(SPIKE, 'archive', 'archive.db'));
 const INBOX = 'sk.karchi.inbox'; // Weft's per-chat state (low, archived, ...)
 const MERGES = 'sk.karchi.merges'; // {"groups": [{id, rooms}]}: one person's chats Weft shows as one (app.js mergeData)
@@ -188,8 +188,8 @@ export class Matrix {
         if (!(e instanceof HttpError) || e.status !== 401) throw e;
       }
     }
-    const mint = Bun.spawnSync(['python3', MINT], { stderr: 'pipe' });
-    if (mint.exitCode !== 0) throw new Error(`Command '['python3', '${MINT}']' returned non-zero exit status ${mint.exitCode}.`);
+    const mint = Bun.spawnSync(mintCommand(MINT), { stderr: 'pipe' });
+    if (mint.exitCode !== 0) throw new Error(`Command '${mintCommand(MINT).join(' ')}' returned non-zero exit status ${mint.exitCode}.`);
     const r = obj(await http(HS, 'POST', '/_matrix/client/v3/login', { type: 'm.login.token', token: pyStrip(mint.stdout.toString()), initial_device_display_name: 'Weft: agenti' }));
     writeFileSync(TOKEN_FILE, str(r.access_token), { mode: 0o600 });
     return new Matrix(str(r.access_token), str(r.user_id));

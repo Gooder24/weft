@@ -6,7 +6,7 @@
 // on /sync for changes to that list (or until the next one is due), sends each due item with its id as the transaction
 // id, so a retry after a crash cannot send it twice, and marks it sent (or failed, with the server's error). Weft shows
 // what is still waiting and can cancel it or move it to now. Its own device logs in once with a token from
-// mint-login-token.py; the token stays in ~/matrix-spike/sendlater/token (0600).
+// mint-login-token.ts; the token stays in ~/matrix-spike/sendlater/token (0600).
 //
 // Every other person of this server gets the same, as themselves: their Weft says hello (POST /_sendlater/hello on
 // 127.0.0.1:29336 behind Caddy, with their Matrix token) the first time it schedules something, and from then on this
@@ -19,7 +19,7 @@ import type { Service } from '../api/service.ts';
 import { logger } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
 import { bearer, json } from '../lib/http.ts';
-import { type Call, HttpError, homeserver, q, type Token, tokenLogin } from '../lib/hs.ts';
+import { type Call, HttpError, homeserver, MINT, q, type Token, tokenLogin } from '../lib/hs.ts';
 import { Users } from '../lib/users.ts';
 
 export const KEY = 'sk.karchi.sendlater';
@@ -358,6 +358,6 @@ export default function sendlater() {
     tokenFile: expandHome(env('SENDLATER_TOKEN_FILE', join(here, 'token'))),
     peopleFile: expandHome(env('SENDLATER_PEOPLE_FILE', join(here, 'people.json'))),
     doublepuppet: expandHome(env('DOUBLEPUPPET_TOKEN_FILE', join(homedir(), 'matrix-spike', 'appservices', 'doublepuppet.as_token'))),
-    mint: join(homedir(), 'matrix-spike', 'homeserver', 'mint-login-token.py'),
+    mint: MINT,
   });
 }

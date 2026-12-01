@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 SERVICES=(typing:matrix-spike-typing when:matrix-spike-when sendlater:matrix-spike-sendlater links:matrix-spike-links relay:matrix-spike-relay calendar:matrix-spike-calendar feed:matrix-spike-feed bridgeauth:matrix-spike-setup)
 bun run check
 stamp=$(date +%Y%m%d-%H%M%S)
-dirs=(server/api server/lib server/people server/cli server/archive)
+dirs=(server/api server/lib server/people server/cli server/archive server/homeserver)
 for s in "${SERVICES[@]}"; do dirs+=("server/${s%%:*}"); done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

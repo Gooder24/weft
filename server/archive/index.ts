@@ -13,7 +13,7 @@
 import type { Database } from 'bun:sqlite';
 import { existsSync, fsyncSync, linkSync, closeSync, openSync, readFileSync, statSync, unlinkSync, writeSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { homeserver, q, tokenLogin, type Call } from '../lib/hs.ts';
+import { homeserver, MINT, q, tokenLogin, type Call } from '../lib/hs.ts';
 import { fail, json } from '../lib/http.ts';
 import { isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pyJsonText, pyLoads, pySlice, unquote } from '../lib/py.ts';
 import { Beeper, BadPiece, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
@@ -77,7 +77,7 @@ export class Archive {
   }
 
   login() {
-    return tokenLogin(this.call, { tokenFile: join(this.cfg.home, 'token'), mint: join(this.cfg.spike, 'homeserver', 'mint-login-token.py'), device: 'Weft archive' });
+    return tokenLogin(this.call, { tokenFile: join(this.cfg.home, 'token'), mint: MINT, device: 'Weft archive' });
   }
 
   /** A link bumps gen, also during a build, which then is not taken as current. */

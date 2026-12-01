@@ -5,6 +5,13 @@
 //   const me = await tokenLogin(call, { tokenFile, mint, device: 'Weft: odoslať neskôr' });
 //   await call('GET', `/_matrix/client/v3/user/${q(me.user)}/account_data/${KEY}`, undefined, me.token);
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** The minter beside this copy (server/homeserver/mint-login-token.ts). */
+export const MINT = join(import.meta.dir, '..', 'homeserver', 'mint-login-token.ts');
+
+/** The command that runs a minter: Bun for ours, python3 for the old mint-login-token.py (the way back). */
+export const mintCommand = (path: string) => (path.endsWith('.py') ? ['python3', path] : [process.execPath, path]);
 
 type Json = Record<string, unknown>;
 const isRecord = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -66,7 +73,7 @@ export function homeserverRaw(base: string): Raw {
 }
 
 /** The service's own device: the token kept in `tokenFile` while the homeserver takes it, else a new login with a
- *  one-time token from mint-login-token.py (`mint`), kept 0600. */
+ *  one-time token from the minter at `mint` (MINT), kept 0600. */
 export async function tokenLogin(call: Call, opts: { tokenFile: string; mint: string; device: string }) {
   if (existsSync(opts.tokenFile)) {
     const token = readFileSync(opts.tokenFile, 'utf8').trim();
@@ -77,8 +84,8 @@ export async function tokenLogin(call: Call, opts: { tokenFile: string; mint: st
       if (!(e instanceof HttpError) || e.status !== 401) throw e;
     }
   }
-  const mint = Bun.spawnSync(['python3', opts.mint], { stderr: 'inherit' });
-  if (mint.exitCode !== 0) throw new Error(`mint-login-token.py exited ${mint.exitCode}`);
+  const mint = Bun.spawnSync(mintCommand(opts.mint), { stderr: 'inherit' });
+  if (mint.exitCode !== 0) throw new Error(`${opts.mint} exited ${mint.exitCode}`);
   const r = await call('POST', '/_matrix/client/v3/login', {
     type: 'm.login.token', token: mint.stdout.toString().trim(), initial_device_display_name: opts.device,
   });

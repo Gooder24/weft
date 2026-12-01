@@ -452,7 +452,7 @@ aside; there is no `build.json` then, so `--check` says so. Checks:
 
 - Never send anything to real people: no message, reaction, read receipt or invite. Test sending against a
   fake, or intercept every non-GET request (see the test harness below).
-- Test logins: `ssh asus 'python3 ~/matrix-spike/homeserver/mint-login-token.py'` gives an m.login.token;
+- Test logins: `ssh asus 'bun ~/matrix-spike/api/server/homeserver/mint-login-token.ts'` gives an m.login.token;
   always log out at the end. Never print passwords or tokens.
 - Karchi logs in to services himself. Never ask him for codes or QR codes; secrets only through
   `request_secret`. Never log in to Meta with a password through a bridge.
@@ -469,7 +469,7 @@ aside; there is no `build.json` then, so `--check` says so. Checks:
 Real data through a tunnel, every write faked:
 
     ssh -N -L 18080:127.0.0.1:8080 asus &   # remember the PID and kill only it
-    LOGIN_TOKEN=$(ssh asus 'python3 ~/matrix-spike/homeserver/mint-login-token.py') \
+    LOGIN_TOKEN=$(ssh asus 'bun ~/matrix-spike/api/server/homeserver/mint-login-token.ts') \
       NODE_PATH=/tmp/acc-test/node_modules tools/browser-slot node <test>.cjs
 
 Every run that starts a browser goes through `tools/browser-slot` (`overenie/run.sh` does it by itself): one

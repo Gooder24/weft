@@ -13,7 +13,7 @@
 // which Weft puts on the friend's chat's stash. The item turns "captured" (or "expired" / "failed").
 //
 // Reading here never sends a receipt or read marker; the service itself sends nothing, the send-later service does.
-// Its own device logs in once with a token from mint-login-token.py; the token stays in ~/matrix-spike/relay/token
+// Its own device logs in once with a token from mint-login-token.ts; the token stays in ~/matrix-spike/relay/token
 // (0600). Chromium runs only while a picture is drawn, in a scope of its own capped at 800 MB (weft-api's 256 MB
 // stays for the small services), one browser at a time on the machine (the lock of tools/browser-slot).
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,7 +21,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { logger, type Service } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
-import { type Call, HttpError, homeserver, homeserverRaw, q, type Raw, tokenLogin } from '../lib/hs.ts';
+import { type Call, HttpError, homeserver, homeserverRaw, MINT, q, type Raw, tokenLogin } from '../lib/hs.ts';
 import { colours, crop, decode, encode, type Image, pixel } from './png.ts';
 import { pyRepr, pyStrip } from '../lib/py.ts';
 
@@ -601,7 +601,7 @@ export default function relay() {
   return relayService({
     hs: env('RELAY_HS', 'http://127.0.0.1:8008'),
     tokenFile: expandHome(env('RELAY_TOKEN_FILE', join(here, 'token'))),
-    mint: join(homedir(), 'matrix-spike', 'homeserver', 'mint-login-token.py'),
+    mint: MINT,
     settle: envInt('RELAY_SETTLE_MS', 90_000), // an answer is whole after this long without more from them
     appDir: expandHome(env('RELAY_APP_DIR', join(homedir(), 'matrix-spike', 'app'))), // the served Weft: its app.css, font, icons
     draw: {
