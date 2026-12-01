@@ -1420,6 +1420,8 @@ function roomState(r, ev) {
     const guild = r.app === 'discord' && net?.id && net.id !== ev.content.channel?.id;
     r.server = guild ? net.displayname || '' : '';
     r.serverId = guild ? net.id : '';
+    // Its server's logo stands for a channel, which has no picture of its own.
+    r.serverAvatar = guild && typeof net.avatar_url === 'string' ? net.avatar_url : '';
     // WhatsApp's statuses come into one room; they show in each person's profile, never as a chat (profileView).
     r.statusRoom = r.app === 'whatsapp' && ev.content.channel?.id === 'status@broadcast';
   } else if (ev.type === 'm.room.create') {
@@ -2145,7 +2147,7 @@ function roomTitle(r, nick = true) {
   const people = joinedPeople(r).map(([id]) => memberName(r, id));
   return people.length ? people.slice(0, 3).join(', ') + (people.length > 3 ? ` +${people.length - 3}` : '') : 'Chat';
 }
-const roomAvatar = (r) => r.state.get('m.room.avatar|')?.url || dmPartner(r)?.[1].avatar || '';
+const roomAvatar = (r) => r.state.get('m.room.avatar|')?.url || dmPartner(r)?.[1].avatar || r.serverAvatar || '';
 
 /** The question and answers of a poll start, or null when the content is not a poll. */
 function pollOf(c) {
