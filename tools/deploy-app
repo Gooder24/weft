@@ -14,9 +14,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-}" in
-  '') ;;
-  --check) exec bun tools/check-app.ts ;;
-  --back | --restore) [ -n "${2:-}" ] || { echo "deploy-app: $1 needs an argument (usage at the top of tools/deploy-app)" >&2; exit 1; } ;;
+  '') [ $# -eq 0 ] || { echo "deploy-app: unknown argument '' (usage at the top of tools/deploy-app)" >&2; exit 1; } ;;
+  --check) [ $# -eq 1 ] || { echo "deploy-app: --check takes nothing more" >&2; exit 1; }; exec bun tools/check-app.ts ;;
+  --back | --restore) [ -n "${2:-}" ] && [ $# -eq 2 ] || { echo "deploy-app: $1 takes one argument (usage at the top of tools/deploy-app)" >&2; exit 1; } ;;
   *) echo "deploy-app: unknown argument $1 (usage at the top of tools/deploy-app)" >&2; exit 1 ;;
 esac
 # Names of this run's backups: to the nanosecond, and a folder is never reused (mkdir without -p).
@@ -36,7 +36,7 @@ if [ "${1:-}" = --restore ]; then
     tar -czf \$out/root-before.tgz $excl .
     tar -tzf \"\$from\" | grep -v '/\$' | sed 's#^\./##' | LC_ALL=C sort > \$out/root.list
     find . -type f $keep | sed 's#^\./##' | LC_ALL=C sort | LC_ALL=C comm -23 - \$out/root.list | while IFS= read -r f; do
-      mkdir -p \"\$out/old-root/\$(dirname \"\$f\")\"; mv \"\$f\" \"\$out/old-root/\$f\"; echo \"moved to \$out: \$f\"; done
+      mkdir -p \"\$out/old-root/\$(dirname -- \"\$f\")\"; mv -- \"\$f\" \"\$out/old-root/\$f\"; echo \"moved to \$out: \$f\"; done
     tar -xzf \"\$from\" --exclude=./index.html
     tar -xzf \"\$from\" ./index.html 2>/dev/null || true
     echo \"Restored the root from \$from (before: \$out/root-before.tgz)\""
@@ -82,7 +82,7 @@ tar -C "$work/app/releases" -c "$release" | ssh asus "set -e; cd ~/matrix-spike/
 tar -C "$work/app" -c --exclude=./releases --exclude=./index.html --exclude=./sw.js --exclude=./release.json --exclude=./build.json . | ssh asus 'tar -x -C ~/matrix-spike/app'
 (cd "$work/app" && find . -type f ! -path './releases/*' | sed 's#^\./##' | LC_ALL=C sort) > "$work/root.list"
 scp -q "$work/root.list" "asus:matrix-spike/backups/app-$release/root-$stamp.list"
-ssh asus "cd ~/matrix-spike/app && find . -type f $keep | sed 's#^\./##' | LC_ALL=C sort | LC_ALL=C comm -23 - $bk/root-$stamp.list | while IFS= read -r f; do mkdir -p \"$bk/old-root-$stamp/\$(dirname \"\$f\")\" && mv \"\$f\" \"$bk/old-root-$stamp/\$f\" && echo \"moved to the backup: \$f\" || exit 1; done"
+ssh asus "cd ~/matrix-spike/app && find . -type f $keep | sed 's#^\./##' | LC_ALL=C sort | LC_ALL=C comm -23 - $bk/root-$stamp.list | while IFS= read -r f; do mkdir -p \"$bk/old-root-$stamp/\$(dirname -- \"\$f\")\" && mv -- \"\$f\" \"$bk/old-root-$stamp/\$f\" && echo \"moved to the backup: \$f\" || exit 1; done"
 scp -q "$work/app/release.json" "$work/app/sw.js" "$work/app/build.json" asus:matrix-spike/app/
 scp -q "$work/app/index.html" asus:matrix-spike/app/index.html.next
 ssh asus 'mv ~/matrix-spike/app/index.html.next ~/matrix-spike/app/index.html'
