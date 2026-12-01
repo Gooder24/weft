@@ -1,7 +1,7 @@
 """Who is a person, and downloads that reach only the internet: python3 -I tests/hostia/services_test.py"""
 # Links, the plan judge and „píše…“ moved to weft-api: server/links/links.test.ts, server/when/when.test.ts,
 # server/typing/typing.test.ts; the calendar and the feed too (server/calendar/calendar.test.ts, server/feed/feed.test.ts; their own
-# people: tests/hostia/calendar_test.py, tests/hostia/feed_test.py)
+# people: tests/hostia/calendar.ts, tests/hostia/feed.ts). The Python twins checked here go with the last Python services (phase 7).
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import ok, done
