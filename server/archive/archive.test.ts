@@ -15,9 +15,11 @@ import { exportText } from './local.ts';
 import { draft, jpegOrientation, pillowFormat } from './media.ts';
 import { mirrorRoom } from './mirror.ts';
 import { importBeeper, scrub } from './beeper-import.ts';
-import { importInstagram } from './instagram.ts';
+import { bridgeRooms, importInstagram } from './instagram.ts';
+import { plannedBytes } from './beeper.ts';
+import { digest } from './importing.ts';
 import { importMessenger } from './messenger.ts';
-import { pyDumps, PyOverflow } from '../lib/py.ts';
+import { pyDumps, PyFloat, pyFloorDiv, pyLoadsFloats, pyNum, pyNumKey, PyOverflow } from '../lib/py.ts';
 import { Reader } from './query-worker.ts';
 import { zip } from './zip-fixture.ts';
 
@@ -410,6 +412,52 @@ describe('floats as Python keeps them', () => {
     const rows = new Database(db, { readonly: true, safeIntegers: true });
     expect(rows.query('SELECT ts FROM messages ORDER BY ts').values()).toEqual([[9007199254740993n], [9007199254740995n]]);
     rows.close();
+  });
+
+  test("Instagram: a bridge's REAL is a float (a whole one pairs with the same int second); NaN and infinities pair with nothing", () => {
+    // Python: 5.205482432232844e24 // 1_000_000_000 == 5205482432232844000 // 1000, inf // 1000 is nan (never 0.0)
+    const spike = join(dir, 'ig-real');
+    mkdirSync(join(spike, 'instagram'), { recursive: true });
+    const b = new Database(join(spike, 'instagram', 'bridge.db'));
+    b.run('CREATE TABLE portal (id TEXT, mxid TEXT, name TEXT)');
+    b.run('CREATE TABLE message (room_id TEXT, timestamp INTEGER)');
+    b.run("INSERT INTO portal VALUES ('p', '!r:x', 'A'), ('q', '!q:x', 'B')");
+    b.query("INSERT INTO message VALUES ('p', ?)").run(5.205482432232844e24); // no 64-bit int holds it: stays REAL
+    b.query("INSERT INTO message VALUES ('q', ?)").run(Infinity);
+    b.close();
+    const [p, q] = bridgeRooms(spike, 'instagram');
+    expect(p!.secs.has(pyNumKey(pyFloorDiv(pyNum(5205482432232844000n), 1000)))).toBe(true);
+    expect(q!.secs.has(pyNumKey(pyFloorDiv(pyNum(new PyFloat(1.5)), 1000)))).toBe(false);
+  });
+
+  test("Beeper: a live room's first message stored as REAL is a float floor (2^63 - 3000 as Python's float)", async () => {
+    const folder = join(dir, 'beeper-real-floor');
+    mkdirSync(folder, { recursive: true });
+    const c = new Database(join(folder, 'index.db'), { create: true });
+    c.exec(`CREATE TABLE threads (threadID TEXT, accountID TEXT, thread TEXT, room_type TEXT);
+      CREATE TABLE participants (room_id TEXT, id TEXT, full_name TEXT, nickname TEXT);
+      CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
+        isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
+    c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ title: 'A', extra: { bridge: { protocol: { id: 'whatsapp' }, channel: { id: 'c1' } } } })]);
+    c.query("INSERT INTO mx_room_messages VALUES ('!r', 0, '$e0', 'TEXT', ?, ?, 0, 0, 'p')").run(9223372036854772768n, JSON.stringify({ text: 'nové' }));
+    c.close();
+    const db = join(dir, 'beeper-real-floor.db');
+    const a = open(db);
+    // an earlier import placed the Beeper chat in the live room '!r', whose first message is the REAL
+    a.query("INSERT INTO chats VALUES (?, 'whatsapp', 'A', '!r', 'beeper')").run(`beeper:whatsapp:${digest(['wa', 'c1'])}`);
+    a.run("INSERT INTO chats VALUES ('live', 'whatsapp', 'A', '!r', 'matrix')");
+    a.query("INSERT INTO messages VALUES ('m', 'live', ?, 's', 0, 'staré')").run(2 ** 63); // stays REAL
+    a.close();
+    const plan = pyDumps(await importBeeper(folder, db, join(dir, 'no-spike'), null, true), null);
+    expect(plan).toContain('"inside_weft_history": 1');
+    expect(plan).toContain('"new": 0');
+  });
+
+  test("Beeper: the count's archive bytes sum as Python's sum(): one float makes a float, None is a TypeError", () => {
+    const sum = (text: string) => plannedBytes(pyLoadsFloats(text) as Record<string, unknown>);
+    expect(sum('{"networks": {"a": {"archive_bytes": 1.0}, "b": {"archive_bytes": 9007199254740993}}}')).toBe(9007199254740992); // 9007199254740992.0
+    expect(sum('{"networks": {"a": {"archive_bytes": 9007199254740993}, "b": {}}}')).toBe(9007199254740993n);
+    expect(() => sum('{"networks": {"a": {"archive_bytes": null}}}')).toThrow("for +: 'int' and 'NoneType'");
   });
 
   test("Beeper's message JSON keeps 1.0 and NaN", () => {

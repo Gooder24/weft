@@ -15,6 +15,11 @@ import { Zip, type ZipEntry } from '../lib/zip.ts';
 import { open, write } from './db.ts';
 import { backupBeside, bump, digest, norm, packed, pathSuffix, storeFile, type Counter } from './importing.ts';
 
+/** What import_messenger.py raised for a refused export (its traceback's last line names it). */
+export class ValueError extends Error {
+  override name = 'ValueError';
+}
+
 type Json = Record<string, unknown>;
 type Message = Json & { senderName: string; timestamp: number | PyInt };
 type Thread = {
@@ -36,8 +41,8 @@ export function purePosix(p: string) {
 export function mediaName(uri: string) {
   if (uri === 'Failed to download media') return null;
   const path = purePosix(uri);
-  if (path.absolute || path.parts.includes('..') || uri.includes('\\') || uri.includes('\0')) throw new Error('Unsafe attachment path in export');
-  if (!path.str.startsWith('media/') || path.parts.length < 2) throw new Error("Attachment must be inside the ZIP's media directory");
+  if (path.absolute || path.parts.includes('..') || uri.includes('\\') || uri.includes('\0')) throw new ValueError('Unsafe attachment path in export');
+  if (!path.str.startsWith('media/') || path.parts.length < 2) throw new ValueError("Attachment must be inside the ZIP's media directory");
   return path.str;
 }
 
@@ -54,24 +59,24 @@ export function readThreads(zips: string[]) {
       const seen = new Set<string>();
       for (const e of z.entries) {
         const n = purePosix(e.name).str;
-        if (seen.has(n)) throw new Error('Duplicate ZIP member names');
+        if (seen.has(n)) throw new ValueError('Duplicate ZIP member names');
         seen.add(n);
       }
       for (const item of z.entries) {
         if (item.name.endsWith('/') || purePosix(item.name).parts.length !== 1 || !item.name.endsWith('.json')) continue;
         const data = pyLoadsFloats(decode(z.bytes(item))); // 1.0 stays 1.0, as Python keeps it, so a message's key is Python's
-        if (!isRecord(data) || !['threadName', 'participants', 'messages'].every((k) => k in data)) throw new Error(`Not a Messenger secure-storage thread: ${item.name}`);
+        if (!isRecord(data) || !['threadName', 'participants', 'messages'].every((k) => k in data)) throw new ValueError(`Not a Messenger secure-storage thread: ${item.name}`);
         const { participants: people, threadName: title, messages } = data;
         if (typeof title !== 'string' || !Array.isArray(people) || !people.length || !people.every((p) => typeof p === 'string')) {
-          throw new Error('Invalid conversation title or participants');
+          throw new ValueError('Invalid conversation title or participants');
         }
-        if (!Array.isArray(messages)) throw new Error('Invalid messages list');
+        if (!Array.isArray(messages)) throw new ValueError('Invalid messages list');
         for (const m of messages) {
-          if (!isRecord(m) || typeof m.senderName !== 'string' || !isInt(m.timestamp) || pyIntValue(m.timestamp) < 0) throw new Error('Invalid message sender or millisecond timestamp');
-          if (typeof (m.text ?? '') !== 'string' || !Array.isArray(m.media ?? [])) throw new Error('Invalid message text or media');
-          if (typeof (m.isUnsent ?? false) !== 'boolean' || !Array.isArray(m.reactions ?? [])) throw new Error('Invalid removed-message flag or reactions');
+          if (!isRecord(m) || typeof m.senderName !== 'string' || !isInt(m.timestamp) || pyIntValue(m.timestamp) < 0) throw new ValueError('Invalid message sender or millisecond timestamp');
+          if (typeof (m.text ?? '') !== 'string' || !Array.isArray(m.media ?? [])) throw new ValueError('Invalid message text or media');
+          if (typeof (m.isUnsent ?? false) !== 'boolean' || !Array.isArray(m.reactions ?? [])) throw new ValueError('Invalid removed-message flag or reactions');
           for (const a of (m.media ?? []) as unknown[]) {
-            if (!isRecord(a) || typeof a.uri !== 'string') throw new Error('Invalid attachment URI');
+            if (!isRecord(a) || typeof a.uri !== 'string') throw new ValueError('Invalid attachment URI');
             mediaName(a.uri);
           }
         }
@@ -81,7 +86,7 @@ export function readThreads(zips: string[]) {
       z.close();
     }
   }
-  if (!threads.length) throw new Error('No Messenger secure-storage JSON conversations found');
+  if (!threads.length) throw new ValueError('No Messenger secure-storage JSON conversations found');
   return threads;
 }
 
@@ -247,10 +252,10 @@ export async function importMessenger(zips: string[], database: string, mediaRoo
   for (const t of threads) for (const p of new Set(t.data.participants)) bump(counts, p);
   if (owner === null) {
     const ranking = Object.entries(counts).map(([p, n], i) => [p, n, i] as const).sort((a, b) => b[1] - a[1] || a[2] - b[2]);
-    if (ranking.length > 1 && ranking[0]![1] === ranking[1]![1]) throw new Error('Owner is ambiguous; provide --owner with your name from the export');
+    if (ranking.length > 1 && ranking[0]![1] === ranking[1]![1]) throw new ValueError('Owner is ambiguous; provide --owner with your name from the export');
     owner = ranking[0]![0];
   }
-  if (!(owner in counts)) throw new Error('The supplied owner is not an export participant');
+  if (!(owner in counts)) throw new ValueError('The supplied owner is not an export participant');
   const rooms = portals(bridgeDb);
   const names: Counter = {};
   for (const t of threads) {

@@ -18,7 +18,7 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { guessExtension, guessType, splitext } from '../lib/mimetypes.ts';
-import { byCodePoint, isRecord, pyDumps, pyExact, pyFloorDiv, pyIntValue, pyIsInt, pyLoads, pyLoadsFloats, pyNum, pyNumKey, pySub, PY_SPACE } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyDumps, pyFloorDiv, pyIntValue, pyIsInt, pyLoads, pyLoadsFloats, pyNumKey, pySqlNum, pySub, PY_SPACE, type PyV } from '../lib/py.ts';
 import { open, write, type Row } from './db.ts';
 import { OVERHEAD } from './estimate.ts';
 import { backupBeside, bump, digest, fileChunks, isFile, norm, packed, storeFile, type Counter } from './importing.ts';
@@ -93,7 +93,7 @@ const FILE_NAME = new RegExp(`^[^${PY_SPACE}/:]+\\.(jpe?g|png|gif|webp|heic|bmp|
   + '|docx?|xlsx?|pptx?|odt|ods|zip|rar|7z|txt|csv|apk)$', 'u');
 const len = (s: string) => [...s].length;
 /** ts // 1000 + d as a key of the seconds maps: exact for ints past 2^53, a REAL's second equal to the same int's. */
-const secKey = (ts: number | bigint, d = 0) => {
+const secKey = (ts: PyV, d = 0) => {
   const sec = pyFloorDiv(ts, 1000);
   return pyNumKey(typeof sec === 'bigint' ? sec + BigInt(d) : sec + d);
 };
@@ -189,7 +189,7 @@ function readArchive(database: string): Archive {
     // would take the rest of a burst (photos a second apart, the same short text twice) for duplicates.
     for (const [net, chat, ts, text] of arrayRows<Val[]>(a.query(`SELECT c.network, m.chat, m.ts, m.body FROM messages m JOIN chats c ON c.id = m.chat
         WHERE m.id NOT LIKE 'beeper:%'`))) {
-      const t = norm(String(text)), room = out.chatRoom.get(String(chat))!, sec = secKey(pyExact(pyNum(ts, '//')));
+      const t = norm(String(text)), room = out.chatRoom.get(String(chat))!, sec = secKey(pySqlNum(ts, '//', true));
       let secs = out.byRoom.get(room);
       if (!secs) out.byRoom.set(room, (secs = new Map()));
       const list = secs.get(sec);
@@ -203,7 +203,7 @@ function readArchive(database: string): Archive {
     // A live room's first message on the homeserver or among its bridge's pages: the archive shows an import in a
     // live room only below it (room_stats, export_caps).
     for (const [room, ts] of a.query(`SELECT c.room, min(m.ts) FROM messages m JOIN chats c ON c.id = m.chat
-        WHERE c.source IN ('matrix', 'bridge') AND c.room IS NOT NULL GROUP BY c.room`).values()) out.floor.set(String(room), pyExact(pyNum(ts)));
+        WHERE c.source IN ('matrix', 'bridge') AND c.room IS NOT NULL GROUP BY c.room`).values()) out.floor.set(String(room), pySqlNum(ts, '-', true)); // REAL a float, as sqlite3 reads it
     if (table('unlinked')) for (const [x] of a.query('SELECT chat FROM unlinked').values()) out.unlinked.add(String(x));
     for (const [x] of a.query("SELECT id FROM messages WHERE id LIKE 'beeper:%'").values()) out.imported.add(String(x));
     // Beeper messages imported earlier whose file was not copied (no --media then, or not in the cache yet).
@@ -337,7 +337,7 @@ export function plan(source: string, database: string, spike: string) {
       if (arch.floor.has(room)) {
         // Weft's own history of the room covers this time: an import there would never show. A few seconds of
         // margin: Beeper may keep the room's first message rounded to the second.
-        const floor = pySub(arch.floor.get(room)!, 3000); // JS compares it with a bigint exactly
+        const floor = pySub(arch.floor.get(room)!, 3000n); // JS compares it with a bigint exactly
         bump(s, 'inside_weft_history', fresh.filter((r) => r.ts >= floor).length);
         fresh = fresh.filter((r) => r.ts < floor);
         bump(s, 'older_than_weft', fresh.length);

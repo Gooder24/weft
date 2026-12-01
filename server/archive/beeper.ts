@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRecord, pyAdd, pyLoadsFloats, pyNum } from '../lib/py.ts';
+import { isRecord, pyAdd, pyLoadsFloats, pyNum, type PyV } from '../lib/py.ts';
 
 export const BEEPER_FILES: Record<string, Uint8Array[]> = {
   'index.db': [new TextEncoder().encode('SQLite format 3\0')],
@@ -17,6 +17,13 @@ export const BEEPER_FILES: Record<string, Uint8Array[]> = {
 const BEEPER_MAX = 8 * 2 ** 30; // per file; Beeper's index.db holds the decrypted messages and their search index
 export const BEEPER_PIECE = 64 << 20;
 const BEEPER_MEDIA = /^media\/([A-Za-z0-9_-][A-Za-z0-9._-]{0,199})$/; // a file of Beeper's media cache, by its id
+
+
+/** What a count (the importer's --dry-run report) says the new rows take in archive.db, as archive.py summed it:
+ *  sum(n.get("archive_bytes", 0) for n in networks): ints exactly, one float makes it a float, None is its TypeError. */
+export const plannedBytes = (report: Record<string, unknown>): PyV =>
+  (isRecord(report.networks) ? Object.values(report.networks) : [])
+    .reduce((n: PyV, x) => pyAdd(n, pyNum(isRecord(x) && 'archive_bytes' in x ? x.archive_bytes : 0, '+')), 0n);
 
 export class BadPiece extends Error {}
 export class NoUpload extends Error {}
@@ -62,7 +69,7 @@ export const freeBytes = (dir: string) => {
 export class Beeper {
   private busy = new Map<string, number>(); // uploads a count or import reads now: never pruned
   private writing = new Map<string, Promise<void>>(); // files a piece streams into now: another piece there waits for it
-  private planned = new Map<string, number | bigint>(); // upload folder -> what its count said the new rows take in archive.db
+  private planned = new Map<string, PyV>(); // upload folder -> what its count said the new rows take in archive.db
   private running = false; // one count or import at a time: both read the whole archive
   private scope: string[] | null = null;
 
@@ -245,7 +252,7 @@ export class Beeper {
    *  its rows (as the count said; without one, at most what was sent), first into the -wal and then into archive.db. */
   roomForImport(folder: string) {
     const backup = size(this.cfg.db) + size(`${this.cfg.db}-wal`);
-    const rows = this.planned.get(folder) ?? Object.keys(BEEPER_FILES).reduce((n, f) => n + size(join(folder, f)), 0);
+    const rows = this.planned.get(folder) ?? BigInt(Object.keys(BEEPER_FILES).reduce((n, f) => n + size(join(folder, f)), 0));
     const media = walk(join(folder, 'media')).reduce((n, f) => n + size(f), 0);
     const free = freeBytes(join(this.cfg.db, '..'));
     // As Python adds them: exactly while the count's sum is an int (past 2^53 too), in floats once it is a float.
@@ -294,9 +301,7 @@ export class Beeper {
       const report = pyLoadsFloats(out); // ints past 2^53 stay exact in the answer, as json.loads keeps them
       const r = isRecord(report) ? report : {};
       if (dryRun) {
-        const nets = isRecord(r.networks) ? Object.values(r.networks) : [];
-        // sum(n.get("archive_bytes", 0) for n in ...): ints exactly, a float makes it a float
-        this.planned.set(folder, nets.reduce((n: number | bigint, x) => pyAdd(n, pyNum(isRecord(x) ? (x.archive_bytes ?? 0) : 0, '+')), 0n));
+        this.planned.set(folder, plannedBytes(r));
       } else this.forget(folder);
       return r;
     } finally {

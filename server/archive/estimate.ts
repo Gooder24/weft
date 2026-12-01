@@ -19,7 +19,7 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
-import { byCodePoint, isRecord, pyIntValue, pyLess, pyLoads, PyFloat, pyNum, pyRound, pySub, type PyNum } from '../lib/py.ts';
+import { byCodePoint, isRecord, pyAdd, pyDiv, PyFloat, PyInt, pyIntValue, pyIsInt, pyLess, pyLoads, pyLoadsFloats, pyMul, pyNum, pyRound, pyRoundInt, pySub, pyTrue, type PyV } from '../lib/py.ts';
 import { Zip } from '../lib/zip.ts';
 import { igThreads } from './instagram.ts';
 import { body as messengerBody, mediaName, purePosix, readThreads } from './messenger.ts';
@@ -27,63 +27,65 @@ import { pyDumps } from '../lib/py.ts';
 
 const PERIODS: [string, number | null][] = [['30', 30], ['90', 90], ['365', 365], ['all', null]];
 const DAY_MS = 86_400_000;
-const THUMB = 7_500; // one stored thumbnail (main.ts thumbs), measured: 110 MB for about 14 600 photos and videos
+const THUMB = 7_500n; // one stored thumbnail (main.ts thumbs), measured: 110 MB for about 14 600 photos and videos
 
 /** Sizes of one network's messages in archive.db and its media folder: text bytes per message, bytes of the source's
- *  original data kept beside it, the share of messages with at least one file, files per such message, bytes per file. */
-export type Profile = { body: number; raw: number; mediaShare: number; files: number; fileBytes: number };
-const profileOf = (body: number, raw: number, mediaShare: number, files: number, fileBytes: number): Profile => ({ body, raw, mediaShare, files, fileBytes });
+ *  original data kept beside it, the share of messages with at least one file, files per such message, bytes per file.
+ *  Each a Python int (bigint) or float (number), as estimate.py had them. */
+export type Profile = { body: PyV; raw: PyV; mediaShare: PyV; files: PyV; fileBytes: PyV };
+const profileOf = (body: PyV, raw: PyV, mediaShare: PyV, files: PyV, fileBytes: PyV): Profile => ({ body, raw, mediaShare, files, fileBytes });
 
 // Measured on 2026-11-24 in one archive of about 260 000 messages (aggregates only). OVERHEAD is every byte of
 // archive.db that is neither text nor raw data (indexes, full-text search, rows), divided by the messages.
 export const OVERHEAD = 790;
 export const PROFILES: Record<string, Profile> = {
-  messenger: profileOf(40, 135, 0.050, 1.04, 1_026_000),
-  instagram: profileOf(35, 0, 0.044, 1.16, 371_000),
-  whatsapp: profileOf(51, 2_100, 0.156, 1.0, 1_825_000),
-  discord: profileOf(35, 1_250, 0.053, 1.1, 586_000),
-  gmail: profileOf(6_900, 0, 0.056, 2.3, 677_000),
-  outlook: profileOf(6_900, 0, 0.056, 2.3, 677_000),
-  teams: profileOf(60, 0, 0.03, 1.0, 500_000),
-  edupage: profileOf(490, 1_200, 0.02, 1.0, 300_000),
+  messenger: profileOf(40n, 135n, 0.050, 1.04, 1_026_000n),
+  instagram: profileOf(35n, 0n, 0.044, 1.16, 371_000n),
+  whatsapp: profileOf(51n, 2_100n, 0.156, 1.0, 1_825_000n),
+  discord: profileOf(35n, 1_250n, 0.053, 1.1, 586_000n),
+  gmail: profileOf(6_900n, 0n, 0.056, 2.3, 677_000n),
+  outlook: profileOf(6_900n, 0n, 0.056, 2.3, 677_000n),
+  teams: profileOf(60n, 0n, 0.03, 1.0, 500_000n),
+  edupage: profileOf(490n, 1_200n, 0.02, 1.0, 300_000n),
 };
-const FALLBACK = profileOf(60, 0, 0.05, 1.0, 600_000);
+const FALLBACK = profileOf(60n, 0n, 0.05, 1.0, 600_000n);
 
 /** One message a source would bring. ts: its milliseconds as the source has them (an int past 2^53 stays exact, an
  *  export may give a float; anything else is Python's TypeError when summarize subtracts it). media: the sizes of its
  *  files (null for a file of unknown size); null instead of a list when the source cannot tell whether the message has
- *  files at all. */
-export type Item = { network: string; ts: unknown; body?: number | null; raw?: number | null; media?: (number | null)[] | null };
+ *  files at all. Sizes are ints: a JS number, a bigint or PyInt. */
+export type Item = { network: string; ts: unknown; body?: number | bigint | null; raw?: number | bigint | null; media?: (number | bigint | PyInt | null)[] | null };
 
 const profile = (network: string, profiles: Record<string, Profile>) => (Object.hasOwn(profiles, network) ? profiles[network]! : FALLBACK);
-type Sums = Record<string, number>;
+type Sums = Record<string, PyV>; // a collections.Counter
 const add = (into: Sums, row: Sums) => {
-  for (const [k, v] of Object.entries(row)) into[k] = (into[k] ?? 0) + v;
+  for (const [k, v] of Object.entries(row)) into[k] = pyAdd(into[k] ?? 0n, v);
 };
 
 /** Per period and network: messages, archive bytes, media files and bytes (exact or estimated), thumbnails. */
-export function summarize(items: Iterable<Item>, nowMs: number | null = null, profiles: Record<string, Profile> | null = null, overhead = OVERHEAD) {
+export function summarize(items: Iterable<Item>, nowMs: number | bigint | null = null, profiles: Record<string, Profile> | null = null, overhead: number | bigint = OVERHEAD) {
   profiles ||= PROFILES;
-  nowMs ||= Date.now();
+  const now = pyNum(nowMs || Date.now());
   const out = new Map(PERIODS.map(([name]) => [name, new Map<string, Sums>()]));
-  const oldest = new Map<string, PyNum>();
+  const oldest = new Map<string, [unknown, PyV]>(); // the value as the source gave it, and as a number
   for (const it of items) {
     const p = profile(it.network, profiles);
-    const body = it.body ?? p.body, raw = it.raw ?? p.raw;
-    const row: Sums = { messages: 1, archive_bytes: overhead + body + raw };
+    const body = it.body === null || it.body === undefined ? p.body : pyNum(it.body, '+');
+    const raw = it.raw === null || it.raw === undefined ? p.raw : pyNum(it.raw, '+');
+    const row: Sums = { messages: 1n, archive_bytes: pyAdd(pyAdd(pyNum(overhead), body), raw) };
     if (it.media === null || it.media === undefined) {
-      const files = p.mediaShare * p.files;
-      add(row, { media_files: files, media_bytes: files * p.fileBytes, thumb_bytes: files * THUMB, guessed_media_bytes: files * p.fileBytes });
+      const files = pyMul(p.mediaShare, p.files);
+      add(row, { media_files: files, media_bytes: pyMul(files, p.fileBytes), thumb_bytes: pyMul(files, THUMB), guessed_media_bytes: pyMul(files, p.fileBytes) });
     } else {
-      const known = it.media.filter((b): b is number => b !== null);
-      const unknown = it.media.length - known.length;
+      const known = it.media.filter((b) => b !== null);
+      const unknown = BigInt(it.media.length - known.length);
       add(row, {
-        media_files: it.media.length, media_bytes: known.reduce((a, b) => a + b, 0) + unknown * p.fileBytes,
-        thumb_bytes: it.media.length * THUMB, guessed_media_bytes: unknown * p.fileBytes,
+        media_files: BigInt(it.media.length), media_bytes: pyAdd(known.reduce((n: PyV, b) => pyAdd(n, pyNum(b, '+')), 0n), pyMul(unknown, p.fileBytes)),
+        thumb_bytes: pyMul(BigInt(it.media.length), THUMB), guessed_media_bytes: pyMul(unknown, p.fileBytes),
       });
     }
     const ts = pyNum(it.ts);
-    const age = pySub(nowMs, ts);
+    const age = pySub(now, ts);
     for (const [name, days] of PERIODS) {
       if (days === null || age <= days * DAY_MS) {
         const nets = out.get(name)!;
@@ -91,8 +93,8 @@ export function summarize(items: Iterable<Item>, nowMs: number | null = null, pr
         add(nets.get(it.network)!, row);
       }
     }
-    const old = oldest.get(it.network) ?? ts;
-    oldest.set(it.network, pyLess(ts, old) ? ts : old); // min(): the first of equals stays
+    const old = oldest.get(it.network) ?? [it.ts, ts];
+    oldest.set(it.network, pyLess(ts, old[1]) ? [it.ts, ts] : old); // min(): the first of equals stays
   }
   const periods: Record<string, unknown> = {};
   for (const [name] of PERIODS) {
@@ -104,16 +106,22 @@ export function summarize(items: Iterable<Item>, nowMs: number | null = null, pr
     }
     periods[name] = { networks: nets, total: finish(total) };
   }
-  return { periods, oldest: Object.fromEntries([...oldest].sort(([a], [b]) => byCodePoint(a, b))) } as Record<string, unknown>;
+  return { periods, oldest: Object.fromEntries([...oldest].sort(([a], [b]) => byCodePoint(a, b)).map(([k, [v]]) => [k, v])) } as Record<string, unknown>;
 }
 
-export type Totals = { messages: number; media_files: number; archive_bytes: number; media_bytes: number; thumb_bytes: number; total_bytes: number; media_exact: PyFloat };
+type Count = number | bigint; // an int: a number while exact
+export type Totals = { messages: Count; media_files: Count; archive_bytes: Count; media_bytes: Count; thumb_bytes: Count; total_bytes: Count; media_exact: PyFloat };
+const exactInt = (v: bigint): Count => (v >= -9007199254740991n && v <= 9007199254740991n ? Number(v) : v);
 function finish(c: Sums): Totals {
-  const r = (k: string) => pyRound(c[k] ?? 0);
+  const r = (k: string) => pyRoundInt(c[k] ?? 0n);
   const d = { messages: r('messages'), media_files: r('media_files'), archive_bytes: r('archive_bytes'), media_bytes: r('media_bytes'), thumb_bytes: r('thumb_bytes') };
   // How much of the media figure is a guess from PROFILES rather than sizes the source stated.
-  const media = c.media_bytes ?? 0;
-  return { ...d, total_bytes: d.archive_bytes + d.media_bytes + d.thumb_bytes, media_exact: new PyFloat(media ? pyRound(1 - (c.guessed_media_bytes ?? 0) / media, 2) : 1) };
+  const media = c.media_bytes ?? 0n;
+  return {
+    messages: exactInt(d.messages), media_files: exactInt(d.media_files), archive_bytes: exactInt(d.archive_bytes), media_bytes: exactInt(d.media_bytes),
+    thumb_bytes: exactInt(d.thumb_bytes), total_bytes: exactInt(d.archive_bytes + d.media_bytes + d.thumb_bytes),
+    media_exact: new PyFloat(pyTrue(media) ? pyRound(1 - pyDiv(c.guessed_media_bytes ?? 0n, media), 2) : 1),
+  };
 }
 
 // ---------------------------------------------------------------- sources
@@ -182,12 +190,13 @@ export function calibrate(db: string): [Record<string, Profile>, number] {
   const n = [...rows.values()].reduce((a, [k]) => a + k, 0);
   const text = [...rows.values()].reduce((a, [, b]) => a + (b ?? 0), 0) + [...raw.values()].reduce((a, b) => a + b, 0);
   // The main file only: the write-ahead log holds pages a checkpoint folds back into it.
-  const overhead = n ? Math.max(200, pyRound((statSync(db).size - text) / n)) : OVERHEAD;
+  const overhead = n ? Math.max(200, pyRound((statSync(db).size - text) / n)) : OVERHEAD; // an int
   const profiles = { ...PROFILES };
   for (const [net, [count, body]] of rows) {
     if (count < 200) continue;
     const base = profile(net, PROFILES);
     const [msgs, files, sized, mbytes] = media.get(net) ?? [0, 0, 0, 0];
+    // Python's / makes a float of each measured value; the ones taken from PROFILES keep their type
     profiles[net] = profileOf((body ?? 0) / count, rawN.get(net) ? raw.get(net)! / rawN.get(net)! : base.raw, msgs / count,
       msgs ? files / msgs : base.files, sized >= 20 ? (mbytes ?? 0) / sized : base.fileBytes);
   }
@@ -211,7 +220,7 @@ export async function* fromGmail(conn: Mailbox): AsyncGenerator<Item> {
   for await (const row of conn.fetch('1:*', { size: true, internalDate: true, uid: true }, { uid: true })) {
     const when = row.internalDate === undefined ? NaN : new Date(row.internalDate).getTime();
     if (!row.size || Number.isNaN(when)) continue;
-    const body = Math.min(row.size, PROFILES.gmail!.body);
+    const body = Math.min(row.size, Number(PROFILES.gmail!.body));
     // Attachments: what is left beyond the text and headers, decoded from base64 (3 bytes for every 4).
     const rest = row.size - body - 4_000;
     yield { network: 'gmail', ts: when, body, raw: 0, media: rest > 50_000 ? [Math.floor((rest * 3) / 4)] : [] };
@@ -299,14 +308,14 @@ export function* fromBeeper(folder: string): Generator<Item> {
     for (const [room, type, raw, kind, message] of arrayRows<[string, string, unknown, string, string]>(rows)) {
       const ts = kind === 'real' ? new PyFloat(Number(raw)) : raw; // as sqlite3 reads it
       if (BEEPER_SKIP.has(type) || !raw || (raw instanceof Uint8Array && !raw.length) || !nets.has(room)) continue; // not m["timestamp"]
-      const msg = pyLoads(message);
-      const files: (number | null)[] = [];
+      const msg = pyLoadsFloats(message); // isinstance(size, int): 5.0 is no int
+      const files: (number | bigint | PyInt | null)[] = [];
       for (const a of (get(msg, 'attachments') || []) as unknown[]) {
         const src = get(a, 'srcURL');
         if (!src) continue;
         const local = join(cached, String(src).split('?')[0]!.split('/').at(-1)!);
         const size = get(a, 'fileSize');
-        files.push(isFileSize(local) ?? (typeof size === 'number' && Number.isInteger(size) ? size : typeof size === 'boolean' ? Number(size) : null));
+        files.push(isFileSize(local) ?? (pyIsInt(size) ? pyIntValue(size) : null));
       }
       yield { network: nets.get(room)!, ts, body: utf8(String(get(msg, 'text') || '')), raw: utf8(message), media: files };
     }
@@ -371,8 +380,8 @@ export function text(result: Record<string, unknown>) {
     const t = periods[name]!.total, exact = t.media_exact.value;
     const guess = exact >= 0.95 ? '' : exact < 0.05 ? ' (prílohy odhadom)' : ` (prílohy z ${pyRound(exact * 100)} % presne)`;
     return `${LABELS[name]}: ${String(t.messages).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} správ`
-      + `, text ${human(t.archive_bytes)}, fotky a súbory ${human(t.media_bytes + t.thumb_bytes)}${guess}`
-      + ` → spolu asi ${human(t.total_bytes)}`;
+      + `, text ${human(Number(t.archive_bytes))}, fotky a súbory ${human(Number(BigInt(t.media_bytes) + BigInt(t.thumb_bytes)))}${guess}`
+      + ` → spolu asi ${human(Number(t.total_bytes))}`;
   }).join('\n');
 }
 

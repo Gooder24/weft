@@ -133,48 +133,58 @@ export const pyIntValue = (v: number | PyInt | boolean): number | bigint => (v i
 /** A number pyLoadsFloats read, as a JS number (sum() over a report's sizes). */
 export const pyNumberValue = (v: unknown) => (v instanceof PyInt ? Number(v.text) : v instanceof PyFloat ? v.value : Number(v));
 
-/** A Python number as the archive carries it: a JS number (a float or an int below 2^53), a bigint or PyInt (any
+/** A Python number as the archive carries it raw: a JS number (a float or an int below 2^53), a bigint or PyInt (any
  *  int), a PyFloat (a float that looks whole), a bool. */
 export type PyNum = number | bigint | PyInt | PyFloat | boolean;
-/** Its exact value: ints as bigint where they were one, floats as numbers (JS compares the two exactly, as Python). */
-export const pyExact = (v: PyNum): number | bigint => (v instanceof PyInt ? BigInt(v.text) : v instanceof PyFloat ? v.value : typeof v === 'boolean' ? Number(v) : v);
-/** a < b between two such numbers, exact past 2^53 (min() keeps the first unless the second is smaller). */
-export const pyLess = (a: PyNum, b: PyNum) => pyExact(a) < pyExact(b);
-/** v as a Python number, or the TypeError Python raises when arithmetic meets a str, None, list or dict. */
-export function pyNum(v: unknown, op = '-'): PyNum {
-  if (typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean' || v instanceof PyInt || v instanceof PyFloat) return v;
-  const kind = v === null || v === undefined ? 'NoneType' : typeof v === 'string' ? 'str' : Array.isArray(v) ? 'list' : 'dict';
-  throw new TypeError(`unsupported operand type(s) for ${op}: 'int' and '${kind}'`);
+/** A Python number in one shape that arithmetic keeps: an int is a bigint, a float a number (1.0 too). */
+export type PyV = number | bigint;
+/** type(v).__name__ of a value that is no number, as Python's TypeErrors name it. */
+export const pyKind = (v: unknown) =>
+  v === null || v === undefined ? 'NoneType' : typeof v === 'string' ? 'str' : v instanceof Uint8Array ? 'bytes' : Array.isArray(v) ? 'list' : 'dict';
+const opError = (v: unknown, op: string, left: boolean) =>
+  new TypeError(`unsupported operand type(s) for ${op}: '${left ? pyKind(v) : 'int'}' and '${left ? 'int' : pyKind(v)}'`);
+/** A raw value (JSON through pyLoads or pyLoadsFloats, a JS literal: a whole JS number is an int) as a PyV, or the
+ *  TypeError Python raises when arithmetic meets a str, None, list or dict; left: v stands left of op (`ts // 1000`). */
+export function pyNum(v: unknown, op = '-', left = false): PyV {
+  if (typeof v === 'bigint') return v;
+  if (typeof v === 'number') return Number.isInteger(v) ? BigInt(v) : v;
+  if (typeof v === 'boolean') return BigInt(v);
+  if (v instanceof PyInt) return BigInt(v.text);
+  if (v instanceof PyFloat) return v.value;
+  throw opError(v, op, left);
 }
-/** Whether such a number is a Python float (a JS number that is not whole, or one pyLoadsFloats marked). */
-const isFloat = (v: PyNum) => v instanceof PyFloat || (typeof v === 'number' && !Number.isInteger(v));
-/** a - b as Python: int - int exact, anything with a float a float. */
-export function pySub(a: PyNum, b: PyNum): number | bigint {
-  const x = pyExact(a), y = pyExact(b);
-  if (isFloat(a) || isFloat(b)) return Number(x) - Number(y);
-  return BigInt(x) - BigInt(y);
+/** A value bun:sqlite read with safeIntegers (INTEGER a bigint, REAL a number) as a PyV, or Python's TypeError. */
+export function pySqlNum(v: unknown, op = '-', left = false): PyV {
+  if (typeof v === 'bigint' || typeof v === 'number') return v;
+  throw opError(v, op, left);
 }
-/** a + b as Python: int + int exact, anything with a float a float. */
-export function pyAdd(a: PyNum, b: PyNum): number | bigint {
-  const x = pyExact(a), y = pyExact(b);
-  if (isFloat(a) || isFloat(b)) return Number(x) + Number(y);
-  return BigInt(x) + BigInt(y);
-}
-/** a // b by a positive int b: ints exact, floats as Python's float floor division (float_divmod). */
-export function pyFloorDiv(a: PyNum, b: number): number | bigint {
-  const x = pyExact(a);
-  if (!isFloat(a)) {
-    const n = BigInt(x), d = BigInt(b), q = n / d;
-    return n % d !== 0n && n < 0n ? q - 1n : q;
+/** A PyV as pyDumps writes it as Python would: a float with its ".0", an int as a number while exact, else its digits. */
+export const pyOut = (v: PyV): number | bigint | PyFloat =>
+  typeof v === 'number' ? new PyFloat(v) : v >= -9007199254740991n && v <= 9007199254740991n ? Number(v) : v;
+/** a < b, exact between ints and floats (JS compares a bigint with a number exactly, as Python). */
+export const pyLess = (a: PyV, b: PyV) => a < b;
+/** Python's truth of a number: NaN is true. */
+export const pyTrue = (v: PyV) => (typeof v === 'bigint' ? v !== 0n : v !== 0);
+/** a + b, a - b, a * b as Python: int with int exact, anything with a float a float. */
+export const pyAdd = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a + b : Number(a) + Number(b));
+export const pySub = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a - b : Number(a) - Number(b));
+export const pyMul = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a * b : Number(a) * Number(b));
+/** a / b as Python (always a float); b is not zero. */
+export const pyDiv = (a: PyV, b: PyV) => Number(a) / Number(b);
+/** a // b by a positive int b: ints exact, floats as Python's float floor division (float_divmod; NaN and infinities
+ *  give NaN). */
+export function pyFloorDiv(a: PyV, b: number): PyV {
+  if (typeof a === 'bigint') {
+    const d = BigInt(b), q = a / d;
+    return a % d !== 0n && a < 0n ? q - 1n : q;
   }
-  const v = Number(x);
-  let mod = v % b;
-  let div = (v - mod) / b;
-  if (mod && mod < 0) {
+  let mod = a % b;
+  let div = (a - mod) / b;
+  if (mod !== 0 && mod < 0) {
     mod += b;
     div -= 1;
   }
-  if (!div) return Object.is(v / b, -0) || v / b < 0 ? -0 : 0;
+  if (div === 0) return a / b < 0 || Object.is(a / b, -0) ? -0 : 0;
   let floor = Math.floor(div);
   if (div - floor > 0.5) floor += 1;
   return floor;
@@ -182,15 +192,21 @@ export function pyFloorDiv(a: PyNum, b: number): number | bigint {
 let nanKeys = 0;
 /** A key equal for numbers Python's set and dict take as equal: 3, 3.0 and True are one key, 3.5 another, and every
  *  NaN its own. */
-export const pyNumKey = (v: number | bigint) =>
+export const pyNumKey = (v: PyV) =>
   typeof v === 'bigint' ? String(v) : Number.isNaN(v) ? `nan#${nanKeys++}` : Number.isInteger(v) ? String(BigInt(v)) : String(v);
-/** A Python number bound as Python's sqlite3 binds it: an int within 64 bits as INTEGER (or the OverflowError it
- *  raises), a float as REAL, a bool as 0 or 1. */
-export function pySqlite(v: PyNum): number | bigint {
-  if (isFloat(v)) return Number(pyExact(v));
-  const n = BigInt(pyExact(v));
-  if (n > 2n ** 63n - 1n || n < -(2n ** 63n)) throw new PyOverflow('Python int too large to convert to SQLite INTEGER');
-  return n;
+/** A PyV bound as Python's sqlite3 binds it: an int within 64 bits as INTEGER (or the OverflowError it raises), a float
+ *  as REAL. */
+export function pySqlite(v: PyV): PyV {
+  if (typeof v === 'number') return v;
+  if (v > 2n ** 63n - 1n || v < -(2n ** 63n)) throw new PyOverflow('Python int too large to convert to SQLite INTEGER');
+  return v;
+}
+/** round(v) as Python: an int stays, a float rounds halves to even into an int (NaN and infinities refuse). */
+export function pyRoundInt(v: PyV): bigint {
+  if (typeof v === 'bigint') return v;
+  if (Number.isNaN(v)) throw new Error('cannot convert float NaN to integer');
+  if (!Number.isFinite(v)) throw new PyOverflow('cannot convert float infinity to integer');
+  return BigInt(pyRound(v));
 }
 
 /** round(x) and round(x, n) of a float: halves to even, as Python's. */

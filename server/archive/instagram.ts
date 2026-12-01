@@ -7,7 +7,7 @@
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { isRecord, pyFloorDiv, pyLess, pyLoads, pyLoadsFloats, pyNum, pyNumKey, pySqlite, pyStr, PY_SPACE } from '../lib/py.ts';
+import { isRecord, pyFloorDiv, pyKind, pyLess, pyLoads, pyLoadsFloats, pyNum, pyNumKey, pySqlite, pyStr, PY_SPACE } from '../lib/py.ts';
 import { Zip, type ZipEntry } from '../lib/zip.ts';
 import { ADD_MEDIA } from './core.ts';
 import { backupTo, write, type Row } from './db.ts';
@@ -67,8 +67,9 @@ export function bridgeRooms(spike: string, bridge: string): Portal[] {
     for (const [pid, raw] of c.query('SELECT room_id, timestamp FROM message').values()) {
       const p = portals.get(String(pid));
       if (!p) continue;
-      // ts // 1_000_000_000 if ts > 1e14 else ts // 1000 (None or text: Python's TypeError)
-      const ts = pyNum(raw, '>');
+      // ts // 1_000_000_000 if ts > 1e14 else ts // 1000: an INTEGER exact, a REAL a float (None or text: Python's TypeError)
+      if (typeof raw !== 'bigint' && typeof raw !== 'number') throw new TypeError(`'>' not supported between instances of '${pyKind(raw)}' and 'float'`);
+      const ts = raw;
       p.secs.add(pyNumKey(pyFloorDiv(ts, pyLess(1e14, ts) ? 1_000_000_000 : 1000)));
     }
     return [...portals.values()];
@@ -162,7 +163,7 @@ export async function importInstagram(w: Where, zips: string[], log: Log = conso
         title=excluded.title, room=COALESCE(excluded.room, chats.room)`);
     const message = c.query('INSERT OR IGNORE INTO messages VALUES (?,?,?,?,?,?)');
     for (const [path, t] of threads) {
-      const secs = new Set([...t.messages.values()].map(([ts]) => pyNumKey(pyFloorDiv(pyNum(ts, '//'), 1000))));
+      const secs = new Set([...t.messages.values()].map(([ts]) => pyNumKey(pyFloorDiv(pyNum(ts, '//', true), 1000))));
       const room = matchRoom(portals, t.title, t.people, secs);
       if (room !== null) matched++;
       const id = `instagram:${path}`;

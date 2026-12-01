@@ -81,9 +81,9 @@ describe('estimate', () => {
     expect(p['30'].total.media_exact.value).toBe(1);
     expect(p['30'].total.archive_bytes).toBe(OVERHEAD + 10);
     // A file of unknown size takes the network's measured size; a message that may have files, its share.
-    expect(p['365'].total.media_bytes).toBe(1_000_000 + PROFILES.messenger!.fileBytes);
+    expect(p['365'].total.media_bytes).toBe(1_000_000 + Number(PROFILES.messenger!.fileBytes));
     const ig = PROFILES.instagram!;
-    expect(p.all.networks.instagram.media_bytes).toBe(Math.round(ig.mediaShare * ig.files * ig.fileBytes));
+    expect(p.all.networks.instagram.media_bytes).toBe(Math.round(Number(ig.mediaShare) * Number(ig.files) * Number(ig.fileBytes)));
     expect(p.all.networks.instagram.media_exact.value).toBe(0);
     expect(r.oldest.instagram).toBe(NOW - 400 * DAY);
     expect(text(r)).toContain('celá história: 3 správ');
@@ -101,7 +101,7 @@ describe('estimate', () => {
     expect(items.map((i) => Math.round((NOW - (i.ts as number)) / DAY)).sort((a, b) => a - b)).toEqual([10, 60, 500]);
     const big = items.filter((i) => i.media?.length);
     expect(big).toHaveLength(1);
-    expect(big[0]!.media![0]).toBe(Math.floor(((2_000_000 - PROFILES.gmail!.body - 4_000) * 3) / 4));
+    expect(big[0]!.media![0]).toBe(Math.floor(((2_000_000 - Number(PROFILES.gmail!.body) - 4_000) * 3) / 4));
     const sent = seen.join(' ').toUpperCase();
     // Read-only (EXAMINE, never SELECT), and no mail body, flag or move is ever asked for.
     expect(sent).toContain('EXAMINE');
@@ -194,6 +194,23 @@ describe('estimate', () => {
     rows.forEach(([kind, ts, msg], i) => c.run("INSERT INTO mx_room_messages VALUES ('!r', ?, ?, ?, ?, ?, 0, 0, 'p')", [i, `$e${i}`, kind, ts, JSON.stringify(msg)]));
     c.close();
     expect([...fromBeeper(folder)].map((i) => [i.network, i.media])).toEqual([['whatsapp', []], ['whatsapp', [777]]]);
+  });
+
+  test("Beeper: an uncached file's fileSize counts only when it is an int (5.0 is a guess), past 2^53 exactly", () => {
+    const folder = join(dir, 'BeeperSizes');
+    mkdirSync(folder, { recursive: true });
+    const c = new Database(join(folder, 'index.db'), { create: true });
+    c.exec(`CREATE TABLE threads (threadID TEXT, accountID TEXT, thread TEXT, room_type TEXT);
+      CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
+        isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
+    c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ extra: { bridge: { protocol: { id: 'whatsapp' } } } })]);
+    c.run("INSERT INTO mx_room_messages VALUES ('!r', 0, '$e0', 'IMAGE', ?, ?, 0, 0, 'p')",
+      [NOW, '{"text": "", "attachments": [{"srcURL": "mxc://x/a", "fileSize": 5.0}, {"srcURL": "mxc://x/b", "fileSize": 9007199254740993}, {"srcURL": "mxc://x/c", "fileSize": true}]}']);
+    c.close();
+    const [item] = [...fromBeeper(folder)];
+    expect(item!.media).toEqual([null, 9007199254740993n, 1]);
+    const t = (summarize([item!], NOW) as any).periods.all.total;
+    expect(pyDumps([t.media_bytes, t.media_exact], null)).toBe(`[${9007199254740993n + 1n + 1_825_000n}, 1.0]`);
   });
 
   test("each source's oldest is Python's exact int past 2^53 (a float stays one, a REAL too)", () => {
