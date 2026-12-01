@@ -1,0 +1,27 @@
+# Weft's desktop shell in Rust on Tauri (rewrite plan docs/navrhy/2026-12-prepis, phase 5): Windows with WebView2 now,
+# Linux with Chromium (tauri-runtime-cef) once Tauri 3 is stable; until then x270 runs the Electron shell beside it
+# (main.js). Build: `bunx @tauri-apps/cli@2 icon build/icon.png -o icons` once, then `cargo build` or
+# `bunx @tauri-apps/cli@2 build` for the installer.
+[package]
+name = "weft"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.92"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

@@ -1,0 +1,230 @@
+// Weft's desktop shell: the Weft server's page in one window, with what a browser tab cannot do (login, call and
+// follow windows, the board, moving over from Beeper) behind `window.desktop`, which only that page may call.
+// What it must keep from the Electron shell (main.js, preload.js) is listed in docs/navrhy/2026-12-prepis (R4).
+//
+//   SPRAVY_URL=https://… weft          the server; else ~/.config/weft/url's first line, else the one built in
+//                                      (WEFT_SERVER at build time, the repository variable in CI)
+//   SPRAVY_SELFTEST=1 SPRAVY_SELFTEST_OUT=<file> weft
+//                                      opens SPRAVY_URL or example.com (never the built-in server), lets the page call the shell once
+//                                      and writes "selftest ok" or "selftest failed: …" to the file, then quits
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
+use tauri::{
+    ipc::CapabilityBuilder,
+    utils::config::BackgroundThrottlingPolicy,
+    webview::{NewWindowResponse, PageLoadEvent},
+    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
+use url::Url;
+
+/// The Weft server: SPRAVY_URL, else the first line of ~/.config/weft/url, else the server this build was made for.
+fn app_url() -> Option<Url> {
+    let saved = || {
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+        let text = fs::read_to_string(PathBuf::from(home).join(".config/weft/url")).ok()?;
+        Some(text.lines().next()?.trim().to_string()).filter(|s| !s.is_empty())
+    };
+    let raw = std::env::var("SPRAVY_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(saved)
+        .or_else(|| option_env!("WEFT_SERVER").map(str::to_string))?;
+    Url::parse(&raw).ok().filter(|u| matches!(u.scheme(), "http" | "https"))
+}
+
+struct Shell {
+    origin: String,
+    selftest: Option<PathBuf>,
+    done: Mutex<bool>,
+}
+
+/// The page's API (preload.js in Electron). It is made only in the main window's top frame and only on the server's
+/// origin; the shell checks both again on every call.
+fn desktop_api(origin: &str) -> String {
+    format!(
+        r#"(() => {{
+  if (window.top !== window || location.origin !== {origin}) return;
+  const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+  const notYet = () => Promise.reject(new Error('Toto Weft pre Windows ešte nevie.'));
+  window.desktop = Object.freeze({{
+    focus: () => invoke('focus_main'),
+    collect: notYet, cancelCollect: () => Promise.resolve(),
+    callNetworks: [], call: notYet, forgetCalls: notYet,
+    followNetworks: [], follow: notYet,
+    beeperFind: notYet, beeperPiece: notYet, beeperMedia: notYet, beeperDone: () => Promise.resolve(),
+  }});
+  // Ctrl+Q quits Weft, as in the Electron shell.
+  addEventListener('keydown', (e) => {{
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === 'q') {{ e.preventDefault(); invoke('quit_app'); }}
+  }}, true);
+}})();"#,
+        origin = serde_json::to_string(origin).unwrap()
+    )
+}
+
+/// Only the main window's page on the server's origin may call the shell.
+fn from_app(window: &WebviewWindow, shell: &Shell) -> Result<(), String> {
+    let ok = window.label() == "main" && window.url().map(|u| u.origin().ascii_serialization() == shell.origin).unwrap_or(false);
+    if ok { Ok(()) } else { Err("Not allowed".into()) }
+}
+
+#[tauri::command]
+fn focus_main(window: WebviewWindow, shell: tauri::State<Shell>) -> Result<(), String> {
+    from_app(&window, &shell)?;
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle, window: WebviewWindow, shell: tauri::State<Shell>) -> Result<(), String> {
+    from_app(&window, &shell)?;
+    app.exit(0);
+    Ok(())
+}
+
+/// The self-test's call: proves the page got `window.desktop` and may call the shell.
+#[tauri::command]
+fn selftest_ping(app: AppHandle, window: WebviewWindow, shell: tauri::State<Shell>) -> Result<(), String> {
+    from_app(&window, &shell)?;
+    finish_selftest(&app, &shell, Ok(()));
+    Ok(())
+}
+
+fn finish_selftest(app: &AppHandle, shell: &Shell, result: Result<(), String>) {
+    let Some(out) = &shell.selftest else { return };
+    let mut done = shell.done.lock().unwrap();
+    if *done {
+        return;
+    }
+    *done = true;
+    let line = match result {
+        Ok(()) => "selftest ok\n".to_string(),
+        Err(e) => format!("selftest failed: {e}\n"),
+    };
+    let _ = fs::write(out, line);
+    app.exit(0);
+}
+
+fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
+    let origin = url.origin().ascii_serialization();
+    let shell = app.state::<Shell>();
+    let mut script = desktop_api(&origin);
+    if shell.selftest.is_some() {
+        script.push_str("\nif (window.top === window) addEventListener('load', () => window.desktop && window.__TAURI_INTERNALS__.invoke('selftest_ping'));");
+    }
+    let opener = app.clone();
+    let links = app.clone();
+    let own = origin.clone();
+    let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+        .title("Weft")
+        .inner_size(1280.0, 820.0)
+        // Behind other windows it still hears of codes at once.
+        .background_throttling(BackgroundThrottlingPolicy::Disabled)
+        .initialization_script(&script)
+        // Links in messages open in the normal browser; the window only ever shows the app.
+        .on_navigation(move |to| {
+            if to.origin().ascii_serialization() == own {
+                return true;
+            }
+            if matches!(to.scheme(), "http" | "https") {
+                let _ = opener.opener().open_url(to.as_str(), None::<&str>);
+            }
+            false
+        })
+        .on_new_window(move |to, _features| {
+            if matches!(to.scheme(), "http" | "https") {
+                let _ = links.opener().open_url(to.as_str(), None::<&str>);
+            }
+            NewWindowResponse::Deny
+        })
+        .on_page_load(|win, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                log_line(&format!("page {}", payload.url().host_str().unwrap_or("")));
+                let _ = win; // the self-test waits for the page's own call (selftest_ping)
+            }
+        })
+        .build()?;
+    // Closing the window (Super+W, ✕) quits Weft with every other window, like Ctrl+Q.
+    let quit = app.clone();
+    win.on_window_event(move |event| {
+        if let WindowEvent::Destroyed = event {
+            quit.exit(0);
+        }
+    });
+    Ok(win)
+}
+
+fn log_line(_line: &str) {
+    #[cfg(debug_assertions)]
+    eprintln!("{_line}");
+}
+
+fn main() {
+    let selftest = std::env::var_os("SPRAVY_SELFTEST").filter(|v| !v.is_empty());
+    let selftest_out = selftest.as_ref().map(|_| {
+        std::env::var_os("SPRAVY_SELFTEST_OUT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("selftest.txt"))
+    });
+    // The self-test never opens the real server unless told to: SPRAVY_URL, else example.com.
+    let url = if selftest.is_some() {
+        Some(std::env::var("SPRAVY_URL").ok().and_then(|u| Url::parse(&u).ok()).unwrap_or_else(|| Url::parse("https://example.com/").unwrap()))
+    } else {
+        app_url()
+    };
+    let origin = url.as_ref().map(|u| u.origin().ascii_serialization()).unwrap_or_default();
+
+    let mut builder = tauri::Builder::default();
+    if selftest.is_none() {
+        // A second start only brings the window to the front.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }));
+    }
+    builder
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false) })
+        .invoke_handler(tauri::generate_handler![focus_main, quit_app, selftest_ping])
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            let Some(url) = url.clone() else {
+                handle
+                    .dialog()
+                    .message("Weft nevie, kde je server: nastav SPRAVY_URL alebo zapíš jeho celú adresu (https://…) do ~/.config/weft/url.")
+                    .kind(MessageDialogKind::Error)
+                    .title("Weft")
+                    .blocking_show();
+                handle.exit(1);
+                return Ok(());
+            };
+            // The server's page (and nothing else) may call the shell's commands, in the main window only.
+            app.add_capability(
+                CapabilityBuilder::new("weft-page")
+                    .remote(format!("{origin}/*"))
+                    .window("main")
+                    .permission("allow-focus-main")
+                    .permission("allow-quit-app")
+                    .permission("allow-selftest-ping"),
+            )?;
+            open_main(&handle, url)?;
+            if app.state::<Shell>().selftest.is_some() {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(60));
+                    let shell = h.state::<Shell>();
+                    finish_selftest(&h, &shell, Err("the page never called the shell (60 s)".into()));
+                });
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("Weft");
+}

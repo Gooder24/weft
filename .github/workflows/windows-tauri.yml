@@ -1,0 +1,52 @@
+name: windows-tauri
+
+# Weft.exe on Tauri (rewrite plan docs/navrhy/2026-12-prepis, phase 5a): builds the Rust shell in desktop/ with
+# WebView2 and checks it on the runner. Only an artifact for now: the release "windows" keeps the Electron build
+# (windows-app.yml) until the Tauri shell passes every phase-5a check.
+on:
+  pull_request:
+    paths: [desktop/**, .github/workflows/windows-tauri.yml]
+  push:
+    branches: [main]
+    paths: [desktop/**, .github/workflows/windows-tauri.yml]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Icons from build/icon.png
+        run: bunx @tauri-apps/cli@2 icon build/icon.png -o icons
+
+      - name: Build (the server it opens is the repository variable WEFT_SERVER)
+        env:
+          WEFT_SERVER: ${{ vars.WEFT_SERVER }}
+        run: bunx @tauri-apps/cli@2 build --ci
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weft-Setup-tauri
+          path: desktop/target/release/bundle/nsis/*.exe
+
+      - name: The app starts and its page may call the shell (self-test against example.com)
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $env:SPRAVY_SELFTEST = '1'
+          $env:SPRAVY_SELFTEST_OUT = "$PWD\selftest.txt"
+          $p = Start-Process target\release\weft.exe -PassThru -Wait
+          if (Test-Path selftest.txt) { Get-Content selftest.txt }
+          if (-not (Test-Path selftest.txt) -or -not (Select-String -Quiet 'selftest ok' selftest.txt)) { throw "self-test failed ($($p.ExitCode))" }
