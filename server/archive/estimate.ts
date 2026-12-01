@@ -205,21 +205,23 @@ export function calibrate(db: string): [Record<string, Profile>, number] {
   return [profiles, overhead];
 }
 
-/** The IMAP part estimate needs: a read-only mailbox and one raw UID FETCH, whose untagged replies come as imapflow
- *  parses them (numbers stay their digits, so a size past 2^53 is exact, as imaplib's bytes were). */
-type Atom = { type?: string; value?: unknown };
+/** The IMAP part estimate needs: a read-only mailbox and one raw UID FETCH. Its replies are read as imaplib read them:
+ *  the line's own bytes (imapflow's handleResponse sees each one first), so the same patterns match the same rows. */
 export type Mailbox = {
   list(): Promise<{ path: string; specialUse?: string; flags?: Set<string> }[]>;
   mailboxOpen(path: string, opts: { readOnly: boolean }): Promise<{ exists: number }>;
-  exec(command: string, attributes: unknown[], opts: { untagged: { FETCH: (u: { attributes?: unknown[] }) => Promise<void> } }): Promise<{ next(): void }>;
+  exec(command: string, attributes: unknown[], opts: { untagged: { FETCH: () => Promise<void> } }): Promise<{ next(): void }>;
+  handleResponse(data: { payload: Uint8Array }): Promise<boolean>;
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// imaplib.InternalDate: the quoted value is the date alone (its closing quote follows the zone)
-const INTERNALDATE = /^([ 0123][0-9])-([A-Z][a-z][a-z])-([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([-+])([0-9]{2})([0-9]{2})$/;
+// imaplib's patterns over the bytes of one FETCH reply (read as latin1: one character per byte)
+const UNTAGGED = /^\* (\d+) ([A-Z-]+)(?: (.*))?$/s; // Untagged_status: "1 (…)" is the reply's line
+const FETCH_ROW = /RFC822\.SIZE ([0-9]+)/; // estimate.py's FETCH_ROW, searched
+const INTERNALDATE = /^.*INTERNALDATE "([ 0123][0-9])-([A-Z][a-z][a-z])-([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([-+])([0-9]{2})([0-9]{2})"/;
 /** int(time.mktime(imaplib.Internaldate2tuple(line)) * 1000): calendar.timegm minus the zone, in milliseconds. */
-function internalDateMs(text: string): number | null {
-  const m = INTERNALDATE.exec(text);
+function internalDateMs(line: string): number | null {
+  const m = INTERNALDATE.exec(line);
   if (!m) return null;
   const [, day, mon, year, hour, min, sec, sign, zh, zm] = m as unknown as string[];
   const month = MONTHS.indexOf(mon!);
@@ -231,10 +233,6 @@ function internalDateMs(text: string): number | null {
   const zone = (Number(zh) * 60 + Number(zm)) * 60_000;
   return d.getTime() - (sign === '-' ? -zone : zone);
 }
-const atomText = (a: unknown) => {
-  const v = (a as Atom | null)?.value;
-  return typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v).toString() : null;
-};
 
 /** Every mail in All Mail: its date and its exact size, from one metadata FETCH. The text Weft keeps is the mail's
  *  plain text, the rest (attachments, base64-encoded in the mail) goes to the media folder. */
@@ -243,20 +241,26 @@ export async function* fromGmail(conn: Mailbox): AsyncGenerator<Item> {
   if (!all) throw new Error('Required special-use mailbox missing');
   const box = await conn.mailboxOpen(all.path, { readOnly: true });
   if (!box.exists) return;
-  const rows: unknown[][] = [];
-  const done = await conn.exec('UID FETCH', [{ type: 'SEQUENCE', value: '1:*' }, [{ type: 'ATOM', value: 'RFC822.SIZE' }, { type: 'ATOM', value: 'INTERNALDATE' }]], {
-    untagged: { FETCH: async (u) => void rows.push(Array.isArray(u.attributes?.[1]) ? u.attributes[1] : []) },
-  });
-  done.next();
-  for (const pairs of rows) {
-    let size: bigint | null = null, when: number | null = null;
-    for (let i = 0; i + 1 < pairs.length; i += 2) {
-      // As imaplib's byte patterns read the line: case-sensitive names, the size an unquoted number, the date quoted
-      const key = atomText(pairs[i]), value = atomText(pairs[i + 1]), type = (pairs[i + 1] as Atom | null)?.type;
-      if (key === 'RFC822.SIZE' && type === 'ATOM' && value !== null && /^[0-9]+$/.test(value) && size === null) size = BigInt(value);
-      if (key === 'INTERNALDATE' && type === 'STRING' && value !== null && when === null) when = internalDateMs(value);
-    }
-    if (size === null || when === null) continue;
+  const lines: string[] = [];
+  const own = conn.handleResponse;
+  conn.handleResponse = (data) => {
+    const m = UNTAGGED.exec(Buffer.from(data.payload).toString('latin1'));
+    if (m && m[2] === 'FETCH') lines.push(m[3] === undefined ? m[1]! : `${m[1]} ${m[3]}`);
+    return own.call(conn, data);
+  };
+  try {
+    const done = await conn.exec('UID FETCH', [{ type: 'SEQUENCE', value: '1:*' }, [{ type: 'ATOM', value: 'RFC822.SIZE' }, { type: 'ATOM', value: 'INTERNALDATE' }]], {
+      untagged: { FETCH: async () => {} },
+    });
+    done.next();
+  } finally {
+    Reflect.deleteProperty(conn, 'handleResponse'); // imapflow's own, from its prototype, again
+  }
+  for (const line of lines) {
+    const found = FETCH_ROW.exec(line);
+    const when = internalDateMs(line);
+    if (!found || when === null) continue;
+    const size = BigInt(found[1]!);
     const body = size < BigInt(PROFILES.gmail!.body) ? size : BigInt(PROFILES.gmail!.body);
     // Attachments: what is left beyond the text and headers, decoded from base64 (3 bytes for every 4).
     const rest = size - body - 4_000n;

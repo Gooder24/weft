@@ -2,7 +2,7 @@
 // unless told otherwise); overenie/ compares many more.
 process.env.TZ = 'Europe/Bratislava';
 import { expect, test } from 'bun:test';
-import { fromisoformat, parsedateToDatetime, pyAdd, pyDumps, PyFloat, pyFloatRepr, pyFloorDiv, PyInt, pyInt, pyJsonText, pyLess, pyLoads, pyLoadsFloats, pyNum, pyNumKey, pyRound, pySqlite, pySub, pySum, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
+import { fromisoformat, parsedateToDatetime, pyAdd, pyDumps, PyFloat, pyFloatRepr, pyFloorDiv, PyInt, pyInt, pyJsonText, pyLess, pyLoads, pyLoadsFloats, pyDiv, pyNum, pyNumKey, PyOverflow, pyRound, pySqlite, pySub, pySum, pyTimestamp, pyUtc, urljoin, urlsplit } from './py.ts';
 
 const utc = (s: string) => {
   try {
@@ -164,4 +164,9 @@ test("Python's arithmetic on the numbers an export or a database gives: ints exa
   // round() of the float's exact value, halves to even: 0.975 and 2.675 are a little below, 0.125 and 0.375 exact
   expect([pyRound(0.975, 2), pyRound(2.675, 2), pyRound(0.125, 2), pyRound(0.375, 2), pyRound(1.5), pyRound(2.5), pyRound(1 - 1825000 / 73000000, 2)])
     .toEqual([0.97, 2.67, 0.12, 0.38, 2, 2, 0.97]);
+  // int / int as Python's true division: the exact quotient rounded once, OverflowError only for the quotient
+  expect([pyDiv(0n, 10n ** 400n), pyDiv(10n ** 400n, 10n ** 399n), pyDiv(1n, 3n), pyDiv(-(2n ** 60n + 1n), 3n), pyDiv(3n * 2n ** 1000n + 1n, 2n ** 2000n),
+    pyDiv(2n ** 143n * 3n + 1n, 2n ** 1168n), pyDiv(2n ** 200n * 7n + 5n, 3n ** 700n)].map(pyFloatRepr))
+    .toEqual(['0.0', '10.0', '0.3333333333333333', '-3.843071682022823e+17', '2.7997908555096566e-301', '8.344026969402005e-309', '1.1647128555818294e-273']);
+  expect(() => pyDiv(2n ** 1024n, 1n)).toThrow(new PyOverflow('integer division result too large for a float'));
 });

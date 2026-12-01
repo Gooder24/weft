@@ -237,8 +237,31 @@ export function pyFloat(v: PyV) {
 export const pyAdd = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a + b : pyFloat(a) + pyFloat(b));
 export const pySub = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a - b : pyFloat(a) - pyFloat(b));
 export const pyMul = (a: PyV, b: PyV): PyV => (typeof a === 'bigint' && typeof b === 'bigint' ? a * b : pyFloat(a) * pyFloat(b));
-/** a / b as Python (always a float); b is not zero. */
-export const pyDiv = (a: PyV, b: PyV) => pyFloat(a) / pyFloat(b);
+const SAFE = 2n ** 53n;
+const bits = (n: bigint) => n.toString(2).length;
+/** a / b as Python (always a float); b is not zero. Two ints divide exactly and round once (0 / 10**400 is 0.0); only a
+ *  quotient past the largest float is OverflowError. */
+export function pyDiv(a: PyV, b: PyV): number {
+  if (typeof a !== 'bigint' || typeof b !== 'bigint') return pyFloat(a) / pyFloat(b);
+  const neg = a < 0n !== b < 0n;
+  const x = a < 0n ? -a : a, y = b < 0n ? -b : b;
+  let out: number;
+  if (x < SAFE && y < SAFE) out = Number(x) / Number(y); // both exact as floats: IEEE division rounds once
+  else if (x === 0n) out = 0;
+  else {
+    // The exact quotient rounded once, half to even, on the grid of its float: 53 bits below its top bit, or 2^-1074
+    let e = bits(x) - bits(y);
+    if (e >= 0 ? x < y << BigInt(e) : x << BigInt(-e) < y) e -= 1; // 2^e <= x/y < 2^(e+1)
+    const low = Math.max(e - 52, -1074);
+    const [n, d] = low >= 0 ? [x, y << BigInt(low)] : [x << BigInt(-low), y];
+    let q = n / d;
+    const twice = 2n * (n % d);
+    if (twice > d || (twice === d && q % 2n === 1n)) q += 1n;
+    out = Number(q) * 2 ** low; // q fits 53 bits, so this is exact unless it overflows
+  }
+  if (!Number.isFinite(out)) throw new PyOverflow('integer division result too large for a float');
+  return neg ? -out : out;
+}
 /** a // b by a positive int b: ints exact, floats as Python's float floor division (float_divmod; NaN and infinities
  *  give NaN). */
 export function pyFloorDiv(a: PyV, b: number): PyV {

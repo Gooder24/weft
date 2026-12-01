@@ -125,8 +125,11 @@ describe('estimate', () => {
       [2, 0, 0, 'RFC822.SIZE "60000" INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
       [3, 0, 0, 'RFC822.SIZE 60000 internaldate "05-Mar-2026 10:00:00 +0000"'],
       [4, 0, 0, 'RFC822.SIZE 60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000 x"'],
-      [5, 0, 0, 'RFC822.SIZE 60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
-    ])).toEqual([6900n]);
+      [5, 0, 0, 'RFC822.SIZE  60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
+      [6, 0, 0, 'RFC822.SIZE 60000 INTERNALDATE  "05-Mar-2026 10:00:00 +0000"'],
+      [7, 0, 0, 'RFC822.SIZE 60000X INTERNALDATE "05-Mar-2026 10:00:00 +0000"'], // the digits before X, as FETCH_ROW
+      [8, 0, 0, 'RFC822.SIZE 60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
+    ])).toEqual([6900n, 6900n]);
     expect(await run([[6, 0, 0, 'RFC822.SIZE 1 INTERNALDATE "05-Foo-2026 10:00:00 +0000"']])).toBe("KeyError: b'Foo'");
     expect(await run([[7, 0, 0, 'RFC822.SIZE 1 INTERNALDATE "05-Mar-0000 10:00:00 +0000"']])).toBe('ValueError: year 0 is out of range');
   });
@@ -136,6 +139,8 @@ describe('estimate', () => {
     expect(() => summarize([item([new PyFloat(Infinity), new PyFloat(-Infinity)])], NOW)).toThrow(new PyValueError('cannot convert float NaN to integer'));
     expect(() => summarize([item([new PyFloat(Infinity)])], NOW)).toThrow(new PyOverflow('cannot convert float infinity to integer'));
     expect(() => summarize([item([new PyFloat(1), 10n ** 400n])], NOW)).toThrow(new PyOverflow('int too large to convert to float'));
+    // a known size past the largest float: int / int stays Python's exact division (media_exact 1.0)
+    expect(pyDumps((summarize([item([10n ** 400n])], NOW) as any).periods.all.total.media_exact)).toBe('1.0');
   });
 
   test('Gmail: sizes and dates only, read-only, through imapflow', async () => {
