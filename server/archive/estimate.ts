@@ -1,0 +1,396 @@
+// How much room a history import would take, told before anything is imported or downloaded (estimate.py before):
+//
+//   bun main.ts estimate archive               what Weft keeps now, and this archive's own sizes per message
+//   bun main.ts estimate gmail ADDRESS         a connected Gmail account: every mail's date and exact size (IMAP
+//                                              metadata only: no bodies, no flags, read-only mailbox)
+//   bun main.ts estimate messenger ZIP...      a Messenger end-to-end export (messages.zip)
+//   bun main.ts estimate instagram ZIP...      Instagram "Download your information" exports
+//   bun main.ts estimate beeper DIR            a copy of Beeper Desktop's data folder (index.db, media/)
+//   bun main.ts estimate whatsapp              the history the phone sent at pairing, still in the bridge's database
+//
+// Each answers for the last 30, 90 and 365 days and for everything: messages, the archive database, photos and files,
+// thumbnails and the total. Sizes a source states (export files, Gmail's message sizes, Beeper's cached files) are
+// counted as they are ("exact"); the rest comes from per-message sizes measured in a real archive (PROFILES),
+// recomputed from the local archive with --calibrate. --text prints Slovak lines instead of JSON.
+//
+// Nothing here writes, sends or marks anything. Import code can call summarize(items) on what it is about to add.
+import { Database } from 'bun:sqlite';
+import { arrayRows } from '../lib/sqlite.ts';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { ImapFlow } from 'imapflow';
+import { byCodePoint, isRecord, pyLoads, PyFloat, pyRound } from '../lib/py.ts';
+import { Zip } from '../lib/zip.ts';
+import { igThreads } from './instagram.ts';
+import { body as messengerBody, mediaName, purePosix, readThreads } from './messenger.ts';
+import { pyDumps } from '../lib/py.ts';
+
+const PERIODS: [string, number | null][] = [['30', 30], ['90', 90], ['365', 365], ['all', null]];
+const DAY_MS = 86_400_000;
+const THUMB = 7_500; // one stored thumbnail (main.ts thumbs), measured: 110 MB for about 14 600 photos and videos
+
+/** Sizes of one network's messages in archive.db and its media folder: text bytes per message, bytes of the source's
+ *  original data kept beside it, the share of messages with at least one file, files per such message, bytes per file. */
+export type Profile = { body: number; raw: number; mediaShare: number; files: number; fileBytes: number };
+const profileOf = (body: number, raw: number, mediaShare: number, files: number, fileBytes: number): Profile => ({ body, raw, mediaShare, files, fileBytes });
+
+// Measured on 2026-11-24 in one archive of about 260 000 messages (aggregates only). OVERHEAD is every byte of
+// archive.db that is neither text nor raw data (indexes, full-text search, rows), divided by the messages.
+export const OVERHEAD = 790;
+export const PROFILES: Record<string, Profile> = {
+  messenger: profileOf(40, 135, 0.050, 1.04, 1_026_000),
+  instagram: profileOf(35, 0, 0.044, 1.16, 371_000),
+  whatsapp: profileOf(51, 2_100, 0.156, 1.0, 1_825_000),
+  discord: profileOf(35, 1_250, 0.053, 1.1, 586_000),
+  gmail: profileOf(6_900, 0, 0.056, 2.3, 677_000),
+  outlook: profileOf(6_900, 0, 0.056, 2.3, 677_000),
+  teams: profileOf(60, 0, 0.03, 1.0, 500_000),
+  edupage: profileOf(490, 1_200, 0.02, 1.0, 300_000),
+};
+const FALLBACK = profileOf(60, 0, 0.05, 1.0, 600_000);
+
+/** One message a source would bring. media: the sizes of its files (null for a file of unknown size); null instead of
+ *  a list when the source cannot tell whether the message has files at all. */
+export type Item = { network: string; ts: number; body?: number | null; raw?: number | null; media?: (number | null)[] | null };
+
+const profile = (network: string, profiles: Record<string, Profile>) => (Object.hasOwn(profiles, network) ? profiles[network]! : FALLBACK);
+type Sums = Record<string, number>;
+const add = (into: Sums, row: Sums) => {
+  for (const [k, v] of Object.entries(row)) into[k] = (into[k] ?? 0) + v;
+};
+
+/** Per period and network: messages, archive bytes, media files and bytes (exact or estimated), thumbnails. */
+export function summarize(items: Iterable<Item>, nowMs: number | null = null, profiles: Record<string, Profile> | null = null, overhead = OVERHEAD) {
+  profiles ||= PROFILES;
+  nowMs ||= Date.now();
+  const out = new Map(PERIODS.map(([name]) => [name, new Map<string, Sums>()]));
+  const oldest = new Map<string, number>();
+  for (const it of items) {
+    const p = profile(it.network, profiles);
+    const body = it.body ?? p.body, raw = it.raw ?? p.raw;
+    const row: Sums = { messages: 1, archive_bytes: overhead + body + raw };
+    if (it.media === null || it.media === undefined) {
+      const files = p.mediaShare * p.files;
+      add(row, { media_files: files, media_bytes: files * p.fileBytes, thumb_bytes: files * THUMB, guessed_media_bytes: files * p.fileBytes });
+    } else {
+      const known = it.media.filter((b): b is number => b !== null);
+      const unknown = it.media.length - known.length;
+      add(row, {
+        media_files: it.media.length, media_bytes: known.reduce((a, b) => a + b, 0) + unknown * p.fileBytes,
+        thumb_bytes: it.media.length * THUMB, guessed_media_bytes: unknown * p.fileBytes,
+      });
+    }
+    const age = nowMs - it.ts;
+    for (const [name, days] of PERIODS) {
+      if (days === null || age <= days * DAY_MS) {
+        const nets = out.get(name)!;
+        if (!nets.has(it.network)) nets.set(it.network, {});
+        add(nets.get(it.network)!, row);
+      }
+    }
+    oldest.set(it.network, Math.min(oldest.get(it.network) ?? it.ts, it.ts));
+  }
+  const periods: Record<string, unknown> = {};
+  for (const [name] of PERIODS) {
+    const nets: Record<string, unknown> = {};
+    const total: Sums = {};
+    for (const [net, c] of [...out.get(name)!].sort(([a], [b]) => byCodePoint(a, b))) {
+      nets[net] = finish(c);
+      add(total, c);
+    }
+    periods[name] = { networks: nets, total: finish(total) };
+  }
+  return { periods, oldest: Object.fromEntries([...oldest].sort(([a], [b]) => byCodePoint(a, b))) } as Record<string, unknown>;
+}
+
+export type Totals = { messages: number; media_files: number; archive_bytes: number; media_bytes: number; thumb_bytes: number; total_bytes: number; media_exact: PyFloat };
+function finish(c: Sums): Totals {
+  const r = (k: string) => pyRound(c[k] ?? 0);
+  const d = { messages: r('messages'), media_files: r('media_files'), archive_bytes: r('archive_bytes'), media_bytes: r('media_bytes'), thumb_bytes: r('thumb_bytes') };
+  // How much of the media figure is a guess from PROFILES rather than sizes the source stated.
+  const media = c.media_bytes ?? 0;
+  return { ...d, total_bytes: d.archive_bytes + d.media_bytes + d.thumb_bytes, media_exact: new PyFloat(media ? pyRound(1 - (c.guessed_media_bytes ?? 0) / media, 2) : 1) };
+}
+
+// ---------------------------------------------------------------- sources
+
+const ro = (path: string) => new Database(resolve(path), { readonly: true });
+const hasTable = (c: Database, name: string) => Boolean(c.query('SELECT 1 FROM sqlite_master WHERE name = ?').get(name));
+
+/** What archive.db holds now, with each message's real sizes. */
+export function* fromArchive(db: string): Generator<Item> {
+  const c = ro(db);
+  try {
+    const raw = new Map<string, number>();
+    for (const [table, col] of [['history_data', 'raw'], ['messenger_message_data', 'data']] as const) {
+      if (!hasTable(c, table)) continue;
+      for (const [mid, n] of c.query(`SELECT message, length(CAST(${col} AS BLOB)) FROM ${table}`).values()) raw.set(String(mid), (raw.get(String(mid)) ?? 0) + Number(n));
+    }
+    const media = new Map<string, (number | null)[]>();
+    if (hasTable(c, 'message_media')) {
+      // Only files it holds: Discord's are fetched on request (the rows of the others carry their size anyway).
+      for (const [mid, size] of c.query('SELECT message, bytes FROM message_media WHERE path IS NOT NULL').values()) {
+        const list = media.get(String(mid)) ?? [];
+        list.push(size === null ? null : Number(size));
+        media.set(String(mid), list);
+      }
+    }
+    for (const [mid, net, ts, n] of arrayRows<[string, string, number, number]>(c.query(`SELECT m.id, coalesce(c.network, '') AS net, m.ts,
+        length(CAST(m.body AS BLOB)) AS n FROM messages m JOIN chats c ON c.id = m.chat`))) {
+      yield { network: net || 'other', ts, body: n, raw: raw.get(mid) ?? 0, media: media.get(mid) ?? [] };
+    }
+  } finally {
+    c.close();
+  }
+}
+
+/** PROFILES and OVERHEAD from the local archive, measured as the built-in ones were: raw data over the messages that
+ *  carry it, and every file row with its size, also the ones the archive fetches only on request (Discord). */
+export function calibrate(db: string): [Record<string, Profile>, number] {
+  const c = ro(db);
+  const rows = new Map<string, [number, number | null]>();
+  const raw = new Map<string, number>(), rawN = new Map<string, number>();
+  const media = new Map<string, [number, number, number, number | null]>();
+  try {
+    for (const [net, n, body] of c.query(`SELECT coalesce(c.network, ''), count(*), sum(length(CAST(m.body AS BLOB)))
+        FROM messages m JOIN chats c ON c.id = m.chat GROUP BY 1`).values()) rows.set(String(net), [Number(n), body === null ? null : Number(body)]);
+    for (const [table, col] of [['history_data', 'raw'], ['messenger_message_data', 'data']] as const) {
+      if (!hasTable(c, table)) continue;
+      for (const [net, n, size] of c.query(`SELECT coalesce(c.network, ''), count(*), sum(length(CAST(t.${col} AS BLOB))) FROM ${table} t
+          JOIN messages m ON m.id = t.message JOIN chats c ON c.id = m.chat GROUP BY 1`).values()) {
+        raw.set(String(net), (raw.get(String(net)) ?? 0) + Number(size ?? 0));
+        rawN.set(String(net), (rawN.get(String(net)) ?? 0) + Number(n));
+      }
+    }
+    if (hasTable(c, 'message_media')) {
+      for (const [net, msgs, files, sized, size] of c.query(`SELECT coalesce(c.network, ''), count(DISTINCT mm.message), count(*), count(mm.bytes), sum(mm.bytes)
+          FROM message_media mm JOIN messages m ON m.id = mm.message JOIN chats c ON c.id = m.chat GROUP BY 1`).values()) {
+        media.set(String(net), [Number(msgs), Number(files), Number(sized), size === null ? null : Number(size)]);
+      }
+    }
+  } finally {
+    c.close();
+  }
+  const n = [...rows.values()].reduce((a, [k]) => a + k, 0);
+  const text = [...rows.values()].reduce((a, [, b]) => a + (b ?? 0), 0) + [...raw.values()].reduce((a, b) => a + b, 0);
+  // The main file only: the write-ahead log holds pages a checkpoint folds back into it.
+  const overhead = n ? Math.max(200, pyRound((statSync(db).size - text) / n)) : OVERHEAD;
+  const profiles = { ...PROFILES };
+  for (const [net, [count, body]] of rows) {
+    if (count < 200) continue;
+    const base = profile(net, PROFILES);
+    const [msgs, files, sized, mbytes] = media.get(net) ?? [0, 0, 0, 0];
+    profiles[net] = profileOf((body ?? 0) / count, rawN.get(net) ? raw.get(net)! / rawN.get(net)! : base.raw, msgs / count,
+      msgs ? files / msgs : base.files, sized >= 20 ? (mbytes ?? 0) / sized : base.fileBytes);
+  }
+  return [profiles, overhead];
+}
+
+/** The IMAP part estimate needs: a read-only mailbox's messages by size and date. */
+export type Mailbox = {
+  list(): Promise<{ path: string; specialUse?: string; flags?: Set<string> }[]>;
+  mailboxOpen(path: string, opts: { readOnly: boolean }): Promise<{ exists: number }>;
+  fetch(range: string, query: { size: true; internalDate: true; uid: true }, opts: { uid: true }): AsyncIterable<{ size?: number; internalDate?: Date | string }>;
+};
+
+/** Every mail in All Mail: its date and its exact size, from one metadata FETCH. The text Weft keeps is the mail's
+ *  plain text, the rest (attachments, base64-encoded in the mail) goes to the media folder. */
+export async function* fromGmail(conn: Mailbox): AsyncGenerator<Item> {
+  const all = (await conn.list()).find((m) => m.specialUse === '\\All' || m.flags?.has('\\All'));
+  if (!all) throw new Error('Required special-use mailbox missing');
+  const box = await conn.mailboxOpen(all.path, { readOnly: true });
+  if (!box.exists) return;
+  for await (const row of conn.fetch('1:*', { size: true, internalDate: true, uid: true }, { uid: true })) {
+    const when = row.internalDate === undefined ? NaN : new Date(row.internalDate).getTime();
+    if (!row.size || Number.isNaN(when)) continue;
+    const body = Math.min(row.size, PROFILES.gmail!.body);
+    // Attachments: what is left beyond the text and headers, decoded from base64 (3 bytes for every 4).
+    const rest = row.size - body - 4_000;
+    yield { network: 'gmail', ts: when, body, raw: 0, media: rest > 50_000 ? [Math.floor((rest * 3) / 4)] : [] };
+  }
+}
+
+/** A connected Gmail account's login: OAuth through Google (the bridge's own client) or an app password. */
+export async function gmailConnect(spike: string, address: string, host = 'imap.gmail.com', port = 993, secure = true) {
+  const state = join(spike, 'gmail', 'state');
+  const accounts = pyLoads(readFileSync(join(state, 'accounts.json'), 'utf8')) as Record<string, Record<string, string>>;
+  const creds = Object.values(accounts).find((c) => (c.email ?? '').toLowerCase() === address.toLowerCase());
+  if (!creds) throw new Exit('No such Gmail account is connected');
+  let auth: { user: string; pass?: string; accessToken?: string };
+  if ('refresh_token' in creds) {
+    const client = pyLoads(readFileSync(join(state, 'google-client.json'), 'utf8')) as Record<string, string>;
+    const res = await fetch(process.env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: creds.refresh_token!, client_id: client.client_id!, client_secret: client.client_secret! }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const token = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || !token.access_token) throw new Error(`Google refused the account's token (${String(token.error ?? res.status)})`);
+    auth = { user: creds.email!, accessToken: String(token.access_token) };
+  } else auth = { user: creds.email!, pass: creds.password! };
+  const conn = new ImapFlow({ host, port, secure, auth, logger: false, disableAutoIdle: true });
+  await conn.connect();
+  return conn;
+}
+
+/** Member sizes by path, matched exactly as the importers match a message's files. */
+function zipSizes(path: string) {
+  const z = new Zip(path);
+  z.close();
+  return new Map(z.entries.filter((e) => !e.name.endsWith('/')).map((e) => [purePosix(e.name).str, e.size]));
+}
+const lookup = (sizes: Map<string, number>, uri: string) => sizes.get(purePosix(uri).str) ?? null;
+const utf8 = (s: string) => new TextEncoder().encode(s).length;
+
+export function* fromMessenger(zips: string[]): Generator<Item> {
+  const sizes = new Map<string, Map<string, number>>();
+  for (const t of readThreads(zips)) {
+    if (!sizes.has(t.zip)) sizes.set(t.zip, zipSizes(t.zip));
+    for (const m of t.data.messages) {
+      // As the importer keeps them: a removed message stays as a line, a file the export lacks has none.
+      const names = ((m.media ?? []) as { uri: string }[]).map((a) => mediaName(a.uri));
+      const files = names.flatMap((n) => (n ? [lookup(sizes.get(t.zip)!, n)] : [])).filter((s) => s !== null);
+      yield { network: 'messenger', ts: m.timestamp, body: utf8(messengerBody(m)), raw: utf8(pyDumps(m, null)), media: files };
+    }
+  }
+}
+
+export function* fromInstagram(zips: string[]): Generator<Item> {
+  // collections.ChainMap(*sizes): the first ZIP that has a path answers for it
+  const merged = new Map<string, number>();
+  for (const z of zips) for (const [k, v] of zipSizes(z)) if (!merged.has(k)) merged.set(k, v);
+  const threads = igThreads(zips);
+  if (!threads.size) throw new Error('No Instagram messages found in these ZIP files');
+  for (const t of threads.values()) {
+    for (const [ts, , body, files] of t.messages.values()) {
+      yield { network: 'instagram', ts, body: utf8(body), raw: 0, media: files.map(([, uri]) => lookup(merged, uri)).filter((s) => s !== null) };
+    }
+  }
+}
+
+// Beeper's bridge protocol ids and the rows that are no message, as the Beeper import reads them.
+const BEEPER_NETWORKS: Record<string, string> = {
+  facebookgo: 'messenger', facebook: 'messenger', instagramgo: 'instagram', instagram: 'instagram', whatsapp: 'whatsapp', discordgo: 'discord', discord: 'discord',
+};
+const BEEPER_SKIP = new Set(['REACTION', 'MEMBERSHIP', 'HIDDEN']);
+const get = (o: unknown, k: string): unknown => (isRecord(o) ? o[k] : undefined);
+
+/** Beeper Desktop's index.db: each message of every chat, with the sizes of the files Beeper cached. */
+export function* fromBeeper(folder: string): Generator<Item> {
+  const cached = join(folder, 'media', 'local.beeper.com');
+  const b = ro(join(folder, 'index.db'));
+  try {
+    const nets = new Map<string, string>();
+    for (const [id, thread] of b.query(`SELECT threadID, thread FROM threads WHERE COALESCE(room_type, '') NOT IN
+        ('m.space', 'com.beeper.reminders', 'com.beeper.removed_messages', 'com.beeper.transcriptions')`).values()) {
+      const bridge = get(get(pyLoads(String(thread)), 'extra') || {}, 'bridge') || {};
+      const proto = String(get(get(bridge, 'protocol') || {}, 'id') || '');
+      nets.set(String(id), Object.hasOwn(BEEPER_NETWORKS, proto) ? BEEPER_NETWORKS[proto]! : proto || 'beeper');
+    }
+    for (const [room, type, ts, message] of arrayRows<[string, string, number, string]>(b.query('SELECT roomID, type, timestamp, message FROM mx_room_messages WHERE isDeleted = 0'))) {
+      if (BEEPER_SKIP.has(type) || !ts || !nets.has(room)) continue;
+      const msg = pyLoads(message);
+      const files: (number | null)[] = [];
+      for (const a of (get(msg, 'attachments') || []) as unknown[]) {
+        const src = get(a, 'srcURL');
+        if (!src) continue;
+        const local = join(cached, String(src).split('?')[0]!.split('/').at(-1)!);
+        const size = get(a, 'fileSize');
+        files.push(isFileSize(local) ?? (typeof size === 'number' && Number.isInteger(size) ? size : null));
+      }
+      yield { network: nets.get(room)!, ts, body: utf8(String(get(msg, 'text') || '')), raw: utf8(message), media: files };
+    }
+  } finally {
+    b.close();
+  }
+}
+const isFileSize = (path: string) => {
+  try {
+    const s = statSync(path);
+    return s.isFile() ? s.size : null;
+  } catch {
+    return null;
+  }
+};
+
+/** What the phone sent at pairing (3 months, or a year with a full sync); the bridge deletes it once bridged. */
+export function* fromWhatsapp(db: string): Generator<Item> {
+  const c = ro(db);
+  try {
+    for (const [ts, n] of arrayRows<[number, number]>(c.query('SELECT timestamp, length(data) AS n FROM whatsapp_history_sync_message'))) {
+      yield { network: 'whatsapp', ts: ts * 1000, body: null, raw: n, media: null };
+    }
+  } finally {
+    c.close();
+  }
+}
+
+/** What the archive takes now, to hold the estimate against: media files are stored once however many messages share
+ *  them, and the homeserver's own media (media/matrix) belong to no archived message. */
+export function onDisk(db: string) {
+  const tree = (path: string): number => {
+    if (!existsSync(path) || !statSync(path).isDirectory()) return 0;
+    let n = 0;
+    for (const e of readdirSync(path, { withFileTypes: true, recursive: true })) if (e.isFile()) n += statSync(join(e.parentPath, e.name)).size;
+    return n;
+  };
+  const wal = `${db}-wal`;
+  return { archive_db: statSync(db).size + (existsSync(wal) ? statSync(wal).size : 0), media: tree(join(db, '..', 'media')), thumbs: tree(join(db, '..', 'thumbs')) };
+}
+
+// ---------------------------------------------------------------- output
+
+/** f"{x:.1f}": halves to even. */
+const fixed1 = (x: number) => {
+  const r = pyRound(x, 1);
+  return r.toFixed(1);
+};
+export function human(n: number) {
+  for (const [unit, size] of [['GB', 1e9], ['MB', 1e6], ['kB', 1e3]] as const) if (n >= size) return `${fixed1(n / size)} ${unit}`.replace('.', ',');
+  return `${n} B`;
+}
+
+const LABELS: Record<string, string> = { '30': 'posledných 30 dní', '90': 'posledné 3 mesiace', '365': 'posledný rok', all: 'celá história' };
+
+export function text(result: Record<string, unknown>) {
+  const periods = result.periods as Record<string, { total: Totals }>;
+  return PERIODS.map(([name]) => {
+    const t = periods[name]!.total, exact = t.media_exact.value;
+    const guess = exact >= 0.95 ? '' : exact < 0.05 ? ' (prílohy odhadom)' : ` (prílohy z ${pyRound(exact * 100)} % presne)`;
+    return `${LABELS[name]}: ${String(t.messages).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} správ`
+      + `, text ${human(t.archive_bytes)}, fotky a súbory ${human(t.media_bytes + t.thumb_bytes)}${guess}`
+      + ` → spolu asi ${human(t.total_bytes)}`;
+  }).join('\n');
+}
+
+/** A refusal the command line prints as it is (SystemExit with a message). */
+export class Exit extends Error {}
+
+export type EstimateArgs = { source: string; paths: string[]; db: string; calibrate: boolean; text: boolean; spike: string };
+
+export async function estimate(a: EstimateArgs) {
+  const [profiles, overhead] = a.calibrate ? calibrate(a.db) : [PROFILES, OVERHEAD];
+  let conn: ImapFlow | null = null;
+  let result: Record<string, unknown>;
+  try {
+    let items: Iterable<Item> | AsyncIterable<Item>;
+    if (a.source === 'archive') items = fromArchive(a.db);
+    else if (a.source === 'gmail') {
+      conn = await gmailConnect(a.spike, a.paths[0]!);
+      items = fromGmail(conn as unknown as Mailbox);
+    } else if (a.source === 'messenger') items = fromMessenger(a.paths);
+    else if (a.source === 'instagram') items = fromInstagram(a.paths);
+    else if (a.source === 'beeper') items = fromBeeper(a.paths[0]!);
+    else items = fromWhatsapp(join(a.spike, 'whatsapp', 'bridge.db'));
+    const all: Item[] = [];
+    for await (const it of items) all.push(it);
+    result = summarize(all, null, profiles, overhead);
+    if (a.source === 'archive') result.disk = onDisk(a.db);
+  } finally {
+    if (conn) await conn.logout().catch(() => {});
+  }
+  if (!a.text) return pyDumps(result, 1);
+  const lines = [text(result)];
+  if (result.disk) lines.push(`dnes na disku: ${Object.entries(result.disk as Record<string, number>).map(([k, v]) => `${k} ${human(v)}`).join(', ')}`);
+  return lines.join('\n');
+}

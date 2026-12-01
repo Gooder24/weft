@@ -27,8 +27,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm package (`entities`) comes from `bun.lock`, installed on asus by the deploy.
   The archive (`server/archive/main.ts`, port 29324 behind `/_archive/`, data in asus `~/matrix-spike/archive/`) runs
   from the same copy as its own unit `matrix-spike-archive` (MemoryMax 384M): the API, the hourly mirror and `./local`
-  copy, receipts, thumbnails by ffmpeg. Its importers (Instagram, Messenger, Beeper) are still `archive.py` and its
-  neighbours there; `main.ts instagram` hands over to it. Check `bun test server/archive`.
+  copy, receipts, thumbnails by ffmpeg; the chat list, search and stats run in workers of their own
+  (`query-worker.ts`), so they never hold other requests. Its importers are commands of the same `main.ts`
+  (`instagram`, `messenger`, `beeper`, `collect`, `import-history`, `estimate`; list at its top), each backing up
+  archive.db first. `server/archive/import-messenger-from-x270` (deployed beside it) takes Messenger's export from x270.
+  Check `bun test server/archive`; Python against TS on real exports `overenie/prepis-faza3/imports.ts`, `beeper-diff.ts`.
 - `app/` is the live client: vanilla JS (`app.js`, `app.css`, `index.html`), no build. This folder is the source
   of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
@@ -122,8 +125,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   unit is `~/.config/systemd/user/matrix-spike-edupage.service.bak-python`. Going back: stop `matrix-spike-edupage`,
   copy that file over the unit, `daemon-reload`, start it; it reposts what came meanwhile.
   `weft-import` (in that repo) took its state over: the login, the room as the portal, every message and notice by its
-  EduPage id, people, kept items, attachments and the Testy and timetable records. `server/archive/collect_history.py`
-  still reads the Python bridge's old state for EduPage. Checks: the bridge's own tests in its repo (`go test ./...`,
+  EduPage id, people, kept items, attachments and the Testy and timetable records. The archive keeps the EduPage
+  history it collected from the Python bridge before; it collects no more. Checks: the bridge's own tests in its repo (`go test ./...`,
   `TUWUNEL=… go test ./tests/e2e`), Weft against it `tests/edupage/go_ui.cjs` (a throwaway Tuwunel and the bridge's
   stand-in for edupage.org), `overenie/edupage/edits.cjs`, `overenie/edupage-komu/`.
 - `server/gmail/` is the Gmail bridge (deployed to asus `~/matrix-spike/gmail/`, unit `matrix-spike-gmail`,
@@ -344,7 +347,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   lacks it (another window may overwrite the list); the draft shows „odosiela sa…“ and leaves only once the list says
   sent (in every window, also when the window that sent it is closed), a refused one stays with a note. The inbox row says „odložené N“. Checks: `overenie/stash/two.cjs` (two browser contexts against the
   fake homeserver `overenie/stash/fakehs.py`), `overenie/stash/send_once.py` (a throwaway Tuwunel).
-- Old Discord messages (collect_history.py, GET only: the guild in `WEFT_DISCORD_GUILD` with DMs, another with `--guild ID --no-dms`) keep
+- Old Discord messages (`bun server/archive/main.ts collect discord`, GET only: the guild in `WEFT_DISCORD_GUILD` with DMs, another with `--guild ID --no-dms`) keep
   their attachments as rows without a file; the archive downloads one into `media/discord/` when Weft's file button
   or `weft file ID` asks, after Discord re-signs its expired link (`POST /attachments/refresh-urls`). A server's
   channels are titled „#kanál · Server“. Check: `overenie/discord-files/run.sh`. Collected Discord polls show as

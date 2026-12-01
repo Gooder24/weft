@@ -47,7 +47,7 @@ and what still has to be tried there.
   beeper.com with its own encrypted device).
 - **`weft` for agents.** A command-line client (`server/cli/weft.ts`) reads, searches, drafts and sends, so an AI
   agent can work with the same inbox under its own device.
-- **Import from Beeper.** `server/archive/import_beeper.py` reads a copy of Beeper Desktop's data folder into
+- **Import from Beeper.** `server/archive/beeper-import.ts` reads a copy of Beeper Desktop's data folder into
   Weft's archive, without duplicates.
 - **A calendar beside the chats**, with repeats, reminders and .ics import and export, the school timetable mirrored
   in, and "Add to calendar" under a message that names a time.

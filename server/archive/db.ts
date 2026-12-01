@@ -1,5 +1,5 @@
-// archive.db: its tables, made and brought up to date the way archive.py's db() did, so the Python importers and
-// this service read and write the same file. Never VACUUM it: the full-text index and the gallery's ids are rowids.
+// archive.db: its tables, made and brought up to date the way archive.py's db() did, so a database it left works as
+// it is (and archive.py, the way back, still reads this one). Never VACUUM it: the full-text index and the gallery's ids are rowids.
 import type { Database } from 'bun:sqlite';
 import { chmodSync, closeSync, openSync } from 'node:fs';
 import { openDb } from '../lib/sqlite.ts';
@@ -76,7 +76,7 @@ export function write<T>(c: Database, work: () => T): T {
   }
 }
 
-/** Whether collect_history.py made its table (history_data) in this archive. */
+/** Whether an import of collected history (main.ts import-history) made its table (history_data) in this archive. */
 export const hasHistory = (c: Database) => Boolean(c.query("SELECT 1 FROM sqlite_master WHERE name = 'history_data'").get());
 
 /** A consistent copy of archive.db at `dest`, a new file of mode 600 (SQLite's backup, which also takes what is

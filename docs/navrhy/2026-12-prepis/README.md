@@ -4,7 +4,7 @@ Plán, ako prepísať samotný Weft (klienta, desktopovú appku, služby na serv
 najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (rozhodnutie z 30. 11.): mautrix, `matrix-edupage`,
 `matrix-matrix`, a do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a Outlook s Teams. Napísané a schválené
 30. 11. 2026 (Karchi: cieľ je stabilná, predvídateľná verzia v jednom štýle, nie zmiešanina). Fáza 0 je hotová
-30. 11., fáza 1 a 2 1. 12., ďalšie idú po poradí; každá končí celá, takže medzi fázami je časť, ktorej sa týkala, už len v novom jazyku.
+30. 11., fáza 1, 2 a 3 1. 12., ďalšie idú po poradí; každá končí celá, takže medzi fázami je časť, ktorej sa týkala, už len v novom jazyku.
 
 ## Hlavná myšlienka
 
@@ -90,12 +90,12 @@ Namiesto ručne písaného kódu udržiavané balíčky, po jednom na každú ve
 | QR prihlásenie mostov | `qrcode-generator` (dnes vložený) | klient |
 | emoji pre výber so slovenskými menami a hľadaním | `cldr-annotations-full`, `cldr-annotations-derived-full` (CLDR má `sk`; `emojibase-data` slovenčinu nemá), z nich a z Unicode `emoji-test.txt` (poradie, skupiny, verzie; stiahne sa z unicode.org ako dnes) `make-emoji` v TS postaví `emoji.json` ako dnes | nástroje |
 | RSS, Atom, YouTube | systémový `libexpat` cez `bun:ffi` (ten, ktorý používa Python) | feed |
-| zip importy (Messenger, Instagram; exporty môžu mať gigabajty) | `@zip.js/zip.js` nad `Bun.file` (číta len potrebné časti, nie celý súbor do pamäte) | archív, mapa ľudí |
-| obrázky: náhľady s otočením podľa EXIF (dnes Pillow) | `sharp` | archív |
+| zip importy (Messenger, Instagram; exporty môžu mať gigabajty) | vlastný `server/lib/zip.ts` (centrálny adresár, `node:zlib` po kúskoch, kontrola CRC; číta len potrebné časti, nie celý súbor do pamäte) | archív, mapa ľudí |
+| obrázky: náhľady s otočením podľa EXIF (dnes Pillow) | `ffmpeg` (už na asuse; `install.sh` ho inštaluje), EXIF číta `server/archive/media.ts` sám | archív |
 | HTML entity v `<meta>` odkazov (Pythonov `html.unescape`) | `entities` | odkazy |
 | testy v prehliadači | `playwright-core` | testy |
 | kontrola prístupnosti | `axe-core` (už dnes v `tests/accessibility`) | testy |
-| IMAP | `imapflow` | archív (`estimate.py` počíta Gmail cez IMAP) |
+| IMAP | `imapflow` | archív (`estimate.ts` počíta Gmail cez IMAP) |
 | desktop | `tauri` 2 (okná, zásobník, notifikácie, `proxy_url`, cookies, povolenia kamery a mikrofónu), na LocalSend `axum` s `rustls` a `rcgen`, na Beeper `rusqlite` | desktop (Rust) |
 | mosty Gmail a Microsoft | `mautrix-go` bridgev2 ako `matrix-edupage`, IMAP `emersion/go-imap/v2` s IDLE, mail `emersion/go-message`, SMTP `emersion/go-smtp`; Microsoft Graph cez `net/http` | Go repá |
 
@@ -309,7 +309,7 @@ bežia ďalej; prepis sa ich dotkne len v kroku 4 (klient), ktorý je skript (R1
    starého na inom porte proti podvrhnutému Googlu a Microsoftu (`overenie/microsoft/check.py` a `overenie/gmail-*`
    ako čierna skrinka), potom výmena s `.bak-python` unitom ako pri EduPage.
 8. **Upratanie (1 kolo):** zmazať mŕtvy kód (vyššie), staré units `*.bak-python` po 14 dňoch bez návratu;
-   `install.sh` inštaluje Bun namiesto `python3` a `python3-pil` (obrázky robí `sharp`); prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
+   (`install.sh` inštaluje Bun a `ffmpeg` namiesto `python3` a `python3-pil` už od fázy 3); prepísať CLAUDE.md, README a CONTRIBUTING na nový stav.
 
 Spolu odhadom 18–21 behov po ~3 hodiny. Odhad, nie meranie.
 

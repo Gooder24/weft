@@ -1,6 +1,7 @@
-# Weft's archive (server/archive/main.ts), installed on asus by tools/deploy-api; its data stays in ~/matrix-spike/archive
-# beside archive.py, whose importers (import_beeper.py and the others) still run from there. The Python service before
-# it is kept as matrix-spike-archive.service.bak-python: copy it back, daemon-reload and restart to return.
+# Weft's archive (server/archive/main.ts), installed on asus by tools/deploy-api; its data stays in ~/matrix-spike/archive.
+# The Python service before it is kept as matrix-spike-archive.service.bak-python (archive.py and its importers stay
+# beside the data on asus, and in git before phase 3 of docs/navrhy/2026-12-prepis): copy it back, daemon-reload and
+# restart to return.
 [Unit]
 Description=matrix-spike: Weft's message archive (older history for chats, 127.0.0.1:29324 behind Caddy's /_archive/)
 After=matrix-spike-homeserver.service
@@ -8,7 +9,7 @@ Requires=matrix-spike-homeserver.service
 
 [Service]
 WorkingDirectory=%h/matrix-spike/archive
-Environment=TZ=Europe/Bratislava ARCHIVE_HOME=%h/matrix-spike/archive ARCHIVE_PY_DIR=%h/matrix-spike/archive
+Environment=TZ=Europe/Bratislava ARCHIVE_HOME=%h/matrix-spike/archive
 ExecStart=%h/.local/share/vite-plus/bin/bun %h/matrix-spike/api/server/archive/main.ts serve
 Restart=always
 RestartSec=5

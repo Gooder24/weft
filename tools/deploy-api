@@ -23,7 +23,7 @@ dirs=(server/api server/lib server/people server/cli server/archive)
 for s in "${SERVICES[@]}"; do dirs+=("server/${s%%:*}"); done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-{ find "${dirs[@]}" \( -name '*.ts' -o -name '*.html' -o -name '*.json' \) ! -name '*.test.ts' -print0; printf '%s\0' package.json bun.lock; } | tar --null -T - -c -f "$work/api.tar"
+{ find "${dirs[@]}" \( -name '*.ts' -o -name '*.html' -o -name '*.json' \) ! -name '*.test.ts' -print0; printf '%s\0' package.json bun.lock server/archive/import-messenger-from-x270; } | tar --null -T - -c -f "$work/api.tar"
 ssh asus "set -e; mkdir -p ~/matrix-spike/backups; [ -d ~/matrix-spike/api ] && cp -a ~/matrix-spike/api ~/matrix-spike/backups/api-$stamp; rm -rf ~/matrix-spike/api.next; mkdir -p ~/matrix-spike/api.next"
 ssh asus 'tar -x -C ~/matrix-spike/api.next' < "$work/api.tar"
 ssh asus 'cd ~/matrix-spike/api.next && ~/.local/share/vite-plus/bin/bun install --production --frozen-lockfile --silent'

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Run on asus after deploying archive.py and import_messenger.py beside this script.
+# Run on asus: ~/matrix-spike/api/server/archive/import-messenger-from-x270 (tools/deploy-api puts it there with main.ts).
 # Copies the original export, verifies its hash, imports it and refreshes x270's offline copy.
 set -euo pipefail
 umask 077
-cd "$(dirname "$0")"
-archive_dir=$PWD
+main=$(cd "$(dirname "$0")" && pwd)/main.ts
+bun=$HOME/.local/share/vite-plus/bin/bun
+archive_dir=${ARCHIVE_HOME:-$HOME/matrix-spike/archive}
 export_dir=$HOME/exports/messenger
 mkdir -p "$export_dir"
 zip=$export_dir/messages-$(date +%Y%m%d).zip
@@ -19,7 +20,7 @@ source_hash=$($ssh_args x270 'sha256sum ~/Downloads/messages.zip' | cut -d' ' -f
 copy_hash=$(sha256sum "$zip" | cut -d' ' -f1)
 [ "$source_hash" = "$copy_hash" ] || { echo 'The copied export does not match the original.' >&2; exit 1; }
 printf 'ZIP verified: %s\n' "$copy_hash"
-python3 "$archive_dir/import_messenger.py" "$zip" --dry-run
+"$bun" "$main" messenger "$zip" --dry-run
 
 # Stop only the archive HTTP/mirror service during the database/local snapshot update.
 # Matrix and all bridges continue running. Restore its previous state on failure too.
@@ -32,8 +33,8 @@ if systemctl --user is-active --quiet matrix-spike-archive.service; then
   was_active=1
   systemctl --user stop matrix-spike-archive.service
 fi
-python3 "$archive_dir/import_messenger.py" "$zip" | tee "$report"
-python3 "$archive_dir/archive.py" local
+"$bun" "$main" messenger "$zip" | tee "$report"
+"$bun" "$main" local
 restore
 trap - EXIT
 $ssh_args x270 'systemctl --user start weft-spravy.service'

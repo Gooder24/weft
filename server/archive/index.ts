@@ -28,7 +28,7 @@ import { Reader, type ChatsBody } from './query-worker.ts';
 
 export type Config = {
   home: string; spike: string; hs: string; db: string; media: string; thumbs: string; port: number; ownerFile: string | null;
-  discordDb: string; pyDir: string; beeperSpare: number; beeperMemory: string;
+  discordDb: string; beeperSpare: number; beeperMemory: string;
 };
 
 export function config(env = process.env): Config {
@@ -39,8 +39,6 @@ export function config(env = process.env): Config {
     home, spike, db, hs: env.HS ?? 'http://127.0.0.1:8008', media: env.ARCHIVE_MEDIA ?? join(home, 'media'), thumbs: env.ARCHIVE_THUMBS ?? join(home, 'thumbs'),
     port: Number(env.ARCHIVE_PORT ?? 29324), ownerFile: env.ARCHIVE_OWNER_FILE ?? null,
     discordDb: env.DISCORD_BRIDGE_DB ?? join(spike, 'discord', 'bridge.db'),
-    // where the Python importers live (import_beeper.py) until they are ported
-    pyDir: env.ARCHIVE_PY_DIR ?? import.meta.dir,
     beeperSpare: Number(env.ARCHIVE_BEEPER_SPARE ?? 2 * 2 ** 30), beeperMemory: env.ARCHIVE_BEEPER_MEMORY ?? '2G',
   };
 }
@@ -72,7 +70,7 @@ export class Archive {
     this.paths = { media: cfg.media, thumbs: cfg.thumbs, hs: cfg.hs, discordDb: join(cfg.spike, 'discord', 'bridge.db') };
     this.bridges = { media: cfg.media, tokenFile: join(cfg.home, 'bridge-token') };
     this.beeper = new Beeper({ uploads: join(cfg.db, '..', 'beeper-uploads'), db: cfg.db, spike: cfg.spike, media: cfg.media,
-      importer: join(cfg.pyDir, 'import_beeper.py'), spare: cfg.beeperSpare, memory: cfg.beeperMemory });
+      importer: join(import.meta.dir, 'main.ts'), spare: cfg.beeperSpare, memory: cfg.beeperMemory });
   }
 
   login() {

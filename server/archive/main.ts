@@ -10,73 +10,181 @@
 //   bun main.ts thumbs | sizes        every stored photo's thumbnail made ahead | turned photos' sizes set upright
 //   bun main.ts unlink CHAT           undo Weft's "Napísať" on an old chat: it is read-only on its own again
 //   bun main.ts join CHAT INTO        two old chats of one person on one network become INTO's conversation
-//   bun main.ts instagram[-media] ZIP...   still archive.py's (ARCHIVE_PY_DIR), until the importers move here
+//
+// Imports (each backs up archive.db first; a rerun adds nothing twice):
+//   bun main.ts instagram ZIP...                  Instagram's exports, then their attachments (instagram.ts)
+//   bun main.ts instagram-media ZIP...            only the attachments of messages already imported
+//   bun main.ts messenger ZIP... [--dry-run]      Messenger's end-to-end messages.zip (messenger.ts)
+//   bun main.ts beeper DIR [--media] [--dry-run]  a copy of Beeper Desktop's data folder (beeper-import.ts)
+//   bun main.ts collect discord|whatsapp          old history into ~/exports/weft-history/history.db (history.ts)
+//   bun main.ts import-history [SOURCE]           that history into archive.db
+//   bun main.ts estimate SOURCE [PATHS...]        how much room an import would take (estimate.ts)
 //
 // Data in ARCHIVE_HOME (default ~/matrix-spike/archive): archive.db, token, bridge-token, media/, thumbs/, local/.
 import { join } from 'node:path';
+import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
+import { pyDumps } from '../lib/py.ts';
+import { importBeeper } from './beeper-import.ts';
 import { BridgeDown, HISTORY_AHEAD, historyAhead } from './bridges.ts';
 import { joinChat, unlinkChat } from './core.ts';
+import { open } from './db.ts';
+import { estimate, Exit } from './estimate.ts';
+import { discord, importHistory, localSetting, openStore, STORE, whatsapp } from './history.ts';
 import { Archive, config } from './index.ts';
+import { importInstagram, importInstagramMedia } from './instagram.ts';
 import { exportText, local } from './local.ts';
 import { fixSizes, warmThumbs } from './media.ts';
+import { importMessenger } from './messenger.ts';
 import { mirror, whoami } from './mirror.ts';
 
-const [cmd = 'serve', ...args] = process.argv.slice(2);
-const usage = () => {
-  console.error('usage: main.ts serve|mirror|history NET|export DIR|local|thumbs|sizes|unlink CHAT|join CHAT INTO|instagram ZIP...|instagram-media ZIP...');
-  process.exit(1);
-};
 const cfg = config();
+const guild = process.env.WEFT_DISCORD_GUILD || localSetting('WEFT_DISCORD_GUILD');
 
-if (cmd === 'instagram' || cmd === 'instagram-media') {
-  const p = Bun.spawn(['python3', join(cfg.pyDir, 'archive.py'), cmd, ...args], { stdio: ['inherit', 'inherit', 'inherit'] });
-  process.exit(await p.exited);
+function parser() {
+  const p = new Parser('main.ts', { description: "Weft's message archive" });
+  p.command('serve');
+  p.command('mirror');
+  p.command('history').positional('network');
+  p.command('export').positional('dir');
+  p.command('local');
+  p.command('thumbs');
+  p.command('sizes');
+  p.command('unlink').positional('chat');
+  p.command('join').positional('chat').positional('into');
+  p.command('instagram').positional('zip', { nargs: '+' });
+  p.command('instagram-media').positional('zip', { nargs: '+' });
+  p.command('messenger').positional('zip', { nargs: '+' }).option('--db', { default: cfg.db }).option('--media-dir', { default: cfg.media })
+    .option('--bridge-db', { default: join(cfg.spike, 'messenger', 'bridge.db') })
+    .option('--owner', { help: 'Your exact participant name; inferred when unambiguous' })
+    .flag('--dry-run', { help: 'Only validate/count; do not write anything' });
+  p.command('beeper').positional('source', { help: "copy of Beeper Desktop's data folder (holds index.db)" }).option('--db', { default: cfg.db })
+    .option('--spike', { default: cfg.spike, help: "folder with Weft's bridges" }).flag('--media', { help: 'also copy the photos and files Beeper kept' })
+    .option('--media-dir', { default: cfg.media }).flag('--dry-run', { help: 'only count; write nothing' });
+  p.command('collect').positional('network', { help: 'discord or whatsapp' }).option('--root', { default: cfg.spike }).option('--store', { default: STORE })
+    .option('--guild', { default: guild, help: 'authorized Discord guild ID (default: WEFT_DISCORD_GUILD in ~/.config/weft/weft.env)' })
+    .flag('--no-dms', { help: "only the guild's channels, not direct messages" });
+  p.command('import-history').positional('source', { nargs: '?' }).option('--db', { default: cfg.db }).flag('--dry-run');
+  p.command('estimate').positional('source', { help: 'archive, gmail, messenger, instagram, beeper or whatsapp' })
+    .positional('paths', { nargs: '*', help: "ZIP files, Beeper's folder or a Gmail address" }).option('--db', { default: cfg.db })
+    .flag('--calibrate', { help: 'per-message sizes from --db instead of the built-in ones' }).flag('--text');
+  return p;
 }
-const known = ['serve', 'mirror', 'history', 'export', 'local', 'thumbs', 'sizes', 'unlink', 'join'];
-if (!known.includes(cmd) || (['history', 'export', 'unlink'].includes(cmd) && !args[0]) || (cmd === 'join' && args.length !== 2)) usage();
 
-const a = new Archive(cfg);
-switch (cmd) {
-  case 'serve':
-    await a.serve();
-    break;
-  case 'mirror':
-    await mirror(a.c, a.call, (await a.login()).token);
-    break;
-  case 'history': {
-    const net = args[0]!;
-    if (!HISTORY_AHEAD.has(net)) {
-      console.error(`history: only ${[...HISTORY_AHEAD].sort().join(', ')}`);
-      process.exit(1);
+const fail = (msg: string, code = 1): never => {
+  process.stderr.write(msg.endsWith('\n') ? msg : `${msg}\n`);
+  process.exit(code);
+};
+
+let a: Parsed;
+try {
+  a = parser().parse(process.argv.slice(2).length ? process.argv.slice(2) : ['serve']);
+} catch (e) {
+  if (!(e instanceof ArgExit)) throw e;
+  process.stdout.write(e.out);
+  process.stderr.write(e.err);
+  process.exit(e.code);
+}
+const str = (k: string) => a[k] as string;
+const list = (k: string) => (a[k] ?? []) as string[];
+process.umask(0o077);
+
+async function main() {
+  switch (a.cmd) {
+    case 'messenger':
+      try {
+        console.log(pyDumps(await importMessenger(list('zip'), str('db'), str('media_dir'), str('bridge_db'), a.owner as string | null, Boolean(a.dry_run)), 2));
+      } catch (e) {
+        fail(`Messenger import failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return;
+    case 'beeper':
+      console.log(pyDumps(await importBeeper(str('source'), str('db'), str('spike'), a.media ? str('media_dir') : null, Boolean(a.dry_run)), 2));
+      return;
+    case 'collect': {
+      const network = str('network');
+      if (network !== 'discord' && network !== 'whatsapp') return fail(`collect: argument network: invalid choice: '${network}' (choose from discord, whatsapp)`, 2);
+      if (network === 'discord' && !a.guild) return fail('collect: error: Discord requires --guild or WEFT_DISCORD_GUILD', 2);
+      const c = openStore(str('store'));
+      try {
+        const result = network === 'discord' ? await discord(c, str('root'), str('guild'), !a.no_dms) : whatsapp(c, str('root'));
+        console.log(pyDumps({ network, result }, null, { compact: true, sortKeys: true }));
+      } finally {
+        c.close();
+      }
+      return;
     }
-    const me = await a.login();
-    await mirror(a.c, a.call, me.token); // rooms the bridge made since the last hourly copy
-    try {
-      await historyAhead(a.c, a.bridges, net, await whoami(a.call, me.token));
-    } catch (e) {
-      if (!(e instanceof BridgeDown)) throw e;
-      console.error(e.message);
-      process.exit(1);
+    case 'import-history':
+      console.log(pyDumps(importHistory((a.source as string | null) ?? STORE, str('db'), Boolean(a.dry_run)), 2));
+      return;
+    case 'estimate': {
+      const source = str('source'), paths = list('paths');
+      const name = 'estimate';
+      if (!['archive', 'gmail', 'messenger', 'instagram', 'beeper', 'whatsapp'].includes(source)) return fail(`${name}: error: unknown source ${source}`, 2);
+      if ((source === 'messenger' || source === 'instagram') && !paths.length) return fail(`${name}: error: ${source} takes one or more ZIP files`, 2);
+      if (source === 'gmail' && paths.length !== 1) return fail(`${name}: error: gmail takes one address`, 2);
+      if (source === 'beeper' && paths.length !== 1) return fail(`${name}: error: beeper takes one folder`, 2);
+      if (!(await Bun.file(str('db')).exists()) && (source === 'archive' || a.calibrate)) return fail(`${name}: error: no archive at ${str('db')}`, 2);
+      try {
+        console.log(await estimate({ source, paths, db: str('db'), calibrate: Boolean(a.calibrate), text: Boolean(a.text), spike: cfg.spike }));
+      } catch (e) {
+        fail(e instanceof Exit ? e.message : `estimate: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
+      }
+      return;
     }
-    break;
   }
-  case 'thumbs':
-    await warmThumbs(a.c, a.paths);
-    break;
-  case 'sizes':
-    await fixSizes(a.c, a.paths);
-    break;
-  case 'export':
-    exportText(a.c, args[0]!);
-    break;
-  case 'local':
-    local(a.c, cfg.home, cfg.db, cfg.media);
-    break;
-  case 'unlink':
-    console.log(unlinkChat(a.c, args[0]!) ? 'unlinked' : 'no such linked chat');
-    break;
-  case 'join':
-    console.log(joinChat(a.c, args[0]!, args[1]!) ? 'joined' : 'not two unlinked old chats of one network');
-    break;
+
+  const arc = new Archive(cfg);
+  switch (a.cmd) {
+    case 'serve':
+      await arc.serve();
+      return;
+    case 'mirror':
+      await mirror(arc.c, arc.call, (await arc.login()).token);
+      break;
+    case 'history': {
+      const net = str('network');
+      if (!HISTORY_AHEAD.has(net)) fail(`history: only ${[...HISTORY_AHEAD].sort().join(', ')}`);
+      const me = await arc.login();
+      await mirror(arc.c, arc.call, me.token); // rooms the bridge made since the last hourly copy
+      try {
+        await historyAhead(arc.c, arc.bridges, net, await whoami(arc.call, me.token));
+      } catch (e) {
+        if (!(e instanceof BridgeDown)) throw e;
+        fail(e.message);
+      }
+      break;
+    }
+    case 'thumbs':
+      await warmThumbs(arc.c, arc.paths);
+      break;
+    case 'sizes':
+      await fixSizes(arc.c, arc.paths);
+      break;
+    case 'export':
+      exportText(arc.c, str('dir'));
+      break;
+    case 'local':
+      local(arc.c, cfg.home, cfg.db, cfg.media);
+      break;
+    case 'unlink':
+      console.log(unlinkChat(arc.c, str('chat')) ? 'unlinked' : 'no such linked chat');
+      break;
+    case 'join':
+      console.log(joinChat(arc.c, str('chat'), str('into')) ? 'joined' : 'not two unlinked old chats of one network');
+      break;
+    case 'instagram':
+    case 'instagram-media': {
+      const w = { db: open(cfg.db), dbPath: cfg.db, media: cfg.media, spike: cfg.spike };
+      try {
+        if (a.cmd === 'instagram') await importInstagram(w, list('zip'));
+        else await importInstagramMedia(w, list('zip'));
+      } finally {
+        w.db.close();
+      }
+      break;
+    }
+  }
+  process.exit(0);
 }
-if (cmd !== 'serve') process.exit(0);
+
+await main();

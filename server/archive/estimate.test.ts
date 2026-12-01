@@ -1,0 +1,227 @@
+// estimate.ts against made-up sources: a fake Gmail IMAP server (through imapflow, as `main.ts estimate gmail` reads
+// it), small exports, a fake archive and a Beeper folder. tests/estimate/estimate_test.py before.
+import { Database } from 'bun:sqlite';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { crc32, deflateRawSync } from 'node:zlib';
+import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item } from './estimate.ts';
+
+const NOW = 1795521600000; // 2026-11-24 12:00 UTC
+const DAY = 86_400_000;
+const dir = mkdtempSync(join(tmpdir(), 'estimate-test-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+/** A ZIP of these members (deflated), as Meta's exports are. */
+export function zip(path: string, members: Record<string, string | Uint8Array>) {
+  const parts: Buffer[] = [], central: Buffer[] = [];
+  let at = 0;
+  for (const [name, content] of Object.entries(members)) {
+    const data = typeof content === 'string' ? Buffer.from(content) : Buffer.from(content);
+    const packed = deflateRawSync(data), n = Buffer.from(name), crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x800, 6); local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc, 14); local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(n.length, 26);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x800, 8); c.writeUInt16LE(8, 10);
+    c.writeUInt32LE(crc, 16); c.writeUInt32LE(packed.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42);
+    central.push(c, n);
+    parts.push(local, n, packed);
+    at += 30 + n.length + packed.length;
+  }
+  const cd = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(members).length, 8); end.writeUInt16LE(Object.keys(members).length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(at, 16);
+  writeFileSync(path, Buffer.concat([...parts, cd, end]));
+}
+
+const all = async <T>(it: AsyncIterable<T>) => {
+  const out: T[] = [];
+  for await (const x of it) out.push(x);
+  return out;
+};
+
+/** Just enough of Gmail's IMAP: All Mail with three mails, each answered by size and date only. */
+function fakeImap() {
+  const mails = [[11, 5_000, 10], [12, 2_000_000, 60], [13, 30_000, 500]] as const; // uid, size, days old
+  const seen: string[] = [];
+  const server = Bun.listen<{ buf: string }>({
+    hostname: '127.0.0.1', port: 0,
+    socket: {
+      open(s) {
+        s.data = { buf: '' };
+        s.write('* OK fake Gmail ready\r\n');
+      },
+      data(s, chunk) {
+        s.data.buf += chunk.toString();
+        let nl: number;
+        while ((nl = s.data.buf.indexOf('\r\n')) >= 0) {
+          const line = s.data.buf.slice(0, nl);
+          s.data.buf = s.data.buf.slice(nl + 2);
+          const sp = line.indexOf(' ');
+          const tag = line.slice(0, sp), rest = line.slice(sp + 1);
+          seen.push(rest);
+          const cmd = rest.split(' ')[0]!.toUpperCase();
+          const out: string[] = [];
+          if (cmd === 'CAPABILITY') out.push('* CAPABILITY IMAP4rev1');
+          else if (cmd === 'LIST') out.push('* LIST (\\HasNoChildren) "/" "INBOX"', '* LIST (\\All \\HasNoChildren) "/" "[Gmail]/All Mail"');
+          else if (cmd === 'EXAMINE') out.push(`* ${mails.length} EXISTS`, '* OK [UIDVALIDITY 7] ok');
+          else if (cmd === 'UID' && /^UID FETCH 1:\* \(/i.test(rest)) {
+            mails.forEach(([uid, size, days], i) => {
+              const d = new Date(NOW - days * DAY);
+              const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+              const when = `${String(d.getUTCDate()).padStart(2, '0')}-${mon}-${d.getUTCFullYear()} ${d.toISOString().slice(11, 19)} +0000`;
+              out.push(`* ${i + 1} FETCH (UID ${uid} RFC822.SIZE ${size} INTERNALDATE "${when}")`);
+            });
+          } else if (cmd === 'LOGOUT') {
+            s.write(`* BYE\r\n${tag} OK bye\r\n`);
+            s.end();
+            return;
+          } else if (cmd !== 'LOGIN') {
+            s.write(`${tag} BAD not in this fake\r\n`);
+            continue;
+          }
+          s.write([...out, `${tag} OK done`].map((o) => `${o}\r\n`).join(''));
+        }
+      },
+    },
+  });
+  return { server, seen };
+}
+
+describe('estimate', () => {
+  test('periods and exactness', () => {
+    const items: Item[] = [{ network: 'messenger', ts: NOW - 5 * DAY, body: 10, raw: 0, media: [1_000_000] },
+      { network: 'messenger', ts: NOW - 100 * DAY, body: 10, raw: 0, media: [null] },
+      { network: 'instagram', ts: NOW - 400 * DAY, body: null, raw: null, media: null }];
+    const r = summarize(items, NOW) as any;
+    const p = r.periods;
+    expect(['30', '90', '365', 'all'].map((k) => p[k].total.messages)).toEqual([1, 1, 2, 3]);
+    expect(p['30'].total.media_bytes).toBe(1_000_000);
+    expect(p['30'].total.media_exact.value).toBe(1);
+    expect(p['30'].total.archive_bytes).toBe(OVERHEAD + 10);
+    // A file of unknown size takes the network's measured size; a message that may have files, its share.
+    expect(p['365'].total.media_bytes).toBe(1_000_000 + PROFILES.messenger!.fileBytes);
+    const ig = PROFILES.instagram!;
+    expect(p.all.networks.instagram.media_bytes).toBe(Math.round(ig.mediaShare * ig.files * ig.fileBytes));
+    expect(p.all.networks.instagram.media_exact.value).toBe(0);
+    expect(r.oldest.instagram).toBe(NOW - 400 * DAY);
+    expect(text(r)).toContain('celá história: 3 správ');
+  });
+
+  test('Gmail: sizes and dates only, read-only, through imapflow', async () => {
+    const { server, seen } = fakeImap();
+    const spike = join(dir, 'spike');
+    mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
+    writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
+    const conn = await gmailConnect(spike, 'Someone@example.com', '127.0.0.1', server.port, false);
+    const items = await all(fromGmail(conn));
+    await conn.logout();
+    server.stop(true);
+    expect(items.map((i) => Math.round((NOW - i.ts) / DAY)).sort((a, b) => a - b)).toEqual([10, 60, 500]);
+    const big = items.filter((i) => i.media?.length);
+    expect(big).toHaveLength(1);
+    expect(big[0]!.media![0]).toBe(Math.floor(((2_000_000 - PROFILES.gmail!.body - 4_000) * 3) / 4));
+    const sent = seen.join(' ').toUpperCase();
+    // Read-only (EXAMINE, never SELECT), and no mail body, flag or move is ever asked for.
+    expect(sent).toContain('EXAMINE');
+    for (const word of ['SELECT', 'BODY', 'STORE', 'COPY', 'MOVE', 'EXPUNGE', 'RFC822 ', 'RFC822)']) expect(sent).not.toContain(word);
+    expect((summarize(items, NOW) as any).periods['90'].total.messages).toBe(2);
+  });
+
+  test("Messenger's export: file sizes from the ZIP", () => {
+    const z = join(dir, 'messages.zip');
+    const thread = { threadName: 'Skupina', participants: ['A', 'B'], messages: [
+      { senderName: 'A', timestamp: NOW - DAY, text: 'ahoj', media: [{ uri: 'media/p.jpg' }] },
+      { senderName: 'B', timestamp: NOW - 200 * DAY, text: '', isUnsent: true, media: [] },
+      { senderName: 'B', timestamp: NOW - 2 * DAY, text: 'x', media: [{ uri: 'Failed to download media' }, { uri: 'media/gone.jpg' }] }] };
+    zip(z, { '1.json': JSON.stringify(thread), 'media/p.jpg': new Uint8Array(12_345) });
+    const items = [...fromMessenger([z])];
+    expect(items).toHaveLength(3);
+    const r = (summarize(items, NOW) as any).periods;
+    expect(r['30'].total.media_files).toBe(1);
+    expect(r['30'].total.media_bytes).toBe(12_345);
+    expect(r['30'].total.media_exact.value).toBe(1);
+    expect(r.all.total.messages).toBe(3);
+  });
+
+  test('bad input is one line, not a stack', async () => {
+    const bad = join(dir, 'bad.zip'), empty = join(dir, 'empty.zip');
+    writeFileSync(bad, 'not a zip');
+    zip(empty, {});
+    for (const args of [['messenger', bad], ['messenger'], ['instagram', empty], ['archive', '--db', join(dir, 'none.db')]]) {
+      const p = Bun.spawnSync([process.execPath, join(import.meta.dir, 'main.ts'), 'estimate', ...args], { env: { ...process.env, ARCHIVE_HOME: dir } });
+      expect(p.exitCode).not.toBe(0);
+      const err = p.stderr.toString();
+      expect(err.trim().split('\n')).toHaveLength(1);
+      expect(err).not.toContain('    at ');
+    }
+  });
+
+  test("Instagram's export: a reaction is no message", () => {
+    const z = join(dir, 'ig.zip');
+    const msgs = { title: 'Niekto', participants: [{ name: 'Niekto' }], messages: [
+      { sender_name: 'Niekto', timestamp_ms: NOW - 3 * DAY, content: 'pozri', photos: [{ uri: 'your_instagram_activity/messages/inbox/niekto_1/photos/a.jpg' }] },
+      { sender_name: 'Niekto', timestamp_ms: NOW - 3 * DAY + 1, content: 'Niekto liked a message' }] };
+    zip(z, { 'your_instagram_activity/messages/inbox/niekto_1/message_1.json': JSON.stringify(msgs),
+      'your_instagram_activity/messages/inbox/niekto_1/photos/a.jpg': new Uint8Array(4_000) });
+    const items = [...fromInstagram([z])];
+    expect(items).toHaveLength(1);
+    expect(items[0]!.media).toEqual([4_000]);
+  });
+
+  test('the archive and calibration', () => {
+    const db = join(dir, 'archive.db');
+    const c = new Database(db, { create: true });
+    c.exec(`
+      CREATE TABLE chats (id TEXT PRIMARY KEY, network TEXT, title TEXT, room TEXT, source TEXT NOT NULL);
+      CREATE TABLE messages (id TEXT PRIMARY KEY, chat TEXT NOT NULL, ts INTEGER NOT NULL, sender TEXT NOT NULL, me INTEGER NOT NULL, body TEXT NOT NULL);
+      CREATE TABLE message_media (message TEXT NOT NULL, position INTEGER NOT NULL, path TEXT, kind TEXT NOT NULL, mime TEXT NOT NULL,
+        bytes INTEGER, original_uri TEXT NOT NULL, w INTEGER, h INTEGER, duration INTEGER, thumb TEXT, PRIMARY KEY (message, position));
+      CREATE TABLE history_data (message TEXT PRIMARY KEY, network TEXT NOT NULL, account TEXT NOT NULL, chat TEXT NOT NULL, remote_id TEXT NOT NULL, raw TEXT NOT NULL);
+      INSERT INTO chats VALUES ('c', 'discord', 't', NULL, 'history');`);
+    c.exec('BEGIN');
+    for (let i = 0; i < 300; i++) {
+      c.run("INSERT INTO messages VALUES (?, 'c', ?, 's', 0, ?)", [`m${i}`, NOW - i * DAY, 'x'.repeat(20)]);
+      c.run("INSERT INTO history_data VALUES (?, 'discord', 'a', 'c', ?, ?)", [`m${i}`, String(i), 'r'.repeat(100)]);
+    }
+    for (let i = 0; i < 300; i += 5) { // every fifth has a photo; half of them not fetched yet
+      c.run("INSERT INTO message_media VALUES (?, 0, ?, 'image', 'image/jpeg', 50000, 'u', NULL, NULL, NULL, NULL)", [`m${i}`, i % 10 ? null : `discord/${i}.jpg`]);
+    }
+    c.exec('COMMIT');
+    c.close();
+    const r = (summarize(fromArchive(db), NOW) as any).periods.all.total;
+    expect([r.messages, r.media_files, r.media_bytes]).toEqual([300, 30, 30 * 50_000]);
+    const [profiles, overhead] = calibrate(db);
+    const d = profiles.discord!;
+    expect([d.body, d.raw, d.mediaShare, d.fileBytes]).toEqual([20, 100, 0.2, 50_000]);
+    expect(overhead).toBeGreaterThan(0);
+  });
+
+  test("Beeper: its chats' messages, cached files by size", () => {
+    const folder = join(dir, 'BeeperTexts');
+    mkdirSync(join(folder, 'media', 'local.beeper.com'), { recursive: true });
+    writeFileSync(join(folder, 'media', 'local.beeper.com', 'abc'), new Uint8Array(777));
+    const c = new Database(join(folder, 'index.db'), { create: true });
+    c.exec(`CREATE TABLE threads (threadID TEXT, accountID TEXT, thread TEXT, room_type TEXT);
+      CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
+        isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
+    c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ extra: { bridge: { protocol: { id: 'whatsapp' } } } })]);
+    c.run("INSERT INTO threads VALUES ('!s', 'wa', '{}', 'm.space')"); // no chat, as the importer skips it
+    c.run("INSERT INTO mx_room_messages VALUES ('!s', 9, '$s', 'TEXT', ?, '{}', 0, 0, 'p')", [NOW]);
+    const rows = [['TEXT', NOW - DAY, { text: 'ahoj' }], ['IMAGE', NOW - 2 * DAY, { text: '', attachments: [{ srcURL: 'mxc://local.beeper.com/abc?k=1' }] }],
+      ['REACTION', NOW - DAY, { text: 'x' }]] as const;
+    rows.forEach(([kind, ts, msg], i) => c.run("INSERT INTO mx_room_messages VALUES ('!r', ?, ?, ?, ?, ?, 0, 0, 'p')", [i, `$e${i}`, kind, ts, JSON.stringify(msg)]));
+    c.close();
+    expect([...fromBeeper(folder)].map((i) => [i.network, i.media])).toEqual([['whatsapp', []], ['whatsapp', [777]]]);
+  });
+
+  test('the whole command: JSON by default, text on request', async () => {
+    const z = join(dir, 'messages.zip');
+    const out = await estimate({ source: 'messenger', paths: [z], db: join(dir, 'none.db'), calibrate: false, text: false, spike: dir });
+    expect(JSON.parse(out).periods.all.total.messages).toBe(3);
+    expect(out).toContain('"media_exact": 1.0'); // json.dumps' float
+    expect(await estimate({ source: 'messenger', paths: [z], db: join(dir, 'none.db'), calibrate: false, text: true, spike: dir })).toContain('správ');
+  });
+});

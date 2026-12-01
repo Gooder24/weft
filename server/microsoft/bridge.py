@@ -1923,7 +1923,7 @@ class Teams:
 
     def history(self, args: dict) -> dict:
         """One page of a Teams chat older than before_ts (at first: than the room's oldest bridged message), for the
-        archive's fetch_more (server/archive/archive.py): messages oldest first, cursor Graph's next page."""
+        archive's fetchMore (server/archive/bridges.ts): messages oldest first, cursor Graph's next page."""
         room = str(args.get("room") or "")
         with self.lock:
             row = self.db.execute("SELECT account, chat FROM chats WHERE room = ?", (room,)).fetchone()

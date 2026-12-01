@@ -10,6 +10,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "entities": "7.0.1"
+    "entities": "7.0.1",
+    "imapflow": "1.7.8"
   }
 }

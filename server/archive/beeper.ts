@@ -1,5 +1,5 @@
 // Moving over from Beeper Desktop: Weft's Settings → Účty → „Prejsť z Beeperu“ sends Beeper Desktop's index.db (and its
-// -wal beside it) in pieces; import_beeper.py first only counts (plan), then imports. An upload is a copy of someone's
+// -wal beside it) in pieces; the import (beeper-import.ts) first only counts (plan), then imports. An upload is a copy of someone's
 // chats: it is deleted after the import, on „Zrušiť“, when a new one starts and after a day.
 //
 // Every change to the uploads' folders happens in one synchronous stretch (no await inside), so a piece arriving while
@@ -262,13 +262,13 @@ export class Beeper {
     return prefix;
   }
 
-  /** import_beeper.py in its own process and memory limit (count only with `dryRun`): its report. Null when another
+  /** The Beeper import (main.ts beeper) in its own process and memory limit (count only with `dryRun`): its report. Null when another
    *  count or import is running. */
   async run(folder: string, dryRun: boolean): Promise<Record<string, unknown> | null> {
     if (this.running) return null;
     this.running = true;
     try {
-      const cmd = [...(await this.scopePrefix()), 'python3', this.cfg.importer, folder, '--db', this.cfg.db, '--spike', this.cfg.spike,
+      const cmd = [...(await this.scopePrefix()), process.execPath, this.cfg.importer, 'beeper', folder, '--db', this.cfg.db, '--spike', this.cfg.spike,
         '--media', '--media-dir', this.cfg.media, ...(dryRun ? ['--dry-run'] : [])];
       const p = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe' });
       let late = false;

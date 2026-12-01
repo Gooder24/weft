@@ -63,7 +63,7 @@ export function archiveTitles(c: Database, account: string) {
 }
 
 /** (account, channel) of an old Discord chat from its collected messages, or null when it has none or several. */
-function channelOfChat(c: Database, chat: string) {
+export function channelOfChat(c: Database, chat: string) {
   const rows = c.query(`SELECT DISTINCT h.account, h.chat FROM history_data h JOIN messages m ON m.id = h.message
       WHERE m.chat = ? AND h.network = 'discord'`).values(chat);
   return rows.length === 1 ? rows[0]!.map(String) : null;
