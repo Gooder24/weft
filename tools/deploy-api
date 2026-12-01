@@ -8,13 +8,15 @@
 #   cp ~/.config/systemd/user/<unit>.service.bak-python ~/.config/systemd/user/<unit>.service
 #   systemctl --user daemon-reload; systemctl --user restart matrix-spike-weft-api; systemctl --user enable --now <unit>
 # With every service off weft-api stays idle. The previous deployment is in ~/matrix-spike/backups/api-*.
+# The `weft` CLI (server/cli) runs from the same copy through the launcher ~/matrix-spike/cli/weft written here. Way
+# back to the Python one, kept beside it: printf '#!/bin/sh\nexec python3 "$HOME/matrix-spike/cli/weft.py" "$@"\n' > ~/matrix-spike/cli/weft
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # service folder:old unit
 SERVICES=(typing:matrix-spike-typing when:matrix-spike-when sendlater:matrix-spike-sendlater links:matrix-spike-links relay:matrix-spike-relay calendar:matrix-spike-calendar feed:matrix-spike-feed bridgeauth:matrix-spike-setup)
 bun run check
 stamp=$(date +%Y%m%d-%H%M%S)
-dirs=(server/api server/lib server/people)
+dirs=(server/api server/lib server/people server/cli)
 for s in "${SERVICES[@]}"; do dirs+=("server/${s%%:*}"); done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -24,6 +26,9 @@ ssh asus 'tar -x -C ~/matrix-spike/api.next' < "$work/api.tar"
 ssh asus 'cd ~/matrix-spike/api.next && ~/.local/share/vite-plus/bin/bun install --production --frozen-lockfile --silent'
 ssh asus 'rm -rf ~/matrix-spike/api && mv ~/matrix-spike/api.next ~/matrix-spike/api'
 scp -q server/api/matrix-spike-weft-api.service asus:.config/systemd/user/
+ssh asus 'set -e; f=~/matrix-spike/cli/weft; [ -f $f ] && cp -a $f ~/matrix-spike/backups/cli-weft-'"$stamp"'
+  printf "#!/bin/sh\nexec env TZ=Europe/Bratislava \"\$HOME/.local/share/vite-plus/bin/bun\" \"\$HOME/matrix-spike/api/server/cli/weft.ts\" \"\$@\"\n" > $f.next
+  chmod 755 $f.next; mv $f.next $f'
 # The people map's unit: the Python one is kept once as .bak-python (copy it back to return to people.py).
 ssh asus 'f=~/.config/systemd/user/matrix-spike-people.service; [ -f $f.bak-python ] || cp $f $f.bak-python'
 scp -q server/people/matrix-spike-people.service asus:.config/systemd/user/

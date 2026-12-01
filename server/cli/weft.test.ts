@@ -1,0 +1,93 @@
+// weft's own rules: what the old weft.py printed for the same input (taken from it before it went, 2026-12), the
+// repeat flags as overenie/calendar-repeat/cli_rules.py checked them, and the calendar read as Weft reads it
+// (app/calendar.js), as overenie/calendar-repeat/parity.py did. The whole CLI against weft.py:
+// overenie/prepis-faza2/diff.ts.
+process.env.TZ = 'Europe/Bratislava';
+import { describe, expect, test } from 'bun:test';
+import { Parser } from './args.ts';
+import { alarmFrom, Fail, fold, iso, linkClassify, linksIn, occurrences, parseWhen, ruleFrom, sizeOf, summary } from './weft.ts';
+import * as z from './zoned.ts';
+
+const GOLD = {
+  fold: [['Peťo', 'peto'], ['ĽUBOŠ', 'lubos'], ['Straße', 'strasse'], ['ﬁ', 'fi'], ['İstanbul', 'istanbul'], ['Ǆ', 'ǆ'], ['', '']],
+  summary: [[{}, '(odstránená)'], [{ body: null }, 'None'], [{ msgtype: 'm.file', body: 'a.pdf' }, '[Súbor: a.pdf]'],
+    [{ msgtype: 'm.image', body: 'x', filename: 'y.jpg' }, '[Obrázok] x'], [{ body: '> a\n> b\n\n  text ' }, 'text'], [{ 'm.poll': { question: 'Q?' } }, 'Anketa: Q?'],
+    [{ body: '> ↷ Forwarded\n> ahoj\n> #kanál • 2026-11-30 10:00 UTC' }, 'Preposlané z #kanál: ahoj']],
+  links: [['pozri https://www.youtube.com/watch?v=x&t=1, a https://youtu.be/x).', ['https://www.youtube.com/watch?v=x&t=1']],
+    ['<a href="https://a.sk">https://b.sk/c.PNG</a> https://ČUČO.sk/ľ?q=á#ž', ['https://xn--uo-dmab.sk/%C4%BE?q=%C3%A1#%C5%BE']],
+    ['(https://e.sk/a_(b)) [https://e.sk/c] https://f.sk/😀', ['https://e.sk/a_(b)', 'https://e.sk/c', 'https://f.sk/']]],
+  size: [[0, '1 kB'], [1, '1 kB'], [511, '1 kB'], [512, '1 kB'], [1535, '1 kB'], [1536, '2 kB'], [2560, '2 kB'], [1048575, '1024 kB'], [1048576, '1.0 MB'],
+    [1101005, '1.1 MB'], [1153434, '1.1 MB'], [26214400, '25.0 MB']],
+  classify: [['https://m.youtube.com/shorts/x', ['youtube', 'short']], ['https://www.instagram.com/stories/a/1', ['instagram', 'story']],
+    ['https://vm.tiktok.com/x', ['tiktok', 'short_link']], ['https://fb.watch/x', ['facebook', 'video']], ['https://twitter.com/a/status/1', ['x', 'post']],
+    ['https://example.com', ['web', 'page']]],
+} as const;
+
+describe('as weft.py', () => {
+  test('fold', () => GOLD.fold.forEach(([s, want]) => expect(fold(s)).toBe(want)));
+  test('summary', () => GOLD.summary.forEach(([c, want]) => expect(summary(c)).toBe(want)));
+  test('links', () => GOLD.links.forEach(([t, want]) => expect(linksIn(t)).toEqual([...want])));
+  test('size', () => GOLD.size.forEach(([n, want]) => expect(sizeOf(n)).toBe(want)));
+  test('classify', () => GOLD.classify.forEach(([u, want]) => expect(linkClassify(u)).toEqual([...want])));
+});
+
+describe('repeat flags give the rules Weft’s editor writes', () => {
+  const A = (k: Record<string, string | number | null> = {}) => ({ repeat: null, every: null, days: null, count: null, until: null, ...k });
+  test('rules', () => {
+    expect(ruleFrom(A())).toBeNull();
+    expect(ruleFrom(A({ repeat: 'týždenne', days: 'st,pi', count: 5 }))).toEqual({ FREQ: 'WEEKLY', INTERVAL: 1, BYDAY: ['WE', 'FR'], COUNT: 5 });
+    expect(ruleFrom(A({ repeat: 'pracovne' }))).toEqual({ FREQ: 'DAILY', INTERVAL: 1, BYDAY: ['MO', 'TU', 'WE', 'TH', 'FR'] });
+    expect(ruleFrom(A({ repeat: 'mesacne', days: '3st', until: '2027-02-28' }))).toEqual({ FREQ: 'MONTHLY', INTERVAL: 1, BYDAY: ['3WE'], UNTIL: '20270228T225959Z' });
+    expect((ruleFrom(A({ repeat: 'mesacne', days: '-1pi' })) as { BYDAY: string[] }).BYDAY).toEqual(['-1FR']);
+    expect((ruleFrom(A({ repeat: 'tyzdenne', days: 'Št' })) as { BYDAY: string[] }).BYDAY).toEqual(['TH']);
+    expect(ruleFrom(A({ repeat: 'denne', every: 2, count: 3 }))).toEqual({ FREQ: 'DAILY', INTERVAL: 2, COUNT: 3 });
+    const old = { FREQ: 'WEEKLY', BYDAY: ['MO'], COUNT: 4 };
+    expect(ruleFrom(A(), old)).toBe(old);
+    expect(ruleFrom(A({ until: '2026-12-31' }), old)).toEqual({ FREQ: 'WEEKLY', BYDAY: ['MO'], UNTIL: '20261231T225959Z' });
+    expect(ruleFrom(A({ repeat: 'nie' }), old)).toBeNull();
+    for (const bad of [A({ repeat: 'občas' }), A({ count: 3 }), A({ repeat: 'tyzdenne', days: 'xx' })]) expect(() => ruleFrom(bad)).toThrow(Fail);
+    expect([alarmFrom('15'), alarmFrom('nie'), alarmFrom(null)]).toEqual([15, '', null]);
+  });
+});
+
+test('weft cal reads repeating events as Weft does (app/calendar.js)', async () => {
+  const C = (await import(String(new URL('../../app/calendar.js', import.meta.url)))) as {
+    occurrences: (e: unknown, from: number, to: number) => { start: number; end: number }[];
+  };
+  const L = (y: number, mo: number, d: number, h = 0, mi = 0) => z.local(y, mo, d, h, mi);
+  const ev = (start: z.Zoned, end: z.Zoned, rule: unknown = null, ex: z.Zoned[] = [], allDay = false) =>
+    ({ uid: 'x', title: 'x', start: iso(start), end: iso(end), allDay, rrule: rule, exdates: ex.map(iso) });
+  const cases = [
+    ev(L(2026, 11, 2, 17), L(2026, 11, 2, 18), { FREQ: 'WEEKLY', BYDAY: ['MO', 'WE'], COUNT: 10 }, [L(2026, 11, 18, 17)]),
+    ev(L(2026, 11, 18, 9), L(2026, 11, 18, 10), { FREQ: 'MONTHLY', BYDAY: ['3WE'], UNTIL: '20270228T225959Z' }),
+    ev(L(2026, 11, 27, 9), L(2026, 11, 27, 10), { FREQ: 'MONTHLY', BYDAY: ['-1FR'] }),
+    ev(L(2026, 11, 30, 8), L(2026, 11, 30, 9), { FREQ: 'MONTHLY', BYDAY: ['MO', 'TU', 'WE', 'TH', 'FR'], BYSETPOS: [-1] }),
+    ev(L(2026, 11, 16, 7), L(2026, 11, 16, 7, 30), { FREQ: 'DAILY', BYDAY: ['MO', 'TU', 'WE', 'TH', 'FR'] }),
+    ev(L(2026, 10, 20, 8), L(2026, 10, 20, 9), { FREQ: 'DAILY', INTERVAL: 3, COUNT: 20 }), // across the clock change
+    ev(L(2026, 1, 31, 12), L(2026, 1, 31, 13), { FREQ: 'MONTHLY' }), // no 31st in many months
+    ev(L(2024, 2, 29), L(2024, 3, 1), { FREQ: 'YEARLY' }, [], true),
+    ev(L(2026, 10, 24), L(2026, 10, 26), { FREQ: 'WEEKLY', INTERVAL: 2, UNTIL: '20270101' }, [], true),
+    ev(L(2026, 3, 1, 10), L(2026, 3, 1, 11), { FREQ: 'YEARLY', BYMONTH: [3, 9], BYDAY: ['1SU'] }),
+    ev(L(2020, 1, 6, 8), L(2020, 1, 6, 9), { FREQ: 'WEEKLY', BYDAY: 'MO,TH' }), // an old series: starts near the window
+    ev(L(2026, 11, 20, 10), L(2026, 11, 20, 11)),
+  ];
+  const lo = L(2026, 10, 1), hi = L(2027, 12, 31);
+  const ours = cases.map((c) => occurrences(c, lo, hi).map(([s, e]) => [iso(s), iso(e)]));
+  const weft = cases.map((c) => C.occurrences(c, Date.parse(iso(lo)), Date.parse(iso(hi))).map((o) => [new Date(o.start).toISOString(), new Date(o.end).toISOString()]));
+  expect(ours).toEqual(weft);
+  expect(ours.flat().length).toBeGreaterThan(200);
+});
+
+test('a time in the spring gap is read as zoneinfo reads it', () => {
+  expect(iso(parseWhen('2026-03-29 02:30')[0])).toBe('2026-03-29T01:30:00.000Z');
+  expect(parseWhen('2026-03-29')[1]).toBe(true);
+  expect(() => parseWhen('29.3.2026')).toThrow(Fail);
+});
+
+test('argparse: abbreviations, errors and help as Python prints them', () => {
+  const p = new Parser('t', { description: 'd' });
+  p.option('--from', { dest: 'frm' }).option('--file').flag('--yes').option('-n', { type: 'int', default: 3 });
+  expect(p.parse(['--fr', 'x', '--y', '-n5'])).toMatchObject({ frm: 'x', yes: true, n: 5 });
+  expect(() => p.parse(['--f', 'x'])).toThrow('ambiguous option: --f could match --from, --file');
+  expect(() => p.parse(['-n', 'x'])).toThrow("argument -n: invalid int value: 'x'");
+});
