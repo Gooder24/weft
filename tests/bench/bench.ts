@@ -10,7 +10,7 @@
 //
 // The server is the pretend one of tests/fixtures (made-up chats, `--extra` more of them) unless `--server <url>`
 // names a real one (tests/bench/run.sh: a tunnel to asus, LOGIN_TOKEN). Then every write but login, logout and search
-// is answered here with a fake, so nothing reaches real people. Requests anywhere but the local origin fail.
+// is answered here with a fake, so nothing reaches real people. HTTPS and WSS requests (anywhere but the local origin) fail.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -265,23 +265,22 @@ async function measure(o: { window: string; label: string; cpu: number; origin: 
     await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${instrument.toString()})()` });
     await c.send('Emulation.setCPUThrottlingRate', { rate: o.cpu });
     await c.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
-    // nothing outside the local origin (no CDNs, no GIF service)
-    await c.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
-    c.on('Fetch.requestPaused', (p) => {
-      const url = String((p.request as { url: string }).url);
-      const ok = url.startsWith(o.origin) || /^(data|blob):/.test(url);
-      void c.send(ok ? 'Fetch.continueRequest' : 'Fetch.failRequest', ok ? { requestId: p.requestId } : { requestId: p.requestId, errorReason: 'BlockedByClient' }).catch(() => {});
-    });
+    // nothing outside the local origin (no CDNs, no GIF service): blocked in the browser itself, so no request waits
+    // on a DevTools round trip (Fetch interception did, and WebView2's are slower). The page is plain HTTP on
+    // 127.0.0.1 and asks no outside HTTP address on its own.
+    await c.send('Network.enable');
+    await c.send('Network.setBlockedURLs', { urls: ['https://*', 'wss://*'] });
     c.on('Runtime.exceptionThrown', (p) => console.log('PAGE ERROR', JSON.stringify(p.exceptionDetails).slice(0, 300)));
     const phase = (name: string) => { console.log(`-- ${name}`); return js(c, `window.__perf.phase = ${JSON.stringify(name)}`); };
     const ms = () => js<number>(c, 'performance.now()');
 
     // 1. start: navigation -> chat list on screen
     await c.send('Page.navigate', { url: o.start });
-    if (!(await until(c, `location.pathname === '/' && document.querySelectorAll(${JSON.stringify(SEL.item)}).length >= 10`, 60_000))) {
+    // the page stamps the moment itself, so the DevTools round trip after it is not counted
+    if (!(await until(c, `location.pathname === '/' && document.querySelectorAll(${JSON.stringify(SEL.item)}).length >= 10 && (window.__shown ??= performance.now(), true)`, 60_000))) {
       throw new Error(`the inbox did not show: ${await js(c, 'location.href + " " + document.getElementById("app")?.className').catch(String)}`);
     }
-    row('start_ms', [await ms()]);
+    row('start_ms', [await js<number>(c, 'window.__shown')]);
 
     // 2. idle with sync running: nothing is touched, so every long frame here is background work
     await phase('idle');
