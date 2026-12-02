@@ -28,8 +28,8 @@ export function byPathParts(a: string, b: string): number {
   return x.length - y.length;
 }
 
-/** The characters of Python's \w (str.isalnum() and the underscore), for building regular expressions. */
-export const WORD = '\\p{L}\\p{N}_';
+/** The characters of Python's \w (str.isalnum() and the underscore) in its Unicode, for building regular expressions. */
+export { PY_WORD as WORD } from './py-word.ts';
 
 /** Python's whitespace (str.isspace(), what str.strip() and str.split() take): JavaScript's lacks \x1c-\x1f and
  * \x85 and adds \ufeff. */
