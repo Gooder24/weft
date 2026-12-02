@@ -331,17 +331,35 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
 /// the second must be refused there (never reach this machine).
 pub async fn prove_route(win: &WebviewWindow, route: &crate::route::Route) -> bool {
     let nonce = format!("/{}", crate::rand_hex());
-    let _ = win.navigate(Url::parse(&format!("http://{}{nonce}", crate::route::PROBE_HOST)).unwrap());
-    if !route.probed(&nonce, Duration::from_secs(8)).await {
+    // A window just built may drop its first navigation while its WebView2 starts (seen on a CI runner): each step
+    // asks up to three times, 5 s each, and still only the route's own answer counts.
+    let probe = Url::parse(&format!("http://{}{nonce}", crate::route::PROBE_HOST)).unwrap();
+    let mut seen = false;
+    for _ in 0..3 {
+        let _ = win.navigate(probe.clone());
+        if route.probed(&nonce, Duration::from_secs(5)).await {
+            seen = true;
+            break;
+        }
+    }
+    if !seen {
         return false;
     }
     let Ok(local) = tokio::net::TcpListener::bind("127.0.0.1:0").await else { return false };
     let port = local.local_addr().map(|a| a.port()).unwrap_or(0);
-    let _ = win.navigate(Url::parse(&format!("http://127.0.0.1:{port}{nonce}")).unwrap());
-    // only the route's refusal proves it; a connection here (the page went past the route) or 8 s of nothing do not
+    let here = Url::parse(&format!("http://127.0.0.1:{port}{nonce}")).unwrap();
+    // only the route's refusal proves it; a connection here (the page went past the route) or silence do not
     let ok = tokio::select! {
         _ = local.accept() => false,
-        ok = route.refused_loopback(port, Duration::from_secs(8)) => ok,
+        ok = async {
+            for _ in 0..3 {
+                let _ = win.navigate(here.clone());
+                if route.refused_loopback(port, Duration::from_secs(5)).await {
+                    return true;
+                }
+            }
+            false
+        } => ok,
     };
     let _ = win.navigate(Url::parse("about:blank").unwrap());
     ok
