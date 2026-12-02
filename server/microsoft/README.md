@@ -1,10 +1,10 @@
 # Outlook and Teams
 
-`bridge.py` connects Microsoft accounts for Weft (unit `matrix-spike-microsoft`, provisioning on
-127.0.0.1:29330, behind Caddy's `/_bridges/outlook/` and `/_bridges/teams/`). Each account signs in on
-Microsoft's page; Karchi pastes the `http://localhost/?code=…` address it sends him back to. Outlook and Teams
-are connected separately, any number of each. State: `~/matrix-spike/microsoft/state/` (mode 600):
-`accounts.json` (refresh tokens), `teams.db`, optionally `microsoft-client.json`.
+Outlook and Teams are the Go bridge [github.com/Gooder24/matrix-microsoft](https://github.com/Gooder24/matrix-microsoft):
+its README says what it does (Microsoft sign-in, the Outlook import and sending, Teams chats as rooms, the features an
+account allows). This folder holds what asus runs of it: the unit and the commit `tools/deploy-microsoft` builds and
+deploys (`matrix-microsoft.commit`). The way back to the Python bridge is at the top of that script; its code is in
+git until b7ab56b.
 
 ## Which app signs in
 
@@ -20,7 +20,7 @@ Each login remembers its app and renews with it.
 ## Outlook
 
 Like Gmail: mail of every folder (drafts excepted) goes into the archive, read-only, 100 messages a batch, newest
-first, then new mail every five minutes (`outlook_import` in archive.db keeps where each account is). Chats are
+first, then new mail every 30 s (`outlook_import` in archive.db keeps where each account is). Chats are
 `archive:outlook:…`, one per conversation, titled „account · subject“; attachment names stay in the text.
 `POST /outlook/…/send/<login>` (Weft's Nový mail, „Odpovedať mailom“, `weft mail --from`) sends through Graph;
 Outlook keeps it in Sent Items. Files up to 20 MB together; files under 3 MiB go inline, bigger ones in an upload
@@ -50,5 +50,6 @@ and `de.sorunome.msc2409.push_ephemeral: true` (receipts); the homeserver reads 
 
 Stop: `systemctl --user disable --now matrix-spike-microsoft`; signing out an account in Weft drops its token.
 
-Checks (local, gitignored): `overenie/microsoft/check.py` (fake Microsoft and a throwaway homeserver),
-`races.py` (a refresh racing a new sign-in or a sign-out, the 3 MiB line), `run.sh` (UI), `cli_mail.sh` (`weft mail`).
+Checks: the bridge's own `go test ./...` (races of a refresh with a new sign-in or a sign-out, the 3 MiB line, the
+„videné“ cases); local, gitignored: `overenie/microsoft/check.py` (fake Microsoft and a throwaway homeserver;
+`BRIDGE=<binary>` runs the Go one), `run.sh` (UI), `cli_mail.sh` (`weft mail`).

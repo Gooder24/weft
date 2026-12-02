@@ -209,7 +209,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 class RuntimeError extends Error {
   override name = 'RuntimeError';
 }
-/** gmail/cleanup.py's ok(): a refused command ends the run. */
+/** The Gmail cleanup's ok(): a refused command ends the run. */
 function ok(reply: Reply) {
   if (reply[0] !== 'OK') throw new RuntimeError('IMAP command refused');
   return reply[1];
@@ -271,7 +271,7 @@ export async function* fromGmail(conn: IMAP4): AsyncGenerator<Item> {
   }
 }
 
-/** A connected Gmail account's login (gmail/cleanup.py's connect): OAuth through Google (the bridge's own client) or
+/** A connected Gmail account's login (the Gmail cleanup's connect): OAuth through Google (the bridge's own client) or
  *  an app password. A failed sign-in logs out before it is raised. */
 export async function gmailConnect(spike: string, address: string, host = 'imap.gmail.com', port = 993, secure = true, timeoutMs = 30_000) {
   const state = join(spike, 'gmail', 'state');

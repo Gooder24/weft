@@ -17,8 +17,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 
 - TypeScript is moving in (plan `docs/navrhy/2026-12-prepis/`): one root `package.json`, `tsconfig.json` and
   `bun.lock`; `bun run check` (tsc strict and `bun test ./server`) here and in CI (`.github/workflows/check.yml`).
-  `server/lib/` holds what the services share (`users.ts` and `public-net.ts` are the twins of `server/common/`, plus
-  `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`). `server/api/main.ts` is weft-api (unit `matrix-spike-weft-api`):
+  `server/lib/` holds what the services share (`users.ts` who a person is and where their data lives, `public-net.ts` downloads that
+  reach only the internet, `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`). `server/api/main.ts` is weft-api (unit `matrix-spike-weft-api`):
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
   deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
   the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater,
@@ -68,7 +68,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Every account is a whole Weft with data of its own (Karchi, 2026-11-26: „celý weft pre každého a oddelené dáta“;
   plan `GOAL-hostia-weft.md`): the calendar, feed with its reading windows and Instagram session, send later (their
   Weft says hello on `/_sendlater/hello`, port 29336, and the service sends as them through the double puppet), links,
-  the plan judge and „píše…“ answer any person of the server (`server/common/weft_users.py`: a person is a local
+  the plan judge and „píše…“ answer any person of the server (`server/lib/users.ts`: a person is a local
   account outside every appservice's exclusive namespace; the owner's files stay where they were, everyone else's in
   `<data>/users/<localpart>/`; friends have per-person limits). Still Karchi's only: EduPage, mail, connectors,
   automations and the archive. Checks: `tests/hostia/` (a throwaway Tuwunel with the owner and two friends),
@@ -137,7 +137,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`import`) and `-gmail-cleanup` (`cleanup`) from `server/gmail/`, provisioning on 127.0.0.1:29323 behind Caddy's
   `/_bridges/gmail/`, state in asus `~/matrix-spike/gmail/state/`). `tools/deploy-gmail` tests and builds the commit in
   `server/gmail/matrix-gmail.commit` on asus and switches to it, going back by itself when it is not healthy (way back to
-  the Python bridge, `server/gmail/*.py`, kept as `*.service.bak-python`: at the top of the script). It connects any number of Gmail
+  the Python bridge, in git until b7ab56b, kept as `*.service.bak-python`: at the top of the script). It connects any number of Gmail
   accounts over IMAP, each signed in through Google (OAuth with Karchi's own Desktop client from
   `gmail/state/google-client.json`; he pastes the loopback address Google redirects to) or with a Google app
   password (state in `gmail/state/accounts.json`, mode 600).
@@ -146,16 +146,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `gmail_media_import` tracks read-only backfill of already archived mail.
   New mail (Ctrl+N → Nový mail, with files up to 25 MB) goes out through Gmail's SMTP with the same login
   (`POST /send/<login>`); Gmail keeps it in Sent. Checks: `overenie/gmail-send/run.sh`.
-  One-time codes: the bridge watches each account's INBOX with IMAP IDLE (read-only, `server/gmail/codes.py`) and
+  One-time codes: the bridge watches each account's INBOX with IMAP IDLE (read-only) and
   Weft shows a code in a small corner window within seconds (Enter copies, Esc closes; closing reaches every
   device); Settings → Účty → Gmail sets per account window / window and system notification / nothing. Codes
   stay in the bridge's memory only. Every mail thread of both (the archive's) is listed only in the view „Maily“ (the
   inbox head's menu, `BOXES`), newest first, its subject as the row; check: `overenie/outlook-odkazy/link.cjs`. „Window and notification“ also reaches a closed Weft: an empty Web Push
-  (`server/gmail/push.py`, own VAPID key) to each phone or browser that allowed notifications, shown by `app/src/sw.ts`
+  (the bridge's own VAPID key) to each phone or browser that allowed notifications, shown by `app/src/sw.ts`
   without the code; the desktop shell has no push and hears codes only while it is open (closing its window with
-  Super+W or ✕ quits it, like Ctrl+Q; Karchi, 2026-11-23). Checks: `overenie/gmail-codes/` (`heuristic_test.py`, `bridge.sh`,
-  `ui.cjs`, `sw-push.cjs`).
-- Outlook and Teams are the bridge github.com/Gooder24/matrix-microsoft (Go since 2026-12-02, the port of `server/microsoft/bridge.py`;
+  Super+W or ✕ quits it, like Ctrl+Q; Karchi, 2026-11-23). Checks: `overenie/gmail-codes/` (`bridge.sh`, `ui.cjs`,
+  `sw-push.cjs`).
+- Outlook and Teams are the bridge github.com/Gooder24/matrix-microsoft (Go since 2026-12-02, the port of the Python bridge in git until b7ab56b;
   asus binary `~/matrix-spike/bin/matrix-microsoft`, unit `matrix-spike-microsoft` from `server/microsoft/`, state in
   `~/matrix-spike/microsoft/state/`, 127.0.0.1:29330 behind Caddy's `/_bridges/outlook/` and `/_bridges/teams/`;
   `tools/deploy-microsoft` like Gmail's, pinned in `server/microsoft/matrix-microsoft.commit`, way back to Python at its top). Any number of Microsoft accounts of

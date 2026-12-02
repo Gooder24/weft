@@ -1,4 +1,4 @@
-// Downloads that may only reach the internet (the TS twin of server/common/public_net.py): every connection, also each
+// Downloads that may only reach the internet: every connection, also each
 // redirect's, goes to an address checked in the same step, so a name that answers a public address to the check and
 // asus's own to the connection (DNS rebinding) never reaches a service on asus or the home network.
 //

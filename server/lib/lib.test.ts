@@ -50,7 +50,7 @@ describe('users', () => {
     expect(localpart('@janka:example.org')).toBe('janka');
     expect(localpart('janka')).toBe('');
     expect(home(dir, '@owner:example.org', '@owner:example.org')).toBe(dir);
-    // weft_users.home: every character but a-z 0-9 _ = - becomes %xx, so "." and ".." can never be a folder.
+    // home: every character but a-z 0-9 _ = - becomes %xx, so "." and ".." can never be a folder.
     expect(home(dir, '@Jan.Ko:example.org', '@owner:example.org')).toBe(join(dir, 'users', '%4aan%2e%4bo'));
     expect(home(dir, '@..:example.org', '@owner:example.org')).toBe(join(dir, 'users', '%2e%2e'));
     expect(statSync(join(dir, 'users', '%2e%2e')).mode & 0o777).toBe(0o700);

@@ -1,4 +1,4 @@
-// Who is calling a Weft service, and where that person's data lives (the TS twin of server/common/weft_users.py).
+// Who is calling a Weft service, and where that person's data lives.
 //
 // Every account of this homeserver is a Weft user with data of their own; only the bridges' puppets and bots are not.
 //

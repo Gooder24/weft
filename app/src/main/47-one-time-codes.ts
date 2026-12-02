@@ -10,7 +10,7 @@ import { LANGS, LINKS, S, SETUP_KEY, autosize, boot, bootRun, bridge, bubbleMemo
 // per Gmail account: a window, a window and a system notification, or nothing (the bridge keeps the choice and
 // watches only accounts that want it). Copying or closing a code closes it on every device.
 
-/** One code the Gmail bridge keeps for ten minutes (GET /codes, server/gmail/codes.py). */
+/** One code the Gmail bridge keeps for ten minutes (GET /codes, github.com/Gooder24/matrix-gmail). */
 export type OneTimeCode = {
   id: string; login: string; account: string; address: string; from: string; subject: string; mail: string;
   code: string; at: number; mode: string; dismissed: boolean;
