@@ -63,7 +63,8 @@ async function site(req: Request): Promise<Response> {
         await say('/ipc', ipc);
         const x = new XMLHttpRequest(); x.open('GET', '/api/me'); x.setRequestHeader('Authorization', 'Bearer t0k'); x.send();
         await fetch('/api/other', { headers: { Authorization: 'Bearer wrong' } }).catch(() => {});
-        setTimeout(() => { location.href = '/done'; }, 2500);
+        // before the shell's first look (1.5 s): what the page saw must survive the navigation
+        setTimeout(() => { location.href = '/done'; }, 100);
       })();`);
     if (u.pathname === '/api/me' || u.pathname === '/api/other') return Response.json({});
     if (u.pathname === '/done') return html('<p>hotovo</p>', csp);

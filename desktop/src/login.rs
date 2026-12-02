@@ -99,12 +99,18 @@ fn header_script(fields: &[Field], key: &str) -> String {
     format!(
         r#"(() => {{
   const wanted = {wanted};
-  const got = {{}};
+  // what was seen is kept in the tab's sessionStorage too, so a navigation before the shell's next look loses nothing
+  const saved = 'weft-login:' + {key};
+  let got = {{}};
+  try {{ got = JSON.parse(sessionStorage.getItem(saved) || '{{}}') || {{}}; }} catch {{}}
   Object.defineProperty(window, {key}, {{ value: () => got }});
   const note = (url, name, value) => {{
     if (!value) return;
     let href = ''; try {{ href = new URL(url, location.href).href; }} catch {{ return; }}
-    for (const w of wanted) if (w.name === String(name).toLowerCase() && (!w.re || new RegExp(w.re).test(href))) got[w.id] = String(value);
+    for (const w of wanted) if (w.name === String(name).toLowerCase() && (!w.re || new RegExp(w.re).test(href))) {{
+      got[w.id] = String(value);
+      try {{ sessionStorage.setItem(saved, JSON.stringify(got)); }} catch {{}}
+    }}
   }};
   const each = (headers, fn) => {{
     if (!headers) return;

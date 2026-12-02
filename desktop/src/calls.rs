@@ -389,20 +389,28 @@ async fn call_lost(app: &AppHandle, network: &'static str) {
         }
     }
     let follows: Vec<_> = shell.calls.follows.lock().unwrap().values().cloned().collect();
+    // each window is looked up after its entry's lock is let go: no manager lookup while an entry is held
     for f in follows {
-        let mut f = f.lock().unwrap();
-        if follow_net(f.network).is_some_and(|n| n.session == network) {
-            f.dead = true;
-            if let Some(w) = app.get_webview_window(&f.label) {
-                show_error(&w, "Spojenie cez asus spadlo, okno prestalo fungovať. Klikni na odkaz vo Wefte znova.");
+        let label = {
+            let mut f = f.lock().unwrap();
+            let ours = follow_net(f.network).is_some_and(|n| n.session == network);
+            if ours {
+                f.dead = true;
             }
+            ours.then(|| f.label.clone())
+        };
+        if let Some(w) = label.and_then(|l| app.get_webview_window(&l)) {
+            show_error(&w, "Spojenie cez asus spadlo, okno prestalo fungovať. Klikni na odkaz vo Wefte znova.");
         }
     }
     let entry = shell.calls.entries.lock().unwrap().get(network).cloned();
     if let Some(e) = entry {
-        let mut e = e.lock().unwrap();
-        e.dead = true;
-        if let Some(w) = app.get_webview_window(&e.label) {
+        let label = {
+            let mut e = e.lock().unwrap();
+            e.dead = true;
+            e.label.clone()
+        };
+        if let Some(w) = app.get_webview_window(&label) {
             show_error(&w, &format!("Spojenie cez asus spadlo, {} v okne prestal fungovať. Klikni na hovor vo Wefte znova.", call_net(network).map(|n| n.name).unwrap_or("")));
         }
     }
@@ -616,6 +624,7 @@ impl Lock {
 
     /// A main-frame load committed (also back and forward).
     fn committed(self: &Arc<Self>, url: &str) {
+        let win = self.win(); // looked up before the entry's lock, never under it
         let mut e = self.entry.lock().unwrap();
         e.loading = false;
         if !self.popup {
@@ -627,7 +636,7 @@ impl Lock {
             // Once the chat is there, the history before it goes: back never shows an earlier chat or the start page.
             e.shown_chat = Some(e.id.clone());
             e.shown_aliases = e.aliases.clone();
-            if let Some(w) = self.win() {
+            if let Some(w) = win {
                 tauri::async_runtime::spawn(async move { cdp::reset_history(&w).await });
             }
         }
@@ -1100,7 +1109,8 @@ struct FollowLock {
 
 impl FollowLock {
     fn win(&self) -> Option<WebviewWindow> {
-        self.app.get_webview_window(&self.entry.lock().unwrap().label)
+        let label = self.entry.lock().unwrap().label.clone();
+        self.app.get_webview_window(&label)
     }
     fn key(u: &Url) -> String {
         format!("{}{}", origin(u), u.path().trim_end_matches('/'))
