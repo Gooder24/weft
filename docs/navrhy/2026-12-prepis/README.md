@@ -4,7 +4,12 @@ Plán, ako prepísať samotný Weft (klienta, desktopovú appku, služby na serv
 najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (rozhodnutie z 30. 11.): mautrix, `matrix-edupage`,
 `matrix-matrix`, a do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a Outlook s Teams. Napísané a schválené
 30. 11. 2026 (Karchi: cieľ je stabilná, predvídateľná verzia v jednom štýle, nie zmiešanina). Fáza 0 je hotová
-30. 11., fázy 1 až 4 1. 12. (klient v typovanom TS, `deploy-app` s `--check`, `--back`, `--restore`), ďalšie idú po poradí; každá končí celá, takže medzi fázami je časť, ktorej sa týkala, už len v novom jazyku.
+30. 11., fázy 1 až 4 1. 12. (klient v typovanom TS, `deploy-app` s `--check`, `--back`, `--restore`), 6 a 7 2. 12.
+(nástroje a testy na Buni; Gmail a Outlook s Teams bežia na asuse v Go). 5a je overená (Tauri na Windowse, CI zelené) a
+čaká na Karchiho dve áno: vydanie do release `windows` a tiché odinštalovanie Electronu u priateľov. 5b čaká na
+stabilné Tauri 3. Z 8 je preč mŕtvy kód na asuse a Python mosty v repe; units `*.bak-python` idú preč po 14 dňoch
+(od 15. a 16. 12.), `desktop/*.js` a Electron v CI po 5b. Každá fáza končí celá, takže medzi fázami je časť, ktorej
+sa týkala, už len v novom jazyku.
 
 ## Hlavná myšlienka
 
