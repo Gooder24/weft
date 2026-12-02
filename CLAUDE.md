@@ -132,12 +132,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   history it collected from the Python bridge before; it collects no more. Checks: the bridge's own tests in its repo (`go test ./...`,
   `TUWUNEL=… go test ./tests/e2e`), Weft against it `tests/edupage/go_ui.ts` (a throwaway Tuwunel and the bridge's
   stand-in for edupage.org), `overenie/edupage/edits.cjs`, `overenie/edupage-komu/`.
-- `server/gmail/` is the Gmail bridge (deployed to asus `~/matrix-spike/gmail/`, unit `matrix-spike-gmail`,
-  provisioning on 127.0.0.1:29323 behind Caddy's `/_bridges/gmail/`). It connects any number of Gmail
+- Gmail is the bridge github.com/Gooder24/matrix-gmail (Go, since 2026-12-02; asus binary `~/matrix-spike/bin/matrix-gmail`
+  built with `-tags=sqlite_fts5` for archive.db's full-text index, units `matrix-spike-gmail` (`serve`), `-gmail-import`
+  (`import`) and `-gmail-cleanup` (`cleanup`) from `server/gmail/`, provisioning on 127.0.0.1:29323 behind Caddy's
+  `/_bridges/gmail/`, state in asus `~/matrix-spike/gmail/state/`). `tools/deploy-gmail` tests and builds the commit in
+  `server/gmail/matrix-gmail.commit` on asus and switches to it, going back by itself when it is not healthy (way back to
+  the Python bridge, `server/gmail/*.py`, kept as `*.service.bak-python`: at the top of the script). It connects any number of Gmail
   accounts over IMAP, each signed in through Google (OAuth with Karchi's own Desktop client from
   `gmail/state/google-client.json`; he pastes the loopback address Google redirects to) or with a Google app
   password (state in `gmail/state/accounts.json`, mode 600).
-  `import_mail.py` (unit `matrix-spike-gmail-import`) imports All Mail read-only into the archive, newest first,
+  The import (unit `matrix-spike-gmail-import`) takes All Mail read-only into the archive, newest first,
   in resumable batches per account; it polls for new mail every five minutes. Attachments are content-addressed in `archive/media/gmail/` and served by the archive media API;
   `gmail_media_import` tracks read-only backfill of already archived mail.
   New mail (Ctrl+N → Nový mail, with files up to 25 MB) goes out through Gmail's SMTP with the same login
@@ -178,7 +182,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   its device on matrix.org was ended, so going back means signing in again there too.
   Its two old DMs were taken over as portal rows (a one-shot timer restarted the bridge after the first sign-in until
   they carried room features; done, kept in asus `~/matrix-spike/backups/dead-20261202/`).
-- `server/gmail/cleanup.py` and `matrix-spike-gmail-cleanup.timer` move explicitly enabled accounts'
+- The cleanup (`matrix-gmail cleanup`, `matrix-spike-gmail-cleanup.timer`) moves explicitly enabled accounts'
   Gmail Promotions and Social categories to Trash every five minutes on asus, including old mail.
   Policy: `gmail/state/cleanup-policy.json`; private audit/status alongside it. Never empty Trash or
   expunge; connecting a new account does not enable cleanup. This runs without x270 and does not import mail into rooms.

@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 Environment=STATE_DIR=%h/matrix-spike/gmail/state
-ExecStart=/usr/bin/python3 -I -u %h/matrix-spike/gmail/cleanup.py --apply
+ExecStart=%h/matrix-spike/bin/matrix-gmail cleanup --apply
 UMask=0077
 MemoryMax=64M
 TimeoutStartSec=15min

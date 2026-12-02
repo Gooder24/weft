@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Deploy Gmail's Go bridge to asus: github.com/Gooder24/matrix-gmail at the commit in server/gmail/matrix-gmail.commit,
+# tested and built there into ~/matrix-spike/bin/matrix-gmail, and the three units of server/gmail (the bridge, the
+# import, the cleanup) that run it. The Python units are kept once as *.service.bak-python and the Python files stay
+# in ~/matrix-spike/gmail/, which holds the state both read (state/, untouched by a deploy).
+# One deploy at a time (a lock on asus); each has its own staged binary and units. Nothing live changes until the
+# build of exactly that commit (its embedded revision is checked), its tests and the copy of the new units worked.
+# Then the switch: when any step fails or the bridge is not healthy afterwards (each unit active, the processes run the
+# very binary just built, it answers on 29323 with 403 without a token), the units and binary from before go back by
+# themselves (copies in ~/matrix-spike/backups/gmail-units-<time>/old), each by a rename, and the deploy fails (1).
+# If even that fails it says ROLLBACK FAILED and exits 2: then put back what that old/ folder holds by hand.
+# Way back to Python by hand (the state is the same, so nothing is lost; attached mails the Go import kept have
+# other file names than Python would give them):
+#   for u in matrix-spike-gmail matrix-spike-gmail-import matrix-spike-gmail-cleanup; do
+#     cp ~/.config/systemd/user/$u.service.bak-python ~/.config/systemd/user/$u.service; done
+#   systemctl --user daemon-reload; systemctl --user restart matrix-spike-gmail matrix-spike-gmail-import
+set -euo pipefail
+cd "$(dirname "$0")/.."
+commit=$(tr -d '[:space:]' < server/gmail/matrix-gmail.commit)
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "server/gmail/matrix-gmail.commit is not a commit id"; exit 1; }
+stamp=$(date +%Y%m%d-%H%M%S)-$$
+units=(matrix-spike-gmail matrix-spike-gmail-import matrix-spike-gmail-cleanup)
+stage=matrix-spike/backups/gmail-units-$stamp
+ssh asus "umask 077; mkdir -p ~/$stage/new ~/$stage/old"
+for u in "${units[@]}"; do
+  scp -q "server/gmail/$u.service" "asus:$stage/new/" || { echo "copying $u.service failed: nothing deployed"; exit 1; }
+done
+ssh asus "bash -s -- $commit $stamp '${units[*]}'" <<'EOF'
+set -uo pipefail
+umask 077  # backups and staged files are as private as the state they copy
+commit=$1
+stamp=$2
+B=~/matrix-spike/backups/gmail-units-$stamp
+units=$3
+U=~/.config/systemd/user
+bin=~/matrix-spike/bin/matrix-gmail
+next=$bin.next-$stamp
+# sqlite_fts5: archive.db's full-text index (the import fails without it; matrix-gmail refuses to build without it)
+export XDG_RUNTIME_DIR=/run/user/$(id -u) PATH=$HOME/sdk/go1.27.3/bin:$PATH GOTOOLCHAIN=local GOFLAGS=-tags=sqlite_fts5
+exec 9>~/matrix-spike/backups/gmail-deploy.lock
+flock -n 9 || { echo "another Gmail deploy is running: nothing deployed"; exit 1; }
+for u in $units; do [ -f $B/new/$u.service ] || { echo "$u.service did not arrive: nothing deployed"; exit 1; }; done
+# the live units and binary as they are now (nothing changes them while the lock is held)
+had_bin=0
+if [ -f $bin ]; then cp -a $bin $B/old/matrix-gmail || exit 1; had_bin=1; fi
+for u in $units; do
+  cp -a $U/$u.service $B/old/ || exit 1
+  if [ ! -f $U/$u.service.bak-python ] && grep -q python $U/$u.service; then cp -a $U/$u.service $U/$u.service.bak-python || exit 1; fi
+done
+# build exactly the commit asked for (nothing else touches the source while the lock is held)
+src=~/build/matrix-gmail-src
+built=$(
+  # every step says itself when it fails: set -e does nothing in a command substitution followed by ||
+  if [ ! -d $src/.git ]; then git clone -q https://github.com/Gooder24/matrix-gmail.git $src || exit 1; fi
+  cd $src || exit 1
+  git fetch -q origin || { echo 'git fetch failed' >&2; exit 1; }
+  git checkout -q --detach "$commit" || exit 1
+  [ "$(git rev-parse HEAD)" = "$commit" ] || { echo "the checkout is not $commit" >&2; exit 1; }
+  if ! out=$(go test ./... 2>&1); then printf '%s\n' "$out" | tail -40 >&2; echo 'go test failed' >&2; exit 1; fi
+  go build -trimpath -o "$next" ./cmd/matrix-gmail || exit 1
+  go version -m "$next" > $B/buildinfo || exit 1
+  grep -q "vcs.revision=$commit" $B/buildinfo && grep -q "vcs.modified=false" $B/buildinfo && grep -q -- "-tags=sqlite_fts5" $B/buildinfo || { echo "the build is not $commit with sqlite_fts5" >&2; exit 1; }
+  sha256sum "$next" | cut -d' ' -f1
+) || { rm -f "$next"; echo "building $commit failed: nothing deployed"; exit 1; }
+# put: a file into place by a rename (a running binary cannot be written over: ETXTBSY)
+put() { cp -a "$1" "$2.tmp-$stamp" && mv -f "$2.tmp-$stamp" "$2"; }
+back() {
+  echo "not healthy ($1): the units and binary from before go back"
+  ok=1
+  for u in $units; do put $B/old/$u.service $U/$u.service || ok=0; done
+  if [ $had_bin = 1 ]; then put $B/old/matrix-gmail $bin || ok=0; else rm -f $bin || ok=0; fi
+  rm -f "$next"
+  systemctl --user daemon-reload || ok=0
+  systemctl --user restart matrix-spike-gmail matrix-spike-gmail-import || ok=0
+  sleep 5
+  for u in matrix-spike-gmail matrix-spike-gmail-import; do [ "$(systemctl --user is-active $u)" = active ] || { echo "$u is not active after the rollback"; ok=0; }; done
+  # and it answers on its port again (active alone does not say a simple service listens)
+  answer=000
+  end=$((SECONDS + 20))  # 20 s in all, each try at most 2 s (a port that takes the request and never answers)
+  while [ $SECONDS -lt $end ]; do answer=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:29323/_matrix/provision/v3/whoami); [ "$answer" != 000 ] && break; sleep 0.5; done
+  [ "$answer" != 000 ] || { echo "nothing answers on 29323 after the rollback"; ok=0; }
+  if [ $ok = 0 ]; then echo "ROLLBACK FAILED: put back the units and binary in $B/old by hand"; exit 2; fi
+  exit 1
+}
+for u in $units; do put $B/new/$u.service $U/$u.service || back "installing $u"; done
+mv -f "$next" $bin || back "installing the binary"
+systemctl --user daemon-reload || back "daemon-reload"
+systemctl --user restart matrix-spike-gmail matrix-spike-gmail-import || back "restart"
+for _ in $(seq 40); do curl -s --max-time 3 -o /dev/null http://127.0.0.1:29323/ && break; sleep 0.25; done
+sleep 3
+code=$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:29323/_matrix/provision/v3/whoami)
+echo "bridge answers: $code"; [ "$code" = 403 ] || back "the bridge answered $code"
+for u in matrix-spike-gmail matrix-spike-gmail-import matrix-spike-gmail-cleanup.timer; do
+  s=$(systemctl --user is-active $u); echo "$u: $s"; [ "$s" = active ] || back "$u is $s"
+done
+# the processes are the binary just built, not a Python bridge or another build left from before
+for u in matrix-spike-gmail matrix-spike-gmail-import; do
+  pid=$(systemctl --user show -p MainPID --value $u)
+  [ "$(readlink -f /proc/$pid/exe 2>/dev/null)" = "$(readlink -f $bin)" ] || back "$u does not run $bin"
+  [ "$(sha256sum /proc/$pid/exe 2>/dev/null | cut -d' ' -f1)" = "$built" ] || back "$u does not run the build of $commit"
+done
+pid=$(systemctl --user show -p MainPID --value matrix-spike-gmail)
+ss -H -ltnp 'sport = :29323' | grep -q "pid=$pid," || back "29323 is not the bridge's own port"
+systemctl --user cat matrix-spike-gmail-cleanup.service | grep -q "^ExecStart=.*/matrix-spike/bin/matrix-gmail cleanup" || back "the cleanup unit does not run the binary"
+EOF
+echo "matrix-gmail $commit deployed"

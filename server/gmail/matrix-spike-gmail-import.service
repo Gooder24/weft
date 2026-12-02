@@ -3,7 +3,8 @@ Description=Weft read-only Gmail history import
 After=matrix-spike-archive.service
 
 [Service]
-ExecStart=/usr/bin/python3 -I -u %h/matrix-spike/gmail/import_mail.py
+Environment=STATE_DIR=%h/matrix-spike/gmail/state
+ExecStart=%h/matrix-spike/bin/matrix-gmail import
 Restart=on-failure
 RestartSec=60
 MemoryMax=384M
