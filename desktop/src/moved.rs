@@ -71,10 +71,15 @@ pub fn take(app: &AppHandle, origin: &str) -> Option<String> {
         }
         let dir = crate::web::profile_dir(app, profile);
         let file = dir.join("import-cookies.json");
-        // cookies a profile already staged stay as they are (a whole file, as staging renames it into place), and a
-        // profile that already took them in never gets them again (newer cookies of its own would be overwritten); a
-        // file that does not read as cookies is staged again
-        if staged_cookies(&file).is_some() || dir.join(APPLIED).exists() {
+        // a profile that already took them in never gets them again (newer cookies of its own would be overwritten),
+        // and a staged file left beside its mark (the shell stopped before removing it) goes now
+        if dir.join(APPLIED).exists() {
+            let _ = std::fs::remove_file(&file);
+            continue;
+        }
+        // cookies a profile already staged stay as they are (a whole file, as staging renames it into place); a file
+        // that does not read as cookies is staged again
+        if staged_cookies(&file).is_some() {
             continue;
         }
         if std::fs::create_dir_all(&dir).and_then(|_| write_private(&file, &serde_json::to_vec(cookies).unwrap_or_default())).is_err() {
@@ -119,6 +124,11 @@ pub fn moved_done(window: WebviewWindow, shell: tauri::State<crate::Shell>) -> R
 pub fn apply_cookies(win: &WebviewWindow, profile_dir: &Path) {
     let file = profile_dir.join("import-cookies.json");
     if !file.exists() {
+        return;
+    }
+    // taken in before: a file left beside the mark is never applied over the profile's newer cookies
+    if profile_dir.join(APPLIED).exists() {
+        let _ = std::fs::remove_file(&file);
         return;
     }
     // staging renames a whole file into place, so one that does not read is damaged: it stays for take() to stage again

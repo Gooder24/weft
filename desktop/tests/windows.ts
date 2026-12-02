@@ -59,7 +59,7 @@ async function site(req: Request): Promise<Response> {
       say('/page', ${uaReport});
       (async () => {
         let ipc = 'no ipc';
-        // a command with no guard of its own: only the shell's permissions (no IPC for remote pages) can refuse it
+        // the shell's permissions (no IPC for remote pages) refuse it before its own check (from_app) would
         try { if (window.__TAURI_INTERNALS__) { await window.__TAURI_INTERNALS__.invoke('moved_done'); ipc = 'called'; } } catch (e) { ipc = 'refused: ' + String(e && e.message || e); }
         await say('/ipc', ipc);
         const x = new XMLHttpRequest(); x.open('GET', '/api/me'); x.setRequestHeader('Authorization', 'Bearer t0k'); x.send();
@@ -184,7 +184,7 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     // refused by Tauri's ACL for this very command (tauri 2.13 webview/mod.rs: a release build says "Command moved_done
     // not allowed by ACL", a debug one "moved_done not allowed …"), not by the command's own check (exactly "Not
     // allowed") nor by any other error before the call
-    await report('login: its page cannot call the shell · ' + ipc.split('\\n')[0], ipc === 'no ipc' || /^refused: (Command moved_done not allowed by ACL$|moved_done not allowed\b)/.test(ipc), ipc);
+    await report('login: its page cannot call the shell · ' + ipc.split('\\n')[0], ipc === 'no ipc' || /^refused: (Command moved_done not allowed by ACL$|moved_done not allowed\\b)/.test(ipc), ipc);
     // the next login window of that service: only the device's id is left
     const again = await tryIt(desktop.collect({ url: 'https://login.weft.test/again', user_agent: UA, wait_for_url_pattern: '/again-done', fields: [{ id: 'd', required: true, sources: [{ type: 'cookie', name: 'datr' }] }] }));
     s = await state();
