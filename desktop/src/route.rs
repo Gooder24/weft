@@ -250,6 +250,10 @@ fn inside(ip: IpAddr) -> bool {
                 let [.., a, b, c, d] = v6.octets();
                 return inside(IpAddr::V4(Ipv4Addr::new(a, b, c, d)));
             }
+            // NAT64's local-use prefix (RFC 8215) exists only inside a network that runs it: always inside
+            if s[..3] == [0x64, 0xff9b, 1] {
+                return true;
+            }
             v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xfe00) == 0x0200
         }
     }
@@ -441,7 +445,7 @@ mod tests {
 
     #[test]
     fn inside_networks() {
-        for ip in ["10.1.2.3", "172.16.0.1", "192.168.1.10", "100.64.0.1", "100.127.255.254", "169.254.1.1", "0.1.2.3", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:192.168.0.1", "224.0.0.251", "200:fce9::1", "301:1234::5", "64:ff9b::c0a8:1"] {
+        for ip in ["10.1.2.3", "172.16.0.1", "192.168.1.10", "100.64.0.1", "100.127.255.254", "169.254.1.1", "0.1.2.3", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:192.168.0.1", "224.0.0.251", "200:fce9::1", "301:1234::5", "64:ff9b::c0a8:1", "64:ff9b:1::c0a8:1", "64:ff9b:1::808:808"] {
             assert!(inside(ip.parse().unwrap()), "{ip}");
         }
         for ip in ["157.240.1.35", "100.128.0.1", "2a03:2880:f0ff::1", "8.8.8.8", "400::1", "64:ff9b::808:808"] {

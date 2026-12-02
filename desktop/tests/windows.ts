@@ -59,7 +59,8 @@ async function site(req: Request): Promise<Response> {
       say('/page', ${uaReport});
       (async () => {
         let ipc = 'no ipc';
-        try { if (window.__TAURI_INTERNALS__) { await window.__TAURI_INTERNALS__.invoke('collect', { spec: { url: 'https://example.com/' } }); ipc = 'called'; } } catch { ipc = 'refused'; }
+        // a command with no guard of its own: only the shell's permissions (no IPC for remote pages) can refuse it
+        try { if (window.__TAURI_INTERNALS__) { await window.__TAURI_INTERNALS__.invoke('moved_done'); ipc = 'called'; } } catch (e) { ipc = 'refused: ' + String(e && e.message || e); }
         await say('/ipc', ipc);
         const x = new XMLHttpRequest(); x.open('GET', '/api/me'); x.setRequestHeader('Authorization', 'Bearer t0k'); x.send();
         await fetch('/api/other', { headers: { Authorization: 'Bearer wrong' } }).catch(() => {});
@@ -112,7 +113,11 @@ async function site(req: Request): Promise<Response> {
         await say('/camera/chat', await cam());
         if (sessionStorage.getItem('tried')) return;
         sessionStorage.setItem('tried', '1');
-        fetch('http://127.0.0.1:${appPort()}/leak', { mode: 'no-cors' }).catch(() => {});
+        // finished (or given up) before the page moves on: a navigation must not cancel it before it is tried
+        await say('/leak-try', await Promise.race([
+          fetch('http://127.0.0.1:${appPort()}/leak', { mode: 'no-cors', cache: 'no-store' }).then(() => 'answered', () => 'failed'),
+          new Promise((r) => setTimeout(() => r('timeout'), 8000)),
+        ]));
         window.open('/t/124');
         window.open('/groupcall/ROOM:1/');
         location.href = '/marketplace';
@@ -175,7 +180,9 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     await report('login: one browser in the page, a frame of another site and their requests', loginHits.length > 3 && loginHits.every((h) => h.ua === UA && h.chua.includes('"Google Chrome";v="141"') && !/Edge|WebView/.test(h.chua))
       && [s.reports['login.weft.test/page'], s.reports['frame.weft.test/frame']].every((r) => r && r.ua === UA && r.platform === 'Windows' && r.brands.some((b) => b.brand === 'Google Chrome' && b.version === '141')),
       JSON.stringify({ hits: loginHits.map((h) => h.path + ' ' + h.chua).slice(0, 4), page: s.reports['login.weft.test/page'], frame: s.reports['frame.weft.test/frame'] }));
-    await report('login: its page cannot call the shell', s.reports['login.weft.test/ipc'] !== 'called', s.reports['login.weft.test/ipc']);
+    const ipc = String(s.reports['login.weft.test/ipc'] ?? '');
+    // refused by Tauri itself, not by the command's own check (its answer is exactly "Not allowed")
+    await report('login: its page cannot call the shell', ipc === 'no ipc' || (ipc.startsWith('refused: ') && ipc !== 'refused: Not allowed'), ipc);
     // the next login window of that service: only the device's id is left
     const again = await tryIt(desktop.collect({ url: 'https://login.weft.test/again', user_agent: UA, wait_for_url_pattern: '/again-done', fields: [{ id: 'd', required: true, sources: [{ type: 'cookie', name: 'datr' }] }] }));
     s = await state();
@@ -195,7 +202,7 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     // on the Windows runner a link the shell refused (NavigationStarting) still reached the network's server once;
     // what counts: the window stays on its chat without a reload, and a refused popup never loads
     await report('call: the window stays on its chat', s && s.reports['www.messenger.com/still'] === '/t/123' && !s.hits.some((h) => h.path === '/t/124') && s.hits.filter((h) => h.path === '/t/123').length === 1, s && JSON.stringify({ still: s.reports['www.messenger.com/still'], paths: s.hits.filter((h) => h.host === 'www.messenger.com').map((h) => [h.path, h.dest, h.purpose].filter(Boolean).join(' ')) }));
-    await report('call: never this machine', s && s.leak === 0, s && s.leak);
+    await report('call: never this machine', s && s.leak === 0 && ['failed', 'answered', 'timeout'].includes(s.reports['www.messenger.com/leak-try']), s && JSON.stringify({ leak: s.leak, tried: s.reports['www.messenger.com/leak-try'] }));
     // the two windows call each other (WebRTC, the fake camera and microphone), and each draws the other's picture
     s = await until((s) => s.reports['www.messenger.com/rtc/chat'] && s.reports['www.messenger.com/rtc/call'] && s, 45000);
     const rtc = (k) => s && s.reports['www.messenger.com/rtc/' + k];

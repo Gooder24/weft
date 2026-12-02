@@ -71,8 +71,12 @@ pub fn take(app: &AppHandle, origin: &str) -> Option<String> {
         }
         let dir = crate::web::profile_dir(app, profile);
         let file = dir.join("import-cookies.json");
-        // cookies a profile already took or staged earlier stay as they are: its own since win
-        if !file.exists() && std::fs::create_dir_all(&dir).and_then(|_| write_private(&file, &serde_json::to_vec(cookies).unwrap_or_default())).is_err() {
+        // cookies a profile already staged stay as they are (a whole file, as staging renames it into place); a file
+        // that does not read as cookies is staged again
+        if staged_cookies(&file).is_some() {
+            continue;
+        }
+        if std::fs::create_dir_all(&dir).and_then(|_| write_private(&file, &serde_json::to_vec(cookies).unwrap_or_default())).is_err() {
             crate::log_line("weft-export.json: a profile's cookies could not be staged, the export stays");
             staged = false;
         }
@@ -89,10 +93,14 @@ pub fn take(app: &AppHandle, origin: &str) -> Option<String> {
         return None;
     }
     *app.state::<crate::Shell>().moved.export.lock().unwrap() = Some(path);
+    // JSON.parse, not an object literal: a key named __proto__ is a key like any other. All keys or none: a write that
+    // throws (quota) takes back those of this pass and acknowledges nothing, so the next load tries the whole export
+    // again and nothing the app deleted meanwhile comes back half.
+    let data = serde_json::to_string(&Value::Object(ex.local_storage)).unwrap();
     Some(format!(
-        "(() => {{ if (window.top !== window || location.origin !== {o}) return; if (sessionStorage.getItem('weft:moved') === null) {{ const d = {d}; for (const k of Object.keys(d)) if (localStorage.getItem(k) === null && typeof d[k] === 'string') localStorage.setItem(k, d[k]); sessionStorage.setItem('weft:moved', '1'); }} setTimeout(() => window.__TAURI_INTERNALS__.invoke('moved_done'), 0); }})();",
+        "(() => {{ if (window.top !== window || location.origin !== {o}) return; if (sessionStorage.getItem('weft:moved') === null) {{ const d = JSON.parse({d}); const wrote = []; try {{ for (const k of Object.keys(d)) if (typeof d[k] === 'string' && localStorage.getItem(k) === null) {{ localStorage.setItem(k, d[k]); wrote.push(k); }} sessionStorage.setItem('weft:moved', '1'); }} catch (e) {{ for (const k of wrote) localStorage.removeItem(k); throw e; }} }} setTimeout(() => window.__TAURI_INTERNALS__.invoke('moved_done'), 0); }})();",
         o = serde_json::to_string(origin).unwrap(),
-        d = Value::Object(ex.local_storage)
+        d = serde_json::to_string(&data).unwrap()
     ))
 }
 
@@ -109,8 +117,14 @@ pub fn moved_done(window: WebviewWindow, shell: tauri::State<crate::Shell>) -> R
 /// A profile's first window: the cookies Electron's profile had (once).
 pub fn apply_cookies(win: &WebviewWindow, profile_dir: &Path) {
     let file = profile_dir.join("import-cookies.json");
-    let Ok(text) = std::fs::read(&file) else { return };
-    let cookies: Vec<OldCookie> = serde_json::from_slice(&text).unwrap_or_default();
+    if !file.exists() {
+        return;
+    }
+    // staging renames a whole file into place, so one that does not read is damaged: it stays for take() to stage again
+    let Some(cookies) = staged_cookies(&file) else {
+        crate::log_line("import-cookies.json unreadable, kept");
+        return;
+    };
     let mut all = true;
     for c in cookies {
         let mut b = Cookie::build((c.name, c.value)).path(c.path.unwrap_or_else(|| "/".into())).secure(c.secure).http_only(c.http_only);
@@ -136,7 +150,13 @@ pub fn apply_cookies(win: &WebviewWindow, profile_dir: &Path) {
     }
 }
 
+fn staged_cookies(file: &Path) -> Option<Vec<OldCookie>> {
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+/// Writes a file of mode 600 beside the target and renames it into place: a reader sees all of it or nothing.
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("json.part");
     let mut o = std::fs::OpenOptions::new();
     o.create(true).write(true).truncate(true);
     #[cfg(unix)]
@@ -144,5 +164,9 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    std::io::Write::write_all(&mut o.open(path)?, bytes)
+    let mut f = o.open(&tmp)?;
+    std::io::Write::write_all(&mut f, bytes)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)
 }

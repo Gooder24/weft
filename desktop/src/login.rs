@@ -334,33 +334,42 @@ pub async fn prove_route(win: &WebviewWindow, route: &crate::route::Route) -> bo
     // A window just built may drop its first navigation while its WebView2 starts (seen on a CI runner): each step
     // asks up to three times, 5 s each, and still only the route's own answer counts.
     let probe = Url::parse(&format!("http://{}{nonce}", crate::route::PROBE_HOST)).unwrap();
-    let mut seen = false;
-    for _ in 0..3 {
+    let mut seen = 0;
+    for n in 1..=3 {
         let _ = win.navigate(probe.clone());
         if route.probed(&nonce, Duration::from_secs(5)).await {
-            seen = true;
+            seen = n;
             break;
         }
     }
-    if !seen {
+    if seen == 0 {
+        log_login("route proof: the probe never reached the route (3 tries)");
         return false;
     }
     let Ok(local) = tokio::net::TcpListener::bind("127.0.0.1:0").await else { return false };
     let port = local.local_addr().map(|a| a.port()).unwrap_or(0);
     let here = Url::parse(&format!("http://127.0.0.1:{port}{nonce}")).unwrap();
     // only the route's refusal proves it; a connection here (the page went past the route) or silence do not
-    let ok = tokio::select! {
-        _ = local.accept() => false,
-        ok = async {
-            for _ in 0..3 {
+    let refused = tokio::select! {
+        _ = local.accept() => {
+            log_login("route proof: the page reached this machine past the route");
+            0
+        }
+        n = async {
+            for n in 1..=3 {
                 let _ = win.navigate(here.clone());
                 if route.refused_loopback(port, Duration::from_secs(5)).await {
-                    return true;
+                    return n;
                 }
             }
-            false
-        } => ok,
+            log_login("route proof: the route never refused this machine (3 tries)");
+            0
+        } => n,
     };
+    let ok = refused > 0;
+    if ok && (seen > 1 || refused > 1) {
+        log_login(&format!("route proof: probe on try {seen}, refusal on try {refused}"));
+    }
     let _ = win.navigate(Url::parse("about:blank").unwrap());
     ok
 }
