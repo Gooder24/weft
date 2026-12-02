@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { PY_ALPHA, PY_DIGIT, PY_LOWER, PY_UNPRINTABLE, PY_WORD } from './py-word.ts';
+import { PY_ALPHA, PY_CASE_IGNORABLE, PY_CASED, PY_COMBINING, PY_DIGIT, PY_LOWER, PY_NFD, PY_UNPRINTABLE, PY_WORD } from './py-word.ts';
 
 // Python's text rules the tools kept when they moved from Python, so they print what they printed: str.splitlines(),
 // the order of sorted() on str and on pathlib paths, \w, \d, \b and str.isalpha() as Python's re and str read them,
-// str.lower() and repr() of a str.
+// str.lower(), repr() of a str and a text without accents.
 
 /** Path.read_text(): UTF-8 with universal newlines, so \r\n and \r arrive as \n. */
 export const readText = (path: string) => readFileSync(path, 'utf8').replace(/\r\n?/gu, '\n');
@@ -53,26 +53,40 @@ export const rstrip = (text: string) => text.replace(END, '');
 /** Python's \s in a regular expression: the same characters (use inside a RegExp source). */
 export const S = `[${SPACE}]`;
 
-/** Whether a character has a canonical combining class other than 0 (Python's unicodedata.combining): NFD reorders
- * it past U+0301 (class 230) or U+0334 (class 1); a class-0 mark such as U+034F blocks both. */
-const combiningCache = new Map<string, boolean>();
-export function combining(c: string): boolean {
-  let v = combiningCache.get(c);
-  if (v === undefined) {
-    v = ('a\u0301' + c).normalize('NFD') !== 'a\u0301' + c || ('a' + c + '\u0334').normalize('NFD') !== 'a' + c + '\u0334';
-    combiningCache.set(c, v);
-  }
-  return v;
+const COMBINING = new RegExp(`[${PY_COMBINING}]`, 'gu');
+/** ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.combining(c)): the text without accents.
+ * Canonical reordering only moves the combining characters this drops, so each character's own decomposition
+ * (Python's where Bun's newer Unicode decomposes it otherwise) is enough. */
+export function stripMarks(text: string): string {
+  let out = '';
+  for (const c of text) out += PY_NFD[c.codePointAt(0)!] ?? c.normalize('NFD');
+  return out.replace(COMBINING, '');
 }
 
-/** str.lower(): toLowerCase() except for the letters Bun's newer Unicode pairs and Python's does not. */
+const CASED = new RegExp(`^[${PY_CASED}]$`, 'u');
+const IGNORABLE = new RegExp(`^[${PY_CASE_IGNORABLE}]$`, 'u');
+/** Whether Σ at i is in Python's Final_Sigma context: a cased character before it and none after it, case-ignorable
+ * characters skipped on both sides (handle_capital_sigma in CPython). */
+function finalSigma(cs: string[], i: number): boolean {
+  let j = i - 1;
+  while (j >= 0 && IGNORABLE.test(cs[j]!)) j--;
+  if (j < 0 || !CASED.test(cs[j]!)) return false;
+  j = i + 1;
+  while (j < cs.length && IGNORABLE.test(cs[j]!)) j++;
+  return j === cs.length || !CASED.test(cs[j]!);
+}
+
+/** str.lower(): toLowerCase() except for the letters Bun's newer Unicode pairs and Python's does not, and Σ, whose
+ * final form Python decides by its own Unicode. */
 export function lower(text: string): string {
+  const cs = [...text];
   let out = '', run = '';
-  for (const c of text) {
-    const py = PY_LOWER[c.codePointAt(0)!];
+  cs.forEach((c, i) => {
+    const n = c.codePointAt(0)!;
+    const py = n === 0x3a3 ? (finalSigma(cs, i) ? 'ς' : 'σ') : PY_LOWER[n];
     if (py === undefined) run += c;
     else (out += run.toLowerCase() + py), (run = '');
-  }
+  });
   return out + run.toLowerCase();
 }
 
