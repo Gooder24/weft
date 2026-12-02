@@ -61,11 +61,11 @@ and what still has to be tried there.
 | Messenger, Instagram | mautrix-meta, with small patches in `server/bridges/` | daily use |
 | WhatsApp | mautrix-whatsapp, patched for profiles and statuses | daily use |
 | Discord | mautrix-discord (legacy), patched for polls and profiles | daily use |
-| EduPage | own bridge, `server/edupage/` | daily use |
+| EduPage | own bridge in Go, [matrix-edupage](https://github.com/Gooder24/matrix-edupage) | daily use |
 | Teams | own bridge through Microsoft Graph, `server/microsoft/` | not verified yet: tested only against a fake Microsoft Graph |
 | Outlook | own bridge through Microsoft Graph, `server/microsoft/` | not verified yet: tested only against a fake Microsoft Graph |
 | Gmail | own bridge over IMAP and SMTP, `server/gmail/` | beta |
-| Matrix | own bridge, encrypted between the other homeserver and your Weft server, `server/matrix/` | beta |
+| Matrix | own bridge in Go, encrypted between the other homeserver and your Weft server, [matrix-matrix](https://github.com/Gooder24/matrix-matrix) | beta |
 
 ## How it is built and checked
 
@@ -85,7 +85,7 @@ installs the homeserver and the app so far; `CLAUDE.md` describes how the owner'
 - To try it: Bun (`tools/demo` builds the client and serves it beside a pretend server, `tests/fixtures/homeserver.ts`).
 - To run the checks: Bun and Chrome or Chromium. If it is not in `/usr/bin/chromium`,
   `/usr/bin/chromium-browser`, `/usr/bin/google-chrome` or `/usr/bin/google-chrome-stable`, set `CHROME_PATH`.
-- The Matrix bridge test needs a Tuwunel binary and python3-olm (see `tests/matrix/run.py`).
+- The bridge tests (`tests/edupage/go_ui.ts`, `tests/matrix/go_ui.ts`) need a Tuwunel binary and the bridge's own build.
 
 ## Tests
 
@@ -103,8 +103,8 @@ bun install && bun tests/accessibility/axe.ts && bun tests/accessibility/keyboar
 - `bun tests/demo/demo.ts` starts `tools/demo` and checks the inbox, a chat, search, Settings, Ctrl+N and Feed,
   and that no request leaves 127.0.0.1.
 - `.github/workflows/accessibility.yml` runs these on every pull request; a push to `main` is checked locally.
-- `python3 tests/matrix/run.py` checks the Matrix bridge against two throwaway homeservers; it needs Tuwunel, so it
-  runs by hand, not in CI.
+- `TUWUNEL=<tuwunel> tools/browser-slot bun tests/matrix/go_ui.ts` checks the page against the Matrix bridge and two throwaway homeservers;
+  it needs Tuwunel, so it runs by hand, not in CI.
 
 Known problems are recorded in `.github/a11y-baseline.json`, `tests/accessibility/axe-baseline.json` and the `KNOWN`
 list in `tests/accessibility/keyboard.ts`. A new problem fails the checks.
@@ -132,5 +132,3 @@ Parts by others keep their own licenses:
 - The service logos in `app/` (`*.png`, `*.ico`, `*.webp`, the Matrix mark in `matrix.svg` and the Hermes Agent icon in `hermes.svg`) are trademarks
   of their owners and are not covered by this license.
 - The patches in `server/archive/` and `server/bridges/` change the mautrix bridges and stay under their AGPL-3.0.
-- `server/edupage/bridge.py` uses [edupage-api](https://pypi.org/project/edupage-api/) (GPL-3.0-or-later), which
-  the AGPL allows to combine with it.

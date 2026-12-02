@@ -111,7 +111,7 @@ Not tested:
 
 - other browsers (Firefox, Safari, Edge, Chrome on Windows or macOS) and mobile browsers;
 - screen readers (NVDA, JAWS, VoiceOver, TalkBack, Orca);
-- the desktop shell in `desktop/`, and the old demo in `next/`.
+- the desktop shell in `desktop/`.
 
 The CI run uses the Chrome installed on the GitHub runner; that has not been confirmed yet.
 

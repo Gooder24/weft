@@ -53,7 +53,6 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`--accent` is a fill with `--accent-text` on it, `--link` the accent as text), no other colours, no shadows.
   Every button, row, icon and text follows `DESIGN.md` (icons only from `app/src/icons.ts`, pixelarticons at 24 px;
   texts Slovak in `T()` with English in `app/src/i18n-en.ts`, Settings → Správy → Jazyk); `bun tools/ui-check.ts` checks it.
-- `next/` is the old Svelte 5 demo (/next/index.html); it is no longer developed, the speed work happens in app/.
 - Invited people use Karchi's server through Weft.exe (`desktop/`, built by `.github/workflows/windows-app.yml` into the
   release `windows`; the repository variable `WEFT_SERVER` is the address it opens). They make an account with the
   invitation code, the homeserver's registration token (`registration_token_file` in asus `tuwunel.toml`). They reach
@@ -125,7 +124,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   once Weft shows its message in an open thread, so a file shows with its size (`POST /v3/weft/attachment`, kept in `bridge.db`). Upcoming tests (exam events, homework titled as a test) go into the calendar „Testy“ at their lesson (uid `edupage-test-*`; the bridge writes through the calendar as Karchi's double puppet); a test naming pupils only when it names Karchi. A new substitution or school event notice in the timeline makes the bridge ask the timetable backend to read EduPage again at once (`timetable_url`).
   The sign-in's English steps and errors are Weft's Slovak by their ids (`eduStep`, `EDU_ERRORS`, `EDU_STATES` in
   app.js); Weft and `weft` call `/weft/<what>` first and the Python bridge's `/<what>` on its 404. The Python bridge
-  (`server/edupage/bridge.py`) and its state stay in asus `~/matrix-spike/edupage/` untouched for a way back: its old
+  (in git until d553aa4, `server/edupage/bridge.py`) and its state stay in asus `~/matrix-spike/edupage/` untouched for a way back: its old
   unit is `~/.config/systemd/user/matrix-spike-edupage.service.bak-python`. Going back: stop `matrix-spike-edupage`,
   copy that file over the unit, `daemon-reload`, start it; it reposts what came meanwhile.
   `weft-import` (in that repo) took its state over: the login, the room as the portal, every message and notice by its
@@ -174,8 +173,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`POST /v3/join`). Sign-out ends the device there and deletes its keys and rooms. Weft's homeserver keeps federation
   off. Checks: the bridge's own tests in its repo, and Weft against it: `tests/matrix/go_ui.ts` (two throwaway
   Tuwunels, the page in a browser). Never restore an old `crypto/` file (old Olm/Megolm state breaks encryption): after
-  a restore sign out and in again. The Python bridge before it (`server/matrix/bridge.py` on libolm, check
-  `tests/matrix/run.py`) and its state are in asus `~/matrix-spike/backups/matrix-python-20261127/` for a way back;
+  a restore sign out and in again. The Python bridge before it (`server/matrix/bridge.py` on libolm, in git until
+  d553aa4) and its state are in asus `~/matrix-spike/backups/matrix-python-20261127/` for a way back;
   its device on matrix.org was ended, so going back means signing in again there too.
   Its two old DMs were taken over as portal rows; `matrix-spike-matrix-resend.timer` (`matrix-go/resend-after-login.py`)
   restarts the bridge after the first sign-in until they carry room features (at most 3 times), then turns itself off.
@@ -185,8 +184,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   expunge; connecting a new account does not enable cleanup. This runs without x270 and does not import mail into rooms.
 - `server/calendar/` is Weft's calendar (in weft-api, its data in asus `~/matrix-spike/calendar/data/`,
   127.0.0.1:29327 behind Caddy's `/_calendar/`; `core.ts` merge and edits, `index.ts` the file, its lock, the timetable
-  and HTTP): Kalendarix's `calendars.json` layout, kept on asus on its own (Weft needs no Kalendarix; the first change or timetable round starts an empty file). The merge code in `server/calendar/x270/` is tested but its timer is not installed:
-  ongoing two-way sync is still pending. The timetable calendar `lifeos-edupage` (uids `…@lifeos`) is not Karchi's to edit: the service mirrors it every 2 minutes from Kalendarix EduPage's backend on dell (`TIMETABLE_URL`, github.com/Gooder24/kalendarix-edupage, the same source x270's Kalendarix reads), substitutions („Suplovanie:“ with the substitute), cancelled („Odpadlo:“, not drawn: Karchi, 2026-11-23) and moved lessons included, and in a merge asus's copy of it wins; an open Weft rechecks `/_calendar/doc?have=<version>` every 2 minutes. Checks: `server/calendar/calendar.test.ts`, `tests/hostia/calendar.ts` (each person's own), `overenie/timetable/ui.cjs`. The shared workspace shows the message list and calendar at startup; an open conversation takes the calendar's place, and Ctrl+D closes it (its draft kept) and focuses the calendar (`app/src/calendar.ts` +
+  and HTTP): Kalendarix's `calendars.json` layout, kept on asus on its own (Weft needs no Kalendarix; the first change or timetable round starts an empty file). Ongoing two-way sync with x270's Kalendarix is not
+  built (the Python attempt, never installed, is in git until d553aa4; a new one would be TypeScript). The timetable calendar `lifeos-edupage` (uids `…@lifeos`) is not Karchi's to edit: the service mirrors it every 2 minutes from Kalendarix EduPage's backend on dell (`TIMETABLE_URL`, github.com/Gooder24/kalendarix-edupage, the same source x270's Kalendarix reads), substitutions („Suplovanie:“ with the substitute), cancelled („Odpadlo:“, not drawn: Karchi, 2026-11-23) and moved lessons included, and in a merge asus's copy of it wins; an open Weft rechecks `/_calendar/doc?have=<version>` every 2 minutes. Checks: `server/calendar/calendar.test.ts`, `tests/hostia/calendar.ts` (each person's own), `overenie/timetable/ui.cjs`. The shared workspace shows the message list and calendar at startup; an open conversation takes the calendar's place, and Ctrl+D closes it (its draft kept) and focuses the calendar (`app/src/calendar.ts` +
   the calendar section of app.js); checks: `overenie/kalendar/run.sh`. Its editor does what Kalendarix's does: repetition
   (weekdays, nth/last weekday of the month, count or end date), reminder, category and second colour, and changing or
   deleting only one occurrence, it and the following, or the whole series; events move by dragging (a series moves
@@ -261,7 +260,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   from the room's own bridge bot (mautrix `message_status_events: true` on asus since 2026-11-27, also the guests'
   bridges; Teams, Matrix and EduPage send SUCCESS themselves), `delivered_to_users` only from WhatsApp and Messenger's
   encrypted chats and only one-to-one, read receipts. Weft's messages from before `SEND_STATUS_SINCE` have no mark.
-  Checks: `overenie/stav-spravy/ui.cjs` (and `merged.cjs`, a merged chat), `tests/edupage/reply_test.py`,
+  Checks: `overenie/stav-spravy/ui.cjs` (and `merged.cjs`, a merged chat), `tests/edupage/go_ui.ts`,
   `tests/matrix/go_ui.ts`, `overenie/microsoft/check.py`.
 - Mentions (like Beeper): „@“ in a Messenger, Instagram, WhatsApp or Discord chat lists its people; a picked or fully
   typed „@Name“ goes out as a Matrix mention (`formatted_body` matrix.to link + `m.mentions`), which the mautrix
