@@ -184,8 +184,7 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
     // refused by Tauri's ACL for this very command (tauri 2.13 webview/mod.rs: a release build says "Command moved_done
     // not allowed by ACL", a debug one "moved_done not allowed …"), not by the command's own check (exactly "Not
     // allowed") nor by any other error before the call
-    await report('login: its page cannot call the shell', ipc === 'no ipc' || /^refused: (Command moved_done not allowed by ACL$|moved_done not allowed\b)/.test(ipc), ipc);
-    console.log('login ipc: ' + ipc);
+    await report('login: its page cannot call the shell · ' + ipc.split('\\n')[0], ipc === 'no ipc' || /^refused: (Command moved_done not allowed by ACL$|moved_done not allowed\b)/.test(ipc), ipc);
     // the next login window of that service: only the device's id is left
     const again = await tryIt(desktop.collect({ url: 'https://login.weft.test/again', user_agent: UA, wait_for_url_pattern: '/again-done', fields: [{ id: 'd', required: true, sources: [{ type: 'cookie', name: 'datr' }] }] }));
     s = await state();
