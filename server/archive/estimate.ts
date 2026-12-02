@@ -214,10 +214,10 @@ function ok(reply: Reply) {
   if (reply[0] !== 'OK') throw new RuntimeError('IMAP command refused');
   return reply[1];
 }
-// cleanup.py's re.fullmatch for a LIST row (a row never holds "\n")
+// the Python Gmail cleanup's re.fullmatch for a LIST row (a row never holds "\n")
 const LIST_ROW = /^\(([^)]*)\) (?:"(?:[^"\\]|\\[^\n])*"|NIL) ([^\n]+)$/;
 const BYTES_WS = /[ \t\n\r\x0b\x0c]+/; // bytes.split()
-/** cleanup.py's mailbox(): the special-use mailbox's quoted wire name, as LIST gave it. */
+/** The Gmail cleanup's mailbox(): the special-use mailbox's quoted wire name, as LIST gave it. */
 async function mailbox(conn: IMAP4, flag: string) {
   for (const row of ok(await conn.list())) {
     if (Array.isArray(row)) throw new PyNamed('TypeError', "expected string or bytes-like object, got 'tuple'");
@@ -289,7 +289,7 @@ export async function gmailConnect(spike: string, address: string, host = 'imap.
       });
       const token = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || !token.access_token) throw new Error(`Google refused the account's token (${String(token.error ?? res.status)})`);
-      // bridge.py's xoauth2: the token first, then an empty answer to Gmail's error challenge
+      // the Gmail bridge's xoauth2: the token first, then an empty answer to Gmail's error challenge
       const replies = [Buffer.from(`user=${creds.email}\x01auth=Bearer ${String(token.access_token)}\x01\x01`, 'utf8').toString('latin1')];
       await conn.authenticate('XOAUTH2', () => replies.pop() ?? '');
     } else await conn.login(creds.email!, creds.password!);

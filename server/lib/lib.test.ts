@@ -137,7 +137,7 @@ describe('users', () => {
 });
 
 describe('public-net', () => {
-  // Expected values are Python's ipaddress.ip_address(x).is_global (what public_net.py checks), except multicast
+  // Expected values are Python's ipaddress.ip_address(x).is_global (what the Python services checked), except multicast
   // (224.0.0.0/4, ff00::/8) and IPv6 outside 2000::/3, which this version refuses too.
   test.each([
     ['8.8.8.8', true], ['1.1.1.1', true], ['127.0.0.1', false], ['10.1.2.3', false], ['172.16.0.1', false],

@@ -63,7 +63,7 @@ export const GMAIL_BYTES: [string[], string][] = [
   [["+ go ahead", OK1], "[[1772704800000, 6900, []]]"],
   [["+", OK1], "[[1772704800000, 6900, []]]"],
   [["* 1 FETCH (UID 1 RFC822.SIZE 60000"+D+" X {3}"], "estimate.py: OSError: cannot read from timed out object"],
-  // LIST and EXAMINE: cleanup.py's mailbox() and int(EXISTS)
+  // LIST and EXAMINE: the Gmail cleanup's mailbox() and int(EXISTS)
   [["LIST:* LIST (\\HasNoChildren) \"/\" \"INBOX\"", OK1], "estimate.py: RuntimeError: Required special-use mailbox missing"],
   [["LIST:* LIST (\\All) NIL \"[Gmail]/Vé\"", OK1], "estimate.py: UnicodeDecodeError: 'ascii' codec can't decode byte 0xe9 in position 10: ordinal not in range(128)"],
   [["LIST:* LIST (\\All) \"/\" {5}\r\nAll M", OK1], "estimate.py: TypeError: expected string or bytes-like object, got 'tuple'"],
