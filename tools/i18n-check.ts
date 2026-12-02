@@ -3,9 +3,8 @@
 // app/src/i18n-en.ts (see app/src/i18n.ts). Prints what is missing and exits 1; `--stale` also lists English nobody
 // uses. A string that must stay Slovak (data sent to people, a key the bridge compares) gets `// i18n-ignore` on its
 // line. Usage: bun tools/i18n-check.ts [--stale]
-import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { byCodePoint, byPathParts, splitLines, WORD } from './py-text.ts';
+import { ALPHA, byCodePoint, byPathParts, D, readText, S, splitLines, WORD } from './py-text.ts';
 
 const APP = join(import.meta.dir, '..', 'app', 'src');
 const FILES = [...new Bun.Glob('**/*.ts').scanSync({ cwd: APP, dot: true })]
@@ -14,11 +13,15 @@ const FILES = [...new Bun.Glob('**/*.ts').scanSync({ cwd: APP, dot: true })]
   .map((p) => join(APP, p));
 const SK = /[áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ]/u;
 // Slovak's short words that a sentence without diacritics still has („8 z 10“, „denne po“).
-const SMALL = /(?:^|\s)(z|zo|v|vo|do|od|pre|po|je|sa|nie|alebo|cez|za|pri|ku|so|aj|ani|ako|už|len|dnes|teraz)\s/iu;
+const SMALL = new RegExp(`(?:^|${S})(z|zo|v|vo|do|od|pre|po|je|sa|nie|alebo|cez|za|pri|ku|so|aj|ani|ako|už|len|dnes|teraz)${S}`, 'iu');
 const REGEX_BEFORE = new Set([...'(,=:[!&|?{};+-*%<>~^', 'return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'new', 'throw', '']);
 const WORDS = new RegExp(`[${WORD}]{3,}`, 'gu');
 const IDENT = new RegExp(`[${WORD}$]+`, 'uy');
-const isAlnum = (c: string) => new RegExp(`^[\\p{L}\\p{N}]$`, 'u').test(c);
+const EN_LINE = new RegExp(`^${S}*("(?:[^"\\\\]|\\\\.)*"): ("(?:[^"\\\\]|\\\\.)*"),$`, 'u');
+// str.isalnum() and str.isalpha() in Python's Unicode: \w without the underscore
+const ALNUM = new RegExp(`^(?!_)[${WORD}]$`, 'u');
+const isAlnum = (c: string) => ALNUM.test(c);
+const ISALPHA = new RegExp(`^${ALPHA}$`, 'u');
 // str.isspace() and str.strip(): Python's whitespace, which has \x1c-\x1f and not \ufeff
 const SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\p{Zs}\\u2028\\u2029';
 const isSpace = (c: string) => new RegExp(`^[${SPACE}]$`, 'u').test(c);
@@ -78,7 +81,7 @@ function strings(src: string): Literal[] {
     return [k + 1, 'str', [src.slice(j + 1, k)], []];
   };
   while (i < n) {
-    const c = src[i]!;
+    const c = String.fromCodePoint(src.codePointAt(i)!); // a character as Python sees one, also past U+FFFF
     if (src.startsWith('//', i)) { i = src.indexOf('\n', i); if (i < 0) i = n; continue; }
     if (src.startsWith('/*', i)) {
       const e = src.indexOf('*/', i);
@@ -97,7 +100,7 @@ function strings(src: string): Literal[] {
         k++;
       }
       i = k + 1;
-      while (i < n && /^\p{L}$/u.test(src[i]!)) i++;
+      while (i < n && ISALPHA.test(String.fromCodePoint(src.codePointAt(i)!))) i += src.codePointAt(i)! > 0xffff ? 2 : 1;
       prev = 're'; continue;
     }
     if (isAlnum(c) || c === '_' || c === '$') {
@@ -105,7 +108,7 @@ function strings(src: string): Literal[] {
       prev = IDENT.exec(src)![0]; i += prev.length; continue;
     }
     if (!isSpace(c)) prev = c;
-    i++;
+    i += c.length;
   }
   return out;
 }
@@ -124,8 +127,8 @@ const json = (s: string) => JSON.stringify(s);
 const words = (s: string) => s.toLowerCase().match(WORDS) ?? [];
 
 const en = new Map<string, string>();
-for (const line of splitLines(readFileSync(join(APP, 'i18n-en.ts'), 'utf8'))) {
-  const m = /^\s*("(?:[^"\\]|\\.)*"): ("(?:[^"\\]|\\.)*"),$/u.exec(line);
+for (const line of splitLines(readText(join(APP, 'i18n-en.ts')))) {
+  const m = EN_LINE.exec(line);
   if (m) en.set(JSON.parse(m[1]!), JSON.parse(m[2]!));
 }
 const valueWords = new Set([...en.values()].flatMap(words));
@@ -133,7 +136,7 @@ const vocab = new Set([...en.keys()].flatMap(words).filter((w) => !valueWords.ha
 const bad: string[] = [];
 const used = new Set<string>();
 for (const path of FILES) {
-  const src = readFileSync(path, 'utf8');
+  const src = readText(path);
   const lines = splitLines(src);
   const name = relative(APP, path);
   const breaks: number[] = [];
@@ -152,7 +155,7 @@ for (const path of FILES) {
       used.add(text);
       const english = en.get(text);
       if (english === undefined) bad.push(`${name}:${line}: no English for ${json(text)}`);
-      else if (text.split('{}').length - 1 !== (english.match(/\{\p{Nd}*\}/gu) ?? []).length) bad.push(`${name}:${line}: English has other placeholders than ${json(text)}`);
+      else if (text.split('{}').length - 1 !== (english.match(new RegExp(`\\{${D}*\\}`, 'gu')) ?? []).length) bad.push(`${name}:${line}: English has other placeholders than ${json(text)}`);
       continue;
     }
     const ws = words(text);

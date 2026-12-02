@@ -3,26 +3,36 @@
 // app/src/icons.ts at 24 or 48 px, and the language check (tools/i18n-check.ts). Prints what breaks a rule and exits 1.
 // A deliberate exception carries `/* brand */` (a network's own colour) or `ui-ignore: <why>` on its line.
 // Usage: bun tools/ui-check.ts
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { byPathParts, splitLines } from './py-text.ts';
+import { B, byPathParts, D, S, readText, splitLines, strip } from './py-text.ts';
+
+// The rules' patterns with Python's \s, \b and \d (tools/py-text.ts), as the Python tool before it read them.
+const ROOT_OPEN = new RegExp(`^${S}*:root${S}*\\{`, 'u');
+const COLOUR = new RegExp(`#[0-9a-fA-F]{3,8}${B}|${B}rgba?\\(|${B}hsla?\\(`, 'u');
+const SHADOW = new RegExp(`box-shadow:${S}*([^;]+)`, 'gu');
+const ENDLESS = new RegExp(`animation[^;]*infinite|animation-iteration-count:${S}*infinite`, 'u');
+// re.M's ^ starts a line only after \n
+const ICON_NAME = new RegExp(`(?:^|(?<=\\n))${S}*'([a-z0-9-]+)': '`, 'gu');
+const COMMENT = new RegExp(`^${S}*(\\/\\/|\\/\\*|\\*|import )`, 'u');
+const ICON_VAR = new RegExp(`(?:[\\[(,{]${S}*|${B}(?:const|let|var)${S}+)icon${S}*(?:[\\]),}]|=(?!=))`, 'u');
+const ICON_CALL = new RegExp(`${B}icon\\('([^']+)'(?:,${S}*(${D}+))?\\)`, 'gu');
 
 const ROOT = join(import.meta.dir, '..');
 const APP = join(ROOT, 'app');
 const bad: string[] = [];
 
 let depth = 0, inTokens = false;
-splitLines(readFileSync(join(APP, 'app.css'), 'utf8')).forEach((line, i) => {
+splitLines(readText(join(APP, 'app.css'))).forEach((line, i) => {
   const n = i + 1;
   const ok = line.includes('/* brand */') || line.includes('ui-ignore');
-  if (/^\s*:root\s*\{/u.test(line)) inTokens = true;
+  if (ROOT_OPEN.test(line)) inTokens = true;
   if (!inTokens && !ok) {
-    if (/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/u.test(line)) bad.push(`app.css:${n}: a colour that is not a token (add it to :root or use one)`);
-    for (const m of line.matchAll(/box-shadow:\s*([^;]+)/gu)) {
-      if (!m[1]!.split(',').every((part) => /^(inset|none|0 0 0 )/u.test(part.trim()))) bad.push(`app.css:${n}: a shadow (only rings: inset or 0 0 0 <width>)`);
+    if (COLOUR.test(line)) bad.push(`app.css:${n}: a colour that is not a token (add it to :root or use one)`);
+    for (const m of line.matchAll(SHADOW)) {
+      if (!m[1]!.split(',').every((part) => /^(inset|none|0 0 0 )/u.test(strip(part)))) bad.push(`app.css:${n}: a shadow (only rings: inset or 0 0 0 <width>)`);
     }
     if (/text-shadow|drop-shadow/u.test(line)) bad.push(`app.css:${n}: a shadow`);
-    if (/animation[^;]*infinite|animation-iteration-count:\s*infinite/u.test(line)) bad.push(`app.css:${n}: an endless animation`);
+    if (ENDLESS.test(line)) bad.push(`app.css:${n}: an endless animation`);
   }
   if (inTokens) {
     depth += line.split('{').length - line.split('}').length;
@@ -30,18 +40,18 @@ splitLines(readFileSync(join(APP, 'app.css'), 'utf8')).forEach((line, i) => {
   }
 });
 
-const names = new Set([...readFileSync(join(APP, 'src', 'icons.ts'), 'utf8').matchAll(/^\s*'([a-z0-9-]+)': '/gmu)].map((m) => m[1]!));
+const names = new Set([...readText(join(APP, 'src', 'icons.ts')).matchAll(ICON_NAME)].map((m) => m[1]!));
 const files = [...new Bun.Glob('**/*.ts').scanSync({ cwd: join(APP, 'src'), dot: true })].sort(byPathParts);
 for (const rel of files) {
   if (['icons.ts', 'i18n-en.ts', 'automatizacie.ts'].includes(rel.split('/').at(-1)!)) continue; // automatizacie: its own page
   const where = `src/${rel}`;
-  splitLines(readFileSync(join(APP, 'src', rel), 'utf8')).forEach((line, i) => {
+  splitLines(readText(join(APP, 'src', rel))).forEach((line, i) => {
     const n = i + 1;
     if (line.includes('ui-ignore')) return;
     if (line.includes('<svg') || /createElementNS\([^)]*svg/u.test(line)) bad.push(`${where}:${n}: an own <svg>; icons come from icons.js (icon(name))`);
     if (/\}, '[⌀-✒✔-➿\u{1F300}-\u{1FAFF}]️?'\)/u.test(line)) bad.push(`${where}:${n}: an emoji or symbol as an icon; use icon(name)`);
-    if (!/^\s*(\/\/|\/\*|\*|import )/u.test(line) && /(?:[\[(,{]\s*|\b(?:const|let|var)\s+)icon\s*(?:[\]),}]|=(?!=))/u.test(line)) bad.push(`${where}:${n}: a variable named icon hides icon() from icons.js`);
-    for (const m of line.matchAll(/\bicon\('([^']+)'(?:,\s*(\p{Nd}+))?\)/gu)) {
+    if (!COMMENT.test(line) && ICON_VAR.test(line)) bad.push(`${where}:${n}: a variable named icon hides icon() from icons.js`);
+    for (const m of line.matchAll(ICON_CALL)) {
       if (!names.has(m[1]!)) bad.push(`${where}:${n}: no icon '${m[1]}' in icons.js`);
       if (m[2] && m[2] !== '24' && m[2] !== '48') bad.push(`${where}:${n}: icon size ${m[2]} (only 24 or 48)`);
     }

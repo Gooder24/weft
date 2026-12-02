@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { PY_ALPHA, PY_DIGIT, PY_WORD } from './py-word.ts';
+
 // Python's text rules the tools kept when they moved from Python, so they print what they printed: str.splitlines(),
-// the order of sorted() on str and on pathlib paths, and \w as Python's re reads it.
+// the order of sorted() on str and on pathlib paths, and \w, \d, \b and str.isalpha() as Python's re and str read them.
+
+/** Path.read_text(): UTF-8 with universal newlines, so \r\n and \r arrive as \n. */
+export const readText = (path: string) => readFileSync(path, 'utf8').replace(/\r\n?/gu, '\n');
 
 /** str.splitlines(): every line break Python knows, no empty line after a final break. */
 export function splitLines(text: string): string[] {
@@ -29,7 +35,11 @@ export function byPathParts(a: string, b: string): number {
 }
 
 /** The characters of Python's \w (str.isalnum() and the underscore) in its Unicode, for building regular expressions. */
-export { PY_WORD as WORD } from './py-word.ts';
+export const WORD = PY_WORD;
+/** Python's \d, \b and str.isalpha() in a regular expression (use inside a RegExp source with the u flag). */
+export const D = `[${PY_DIGIT}]`;
+export const B = `(?:(?<=[${PY_WORD}])(?![${PY_WORD}])|(?<![${PY_WORD}])(?=[${PY_WORD}]))`;
+export const ALPHA = `[${PY_ALPHA}]`;
 
 /** Python's whitespace (str.isspace(), what str.strip() and str.split() take): JavaScript's lacks \x1c-\x1f and
  * \x85 and adds \ufeff. */
