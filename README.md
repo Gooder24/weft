@@ -76,7 +76,8 @@ models) that get only the goal and the change and report what they could break. 
 people while testing.
 
 The client is TypeScript in `app/src/` without a framework, bundled by `bun build` (`bun run build`, `tools/build-app.ts`;
-`tools/deploy-app` publishes a release and `tools/deploy-app --check` rebuilds what is served and compares it); `desktop/` is the Electron shell; `server/` holds the
+`tools/deploy-app` publishes a release and `tools/deploy-app --check` rebuilds what is served and compares it); `desktop/` is the desktop shell (Tauri in Rust on Windows; on Linux still the Electron one in the same folder, until Tauri
+runs on CEF there); `server/` holds the
 bridges and services that run on the owner's host (a Tuwunel homeserver, systemd user units, Caddy). `install.sh`
 installs the homeserver and the app so far; `CLAUDE.md` describes how the owner's full host is laid out.
 
