@@ -4,7 +4,7 @@
 // uses. A string that must stay Slovak (data sent to people, a key the bridge compares) gets `// i18n-ignore` on its
 // line. Usage: bun tools/i18n-check.ts [--stale]
 import { join, relative } from 'node:path';
-import { ALPHA, byCodePoint, byPathParts, D, readText, S, splitLines, WORD } from './py-text.ts';
+import { ALPHA, byCodePoint, byPathParts, D, lower, readText, S, splitLines, WORD } from './py-text.ts';
 
 const APP = join(import.meta.dir, '..', 'app', 'src');
 const FILES = [...new Bun.Glob('**/*.ts').scanSync({ cwd: APP, dot: true })]
@@ -12,8 +12,10 @@ const FILES = [...new Bun.Glob('**/*.ts').scanSync({ cwd: APP, dot: true })]
   .sort(byPathParts)
   .map((p) => join(APP, p));
 const SK = /[áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ]/u;
-// Slovak's short words that a sentence without diacritics still has („8 z 10“, „denne po“).
-const SMALL = new RegExp(`(?:^|${S})(z|zo|v|vo|do|od|pre|po|je|sa|nie|alebo|cez|za|pri|ku|so|aj|ani|ako|už|len|dnes|teraz)${S}`, 'iu');
+// Slovak's short words that a sentence without diacritics still has („8 z 10“, „denne po“). Python's re.I also took
+// İ and ı for i, which the u flag's case folding does not (it already takes ſ for s and K for k).
+const SMALL_WORDS = 'z|zo|v|vo|do|od|pre|po|je|sa|nie|alebo|cez|za|pri|ku|so|aj|ani|ako|už|len|dnes|teraz'.replaceAll('i', '[iİı]');
+const SMALL = new RegExp(`(?:^|${S})(${SMALL_WORDS})${S}`, 'iu');
 const REGEX_BEFORE = new Set([...'(,=:[!&|?{};+-*%<>~^', 'return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'new', 'throw', '']);
 const WORDS = new RegExp(`[${WORD}]{3,}`, 'gu');
 const IDENT = new RegExp(`[${WORD}$]+`, 'uy');
@@ -124,7 +126,7 @@ function unescape(s: string): string {
 }
 
 const json = (s: string) => JSON.stringify(s);
-const words = (s: string) => s.toLowerCase().match(WORDS) ?? [];
+const words = (s: string) => lower(s).match(WORDS) ?? [];
 
 const en = new Map<string, string>();
 for (const line of splitLines(readText(join(APP, 'i18n-en.ts')))) {

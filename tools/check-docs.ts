@@ -12,7 +12,7 @@
 // Known problems live in .github/a11y-baseline.json and do not fail the check; anything new does.
 // --update-baseline rewrites that file from the current state. Exits 1 on a new problem.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { byCodePoint, rstrip, S, splitLines, strip, WORD } from './py-text.ts';
+import { byCodePoint, lower, rstrip, S, splitLines, strip, WORD } from './py-text.ts';
 
 const BASELINE = '.github/a11y-baseline.json';
 const VAGUE = new Set(['here', 'click here', 'link', 'this link', 'read more', 'more', 'this', 'click',
@@ -71,7 +71,7 @@ function problems(path: string): Problem[] {
     for (const [, alt] of text.matchAll(IMG_MD)) if (!strip(alt!)) found.push([n, 'img-alt', stripped]);
     for (const [tag] of text.matchAll(IMG_HTML)) if (!ALT.test(tag)) found.push([n, 'img-alt', stripped]);
     for (const [, label] of [...text.matchAll(LINK_MD), ...text.matchAll(LINK_HTML)]) {
-      const plain = strip(label!.replace(/<[^>]+>|[*_`]/gu, '')).toLowerCase();
+      const plain = lower(strip(label!.replace(/<[^>]+>|[*_`]/gu, '')));
       if (VAGUE.has(plain)) found.push([n, 'link-text', stripped]);
     }
   });

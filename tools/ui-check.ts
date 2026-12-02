@@ -4,7 +4,7 @@
 // A deliberate exception carries `/* brand */` (a network's own colour) or `ui-ignore: <why>` on its line.
 // Usage: bun tools/ui-check.ts
 import { join } from 'node:path';
-import { B, byPathParts, D, S, readText, splitLines, strip } from './py-text.ts';
+import { B, byPathParts, D, readText, repr, S, splitLines, strip } from './py-text.ts';
 
 // The rules' patterns with Python's \s, \b and \d (tools/py-text.ts), as the Python tool before it read them.
 const ROOT_OPEN = new RegExp(`^${S}*:root${S}*\\{`, 'u');
@@ -52,7 +52,7 @@ for (const rel of files) {
     if (/\}, '[⌀-✒✔-➿\u{1F300}-\u{1FAFF}]️?'\)/u.test(line)) bad.push(`${where}:${n}: an emoji or symbol as an icon; use icon(name)`);
     if (!COMMENT.test(line) && ICON_VAR.test(line)) bad.push(`${where}:${n}: a variable named icon hides icon() from icons.js`);
     for (const m of line.matchAll(ICON_CALL)) {
-      if (!names.has(m[1]!)) bad.push(`${where}:${n}: no icon '${m[1]}' in icons.js`);
+      if (!names.has(m[1]!)) bad.push(`${where}:${n}: no icon ${repr(m[1]!)} in icons.js`);
       if (m[2] && m[2] !== '24' && m[2] !== '48') bad.push(`${where}:${n}: icon size ${m[2]} (only 24 or 48)`);
     }
   });

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { PY_ALPHA, PY_DIGIT, PY_WORD } from './py-word.ts';
+import { PY_ALPHA, PY_DIGIT, PY_LOWER, PY_UNPRINTABLE, PY_WORD } from './py-word.ts';
 
 // Python's text rules the tools kept when they moved from Python, so they print what they printed: str.splitlines(),
-// the order of sorted() on str and on pathlib paths, and \w, \d, \b and str.isalpha() as Python's re and str read them.
+// the order of sorted() on str and on pathlib paths, \w, \d, \b and str.isalpha() as Python's re and str read them,
+// str.lower() and repr() of a str.
 
 /** Path.read_text(): UTF-8 with universal newlines, so \r\n and \r arrive as \n. */
 export const readText = (path: string) => readFileSync(path, 'utf8').replace(/\r\n?/gu, '\n');
@@ -62,4 +63,34 @@ export function combining(c: string): boolean {
     combiningCache.set(c, v);
   }
   return v;
+}
+
+/** str.lower(): toLowerCase() except for the letters Bun's newer Unicode pairs and Python's does not. */
+export function lower(text: string): string {
+  let out = '', run = '';
+  for (const c of text) {
+    const py = PY_LOWER[c.codePointAt(0)!];
+    if (py === undefined) run += c;
+    else (out += run.toLowerCase() + py), (run = '');
+  }
+  return out + run.toLowerCase();
+}
+
+const UNPRINTABLE = new RegExp(`[${PY_UNPRINTABLE}\\p{Cs}]`, 'u');
+/** repr() of a str: quoted, with backslashes, the quote, \t, \n, \r and what str.isprintable() refuses escaped. */
+export function repr(text: string): string {
+  const q = text.includes("'") && !text.includes('"') ? '"' : "'";
+  let out = q;
+  for (const c of text) {
+    const n = c.codePointAt(0)!;
+    if (c === q || c === '\\') out += '\\' + c;
+    else if (c === '\t') out += '\\t';
+    else if (c === '\n') out += '\\n';
+    else if (c === '\r') out += '\\r';
+    else if (UNPRINTABLE.test(c)) {
+      const [p, w] = n < 0x100 ? ['x', 2] : n < 0x10000 ? ['u', 4] : ['U', 8];
+      out += `\\${p}${n.toString(16).padStart(w, '0')}`;
+    } else out += c;
+  }
+  return out + q;
 }
