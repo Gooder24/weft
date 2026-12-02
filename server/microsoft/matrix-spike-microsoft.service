@@ -7,11 +7,11 @@ EnvironmentFile=%h/.config/weft/weft.env
 Environment=REGISTRATION=%h/matrix-spike/appservices/teams.yaml
 Environment=DOUBLEPUPPET=%h/matrix-spike/appservices/doublepuppet.yaml
 Environment=STATE_DIR=%h/matrix-spike/microsoft/state
-ExecStart=/usr/bin/python3 -I -u %h/matrix-spike/microsoft/bridge.py
+ExecStart=%h/matrix-spike/bin/matrix-microsoft serve
 Restart=always
 RestartSec=10
 UMask=0077
-MemoryMax=128M
+MemoryMax=192M
 
 [Install]
 WantedBy=default.target

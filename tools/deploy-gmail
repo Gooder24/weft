@@ -76,8 +76,8 @@ back() {
   for u in matrix-spike-gmail matrix-spike-gmail-import; do [ "$(systemctl --user is-active $u)" = active ] || { echo "$u is not active after the rollback"; ok=0; }; done
   # and it answers on its port again (active alone does not say a simple service listens)
   answer=000
-  end=$((SECONDS + 20))  # 20 s in all, each try at most 2 s (a port that takes the request and never answers)
-  while [ $SECONDS -lt $end ]; do answer=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:29323/_matrix/provision/v3/whoami); [ "$answer" != 000 ] && break; sleep 0.5; done
+  end=$((SECONDS + 19))  # about 20 s in all, each try at most 2 s (a port that takes the request and never answers)
+  while [ $SECONDS -lt $end ]; do answer=$(curl -s --max-time $(( end - SECONDS < 2 ? 1 : 2 )) -o /dev/null -w '%{http_code}' http://127.0.0.1:29323/_matrix/provision/v3/whoami); [ "$answer" != 000 ] && break; [ $SECONDS -lt $end ] && sleep 0.5; done
   [ "$answer" != 000 ] || { echo "nothing answers on 29323 after the rollback"; ok=0; }
   if [ $ok = 0 ]; then echo "ROLLBACK FAILED: put back the units and binary in $B/old by hand"; exit 2; fi
   exit 1

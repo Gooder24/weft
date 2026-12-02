@@ -155,15 +155,18 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   without the code; the desktop shell has no push and hears codes only while it is open (closing its window with
   Super+W or ✕ quits it, like Ctrl+Q; Karchi, 2026-11-23). Checks: `overenie/gmail-codes/` (`heuristic_test.py`, `bridge.sh`,
   `ui.cjs`, `sw-push.cjs`).
-- `server/microsoft/bridge.py` is Outlook and Teams (asus `~/matrix-spike/microsoft/`, unit `matrix-spike-microsoft`,
-  127.0.0.1:29330 behind Caddy's `/_bridges/outlook/` and `/_bridges/teams/`). Any number of Microsoft accounts of
+- Outlook and Teams are the bridge github.com/Gooder24/matrix-microsoft (Go since 2026-12-02, the port of `server/microsoft/bridge.py`;
+  asus binary `~/matrix-spike/bin/matrix-microsoft`, unit `matrix-spike-microsoft` from `server/microsoft/`, state in
+  `~/matrix-spike/microsoft/state/`, 127.0.0.1:29330 behind Caddy's `/_bridges/outlook/` and `/_bridges/teams/`;
+  `tools/deploy-microsoft` like Gmail's, pinned in `server/microsoft/matrix-microsoft.commit`, way back to Python at its top). Any number of Microsoft accounts of
   each, signed in on Microsoft's page through Microsoft Graph Command Line Tools (no own app needed; an Entra app in
   `microsoft/state/microsoft-client.json` replaces it; he pastes the `http://localhost` address it redirects to). A work sign-in asks at once for the permissions of every Outlook and Teams feature Karchi left ticked (Settings → Účty → Outlook or Teams → „Čo smie Weft“, one choice for both, `POST /features`, `state/features.json`; mail and chats always; the bridge never uses what is off); where users may not consent, an admin grants all of it for the whole organization with one link (`weft ms-consent`, `GET /consent`, also in the refusal), and the next sign-in asks only for mail and chats. Outlook works like Gmail: all mail read-only into the
   archive (`archive:outlook:…`, „Odpovedať mailom“; new mail every 30 s), Nový mail and `weft mail` send through Graph (20 MB of files).
   Teams one-to-one, group and meeting chats are real rooms through the appservice `appservices/teams.yaml`
   (ghosts `@teams_<Entra id>`, polled every 20 s): text, mentions, photos, files, replies, edits, deletions and
   reactions both ways, and Karchi's reading as Teams „videné“ (whole chat, only once he reached its newest message); an ended call or meeting comes as a call row („Call (3:12)“ marked `com.beeper.action_message`, `call_log`); Ctrl+N finds people of the school or work directory. Every chat Teams has gets a room once (its newest 20 messages, already read); older history is in the archive like Messenger's: the bridge's `GET /history` (the archive's bridge token) pages it as Weft scrolls, `bun main.ts history teams` (the archive) reads all of it ahead, photos into `archive/media/teams/`, files as their Teams link. No team channels. Checks:
-  `overenie/microsoft/` (`check.py` bridge against a fake Microsoft, `races.py`, `run.sh` UI, `cli_mail.sh`).
+  the bridge's own `go test ./...` (its races and edges), `overenie/microsoft/` (`check.py` the bridge against a fake
+  Microsoft, `BRIDGE=<binary>` for the Go one, `run.sh` UI, `cli_mail.sh`).
 - Matrix as a network (beta) is the bridge github.com/Gooder24/matrix-matrix (Go, mautrix-go bridgev2, encryption
   by goolm without libolm) since 2026-11-27: asus binary `~/matrix-spike/bin/matrix-matrix` (built from that repo),
   config and `bridge.db` in `~/matrix-spike/matrix-go/` (crypto in `crypto/`, one file per login), unit

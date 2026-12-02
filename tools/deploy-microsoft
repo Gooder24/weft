@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Deploy Outlook and Teams' Go bridge to asus: github.com/Gooder24/matrix-microsoft at the commit in
+# server/microsoft/matrix-microsoft.commit, tested and built there into ~/matrix-spike/bin/matrix-microsoft, and the unit
+# of server/microsoft that runs it. The Python unit is kept once as matrix-spike-microsoft.service.bak-python and the
+# Python bridge stays in ~/matrix-spike/microsoft/, which holds the state both read (state/: logins, teams.db). Right
+# before the switch the bridge stops for a moment and that state is copied, file by file, into the backup folder.
+# One deploy at a time (a lock on asus); each has its own staged binary and unit. Nothing live changes until the
+# build of exactly that commit (its embedded revision is checked), its tests and the copy of the new unit worked.
+# Then the switch: when any step fails or the bridge is not healthy afterwards (the unit active, its process runs the
+# very binary just built, it owns 29330 and answers there with 403 without a token), the unit and binary from before go
+# back by themselves (copies in ~/matrix-spike/backups/microsoft-units-<time>/old), each by a rename, and the deploy
+# fails (1). If even that fails it says ROLLBACK FAILED and exits 2: then put back what that old/ folder holds by hand.
+# Way back to Python by hand (the state is the same, so nothing is lost):
+#   cp ~/.config/systemd/user/matrix-spike-microsoft.service.bak-python ~/.config/systemd/user/matrix-spike-microsoft.service
+#   systemctl --user daemon-reload; systemctl --user restart matrix-spike-microsoft
+set -euo pipefail
+cd "$(dirname "$0")/.."
+commit=$(tr -d '[:space:]' < server/microsoft/matrix-microsoft.commit)
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "server/microsoft/matrix-microsoft.commit is not a commit id"; exit 1; }
+stamp=$(date +%Y%m%d-%H%M%S)-$$
+units=(matrix-spike-microsoft)
+stage=matrix-spike/backups/microsoft-units-$stamp
+ssh asus "umask 077; mkdir -p ~/$stage/new ~/$stage/old"
+for u in "${units[@]}"; do
+  scp -q "server/microsoft/$u.service" "asus:$stage/new/" || { echo "copying $u.service failed: nothing deployed"; exit 1; }
+done
+ssh asus "bash -s -- $commit $stamp '${units[*]}'" <<'EOF'
+set -uo pipefail
+umask 077  # backups and staged files are as private as the state they copy
+commit=$1
+stamp=$2
+B=~/matrix-spike/backups/microsoft-units-$stamp
+units=$3
+U=~/.config/systemd/user
+bin=~/matrix-spike/bin/matrix-microsoft
+next=$bin.next-$stamp
+# sqlite_fts5: archive.db's full-text index (Outlook's import fails without it; matrix-microsoft refuses to build without it)
+export XDG_RUNTIME_DIR=/run/user/$(id -u) PATH=$HOME/sdk/go1.27.3/bin:$PATH GOTOOLCHAIN=local GOFLAGS=-tags=sqlite_fts5
+exec 9>~/matrix-spike/backups/microsoft-deploy.lock
+flock -n 9 || { echo "another Microsoft deploy is running: nothing deployed"; exit 1; }
+for u in $units; do [ -f $B/new/$u.service ] || { echo "$u.service did not arrive: nothing deployed"; exit 1; }; done
+# the live units and binary as they are now (nothing changes them while the lock is held)
+had_bin=0
+if [ -f $bin ]; then cp -a $bin $B/old/matrix-microsoft || exit 1; had_bin=1; fi
+for u in $units; do
+  cp -a $U/$u.service $B/old/ || exit 1
+  if [ ! -f $U/$u.service.bak-python ] && grep -q python $U/$u.service; then cp -a $U/$u.service $U/$u.service.bak-python || exit 1; fi
+done
+# the state both bridges read must be there (copied below, with the bridge stopped)
+S=~/matrix-spike/microsoft/state
+[ -f $S/accounts.json ] || { echo "backing up the state failed (no accounts.json): nothing deployed"; exit 1; }
+# build exactly the commit asked for (nothing else touches the source while the lock is held)
+src=~/build/matrix-microsoft-src
+built=$(
+  # every step says itself when it fails: set -e does nothing in a command substitution followed by ||
+  if [ ! -d $src/.git ]; then git clone -q https://github.com/Gooder24/matrix-microsoft.git $src || exit 1; fi
+  cd $src || exit 1
+  git fetch -q origin || { echo 'git fetch failed' >&2; exit 1; }
+  git checkout -q --detach "$commit" || exit 1
+  [ "$(git rev-parse HEAD)" = "$commit" ] || { echo "the checkout is not $commit" >&2; exit 1; }
+  if ! out=$(go test ./... 2>&1); then printf '%s\n' "$out" | tail -40 >&2; echo 'go test failed' >&2; exit 1; fi
+  go build -trimpath -o "$next" ./cmd/matrix-microsoft || exit 1
+  go version -m "$next" > $B/buildinfo || exit 1
+  grep -q "vcs.revision=$commit" $B/buildinfo && grep -q "vcs.modified=false" $B/buildinfo && grep -q -- "-tags=sqlite_fts5" $B/buildinfo || { echo "the build is not $commit with sqlite_fts5" >&2; exit 1; }
+  sha256sum "$next" | cut -d' ' -f1
+) || { rm -f "$next"; echo "building $commit failed: nothing deployed"; exit 1; }
+# put: a file into place by a rename (a running binary cannot be written over: ETXTBSY)
+put() { cp -a "$1" "$2.tmp-$stamp" && mv -f "$2.tmp-$stamp" "$2"; }
+# the bridge is active and answers on its port (active alone does not say a simple service listens)
+answers() {
+  [ "$(systemctl --user is-active matrix-spike-microsoft)" = active ] || { echo "matrix-spike-microsoft is not active"; return 1; }
+  local answer=000 end=$((SECONDS + 19))  # about 20 s in all, each try at most 2 s (a port that takes the request and never answers)
+  while [ $SECONDS -lt $end ]; do answer=$(curl -s --max-time $(( end - SECONDS < 2 ? 1 : 2 )) -o /dev/null -w '%{http_code}' http://127.0.0.1:29330/outlook/_matrix/provision/v3/whoami); [ "$answer" != 000 ] && break; [ $SECONDS -lt $end ] && sleep 0.5; done
+  [ "$answer" != 000 ] || { echo "nothing answers on 29330"; return 1; }
+}
+# stopping the bridge or copying its state failed, before anything changed: the bridge from before starts again
+again() {
+  rm -f "$next"
+  if systemctl --user start matrix-spike-microsoft && sleep 5 && answers; then echo "$1: nothing deployed (the bridge runs again)"; exit 1; fi
+  echo "ROLLBACK FAILED: $1 and the bridge from before does not run again: systemctl --user start matrix-spike-microsoft"; exit 2
+}
+back() {
+  echo "not healthy ($1): the units and binary from before go back"
+  ok=1
+  for u in $units; do put $B/old/$u.service $U/$u.service || ok=0; done
+  if [ $had_bin = 1 ]; then put $B/old/matrix-microsoft $bin || ok=0; else rm -f $bin || ok=0; fi
+  rm -f "$next"
+  systemctl --user daemon-reload || ok=0
+  systemctl --user restart matrix-spike-microsoft || ok=0
+  sleep 5
+  answers || ok=0
+  if [ $ok = 0 ]; then echo "ROLLBACK FAILED: put back the units and binary in $B/old by hand"; exit 2; fi
+  exit 1
+}
+# the state, copied while the bridge is stopped: nothing writes it then, so its files as they lie (teams.db with any
+# -wal, -shm or -journal) are a whole snapshot, and sqlite never opens the live folder (it would make files there)
+systemctl --user stop matrix-spike-microsoft || again "stopping the bridge failed"
+copied=1
+mkdir -p $B/old/state || copied=0
+for f in accounts.json microsoft-client.json features.json teams.db teams.db-wal teams.db-shm teams.db-journal; do
+  [ ! -e $S/$f ] || cp -a $S/$f $B/old/state/$f || copied=0
+done
+chmod 600 $B/old/state/* || copied=0
+[ -f $B/old/state/accounts.json ] || copied=0
+[ $copied = 1 ] || again "backing up the state failed"
+for u in $units; do put $B/new/$u.service $U/$u.service || back "installing $u"; done
+mv -f "$next" $bin || back "installing the binary"
+systemctl --user daemon-reload || back "daemon-reload"
+systemctl --user restart matrix-spike-microsoft || back "restart"
+for _ in $(seq 40); do curl -s --max-time 3 -o /dev/null http://127.0.0.1:29330/ && break; sleep 0.25; done
+sleep 3
+code=$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:29330/outlook/_matrix/provision/v3/whoami)
+echo "bridge answers: $code"; [ "$code" = 403 ] || back "the bridge answered $code"
+for u in matrix-spike-microsoft; do
+  s=$(systemctl --user is-active $u); echo "$u: $s"; [ "$s" = active ] || back "$u is $s"
+done
+# the processes are the binary just built, not a Python bridge or another build left from before
+# still the same process a quarter of a minute later: no panic once Teams and Outlook were first polled
+first=$(systemctl --user show -p MainPID --value matrix-spike-microsoft)
+sleep 15
+[ "$(systemctl --user show -p MainPID --value matrix-spike-microsoft)" = "$first" ] || back "the bridge restarted after it started"
+for u in matrix-spike-microsoft; do
+  pid=$(systemctl --user show -p MainPID --value $u)
+  [ "$(readlink -f /proc/$pid/exe 2>/dev/null)" = "$(readlink -f $bin)" ] || back "$u does not run $bin"
+  [ "$(sha256sum /proc/$pid/exe 2>/dev/null | cut -d' ' -f1)" = "$built" ] || back "$u does not run the build of $commit"
+done
+pid=$(systemctl --user show -p MainPID --value matrix-spike-microsoft)
+ss -H -ltnp 'sport = :29330' | grep -q "pid=$pid," || back "29330 is not the bridge's own port"
+EOF
+echo "matrix-microsoft $commit deployed"
