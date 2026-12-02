@@ -54,7 +54,9 @@ fn export_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// Reads the export, if there is one: each profile's cookies go to its folder (`import-cookies.json`) and the
-/// localStorage comes back as a script for the main window, which calls `moved_done` once it wrote every key.
+/// localStorage comes back as a script for the main window, which calls `moved_done` once it wrote every key. The
+/// script runs on every load of this first run, so it writes only once per tab (sessionStorage `weft:moved`): a key the
+/// app removed afterwards (a sent draft) never comes back from the export on a reload.
 pub fn take(app: &AppHandle, origin: &str) -> Option<String> {
     let path = export_path(app)?;
     let text = std::fs::read_to_string(&path).ok()?;
@@ -88,7 +90,7 @@ pub fn take(app: &AppHandle, origin: &str) -> Option<String> {
     }
     *app.state::<crate::Shell>().moved.export.lock().unwrap() = Some(path);
     Some(format!(
-        "(() => {{ if (window.top !== window || location.origin !== {o}) return; const d = {d}; for (const k of Object.keys(d)) if (localStorage.getItem(k) === null && typeof d[k] === 'string') localStorage.setItem(k, d[k]); setTimeout(() => window.__TAURI_INTERNALS__.invoke('moved_done'), 0); }})();",
+        "(() => {{ if (window.top !== window || location.origin !== {o}) return; if (sessionStorage.getItem('weft:moved') === null) {{ const d = {d}; for (const k of Object.keys(d)) if (localStorage.getItem(k) === null && typeof d[k] === 'string') localStorage.setItem(k, d[k]); sessionStorage.setItem('weft:moved', '1'); }} setTimeout(() => window.__TAURI_INTERNALS__.invoke('moved_done'), 0); }})();",
         o = serde_json::to_string(origin).unwrap(),
         d = Value::Object(ex.local_storage)
     ))

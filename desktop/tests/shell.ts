@@ -68,6 +68,15 @@ const page = (other: string) => `<!doctype html><meta charset="utf-8"><title>she
 const report = (name, ok, detail) => fetch('/report', { method: 'POST', body: JSON.stringify({ name, ok, detail: detail && String(detail) }) });
 (async () => {
   try {
+    // Electron's localStorage comes in on the first load; a key the app removes then stays removed on a reload
+    if (!sessionStorage.getItem('test:reloaded')) {
+      await report("what Electron's main window kept is there", localStorage.getItem('ep_moved') === 'z Electronu', localStorage.getItem('ep_moved'));
+      localStorage.removeItem('ep_moved');
+      sessionStorage.setItem('test:reloaded', '1');
+      location.reload();
+      return;
+    }
+    await report("a key removed after Electron's import does not come back on a reload", localStorage.getItem('ep_moved') === null, localStorage.getItem('ep_moved'));
     await report('the page has window.desktop', typeof window.desktop?.beeperFind === 'function');
     const found = await desktop.beeperFind();
     await report('Beeper found and copied', found.found && !found.running && found.files['index.db'] === 116, JSON.stringify(found));
@@ -91,7 +100,6 @@ const report = (name, ok, detail) => fetch('/report', { method: 'POST', body: JS
     const phone = st?.devices.find((d) => d.alias === 'Telefón');
     await report('the board finds LocalSend on a tailnet device and makes it a default', !!phone && phone.default && phone.online, JSON.stringify(phone));
     await report('it says where it listens and saves', st?.me.listening && st.me.port === ${boardPort} && st.me.dir === ${JSON.stringify(join(downloads, 'Weft'))}, JSON.stringify(st?.me));
-    await report("what Electron's main window kept is there", localStorage.getItem('ep_moved') === 'z Electronu', localStorage.getItem('ep_moved'));
     await report("what Electron's board had is there", !!st?.items.find((x) => x.id === 'stary' && x.text === 'z Electronu'), JSON.stringify(st?.items.map((x) => x.id)));
     const done = (id) => until(async () => (await desktop.board.call('state')).items.find((x) => x.id === id && x.status === 'done'));
     // picked in a file input

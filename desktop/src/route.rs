@@ -228,10 +228,12 @@ async fn outside(host: &str, port: u16) -> Option<SocketAddr> {
     if addrs.iter().any(|a| inside(a.ip())) {
         return None;
     }
-    addrs.into_iter().next()
+    // IPv4 first: asus, where ssh connects, may have no IPv6 route while the machine asking has one
+    addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).copied()
 }
 
-/// An address of this machine, of a local network or of the tailnet, or none at all.
+/// An address of this machine, of a local network, of the tailnet or of Yggdrasil (Weft Priamo's network, 200::/7),
+/// or none at all.
 fn inside(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
@@ -243,7 +245,12 @@ fn inside(ip: IpAddr) -> bool {
                 return inside(IpAddr::V4(v4));
             }
             let s = v6.segments();
-            v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+            // NAT64's well-known prefix carries an IPv4 address in its last 32 bits
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                let [.., a, b, c, d] = v6.octets();
+                return inside(IpAddr::V4(Ipv4Addr::new(a, b, c, d)));
+            }
+            v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xfe00) == 0x0200
         }
     }
 }
@@ -434,10 +441,10 @@ mod tests {
 
     #[test]
     fn inside_networks() {
-        for ip in ["10.1.2.3", "172.16.0.1", "192.168.1.10", "100.64.0.1", "100.127.255.254", "169.254.1.1", "0.1.2.3", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:192.168.0.1", "224.0.0.251"] {
+        for ip in ["10.1.2.3", "172.16.0.1", "192.168.1.10", "100.64.0.1", "100.127.255.254", "169.254.1.1", "0.1.2.3", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:192.168.0.1", "224.0.0.251", "200:fce9::1", "301:1234::5", "64:ff9b::c0a8:1"] {
             assert!(inside(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["157.240.1.35", "100.128.0.1", "2a03:2880:f0ff::1", "8.8.8.8"] {
+        for ip in ["157.240.1.35", "100.128.0.1", "2a03:2880:f0ff::1", "8.8.8.8", "400::1", "64:ff9b::808:808"] {
             assert!(!inside(ip.parse().unwrap()), "{ip}");
         }
     }
@@ -447,7 +454,7 @@ mod tests {
         let route = Route::with(true).await.unwrap();
         let target = echo().await;
         route.set_upstream(Some(fake_socks(target).await));
-        for h in ["192.168.1.1", "100.86.0.1", "fd7a:115c:a1e0::1", "10.0.0.1", "nowhere.invalid"] {
+        for h in ["192.168.1.1", "100.86.0.1", "fd7a:115c:a1e0::1", "10.0.0.1", "200:fce9::1", "nowhere.invalid"] {
             assert_eq!(connect(route.port, h, 443).await.0, 2, "{h}");
         }
         // an outside address goes on to the tunnel as an address
