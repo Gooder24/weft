@@ -71,9 +71,10 @@ pub fn take(app: &AppHandle, origin: &str) -> Option<String> {
         }
         let dir = crate::web::profile_dir(app, profile);
         let file = dir.join("import-cookies.json");
-        // cookies a profile already staged stay as they are (a whole file, as staging renames it into place); a file
-        // that does not read as cookies is staged again
-        if staged_cookies(&file).is_some() {
+        // cookies a profile already staged stay as they are (a whole file, as staging renames it into place), and a
+        // profile that already took them in never gets them again (newer cookies of its own would be overwritten); a
+        // file that does not read as cookies is staged again
+        if staged_cookies(&file).is_some() || dir.join(APPLIED).exists() {
             continue;
         }
         if std::fs::create_dir_all(&dir).and_then(|_| write_private(&file, &serde_json::to_vec(cookies).unwrap_or_default())).is_err() {
@@ -144,11 +145,19 @@ pub fn apply_cookies(win: &WebviewWindow, profile_dir: &Path) {
     }
     // a cookie the window refused is tried again with the profile's next window
     if all {
-        let _ = std::fs::remove_file(file);
+        // the mark first: without it a kept export would stage these cookies again over newer ones
+        if file.parent().is_some_and(|d| write_private(&d.join(APPLIED), b"").is_ok()) {
+            let _ = std::fs::remove_file(file);
+        } else {
+            crate::log_line("import-cookies.json: taken in, but the mark could not be written, kept");
+        }
     } else {
         crate::log_line("import-cookies.json: a cookie was refused, kept for the next window");
     }
 }
+
+/// In a profile folder: Electron's cookies were taken in there (the export may stay longer for other reasons).
+const APPLIED: &str = "import-cookies.applied";
 
 fn staged_cookies(file: &Path) -> Option<Vec<OldCookie>> {
     serde_json::from_slice(&std::fs::read(file).ok()?).ok()
@@ -156,7 +165,7 @@ fn staged_cookies(file: &Path) -> Option<Vec<OldCookie>> {
 
 /// Writes a file of mode 600 beside the target and renames it into place: a reader sees all of it or nothing.
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("json.part");
+    let tmp = path.with_file_name(format!("{}.part", path.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
     let mut o = std::fs::OpenOptions::new();
     o.create(true).write(true).truncate(true);
     #[cfg(unix)]

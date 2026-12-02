@@ -193,7 +193,12 @@ const server = Bun.serve({
 });
 const out = join(home, 'selftest.txt');
 // Electron's export (main.js exportForTauri), made up: the page's localStorage and a login profile's cookie
-writeFileSync(exportFile, JSON.stringify({ version: 1, origin: `http://127.0.0.1:${server.port}`, localStorage: { ep_moved: 'z Electronu' }, cookies: { 'login-login.weft.test': [{ name: 'olddev', value: '1', domain: 'login.weft.test', path: '/', secure: true, httpOnly: false }] } }));
+writeFileSync(exportFile, JSON.stringify({ version: 1, origin: `http://127.0.0.1:${server.port}`, localStorage: { ep_moved: 'z Electronu' }, cookies: { 'login-login.weft.test': [{ name: 'olddev', value: '1', domain: 'login.weft.test', path: '/', secure: true, httpOnly: false }],
+  'login-done.weft.test': [{ name: 'old', value: '1', domain: 'done.weft.test', path: '/', secure: true, httpOnly: false }] } }));
+// a profile that took Electron's cookies in on an earlier start (the export stayed then): they are not staged again
+const doneProfile = join(tauriData, 'profiles', 'login-done.weft.test');
+mkdirSync(doneProfile, { recursive: true });
+writeFileSync(join(doneProfile, 'import-cookies.applied'), '');
 const env: Record<string, string | undefined> = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: roaming, SPRAVY_URL: `http://127.0.0.1:${server.port}/`, SPRAVY_SELFTEST: 'page', SPRAVY_SELFTEST_OUT: out,
   SPRAVY_BOARD_TEST: JSON.stringify({ self: '127.0.0.2', peers: [{ ip: '127.0.0.1', online: true }], hosts: ['127.0.0.1'], port: boardPort, probePort: phone.port, downloads }) };
 for (const k of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_DOWNLOAD_DIR']) delete env[k];
@@ -210,6 +215,7 @@ results.push({ name: 'a frame of another origin cannot call the shell', ok: from
 const same = (x: Uint8Array | undefined, y: Uint8Array) => !!x && x.length === y.length && x.every((v, i) => v === y[i]);
 results.push({ name: 'the phone has the picked, dropped and pasted files whole', ok: same(got.files['foto z výletu.jpg'], big()) && new TextDecoder().decode(got.files['dropnute.txt']) === 'dropnuté' && same(got.files['image.png'], new Uint8Array([1, 2, 3, 4])), detail: JSON.stringify(Object.fromEntries(Object.entries(got.files).map(([k, v]) => [k, v.length]))) });
 results.push({ name: 'Electron\'s export is gone once taken, its cookies wait for their profile', ok: !existsSync(exportFile) && existsSync(join(tauriData, 'profiles', 'login-login.weft.test', 'import-cookies.json')) });
+results.push({ name: 'a profile that already took Electron\'s cookies in does not get them again', ok: !existsSync(join(doneProfile, 'import-cookies.json')) });
 results.push({ name: 'the phone has the text', ok: got.texts[0] === 'kód 4821 https://example.com', detail: JSON.stringify(got.texts) });
 const landed = join(downloads, 'Weft', 'z mobilu.txt');
 results.push({ name: 'the phone\'s file is in Downloads/Weft', ok: existsSync(landed) && readFileSync(landed, 'utf8') === 'ahoj!' });
@@ -227,4 +233,4 @@ if (fails && win) {
   console.log('board.json found:', JSON.stringify([home, process.env.APPDATA ?? '', process.env.LOCALAPPDATA ?? '', tmpdir()].flatMap((d) => d ? where(join(d, d === home ? '' : 'app.weft.desktop')).concat(d === tmpdir() ? where(join(d, 'weft')) : []) : [])));
 }
 rmSync(home, { recursive: true, force: true });
-process.exit(fails || results.length < 25 ? 1 : 0);
+process.exit(fails || results.length < 26 ? 1 : 0);

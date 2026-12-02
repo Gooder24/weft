@@ -14,7 +14,11 @@
     Pop $0
     StrCmp $0 "0" 0 weft_electron_open
     DetailPrint "Removing the Electron Weft (its profile stays)"
+    ; an uninstaller Windows cannot start sets the error flag and leaves $0 as it was: both are checked
+    StrCpy $0 "nespustil sa"
+    ClearErrors
     ExecWait '"$LOCALAPPDATA\Programs\Weft\Uninstall Weft.exe" /S /currentuser /KEEP_APP_DATA _?=$LOCALAPPDATA\Programs\Weft' $0
+    IfErrors weft_uninstall_failed
     StrCmp $0 "0" 0 weft_uninstall_failed
     Delete "$LOCALAPPDATA\Programs\Weft\Uninstall Weft.exe"
     RMDir "$LOCALAPPDATA\Programs\Weft"

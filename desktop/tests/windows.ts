@@ -181,8 +181,11 @@ const tryIt = (p, ms = 90000) => Promise.race([p.then((v) => ({ ok: v }), (e) =>
       && [s.reports['login.weft.test/page'], s.reports['frame.weft.test/frame']].every((r) => r && r.ua === UA && r.platform === 'Windows' && r.brands.some((b) => b.brand === 'Google Chrome' && b.version === '141')),
       JSON.stringify({ hits: loginHits.map((h) => h.path + ' ' + h.chua).slice(0, 4), page: s.reports['login.weft.test/page'], frame: s.reports['frame.weft.test/frame'] }));
     const ipc = String(s.reports['login.weft.test/ipc'] ?? '');
-    // refused by Tauri itself, not by the command's own check (its answer is exactly "Not allowed")
-    await report('login: its page cannot call the shell', ipc === 'no ipc' || (ipc.startsWith('refused: ') && ipc !== 'refused: Not allowed'), ipc);
+    // refused by Tauri's ACL for this very command (tauri 2.13 webview/mod.rs: a release build says "Command moved_done
+    // not allowed by ACL", a debug one "moved_done not allowed …"), not by the command's own check (exactly "Not
+    // allowed") nor by any other error before the call
+    await report('login: its page cannot call the shell', ipc === 'no ipc' || /^refused: (Command moved_done not allowed by ACL$|moved_done not allowed\b)/.test(ipc), ipc);
+    console.log('login ipc: ' + ipc);
     // the next login window of that service: only the device's id is left
     const again = await tryIt(desktop.collect({ url: 'https://login.weft.test/again', user_agent: UA, wait_for_url_pattern: '/again-done', fields: [{ id: 'd', required: true, sources: [{ type: 'cookie', name: 'datr' }] }] }));
     s = await state();
