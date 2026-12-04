@@ -1,0 +1,11 @@
+# `sandbox check` (karchi-skills/sandbox): `bun run check` on a clean copy in a microVM that sees neither this
+# machine nor the tailnet. The tests also call python3 and sqlite3 and load libexpat; init installs them once.
+image = "oven/bun:1"
+memory = 1536
+# Not root: root reads a chmod 0 file, and the tests that check a refused read would fail.
+user = "bun"
+cmd = ["sh", "-c", "bun install --frozen-lockfile && bun run check"]
+init = ["apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 sqlite3 libexpat1 >/dev/null"]
+
+[network]
+allow_hosts = ["registry.npmjs.org", "deb.debian.org"]
