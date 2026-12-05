@@ -410,8 +410,10 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .ctitle small { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--fs); }
 .ctitle small img { width: 13px; height: 13px; border-radius: var(--radius-s); }
 .detail.chat { position: relative; }
-.chead.float { position: absolute; top: 0; left: 0; right: 0; z-index: 2; align-items: flex-start; padding: 8px 12px; border: 0; pointer-events: none; }
-.chead.float > * { pointer-events: auto; }
+/* The chat's picture and name centered above the messages, as in Beeper, on a band of its own: a message scrolled up
+   goes under its edge, never under the buttons or the name. */
+.chead.float { position: relative; z-index: 2; min-height: 76px; align-items: flex-start; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--card); }
+.detail.chat.hinted .chead.float { min-height: 104px; }
 .chead.float .more { margin-left: auto; padding: 4px 8px; border-radius: var(--radius); background: var(--card); }
 .chead.float .back { padding: 0 10px 4px; border-radius: var(--radius); background: var(--card); }
 .chead.float .callbtn { margin-left: auto; display: flex; padding: 2px 6px; border: 0; border-radius: var(--radius); background: var(--card); color: var(--text); cursor: pointer; }
@@ -422,7 +424,6 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .cwho .ctitle { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: var(--fs); }
 .cwho .ctitle b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cwho .ctitle img { flex: none; width: 13px; height: 13px; border-radius: var(--radius-s); }
-.detail.chat .chead.float ~ .msgs { padding-top: 76px; }
 .crow { display: flex; align-items: flex-end; gap: 8px; }
 .crow textarea { flex: 1; }
 .send { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: var(--accent); cursor: pointer; }
@@ -584,11 +585,18 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 .nowplay .vrate { min-width: 0; }
 .npbtn { flex: none; display: grid; place-items: center; padding: 2px; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); cursor: pointer; }
 .npbtn:hover { background: var(--hover); color: var(--text); }
-/* Hover bar over the top edge of a message: quick reactions and reply. It floats inside the message's
-   own width, so showing it moves nothing and never makes the chat scroll sideways. */
+/* Hover bar beside a message, as in Messenger: right of someone's bubble, left of Karchi's, so it never covers a
+   message's text. It sits in the free quarter beside the bubble (.mrow is at most 78 %), showing it moves nothing,
+   and a narrow chat shows fewer quick reactions (the smile still opens all of them). */
+.msgs { container: chat / inline-size; }
 .mrow { position: relative; }
-.macts { position: absolute; bottom: calc(100% - 6px); left: 36px; z-index: 2; display: flex; gap: 1px; padding: 2px; white-space: nowrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); visibility: hidden; }
-.msg.mine .macts { left: auto; right: 0; }
+.macts { position: absolute; top: 50%; left: 100%; transform: translateY(-50%); margin-left: 6px; z-index: 2; display: flex; gap: 1px; padding: 2px; white-space: nowrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); visibility: hidden; }
+.msg.mine .macts { left: auto; right: 100%; margin: 0 6px 0 0; }
+/* The gap between the bubble and the bar still counts as the message, so the bar stays while the mouse crosses it. */
+.macts::before { content: ''; position: absolute; top: 0; bottom: 0; left: -8px; width: 8px; }
+.msg.mine .macts::before { left: auto; right: -8px; }
+@container chat (max-width: 1350px) { .macts .qr ~ .qr ~ .qr ~ .qr { display: none; } }
+@container chat (max-width: 800px) { .macts .qr { display: none; } }
 .mrow:hover .macts, .msg.acts .macts { visibility: visible; }
 .macts button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; font-size: 16px; cursor: pointer; }
 .macts button:hover { background: var(--hover); }
@@ -1397,13 +1405,12 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .viasw { flex: none; height: 38px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); font: inherit; font-size: var(--fs); cursor: pointer; }
 .viasw:hover { background: var(--hover); }
 .viasw img { width: 16px; height: 16px; border-radius: var(--radius-s); }
-.mergehint { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: var(--fs); white-space: nowrap; }
+.mergehint { position: absolute; z-index: 3; left: 50%; top: 66px; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: var(--fs); white-space: nowrap; }
 .mergehint img { flex: none; width: 13px; height: 13px; border-radius: var(--radius-s); }
 .mergehint span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .mergehint b { color: var(--text); }
 .mergehint .ghost { flex: none; padding: 2px 8px; border-radius: var(--radius-s); color: var(--link); font: inherit; font-weight: 600; }
 .mergehint .ghost:hover { background: var(--hover); }
-.detail.chat.hinted .chead.float ~ .msgs { padding-top: 104px; }
 @media (max-width: 600px) { .viasw span { display: none; } }
 /* A chat waits for an answer that goes to a friend as a picture (relay.py), with a way to stop waiting. */
 .cnote.relay { display: flex; align-items: center; gap: 8px; color: var(--link); }
