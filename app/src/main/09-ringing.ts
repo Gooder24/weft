@@ -628,15 +628,16 @@ export type Given = { text: string; key?: string | null };
 export type Part = { file?: File; text?: string; txn?: string; content?: Promise<Uploaded> };
 /** Sends the attachments, each as its own message as Messenger does, then the text. `given`: a stashed text sent
  *  as it is („Poslať“ in the stash); the message box, its files and its reply stay. */
-export async function sendChat(r: Room, given: Given | null = null) {
-  if (r?.archiveOnly) return;
+/** Sends the box (or `given`); true once Weft's server took every part. */
+export async function sendChat(r: Room, given: Given | null = null): Promise<boolean> {
+  if (r?.archiveOnly) return false;
   if (!given) typingStop();
   const draft = given ? given.text : S.drafts.get(r.id) || '';
   const text = draft.trim();
   const files = given ? [] : S.attach.get(r.id) || [];
-  if (!text && !files.length) return;
+  if (!text && !files.length) return false;
   const reply = given ? null : replyRel(r);
-  if (reply === false) return alert(replyNote(r));
+  if (reply === false) { alert(replyNote(r)); return false; }
   const replyWas = reply ? S.replyTo : null;
   noteHeldReply(r);
   // Read now: the people the names stand for are this chat's, whatever comes later.
@@ -704,7 +705,7 @@ export async function sendChat(r: Room, given: Given | null = null) {
         if (!(err as Failure)?.held && isNetErr(err)) { goOffline(); alert(T('Teraz to nejde, skús to znova, keď bude sieť.')); }
         else if (!(err as Failure)?.held) alert(T`Odpoveď neodišla (${(err as Failure)?.data?.error || (err as Failure)?.message || T('server ju odmietol')}). Ostala v poli aj so súbormi.`);
         render();
-        return;
+        return false;
       }
       // Offline the text waits and goes out by itself; files and anything refused stay in the chat as
       // „neodoslané“ with „Znova odoslať“.
@@ -723,9 +724,10 @@ export async function sendChat(r: Room, given: Given | null = null) {
       else if (wait) queueOut(r, wait.txn!, { ...said, ...(carries(wait) ? { 'm.relates_to': reply! } : {}) });
       if (wait) goOffline();
       render();
-      return;
+      return false;
     }
   }
+  return true;
 }
 
 export const txnId = () => `ep${Date.now()}${Math.random().toString(36).slice(2, 8)}`;

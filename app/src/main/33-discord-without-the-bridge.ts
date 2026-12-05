@@ -505,9 +505,10 @@ export function chatCompose(r: Room, m: RoomModel, t: MergedTimeline | null = nu
         return openLater(r);
       }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey) return openLater(r); // Ctrl+Shift+Enter: send later
-      // Ctrl+Enter sends and archives the chat, as in Beeper.
+      // Ctrl+Enter sends and archives the chat, as in Beeper, once Weft's server took the whole message (a refusal
+      // by the network later brings the chat back: lastFailed).
       const archive = e.ctrlKey || e.metaKey;
-      sendChat(r).then(() => archive && toggleArchive(entryOf(r.id)));
+      sendChat(r).then((ok) => ok && archive && toggleArchive(entryOf(r.id)));
     },
   });
   const hits = slashHits(S.drafts.get(r.id) || '');

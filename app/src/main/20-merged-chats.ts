@@ -500,11 +500,18 @@ export function withState(list: Entry[]): Entry[] {
     e.sortTs = Math.max(e.last, due ? s.remind! : 0);
     e.unread = e.count > 0 || e.flag;
     // Archived until something new arrives; a reminder keeps the chat away until it is due.
-    e.done = !!s.done && e.last <= s.done && !due && !heldIn;
+    // A message of Karchi's that neither Weft's server nor the network took keeps its chat in the inbox.
+    e.done = !!s.done && e.last <= s.done && !due && !heldIn && !lastFailed(e);
     e.snoozed = !!s.remind && !due;
     e.archived = e.done || e.snoozed;
   }
   return list.sort((a, b) => b.sortTs! - a.sortTs!);
+}
+
+/** Whether the entry's newest message is Karchi's and did not go (refused by the server or the network). */
+export function lastFailed(e: Entry) {
+  const ev = e.lastMsg, r = e.lastRoom || e.room;
+  return !!ev && !!r && ev.sender === S.userId && (!!ev.failed || roomModel(r).failed.has(ev.event_id));
 }
 
 /** Opening a chat reads it: unread marks and a due reminder go away. */
