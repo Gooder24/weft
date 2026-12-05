@@ -9,13 +9,14 @@ preberá jej triedy, texty a klávesy.
 Nie je to pocit, kód to tak robí. Mailové vlákna Gmailu a Outlooku sú vo Wefte len kópie z archívu
 (`archiveOnly`, iba na čítanie) a do inboxu sa dostanú len výnimočne:
 
-- `BOXES` v `app/src/main/23-inbox-panels-shortcuts.ts`: zobrazenie „Maily“ je jediné miesto, kde sú, a je
+- `BOXES` v `app/src/main/23-inbox-panels-shortcuts.ts`: zobrazenie „Maily“ je jediné miesto, kde sú všetky, a je
   schované v menu nad inboxom („never in the inbox“).
 - `visibleEntries` ich do inboxu pustí len v troch prípadoch: čaká v nich koncept (`weft draft`), sú v Odložených,
   alebo je celá adresa označená „Práca: do inboxu“ (`workMailNew`; len takýto mail svieti ako neprečítaný a dá sa
   archivovať).
-- Všetkým ostatným `archiveFixed` zakáže Archivovať (Ctrl+E) a neprečítaný stav. Pripomenúť (Ctrl+L) sa im dá
-  uložiť, ale vlákno sa potom aj tak neukáže, lebo `chatEntries` ho vyradí.
+- Všetkým ostatným `archiveFixed` zakáže Archivovať (Ctrl+E) a ručné „Označiť ako neprečítané“; samé od seba
+  nesvietia. Pripomenúť (Ctrl+L) sa im dá uložiť a v zobrazení Maily ich potom rozsvieti, do inboxu ich však
+  nedostane, lebo `chatEntries` ich vyradí.
 
 Mail teda nie je v slučke, ktorou Karchi prechádza správy. Nevidí, že prišiel, preto naň vo Wefte neodpíše.
 
@@ -27,7 +28,7 @@ Koľko mailov to je (archív na asuse, posledných 30 dní k 5. 12. 2026, len s�
 | Outlook | 744 | 34 | 17 | 10 |
 
 Z ~1 250 vlákien za mesiac je od ľudí, s ktorými si korešpondoval, asi 34, teda jedno denne. Zvyšok sú
-väčšinou automaty, newslettre a noví odosielatelia. Weft ich skrýva všetky, a preto s nimi zmizlo aj to jedno
+väčšinou automaty, newslettre a noví odosielatelia. Weft ich z inboxu vynecháva všetky (okrem výnimiek vyššie), a preto s nimi zmizlo aj to jedno
 denne, na ktoré treba odpísať.
 
 ## Čo je Inbox Zero naozaj

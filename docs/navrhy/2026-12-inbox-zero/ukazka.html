@@ -382,7 +382,8 @@ function go(step) {
   if (step === 1) S.sel = S.items[0]?.id || 'paper';
   if (step === 3) S.sel = S.items.find((i) => i.kind === 'mail')?.id || null;
   if (step === 4) S.sel = 'paper';
-  if (step === 5) { S.done = S.items.map((i) => i.id); S.items = []; S.sel = null; for (const x of S.senders) S.scr.picked[x.id] ||= x.guess; }
+  // Jumping to the end decides the waiting senders by their guess, with the same effects as in step 2.
+  if (step === 5) { for (const x of S.senders) if (!S.scr.picked[x.id]) pick(x.id, x.guess); S.done = S.items.map((i) => i.id); S.items = []; S.sel = null; }
   history.replaceState(null, '', `#${step}`);
   render();
 }
