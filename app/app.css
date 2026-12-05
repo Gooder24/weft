@@ -614,7 +614,7 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 .macts { transition: visibility 0s 0.3s; }
 .mrow:hover .macts, .msg.acts .macts { visibility: visible; transition-delay: 0s; }
 /* A bar that would lie under the next message's bar goes at once (fitActs), so one click never lands on two. */
-.mrow .macts.gone { visibility: hidden; transition: none; }
+.msg .mrow > .macts.gone { visibility: hidden; transition: none; } /* beats a picked or tapped message's bar too */
 .macts button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; font-size: 16px; cursor: pointer; }
 .macts button:hover { background: var(--hover); }
 .macts .mseen { align-self: center; padding: 0 8px; color: var(--muted); }
