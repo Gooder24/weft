@@ -35,13 +35,15 @@ export interface ArchiveChat {
 
 export async function syncLoop() {
   let since: string | null = null;
-  for (;;) {
+  const token = S.token; // signed out (or in again as someone) this loop ends; boot() starts the next one
+  while (S.token === token) {
     try {
       // Offline a cheap question goes first: a sync to a sleeping asus would hang for minutes.
       if (S.offline) await call('GET', '/versions', undefined, '/_matrix/client', AbortSignal.timeout(4000));
       // set_presence=offline: reading here never shows Karchi as online anywhere.
       const params: string = `filter=${q(FILTER)}&set_presence=offline&timeout=${since ? 30000 : 0}${since ? `&since=${q(since)}` : ''}`;
       const data: SyncData = await call<SyncData>('GET', `/sync?${params}`, undefined, undefined, AbortSignal.timeout(since ? 45000 : 120000));
+      if (S.token !== token) return;
       const first = !since;
       since = data.next_batch;
       const back = S.offline;
@@ -50,6 +52,7 @@ export async function syncLoop() {
       // What waits from an earlier window goes out once the first sync is in, online start or not.
       if (back) reconnected(); else if (first) flushAll();
     } catch (err) {
+      if (S.token !== token) return;
       if ((err as CallError).status === 401) {
         clearSession();
         return show('login');

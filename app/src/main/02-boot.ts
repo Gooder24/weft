@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { CallError, Login } from '../types.ts';
 import type { Snapshot } from './03-offline.ts';
-import { S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, persistDrafts, readSnapshot, refresh, refreshLinks, render, show, stopRing, syncLoop, takeAbsent } from './all.ts';
+import { S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, show, stopRing, syncLoop, takeAbsent } from './all.ts';
 // ------------------------------------------------------------------ boot
 
 export let bootRun = 0;
@@ -105,6 +105,21 @@ export function clearSession() {
   localStorage.removeItem('ep_outbox');
   localStorage.removeItem('ep_account_out');
   forgetSnapshot();
+}
+
+/** Settings → Účty → „Odhlásiť sa z Weftu“: ends this device's session on the server (its token stops working) and
+ *  forgets on this device what was the account's: the kept copy of the inbox, drafts and every per-user setting.
+ *  The account's data on the server (stash, calendar, chats) stays for the next sign-in. */
+export async function signOutWeft() {
+  const unsent = outbox().length;
+  if (!confirm(unsent ? T`Odhlásiť sa z Weftu na tomto zariadení? ${unsent} neodoslaných správ sa zahodí a koncepty v tomto prehliadači sa zmažú.` : T('Odhlásiť sa z Weftu na tomto zariadení? Koncepty v tomto prehliadači sa zmažú.'))) return;
+  const user = S.userId;
+  await call('POST', '/logout', {}).catch(() => {}); // an expired or unreachable session ends here anyway
+  bootRun++;
+  clearSession();
+  if (user) for (const key of Object.keys(localStorage)) if (key.endsWith(`:${user}`)) localStorage.removeItem(key);
+  S.drafts.clear();
+  show('login');
 }
 
 /** Chats in the order they were last opened, newest first; Ctrl+K lists them so Enter goes back to the previous one. */

@@ -4,7 +4,7 @@ import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { ApiError } from './01-api.ts';
 import type { CallError, Child, Ev, LinkApp, LinkAgain, LinkField, LinkFlow, LinkStep, Login, Obj, Room } from '../types.ts';
-import { BROWSER_PREF, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
+import { BROWSER_PREF, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ chat accounts
 
 type EduRules = ReturnType<typeof eduRules>;
@@ -568,6 +568,10 @@ export function accountSettings() {
     phoneSettings(),
     callSettings(),
     beeperSettings(),
+    h('h3', {}, T('Weft na tomto zariadení')),
+    h('div', { class: 'acct', 'data-key': 'acct:weft' },
+      h('span', {}, T('Prihlásený'), h('small', {}, S.userId || '')),
+      h('button', { class: 'ghost danger', type: 'button', onclick: signOutWeft }, T('Odhlásiť sa z Weftu'))),
   ];
 }
 

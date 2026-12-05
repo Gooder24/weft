@@ -1688,4 +1688,9 @@ export default {
   "EduPage už neprijíma uložené prihlásenie, prihlás sa znova": "EduPage no longer accepts the stored sign-in, sign in again",
   "EduPage neodpovedá": "EduPage is not answering",
   "server neodpovedá, EduPage sa načíta, keď odpovie": "the server is not answering; EduPage is read once it does",
+  "Odhlásiť sa z Weftu na tomto zariadení? {} neodoslaných správ sa zahodí a koncepty v tomto prehliadači sa zmažú.": "Sign out of Weft on this device? {} unsent messages will be dropped and drafts in this browser deleted.",
+  "Odhlásiť sa z Weftu na tomto zariadení? Koncepty v tomto prehliadači sa zmažú.": "Sign out of Weft on this device? Drafts in this browser will be deleted.",
+  "Weft na tomto zariadení": "Weft on this device",
+  "Prihlásený": "Signed in",
+  "Odhlásiť sa z Weftu": "Sign out of Weft",
 };
