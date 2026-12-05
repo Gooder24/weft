@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<title>Weft – ukážka: maily v inboxe (Inbox Zero)</title>
+<style>
+@font-face { font-family: 'Departure Mono'; src: url('../../../app/fonts/DepartureMono-Regular.woff2') format('woff2'); font-display: block; }
+:root {
+  --font: 'Departure Mono', ui-monospace, monospace, "Noto Color Emoji";
+  --font-read: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --fs: 11px; --fs-2: 22px; --lh: 14px;
+  --radius: 10px; --radius-s: 6px; --radius-l: 14px; --bw: 2px;
+  --page: #000a07; --panel: #0a1512; --soft: #1a2320; --hover: #26302c; --line: #26302c; --line-strong: #585f5d;
+  --text: #f0f0eb; --muted: #b4b4b0; --accent: #628790; --accent-text: #000a07; --link: #a2cdc4;
+  --message: #e5786d; --notice: #a1d289; --error: #e5786d; --warning: #e2c08d; --info: #abe7e6;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: var(--fs)/var(--lh) var(--font); color: var(--text); background: var(--page); overflow: hidden; }
+button, textarea, input { font: inherit; color: inherit; }
+kbd { font: inherit; padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); color: var(--muted); }
+svg { flex: none; }
+
+#app { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--page); }
+.top { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-bottom: var(--bw) solid var(--line); }
+.top h1 { margin: 0 12px 0 2px; font-size: var(--fs); font-weight: 600; }
+.step { border: 0; border-radius: var(--radius); padding: 5px 10px; background: none; color: var(--muted); cursor: pointer; }
+.step:hover { background: var(--hover); }
+.step.on { background: var(--soft); color: var(--text); }
+.top .demo { margin-left: auto; color: var(--warning); }
+.top .x { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
+.top .x:hover { background: var(--hover); }
+
+.main { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px 1fr; }
+.inbox { min-height: 0; display: flex; flex-direction: column; border-right: var(--bw) solid var(--line); }
+.ihead { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
+.ihead b { font-size: var(--fs-2); line-height: 28px; font-weight: 400; }
+.ihead small { margin-left: auto; color: var(--muted); }
+.list { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 8px 8px; outline: none; }
+.sec { padding: 12px 8px 4px; color: var(--muted); font-weight: 700; }
+.row { display: flex; gap: 10px; align-items: center; width: 100%; padding: 8px; border: 0; border-radius: var(--radius); background: none; text-align: left; cursor: pointer; }
+.row:hover { background: var(--hover); }
+.row.on { background: var(--accent); color: var(--accent-text); }
+.row.on small, .row.on .why { color: var(--accent-text); }
+.row.on .tag { color: var(--accent-text); border-color: var(--accent-text); }
+.rmeta { flex: 1; min-width: 0; }
+.rmeta b, .rmeta small, .rmeta .why { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rmeta b { font-weight: 600; }
+.rmeta small { color: var(--muted); }
+.row.unread .rmeta b::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 3px; background: var(--link); vertical-align: middle; }
+.row.on.unread .rmeta b::after { background: var(--accent-text); }
+.why { color: var(--link); }
+.av { flex: none; width: 32px; height: 32px; border-radius: var(--radius); display: grid; place-items: center; background: var(--soft); font-weight: 600; }
+.av.c1 { background: #e5786d33; color: var(--message); } .av.c2 { background: #a1d28933; color: var(--notice); }
+.av.c3 { background: #e2c08d33; color: var(--warning); } .av.c4 { background: #abe7e633; color: var(--info); }
+.av.box { background: none; border: var(--bw) solid var(--line-strong); color: var(--muted); }
+.row.on .av.box { border-color: var(--accent-text); color: var(--accent-text); }
+.net { flex: none; display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.row.on .net { color: var(--accent-text); }
+.tag { flex: none; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); color: var(--muted); white-space: nowrap; }
+.tag.warn { color: var(--warning); border-color: var(--warning); }
+.tag.ok { color: var(--notice); border-color: var(--notice); }
+.count { flex: none; min-width: 22px; padding: 1px 6px; border-radius: var(--radius-s); background: var(--soft); text-align: center; }
+.row.on .count { background: var(--accent-text); color: var(--accent); }
+
+.pane { min-height: 0; display: flex; flex-direction: column; }
+.phead { flex: none; padding: 14px 18px 10px; border-bottom: var(--bw) solid var(--line); }
+.phead h2 { margin: 0 0 6px; font-size: var(--fs-2); line-height: 28px; font-weight: 400; }
+.phead .from { color: var(--muted); }
+.phead .from b { color: var(--text); font-weight: 600; }
+.reason { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; color: var(--link); }
+.reason .ghost { padding: 3px 9px; }
+.bodytext { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px; font: 14px/1.5 var(--font-read); max-width: 720px; white-space: pre-wrap; }
+.bar { flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-top: var(--bw) solid var(--line); }
+.act { display: flex; align-items: center; gap: 6px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); padding: 6px 10px; background: none; cursor: pointer; }
+.act:hover, .act:focus-visible { background: var(--hover); outline: none; }
+.act.prim { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.act.prim kbd { color: var(--accent-text); border-color: var(--accent-text); }
+.act.prim:hover { filter: brightness(1.1); }
+.ghost { flex: none; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); padding: 6px 12px; background: none; cursor: pointer; }
+.ghost:hover { background: var(--hover); }
+.note { flex: none; padding: 8px 14px; color: var(--notice); border-top: var(--bw) solid var(--line); }
+.reply { flex: none; padding: 10px 14px 0; }
+.reply textarea { width: 100%; min-height: 70px; resize: vertical; border: var(--bw) solid var(--line-strong); border-radius: var(--radius-l); background: var(--page); padding: 8px 12px; outline: none; }
+.reply textarea:focus { border-color: var(--text); }
+
+.menu { position: absolute; z-index: 20; min-width: 260px; padding: 6px; background: var(--panel); border: var(--bw) solid var(--line-strong); border-radius: var(--radius-l); }
+.menu .mi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: var(--radius); background: none; text-align: left; cursor: pointer; }
+.menu .mi:hover, .menu .mi.on { background: var(--accent); color: var(--accent-text); }
+.menu .mi kbd { margin-left: auto; }
+.menu .mi.on kbd, .menu .mi:hover kbd { color: var(--accent-text); border-color: var(--accent-text); }
+.menu .sw { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid var(--line); margin-top: 4px; color: var(--muted); cursor: pointer; }
+.box2 { width: 16px; height: 16px; border: var(--bw) solid var(--line-strong); border-radius: 4px; display: grid; place-items: center; }
+.box2.on { background: var(--link); border-color: var(--link); color: var(--accent-text); }
+
+/* Screener: the app's own command overlay. */
+.veil { position: absolute; inset: 0; z-index: 10; display: flex; justify-content: center; align-items: flex-start; padding: 64px 16px 16px; background: #000a07b3; }
+.cmd { width: 100%; max-width: 820px; max-height: calc(100% - 40px); display: flex; flex-direction: column; background: var(--panel); border: var(--bw) solid var(--line-strong); border-radius: var(--radius-l); overflow: hidden; }
+.chead { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: var(--bw) solid var(--line); }
+.chead h3 { margin: 0; font-size: var(--fs-2); line-height: 28px; font-weight: 400; }
+.chead small { color: var(--muted); }
+.slist { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.srow { display: grid; grid-template-columns: 32px 1fr auto; gap: 12px; align-items: center; padding: 9px 10px; border-radius: var(--radius); cursor: pointer; }
+.srow:hover { background: var(--hover); }
+.srow.on { background: var(--soft); outline: var(--bw) solid var(--accent); outline-offset: -2px; }
+.srow .first { color: var(--muted); }
+.srow .first i { font-style: normal; color: var(--text); }
+.choices { display: flex; gap: 6px; }
+.chip { display: flex; align-items: center; gap: 6px; border: var(--bw) solid var(--line); border-radius: var(--radius); padding: 4px 9px; background: var(--soft); cursor: pointer; }
+.chip:hover { border-color: var(--line-strong); }
+.chip.guess { border-color: var(--link); color: var(--link); }
+.chip.picked { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.chip kbd { padding: 0 4px; }
+.chip.picked kbd { color: var(--accent-text); border-color: var(--accent-text); }
+.srow .hint { grid-column: 2 / 4; color: var(--muted); }
+.cfoot { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-top: var(--bw) solid var(--line); color: var(--muted); }
+.cfoot .go { margin-left: auto; }
+
+/* Bundles and the empty inbox. */
+.bundle { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 10px; }
+.brow { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: var(--radius); }
+.brow:hover { background: var(--hover); }
+.brow time { flex: none; width: 70px; color: var(--muted); }
+.brow b { font-weight: 600; }
+.brow .rmeta small { color: var(--muted); }
+.zero { flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 14px; padding: 0 48px; }
+.zero h2 { margin: 0; font-size: var(--fs-2); line-height: 28px; font-weight: 400; }
+.zero .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; color: var(--muted); }
+.zero .facts b { color: var(--text); font-weight: 600; text-align: right; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <h1>Maily v inboxe</h1>
+    <button class="step" data-step="1">1 Inbox</button>
+    <button class="step" data-step="2">2 Noví odosielatelia</button>
+    <button class="step" data-step="3">3 Mail: čo s ním</button>
+    <button class="step" data-step="4">4 Papiere</button>
+    <button class="step" data-step="5">5 Nič nečaká</button>
+    <span class="demo">ukážka · nič sa neposiela · mená sú vymyslené</span>
+    <button class="x" id="restart" title="Odznova">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7 19H5V17H7V19ZM19 19H17V17H19V19ZM9 15V17H7V15H9ZM17 17H15V15H17V17ZM11 15H9V13H11V15ZM15 15H13V13H15V15ZM13 13H11V11H13V13ZM11 11H9V9H11V11ZM15 11H13V9H15V11ZM9 9H7V7H9V9ZM17 9H15V7H17V9ZM7 7H5V5H7V7ZM19 7H17V5H19V7Z"/></svg>
+    </button>
+  </div>
+  <div class="main">
+    <div class="inbox">
+      <div class="ihead"><b>Inbox</b><small id="icount"></small></div>
+      <div class="list" id="list" tabindex="0"></div>
+    </div>
+    <div class="pane" id="pane"></div>
+  </div>
+  <div class="veil" id="screener" hidden></div>
+  <div class="menu" id="later" hidden></div>
+</div>
+
+<script>
+const P = {
+  mail: 'M6 8h2v2H6zm2 2h2v2H8zm10-2h-2v2h2zm-2 2h-2v2h2zm-6 2h4v2h-4zM2 6h2v12H2zm18 0h2v12h-2zM4 4h16v2H4zm0 14h16v2H4z',
+  check: 'M10 18H8v-2h2v2Zm-2-2H6v-2h2v2Zm4-2v2h-2v-2h2Zm-6 0H4v-2h2v2Zm8 0h-2v-2h2v2Zm2-2h-2v-2h2v2Zm2-2h-2V8h2v2Zm2-2h-2V6h2v2Z',
+  clock: 'M8 5h8v2H8zm0 14h8v2H8zM6 7h2v2H6zm0 10h2v2H6zM16 7h2v2h-2zm0 10h2v2h-2zM4 9h2v8H4zm14 0h2v8h-2zM4 2h2v2H4zm0 17h2v2H4zm14 0h2v2h-2zm0-17h2v2h-2zM2 4h2v2H2zm18 0h2v2h-2zm-9 5h2v4h-2zm2 4h2v2h-2z',
+  send: 'M4 19h4v2H2v-8h2v6Zm8 0H8v-2h4v2Zm4-2h-4v-2h4v2Zm4-2h-4v-2h4v2Zm-10-2H4v-2h6v2Zm12 0h-2v-2h2v2ZM8 5H4v6H2V3h6v2Zm12 6h-4V9h4v2Zm-4-2h-4V7h4v2Zm-4-2H8V5h4v2Z',
+  users: 'M5 2h6v2H5zm10 0h4v2h-4zM5 10h6v2H5zm10 0h4v2h-4zm4-6h2v6h-2zm-8 0h2v6h-2zM3 4h2v6H3zM0 18h2v4H0zm14 0h2v4h-2zm8 0h2v4h-2zM4 14h8v2H4zm12 0h4v2h-4zM2 16h2v2H2zm10 0h2v2h-2zm8 0h2v2h-2z',
+  note: 'M20 12h2v8h-2zm-8-2h8v2h-8zm0 10h8v2h-8zm-2-8h2v8h-2zM6 2h8v2H6zm0 4h8v2H6zm0-2h2v2H6zm6 0h2v2h-2zm2 0h2v2h-2z M16 6h2v5h-2zM4 4h2v2H4zM2 6h2v12H2zm2 12h6v2H4zm2-8h4v2H6zm0 4h2v2H6zm11 2h5v2h-5z M16 16h2v6h-2z',
+  book: 'M2 3h9v2H2zM0 19h11v2H0zM13 3h9v2h-9zm0 16h11v2H13zM11 5h2v18h-2zM0 5h2v14H0zm22 0h2v14h-2zm-7 2h5v2h-5zm0 4h5v2h-5zm0 4h2v2h-2z',
+  pencil: 'M4 16H6V18H8V20H10V22H2V14H4V16ZM12 20H10V18H12V20ZM14 18H12V16H14V18ZM10 16H8V14H10V16ZM16 16H14V14H16V16ZM6 14H4V12H6V14ZM12 14H10V12H12V14ZM18 14H16V12H18V14ZM8 12H6V10H8V12ZM14 12H12V10H14V12ZM20 12H18V10H20V12ZM10 10H8V8H10V10ZM18 10H16V8H18V10ZM22 10H20V8H22V10ZM12 8H10V6H12V8ZM16 8H14V6H16V8ZM20 8H18V6H20V8ZM14 6H12V4H14V6ZM18 6H16V4H18V6ZM16 4H14V2H16V4Z',
+  trash: 'M18 22H6V20H18V22ZM9 6H15V4H17V6H22V8H20V20H18V8H6V20H4V8H2V6H7V4H9V6ZM15 4H9V2H15V4Z',
+};
+const ic = (n, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor"><path d="${P[n]}"/></svg>`;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const plural = (n, one, few, many) => `${n} ${n === 1 ? one : n >= 2 && n <= 4 ? few : many}`;
+const KINDS = { inbox: 'Do inboxu', read: 'Čítanie', paper: 'Papiere', never: 'Nikdy' };
+const KEYS = { inbox: 'I', read: 'Č', paper: 'P', never: 'N' };
+
+const fresh = () => ({
+  step: 1, sel: 'm1', reply: false, note: '', later: { open: false, ifNoReply: false, i: 0 },
+  scr: { i: 0, picked: {} },
+  items: [
+    { id: 'm1', kind: 'mail', acc: 'Gmail · osobný', av: 'PM', c: 'c4', name: 'Peter Mrázik', subj: 'Re: Stáž v lete – termín pohovoru', prev: 'Dobrý deň, hodil by sa vám štvrtok 11. 12. o 10:00?', why: 'odpísal si mu 12. 11.', time: '9:41', unread: true,
+      body: 'Dobrý deň,\n\nďakujem za životopis aj odkaz na projekt. Radi by sme sa stretli osobne, hodil by sa vám štvrtok 11. 12. o 10:00 u nás v kancelárii? Ak nie, pošlite dva iné termíny.\n\nS pozdravom\nPeter Mrázik' },
+    { id: 'c1', kind: 'chat', net: 'Messenger', av: 'JK', c: 'c1', name: 'Janka Kováčová', prev: 'ok, tak v sobotu', time: '9:12', unread: true },
+    { id: 'm2', kind: 'mail', acc: 'Gmail · osobný', av: 'JL', c: 'c3', name: 'Jazyková škola Lingua', subj: 'Prihláška na kurz – angličtina B2', prev: 'Ty: Dobrý deň, posielam prihlášku na kurz…', why: 'neodpísali 4 dni (pripomenúť, ak neodpíšu)', time: 'po', unread: false, waiting: true,
+      body: 'Ty, 1. 12. 2026:\n\nDobrý deň,\n\nposielam vyplnenú prihlášku na januárový kurz angličtiny B2. Prosím o potvrdenie a údaje na platbu.\n\nĎakujem' },
+    { id: 'c2', kind: 'chat', net: 'WhatsApp', av: 'ZA', c: '', name: 'Zbor – alty', prev: 'Zuzka: kedy je skúška?', time: '8:50', unread: true },
+    { id: 'm3', kind: 'mail', acc: 'Outlook · práca', av: 'JB', c: 'c2', name: 'Ján Baláž', subj: 'Faktúra 2026/114 – kontrola', prev: 'Ahoj, pozrieš prosím tú faktúru do piatku?', why: 'Práca: celý účet', time: '8:20', unread: true,
+      body: 'Ahoj,\n\npozrieš prosím do piatku faktúru 2026/114? Suma nesedí s objednávkou, myslím, že je tam dvakrát doprava.\n\nVďaka\nJano' },
+    { id: 'm4', kind: 'mail', acc: 'Gmail · osobný', av: 'MÚ', c: 'c3', name: 'Mestský úrad', subj: 'Potvrdenie prijatia žiadosti', prev: 'Vaša žiadosť bola zaevidovaná pod číslom…', why: 'pustil si ho do inboxu 3. 12.', time: 'ut', unread: false,
+      body: 'Dobrý deň,\n\nvaša žiadosť bola zaevidovaná pod číslom 2026/4471. O výsledku vás budeme informovať do 30 dní.\n\nPodateľňa' },
+  ],
+  senders: [
+    { id: 's1', av: 'MH', c: 'c4', name: 'Mária Holá', addr: 'm.hola@example.sk', subj: 'Podklady k súťaži', first: 'Dobrý deň, posielam vám podklady k súťaži, ako sme sa…', guess: 'inbox', hint: 'píše len tebe, bez odkazu na odhlásenie' },
+    { id: 's2', av: 'BB', c: '', name: 'Balíkobox', addr: 'noreply@balikobox.example', first: 'Zásielka 77120 čaká v boxe Hlavná 5 do 8. 12.', guess: 'paper', hint: 'noreply, číslo zásielky' },
+    { id: 's3', av: 'TK', c: 'c2', name: 'Týždenník Kód', addr: 'newsletter@kod.example', first: 'Tento týždeň: Rust v jadre, nové Bun 2.1 a…', guess: 'read', hint: 'hromadný mail s odkazom na odhlásenie' },
+    { id: 's4', av: 'GP', c: 'c1', name: 'Growth Hacks Pro', addr: 'hello@growthhacks.example', first: 'Ahoj, 3 triky, ako zdvojnásobiť…', guess: 'read', hint: 'hromadný mail s odkazom na odhlásenie' },
+    { id: 's5', av: 'PK', c: 'c3', name: 'Pavol K.', addr: 'pavolk@example.com', subj: 'Spolupráca na webe?', first: 'Ahoj, dostal som tvoj kontakt od Mira, robíš…', guess: 'inbox', hint: 'človek, ale ešte ste si nepísali: over to' },
+  ],
+  papers: [
+    { t: 'dnes 9:30', who: 'Banka', what: 'Potvrdenie platby 12,90 €' },
+    { t: 'dnes 7:02', who: 'E-shop Komponenty', what: 'Objednávka 5521 bola odoslaná' },
+    { t: 'včera', who: 'Internet Plus', what: 'Faktúra za november' },
+    { t: 'včera', who: 'Google', what: 'Nové prihlásenie: Chrome na Linuxe' },
+    { t: 'st', who: 'Kino Centrum', what: 'Vstupenky: piatok 19:30' },
+    { t: 'st', who: 'E-shop Komponenty', what: 'Ďakujeme za objednávku 5521' },
+  ],
+  reading: 6, never: 14, done: [],
+});
+let S = fresh();
+
+const pendingSenders = () => S.senders.filter((s) => !S.scr.picked[s.id]);
+const rows = () => {
+  const r = [];
+  if (pendingSenders().length) r.push({ id: 'scr', kind: 'screen' });
+  r.push(...S.items);
+  r.push({ id: 'paper', kind: 'paper' }, { id: 'read', kind: 'read' });
+  return r;
+};
+
+function rowHtml(x) {
+  const on = x.id === S.sel ? ' on' : '';
+  if (x.kind === 'screen') {
+    const n = pendingSenders().length;
+    return `<button class="row${on}" data-id="scr"><span class="av box">${ic('users')}</span><span class="rmeta"><b>${plural(n, 'nový odosielateľ', 'noví odosielatelia', 'nových odosielateľov')}</b><small>prvý mail od nich: rozhodni raz, kam patria</small></span><span class="count">${n}</span></button>`;
+  }
+  if (x.kind === 'paper') return `<div class="sec">Mimo inboxu</div><button class="row${on}" data-id="paper"><span class="av box">${ic('note')}</span><span class="rmeta"><b>Papiere</b><small>${S.papers.length ? 'potvrdenia, faktúry, zásielky' : 'nič nové'}</small></span><span class="count">${S.papers.length}</span></button>`;
+  if (x.kind === 'read') return `<button class="row${on}" data-id="read"><span class="av box">${ic('book')}</span><span class="rmeta"><b>Čítanie</b><small>newslettre vo Feede, ďalšie okno o 18:00</small></span><span class="count">${S.reading}</span></button>`;
+  const title = x.kind === 'mail' ? x.subj : x.name;
+  const sub = x.kind === 'mail' ? `${x.name}: ${x.prev}` : x.prev;
+  const net = x.kind === 'mail' ? `${ic('mail')}` : `<span>${x.net}</span>`;
+  const why = x.kind === 'mail' ? `<span class="why">${x.waiting ? ic('clock', 12) + ' ' : ''}${esc(x.why)}</span>` : '';
+  return `<button class="row${on}${x.unread ? ' unread' : ''}" data-id="${x.id}"><span class="av ${x.c}">${x.av}</span><span class="rmeta"><b>${esc(title)}</b><small>${esc(sub)}</small>${why}</span><span class="net">${net}</span></button>`;
+}
+
+function paneHtml() {
+  const x = rows().find((r) => r.id === S.sel);
+  if (!S.items.length && S.sel !== 'paper' && S.sel !== 'read' && S.sel !== 'scr') return zeroHtml();
+  if (!x) return zeroHtml();
+  if (x.kind === 'screen') return `<div class="zero"><h2>${plural(pendingSenders().length, 'nový odosielateľ', 'noví odosielatelia', 'nových odosielateľov')}</h2><div class="hint">Každého rozhodneš raz. Weft navrhne, Enter to prijme.</div><button class="act prim" id="openScr">${ic('users')} Rozhodnúť <kbd>Enter</kbd></button></div>`;
+  if (x.kind === 'paper') return paperHtml();
+  if (x.kind === 'read') return `<div class="phead"><h2>Čítanie</h2><div class="from">${S.reading} newslettrov čaká vo Feede. Otvoria sa v najbližšom okne čítania (18:00) alebo hneď cez Feed <kbd>Ctrl+Shift+F</kbd>.</div></div><div class="bundle">${['Týždenník Kód: Rust v jadre', 'Denník Ráno: piatok', 'Kurz Fotky: svetlo v zime', 'Bandcamp: nové od sledovaných', 'Týždenník Kód: Bun 2.1', 'Kino Centrum: program decembra'].slice(0, S.reading).map((t) => `<div class="brow">${ic('book')}<span class="rmeta"><b>${esc(t)}</b></span></div>`).join('')}</div>`;
+  if (x.kind === 'chat') return `<div class="phead"><h2>${esc(x.name)}</h2><div class="from">${x.net} · chat ako doteraz</div></div><div class="bodytext">${esc(x.prev)}</div>${barHtml(x)}`;
+  return `<div class="phead"><h2>${esc(x.subj)}</h2>
+    <div class="from"><b>${esc(x.name)}</b> · ${esc(x.acc)} · ${x.time}</div>
+    <div class="reason">${ic(x.waiting ? 'clock' : 'check', 12)} Prečo je v inboxe: ${esc(x.why)}
+      <button class="ghost" id="move">Odosielateľa inam…</button></div></div>
+    <div class="bodytext">${esc(x.body)}</div>
+    ${S.reply ? `<div class="reply"><textarea id="replyBox" placeholder="Odpoveď mailom…"></textarea></div>` : ''}
+    ${S.note ? `<div class="note">${esc(S.note)}</div>` : ''}
+    ${barHtml(x)}`;
+}
+
+function barHtml(x) {
+  if (S.reply) return `<div class="bar"><button class="act prim" id="send">${ic('send')} Odoslať mailom <kbd>Ctrl+Enter</kbd></button><button class="act" id="cancelReply">Zrušiť <kbd>Esc</kbd></button><span class="hint" style="color:var(--muted)">ukážka: nič neodíde, mail ostane v inboxe, kým nedáš Hotovo</span></div>`;
+  return `<div class="bar">
+    <button class="act prim" id="done">${ic('check')} Hotovo <kbd>Ctrl+E</kbd></button>
+    ${x.kind === 'mail' ? `<button class="act" id="replyBtn">${ic('send')} Odpovedať <kbd>R</kbd></button>` : ''}
+    <button class="act" id="laterBtn">${ic('clock')} Neskôr <kbd>Ctrl+L</kbd></button>
+    <button class="act" id="stash">${ic('pencil')} Odložiť <kbd>Ctrl+S</kbd></button>
+  </div>`;
+}
+
+function paperHtml() {
+  return `<div class="phead"><h2>Papiere</h2><div class="from">Potvrdenia, faktúry, zásielky a prihlásenia. Nikdy nesvietia ako neprečítané; sú tu, keď ich hľadáš.</div></div>
+    <div class="bundle">${S.papers.length ? S.papers.map((p) => `<div class="brow"><time>${p.t}</time><span class="rmeta"><b>${esc(p.what)}</b><small>${esc(p.who)}</small></span></div>`).join('') : '<div class="brow" style="color:var(--muted)">Nič nové. Staršie sú v Mailoch.</div>'}</div>
+    <div class="bar"><button class="act prim" id="sweep">${ic('check')} Hotovo, všetky <kbd>Ctrl+E</kbd></button><span style="color:var(--muted)">Odosielateľa presunieš do inboxu v jeho maile.</span></div>`;
+}
+
+function zeroHtml() {
+  return `<div class="zero"><h2>Nič nečaká.</h2>
+    <div class="facts">
+      <b>${S.done.length}</b><span>vybavené dnes (Hotovo) · vrátia sa, keď niekto odpíše</span>
+      <b>${S.papers.length}</b><span>Papiere · nesvietia, sú vľavo dole</span>
+      <b>${S.reading}</b><span>Čítanie · vo Feede v okne o 18:00</span>
+      <b>${S.never + Object.values(S.scr.picked).filter((k) => k === 'never').length}</b><span>od odosielateľov „Nikdy“ · len v Mailoch, nikdy nesvietia</span>
+    </div>
+    <span style="color:var(--muted)">Každý mail je stále aj v zobrazení Maily (menu nad inboxom).</span></div>`;
+}
+
+function screenerHtml() {
+  const list = S.senders;
+  const done = list.filter((s) => S.scr.picked[s.id]).length;
+  return `<div class="cmd" role="dialog" aria-label="Noví odosielatelia">
+    <div class="chead"><span>${ic('users', 24)}</span><h3>Noví odosielatelia</h3><small>${done} z ${list.length} rozhodnutých</small></div>
+    <div class="slist">${list.map((s, i) => {
+      const pick = S.scr.picked[s.id];
+      return `<div class="srow${i === S.scr.i ? ' on' : ''}" data-i="${i}"><span class="av ${s.c}">${s.av}</span>
+        <span class="rmeta"><b>${esc(s.name)}</b><small>${esc(s.addr)}</small><span class="first">Prvý mail: <i>${esc(s.first)}</i></span></span>
+        <span class="choices">${Object.keys(KINDS).map((k) => `<button class="chip${pick === k ? ' picked' : !pick && s.guess === k ? ' guess' : ''}" data-s="${s.id}" data-k="${k}">${KINDS[k]} <kbd>${KEYS[k]}</kbd></button>`).join('')}</span>
+        <span class="hint">${pick ? `→ ${KINDS[pick]}${pick === 'never' ? ' · jeho maily ostanú v Mailoch, nikde inde' : ''}` : `Weft navrhuje <b style="color:var(--link)">${KINDS[s.guess]}</b>: ${esc(s.hint)}`}</span></div>`;
+    }).join('')}</div>
+    <div class="cfoot"><span><kbd>↑</kbd><kbd>↓</kbd> odosielateľ</span><span><kbd>Enter</kbd> návrh</span><span><kbd>I</kbd><kbd>Č</kbd><kbd>P</kbd><kbd>N</kbd> inam</span><span><kbd>Esc</kbd> neskôr</span>
+      <button class="act prim go" id="scrDone">${ic('check')} Hotovo <kbd>Ctrl+Enter</kbd></button></div></div>`;
+}
+
+function laterHtml() {
+  const opts = ['Dnes o 18:00', 'Zajtra o 8:00', 'V pondelok o 8:00', 'O týždeň'];
+  return opts.map((o, i) => `<button class="mi${i === S.later.i ? ' on' : ''}" data-o="${i}">${ic('clock')} ${o}<kbd>${i + 1}</kbd></button>`).join('')
+    + `<div class="sw" id="ifNoReply"><span class="box2${S.later.ifNoReply ? ' on' : ''}">${S.later.ifNoReply ? ic('check', 12) : ''}</span>Len ak dovtedy neodpíše</div>`;
+}
+
+function render() {
+  document.querySelectorAll('.step').forEach((b) => b.classList.toggle('on', +b.dataset.step === S.step));
+  const unread = S.items.filter((x) => x.unread).length;
+  document.getElementById('icount').textContent = S.items.length ? `${plural(S.items.length, 'vec', 'veci', 'vecí')} · ${unread} nové` : 'prázdny';
+  const list = document.getElementById('list');
+  const scroll = list.scrollTop;
+  list.innerHTML = (S.items.length ? '' : '<div class="sec">Inbox je prázdny</div>') + rows().map(rowHtml).join('');
+  list.scrollTop = scroll;
+  document.getElementById('pane').innerHTML = paneHtml();
+  const scr = document.getElementById('screener');
+  scr.hidden = S.step !== 2;
+  if (S.step === 2) scr.innerHTML = screenerHtml();
+  const later = document.getElementById('later');
+  later.hidden = !S.later.open;
+  if (S.later.open) {
+    later.innerHTML = laterHtml();
+    const b = document.getElementById('laterBtn')?.getBoundingClientRect();
+    const a = document.getElementById('app').getBoundingClientRect();
+    if (b) { later.style.left = `${b.left - a.left}px`; later.style.bottom = `${a.bottom - b.top + 6}px`; later.style.top = 'auto'; }
+  }
+  const rb = document.getElementById('replyBox');
+  if (rb && document.activeElement !== rb) rb.focus();
+}
+
+function select(id) { S.sel = id; S.reply = false; S.note = ''; S.later.open = false; const x = S.items.find((i) => i.id === id); if (x) x.unread = false; render(); }
+function nextAfter(id) {
+  const r = rows(); const at = r.findIndex((x) => x.id === id);
+  const rest = r.filter((x) => x.id !== id && (x.kind === 'mail' || x.kind === 'chat' || x.kind === 'screen'));
+  const next = rest.find((x) => r.indexOf(x) > at) || rest.at(-1);
+  return next ? next.id : null;
+}
+function done() {
+  const x = S.items.find((i) => i.id === S.sel);
+  if (S.sel === 'paper') { S.papers = []; render(); return; }
+  if (!x) return;
+  const next = nextAfter(x.id);
+  S.items = S.items.filter((i) => i.id !== x.id); S.done.push(x.id);
+  S.reply = false; S.note = ''; S.later.open = false;
+  S.sel = next;
+  if (!S.items.length) { S.step = 5; S.sel = null; }
+  else if (next) { const n = S.items.find((i) => i.id === next); if (n) n.unread = false; }
+  render();
+}
+function later(i) {
+  const x = S.items.find((it) => it.id === S.sel); if (!x) return;
+  const when = ['dnes o 18:00', 'zajtra o 8:00', 'v pondelok o 8:00', 'o týždeň'][i];
+  S.later.open = false;
+  const next = nextAfter(x.id);
+  S.items = S.items.filter((it) => it.id !== x.id);
+  S.sel = next; if (!S.items.length) { S.step = 5; S.sel = null; }
+  render();
+  flash(`Vráti sa ${when}${S.later.ifNoReply ? ', len ak dovtedy neodpíše' : ''}.`);
+}
+function flash(t) {
+  const x = document.querySelector('.bar') || document.getElementById('pane');
+  const n = document.createElement('div'); n.className = 'note'; n.textContent = t; x.before(n);
+}
+function pick(sid, k) {
+  S.scr.picked[sid] = k;
+  const s = S.senders.find((x) => x.id === sid);
+  if (k === 'inbox' && !S.items.some((i) => i.id === `n-${sid}`)) {
+    S.items.unshift({ id: `n-${sid}`, kind: 'mail', acc: 'Gmail · osobný', av: s.av, c: s.c, name: s.name, subj: s.subj || s.first, prev: s.first, why: 'pustil si ho do inboxu dnes', time: 'teraz', unread: true, body: s.first.replace('…', '.') + '\n\n(zvyšok mailu)' });
+  }
+  if (k === 'paper') S.papers.unshift({ t: 'dnes', who: s.name, what: s.first });
+  if (k === 'read') S.reading++;
+  const i = S.senders.findIndex((x) => !S.scr.picked[x.id]);
+  if (i >= 0) S.scr.i = i;
+  render();
+}
+function go(step) {
+  S.later.open = false; S.reply = false; S.note = '';
+  S.step = step;
+  if (step === 1) S.sel = S.items[0]?.id || 'paper';
+  if (step === 3) S.sel = S.items.find((i) => i.kind === 'mail')?.id || null;
+  if (step === 4) S.sel = 'paper';
+  if (step === 5) { S.done = S.items.map((i) => i.id); S.items = []; S.sel = null; for (const x of S.senders) S.scr.picked[x.id] ||= x.guess; }
+  history.replaceState(null, '', `#${step}`);
+  render();
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, .srow, .sw');
+  if (!t) { if (S.later.open && !e.target.closest('#later')) { S.later.open = false; render(); } return; }
+  if (t.classList.contains('step')) return go(+t.dataset.step);
+  if (t.id === 'restart') { S = fresh(); history.replaceState(null, '', '#1'); return render(); }
+  if (t.dataset.k) return pick(t.dataset.s, t.dataset.k);
+  if (t.classList.contains('srow')) { S.scr.i = +t.dataset.i; return render(); }
+  if (t.dataset.id) { if (t.dataset.id === 'scr' && S.sel === 'scr') return go(2); S.step = t.dataset.id === 'paper' ? 4 : S.step === 2 ? 1 : S.step === 5 ? 1 : S.step; return select(t.dataset.id); }
+  if (t.id === 'openScr') return go(2);
+  if (t.id === 'scrDone') { S.step = 1; S.sel = S.items[0]?.id || 'paper'; return render(); }
+  if (t.id === 'done' || t.id === 'sweep') return done();
+  if (t.id === 'replyBtn') { S.reply = true; return render(); }
+  if (t.id === 'cancelReply') { S.reply = false; return render(); }
+  if (t.id === 'send') { S.reply = false; S.note = 'Ukážka: mail by odišiel cez Gmail. Vlákno ostáva, kým nedáš Hotovo.'; return render(); }
+  if (t.id === 'laterBtn') { S.later.open = !S.later.open; return render(); }
+  if (t.dataset.o) return later(+t.dataset.o);
+  if (t.id === 'ifNoReply') { S.later.ifNoReply = !S.later.ifNoReply; return render(); }
+  if (t.id === 'stash') { S.note = 'Odložené (Ctrl+S): koncept ostane pri tomto maile.'; return render(); }
+  if (t.id === 'move') { S.note = 'Tu by bol výber: Do inboxu / Čítanie / Papiere / Nikdy, platí pre všetky jeho maily odteraz.'; return render(); }
+});
+
+document.addEventListener('keydown', (e) => {
+  const typing = e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT';
+  const k = e.key.toLowerCase();
+  if (S.step === 2) {
+    const s = S.senders[S.scr.i];
+    if (e.key === 'ArrowDown') { S.scr.i = Math.min(S.senders.length - 1, S.scr.i + 1); render(); e.preventDefault(); return; }
+    if (e.key === 'ArrowUp') { S.scr.i = Math.max(0, S.scr.i - 1); render(); e.preventDefault(); return; }
+    if (e.key === 'Enter' && e.ctrlKey) { S.step = 1; S.sel = S.items[0]?.id || 'paper'; render(); return; }
+    if (e.key === 'Enter') { pick(s.id, s.guess); e.preventDefault(); return; }
+    if (e.key === 'Escape') { S.step = 1; render(); return; }
+    const map = { i: 'inbox', 'č': 'read', c: 'read', p: 'paper', n: 'never' };
+    if (map[k]) { pick(s.id, map[k]); e.preventDefault(); }
+    return;
+  }
+  if (S.later.open) {
+    if (e.key === 'Escape') { S.later.open = false; render(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { S.later.i = (S.later.i + (e.key === 'ArrowDown' ? 1 : 3)) % 4; render(); e.preventDefault(); return; }
+    if (e.key === 'Enter') { later(S.later.i); e.preventDefault(); return; }
+    if ('1234'.includes(e.key)) { later(+e.key - 1); return; }
+    return;
+  }
+  if (typing) {
+    if (e.key === 'Escape') { S.reply = false; render(); }
+    if (e.key === 'Enter' && e.ctrlKey) { S.reply = false; S.note = 'Ukážka: mail by odišiel cez Gmail. Vlákno ostáva, kým nedáš Hotovo.'; render(); }
+    return;
+  }
+  if (e.ctrlKey && k === 'e') { e.preventDefault(); return done(); }
+  if (e.ctrlKey && k === 'l') { e.preventDefault(); S.later.open = true; return render(); }
+  if (e.ctrlKey && k === 's') { e.preventDefault(); S.note = 'Odložené (Ctrl+S): koncept ostane pri tomto maile.'; return render(); }
+  if (k === 'r' && S.items.find((i) => i.id === S.sel)?.kind === 'mail') { e.preventDefault(); S.reply = true; return render(); }
+  if (e.key === 'Enter' && S.sel === 'scr') return go(2);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const r = rows(); const at = r.findIndex((x) => x.id === S.sel);
+    const n = r[Math.max(0, Math.min(r.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+    e.preventDefault(); if (n) { if (n.id === 'paper') S.step = 4; select(n.id); }
+  }
+});
+
+const start = +(location.hash.slice(1)) || 1;
+if (start === 3) { S.step = 3; S.sel = 'm1'; render(); S.reply = false; S.later.open = true; render(); }
+else go(start);
+</script>
+</body>
+</html>
