@@ -537,11 +537,11 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
     // The bar of reactions and actions is built when the mouse first comes to the message, not for every one.
     // A bar from before the receipts came is built again: it says who saw the message.
     // Once its bar is gone (0.3 s), bars it hid show again, unless the message now under the mouse covers them still.
-    onmouseleave: acts ? () => setTimeout(() => {
+    onmouseleave: acts ? () => { clearTimeout(ungone); ungone = setTimeout(() => {
       for (const bar of document.querySelectorAll('.macts.gone')) bar.classList.remove('gone');
       const row = document.querySelector<HTMLElement>('.msgs .mrow:hover');
       if (row && hoverMsg && row.closest<HTMLElement>('[data-event]')?.dataset.event === hoverMsg) fitActs(row, hoverMsg);
-    }, 320) : null,
+    }, 320); } : null,
     onmouseenter: acts ? (e: MouseEvent & { currentTarget: HTMLElement }) => {
       hoverMsg = ev.event_id;
       const row = e.currentTarget;
@@ -789,6 +789,7 @@ export let hoverMsg: string | null = null; // the message whose bar the mouse la
 /** The bar sits beside its bubble. Where it would leave the chat or sit under the ↓ button, it goes over the bubble
  *  (`.macts.over`), else under it (`.macts.under`), else (a bubble taller than the chat) inside the bubble's top that
  *  is in sight (`.macts.pin`). Measured when the mouse comes, kept by the message's id so a render draws it the same. */
+let ungone: ReturnType<typeof setTimeout> | undefined; // only the last message left brings hidden bars back
 export let actsPlace: { id: string; cls: 'over' | 'under' | 'pin'; top?: number } | null = null;
 function fitActs(row: HTMLElement, id: string) {
   const bar = row.querySelector<HTMLElement>(':scope > .macts');
