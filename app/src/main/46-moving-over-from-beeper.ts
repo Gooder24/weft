@@ -320,7 +320,7 @@ export function batchSettings() {
     h('label', { class: 'bcheck' },
       h('input', { type: 'checkbox', checked: mergeData().auto !== false, onchange: (e: Event) => { saveMerges({ ...mergeData(), auto: (e.target as HTMLInputElement).checked ? null : false }); autoMergeSoon(); } }),
       h('span', {}, T('Automaticky spájať chaty rovnakých ľudí'),
-        h('small', {}, T('Rovnaké celé meno na viacerých sieťach, aj so zdrobneninou (Janka – Jana) alebo stredným menom, na každej sieti len raz, alebo človek z mapy ľudí. Rozpojené chaty sa znova nespoja, vypnutie nechá spojené tak, ako sú.')))),
+        h('small', {}, T('Rovnaké celé meno na viacerých sieťach (aj so stredným menom), na každej len raz, alebo človek z mapy ľudí. Zdrobneniny a samotné krstné mená len navrhuje. Rozpojené chaty sa znova nespoja, vypnutie nechá spojené tak, ako sú.')))),
     mergeSuggestions(),
   ];
 }
