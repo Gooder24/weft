@@ -210,7 +210,7 @@ export interface State {
   drafts: Map<string, string>; attach: Map<string, File[]>; eduTo: Map<string, string>; eduNote: string | null;
   eduPeople: Map<string, string>; eduSchool: { role: string; recipients: EduRecipient[] };
   eduNew: { to: EduChip[]; important: boolean; replies: string } | null;
-  historyDone: boolean; readSent: string; showAll: boolean;
+  historyDone: boolean; showAll: boolean;
   panel: string | null; menu: boolean | string; gradeMode: 'recent' | 'table'; gradeOpen: string | null;
   profileOf: { key?: string; room?: string; user?: string } | null;
   links: Record<string, Logins>; linksAbsent: Set<string>; link: LinkFlow | null;

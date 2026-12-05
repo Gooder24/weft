@@ -1,6 +1,6 @@
 import type { CallError, Content, Ev, Login, Obj, Thread } from '../types.ts';
 import { T } from '../i18n.ts';
-import { EDU_FILES, EDU_REPLIES, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduCut, eduTimeline, eduUpload, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, readUpTo, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl } from './all.ts';
+import { EDU_FILES, EDU_REPLIES, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduUpload, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl } from './all.ts';
 // ------------------------------------------------------------------ actions
 /** The sign-in steps of the EduPage bridge: its step id, instructions and the fields Karchi types. */
 type EduStep = { step_id?: string; type?: string; login_id?: string; instructions?: string; user_input?: { fields?: { id: string; [k: string]: unknown }[]; [k: string]: unknown }; [k: string]: unknown };
@@ -47,14 +47,6 @@ export async function sendReply(rootId: string) {
 /** Online before the first sync, from the kept copy, which may be old: nothing is marked read or seen until sync has
  *  drawn the chat again (offline the marks wait for the connection as before). */
 export const preview = () => !!S.fromSnapshot && !S.offline;
-export function markRead() {
-  if (preview()) return;
-  const cut = eduCut();
-  const last = readUpTo(eduTimeline(), cut);
-  if (!last || last.event_id === S.readSent || document.visibilityState !== 'visible' || S.offline) return;
-  S.readSent = last.event_id;
-  call('POST', `/rooms/${q(S.roomId as string)}/receipt/m.read/${q(last.event_id)}`, {}).catch(() => { S.readSent = ''; });
-}
 document.addEventListener('visibilitychange', () => S.view === 'main' && render());
 
 export let seenTimer: ReturnType<typeof setTimeout> | undefined;

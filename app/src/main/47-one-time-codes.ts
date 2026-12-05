@@ -3,7 +3,7 @@ import type { ChatSpot } from './all.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { LANGS, LINKS, S, SETUP_KEY, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatNearTop, chatSpots, clearSession, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mailUnsent, mainView, markRead, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, searchRest, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, viewerVideo, voice, waitConfirm, warmSearch, watchLinks, watchReels } from './all.ts';
+import { LANGS, LINKS, S, SETUP_KEY, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatNearTop, chatSpots, clearSession, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mailUnsent, mainView, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, searchRest, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, viewerVideo, voice, waitConfirm, warmSearch, watchLinks, watchReels } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -528,7 +528,7 @@ export function render() {
   // The box Karchi typed in is gone, no longer has the keys (another chat, the network switch) or is under a panel or
   // overlay (Ctrl+, keeps its focus behind the veil): he stopped typing there.
   if (typingOut && ((document.activeElement as HTMLElement | null)?.dataset?.root !== typingOut.room || S.panel || S.overlay || S.offline)) typingStop();
-  if (S.view === 'main') { markRead(); if (!S.homeReady) { S.homeReady = true; cal.view = calDefault(); queueMicrotask(() => { loadCalendar(); probeAutomations(); helloIfWaiting(); if (S.surface === 'feed') feed.enter(); else feed.load(); }); } }
+  if (S.view === 'main') { if (!S.homeReady) { S.homeReady = true; cal.view = calDefault(); queueMicrotask(() => { loadCalendar(); probeAutomations(); helloIfWaiting(); if (S.surface === 'feed') feed.enter(); else feed.load(); }); } }
 }
 
 // Never reload an active conversation's unsent work or an open native login window.

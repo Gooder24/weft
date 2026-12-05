@@ -139,7 +139,6 @@ export const S: State = {
   eduSchool: { role: '', recipients: [] }, // whom a new EduPage message can go to (bridge GET /contacts)
   eduNew: null, // the new EduPage message's „Komu“ list and options (eduNew()), kept per device
   historyDone: false,
-  readSent: '',
   showAll: localStorage.getItem('ep_show_all') === '1', // false: only unread threads, like Beeper's Unread inbox
   panel: null, // floating panel over the inbox: 'grades' | 'settings' | 'people'
   menu: false, // the app filter menu is open
