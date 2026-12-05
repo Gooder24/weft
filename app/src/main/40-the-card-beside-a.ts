@@ -216,6 +216,8 @@ export function toolList(): Tool[] {
     ...(offered.grades() ? [[T('EduPage: oznamy a predmety'), 'edupage oznamy typy predmety skryt suplovanie farby ikony skupina nastavenia', '', () => togglePanel('settings', 'edupage')]] : []),
     [S.showAll ? T('Len neprečítané') : T('Všetky chaty, aj prečítané'), 'unread neprecitane precitane vsetky filter', 'Ctrl+Shift+S', () => setShowAll(!S.showAll)],
     [T('Ďalší neprečítaný chat'), 'next unread dalsi neprecitany', 'Ctrl+U', nextUnread],
+    [T('Späť na predošlý chat'), 'back spat predosly naspat chat historia', 'Alt+←', () => { if (history.state?.thread || history.state?.closed) history.back(); }],
+    [T('Dopredu na ďalší chat'), 'forward dopredu dalej chat historia', 'Alt+→', () => history.forward()],
     ...(batchPrefs().mode !== 'live' && offered.windows() && canOpenWindow() ? [[T`Ukázať nové správy a feed na ${windowMinutes()} min`, 'zobrazit cakaju caka spravy nove reveal okno citanie', '', openWindow]] : []),
     ...BATCH_MODES.filter(([id]) => offered.windows() && id !== batchTarget().mode).map(([id, label]) => [T`Nové správy: ${label!.toLowerCase()} (od zajtra)`,
       'zobrazovat davky 3x denne casy rusit vyrusovat notifikacie', '', () => saveBatches({ mode: id })]),

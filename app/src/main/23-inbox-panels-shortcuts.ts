@@ -322,7 +322,7 @@ document.addEventListener('keydown', (e) => {
   else if (S.overlay || S.panel) return;
   // Alt+← → (also Ctrl+Alt+← →): back and forward between the chats opened, as a browser's history. Back stops at
   // the first chat Weft opened here, so it never leaves Weft.
-  else if (e.altKey && !e.shiftKey && !e.metaKey && (key === 'arrowleft' || key === 'arrowright')) run(() => (key === 'arrowright' ? history.forward() : history.state?.thread && history.back()));
+  else if (e.altKey && !e.shiftKey && !e.metaKey && (key === 'arrowleft' || key === 'arrowright')) run(() => (key === 'arrowright' ? history.forward() : (history.state?.thread || history.state?.closed) && history.back()));
   // Ctrl+Z in an empty message box (or outside any field) edits Karchi's last message; with text it undoes typing.
   else if (mod && !e.shiftKey && key === 'z' && editLastKey(typing)) run(editLast);
   else if (chatKey(e, key, typing)) e.preventDefault();

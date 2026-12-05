@@ -86,8 +86,10 @@ export function select(id: string | null) {
 export function closeThread() {
   if (S.surface === 'feed') { feed.leave(); S.surface = 'calendar'; }
   noteOpened(S.selected);
+  // Closing is a step of its own, so Alt+← (and the browser's back) opens the chat just closed.
+  if (S.selected) history.pushState({ closed: true }, '', workspaceUrl(null, false));
+  else history.replaceState(null, '', workspaceUrl(null, false));
   S.selected = null;
-  history.replaceState(null, '', workspaceUrl(null, false));
   render();
 }
 window.addEventListener('popstate', () => {

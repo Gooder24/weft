@@ -1690,6 +1690,8 @@ export default {
   "server neodpovedá, EduPage sa načíta, keď odpovie": "the server is not answering; EduPage is read once it does",
   "Odhlásiť sa z Weftu na tomto zariadení? 1 neodoslaná správa sa zahodí a koncepty v tomto prehliadači sa zmažú.": "Sign out of Weft on this device? 1 unsent message will be dropped and drafts in this browser deleted.",
   "Odhlásiť sa z Weftu na tomto zariadení? {} neodoslané správy sa zahodia a koncepty v tomto prehliadači sa zmažú.": "Sign out of Weft on this device? {} unsent messages will be dropped and drafts in this browser deleted.",
+  "Späť na predošlý chat": "Back to the previous chat",
+  "Dopredu na ďalší chat": "Forward to the next chat",
   "Odhlásiť sa z Weftu na tomto zariadení? {} neodoslaných správ sa zahodí a koncepty v tomto prehliadači sa zmažú.": "Sign out of Weft on this device? {} unsent messages will be dropped and drafts in this browser deleted.",
   "Odhlásiť sa z Weftu na tomto zariadení? Koncepty v tomto prehliadači sa zmažú.": "Sign out of Weft on this device? Drafts in this browser will be deleted.",
   "Weft na tomto zariadení": "Weft on this device",
