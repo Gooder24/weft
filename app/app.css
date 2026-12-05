@@ -599,10 +599,6 @@ button.mfwdfrom:hover span { text-decoration: underline; }
    band's middle) never leaves the message, however tall it is. 100cqi is the chat's width (.msgs is the container). */
 .mrow:hover::after { content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: calc(100cqi - 100%); }
 .msg.mine .mrow:hover::after { left: auto; right: 100%; }
-/* A bar over or under the bubble gets the strip above or below the whole row the same way. */
-.mrow:hover:has(> .macts.over)::before, .mrow:hover:has(> .macts.under)::before { content: ''; position: absolute; left: 0; right: 0; height: 38px; }
-.mrow:hover:has(> .macts.over)::before { bottom: 100%; }
-.mrow:hover:has(> .macts.under)::before { top: 100%; }
 .macts.over { top: auto; bottom: 100%; left: 0; right: auto; transform: none; margin: 0 0 2px; }
 .msg.mine .macts.over { left: auto; right: 0; margin: 0 0 2px; }
 .macts.over::before, .msg.mine .macts.over::before { top: 100%; bottom: auto; left: 0; right: 0; width: auto; height: 8px; }
@@ -614,7 +610,9 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 .macts.pin::before { display: none; }
 @container chat (max-width: 1350px) { .macts .qr ~ .qr ~ .qr ~ .qr { display: none; } }
 @container chat (max-width: 800px) { .macts .qr { display: none; } }
-.mrow:hover .macts, .msg.acts .macts { visibility: visible; }
+/* The bar stays 0.3 s after the mouse left its message, so a way to it across ↓ or a neighbour still reaches it. */
+.macts { transition: visibility 0s 0.3s; }
+.mrow:hover .macts, .msg.acts .macts { visibility: visible; transition-delay: 0s; }
 .macts button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; font-size: 16px; cursor: pointer; }
 .macts button:hover { background: var(--hover); }
 .macts .mseen { align-self: center; padding: 0 8px; color: var(--muted); }

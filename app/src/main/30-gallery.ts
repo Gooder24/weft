@@ -803,7 +803,7 @@ function fitActs(row: HTMLElement, id: string) {
     }
     if (!place) {
       const r = row.getBoundingClientRect();
-      const top = Math.max(0, Math.min(pane.top + 4 - r.top, r.height - bar.offsetHeight));
+      const top = Math.max(0, pane.top + 4 - r.top); // may reach below a bubble whose end only is in sight
       place = { id, cls: 'pin', top };
       bar.classList.add('pin');
       bar.style.top = `${top}px`;
