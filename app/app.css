@@ -597,7 +597,10 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 .msg.mine .macts::before { left: auto; right: -8px; }
 .macts.over { top: auto; bottom: 100%; left: 0; right: auto; transform: none; margin: 0 0 2px; }
 .msg.mine .macts.over { left: auto; right: 0; margin: 0 0 2px; }
-.macts.over::before, .msg.mine .macts.over::before { top: 100%; bottom: auto; left: 0; right: 0; width: auto; height: 4px; }
+.macts.over::before, .msg.mine .macts.over::before { top: 100%; bottom: auto; left: 0; right: 0; width: auto; height: 8px; }
+.macts.under { top: 100%; bottom: auto; left: 0; right: auto; transform: none; margin: 2px 0 0; }
+.msg.mine .macts.under { left: auto; right: 0; margin: 2px 0 0; }
+.macts.under::before, .msg.mine .macts.under::before { top: auto; bottom: 100%; left: 0; right: 0; width: auto; height: 8px; }
 @container chat (max-width: 1350px) { .macts .qr ~ .qr ~ .qr ~ .qr { display: none; } }
 @container chat (max-width: 800px) { .macts .qr { display: none; } }
 .mrow:hover .macts, .msg.acts .macts { visibility: visible; }

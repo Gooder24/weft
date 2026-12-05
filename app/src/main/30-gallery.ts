@@ -584,7 +584,7 @@ export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   // old bubbles and the history their handlers hold.
   if (bubbleMemoRoom !== r.id || bubbleMemoSeq !== seq) { bubbleMemo.clear(); bubbleMemoRoom = r.id; bubbleMemoSeq = seq; }
   const id = ev.event_id;
-  const sig = `${seq}|${lookClass(r, ev.sender)}|${grouped}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsOver === id}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
+  const sig = `${seq}|${lookClass(r, ev.sender)}|${grouped}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace?.id === id ? actsPlace.cls : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
   const hit = bubbleMemo.get(id);
   if (hit?.sig === sig && hit.el.isConnected) return ref(hit.el);
   setMediaAwaited(false);
@@ -781,17 +781,23 @@ export function receiptLogFor(r: Room, oldest: number) {
 
 export let hoverMsg: string | null = null; // the message whose bar the mouse last opened: a render keeps that one bar
 /** The bar sits beside its bubble; where a long bubble leaves too little room in the chat, it goes over the bubble
- *  instead (`.macts.over`). Measured when the mouse comes, kept by id so a render draws it the same way. */
-export let actsOver: string | null = null;
+ *  (`.macts.over`), or under it when the chat's top would hide it (`.macts.under`). Measured when the mouse comes,
+ *  kept by the message's id so a render draws it the same way. */
+export let actsPlace: { id: string; cls: 'over' | 'under' } | null = null;
 function fitActs(row: HTMLElement, id: string) {
   const bar = row.querySelector<HTMLElement>(':scope > .macts');
   const pane = row.closest('.msgs')?.getBoundingClientRect();
   if (!bar || !pane) return;
-  bar.classList.remove('over');
-  const b = bar.getBoundingClientRect();
-  const over = b.left < pane.left || b.right > pane.right;
-  bar.classList.toggle('over', over);
-  actsOver = over ? id : actsOver === id ? null : actsOver;
+  bar.classList.remove('over', 'under');
+  let b = bar.getBoundingClientRect();
+  let cls: 'over' | 'under' | null = null;
+  if (b.left < pane.left || b.right > pane.right) {
+    cls = 'over';
+    bar.classList.add('over');
+    b = bar.getBoundingClientRect();
+    if (b.top < pane.top) { cls = 'under'; bar.classList.replace('over', 'under'); }
+  }
+  actsPlace = cls ? { id, cls } : actsPlace?.id === id ? null : actsPlace;
 }
 /** The bar over a message: quick reactions, another reaction, reply, and for his own edit or delete. */
 export function msgActs(r: Room, m: RoomModel, ev: Ev, mine: boolean) {
@@ -801,7 +807,7 @@ export function msgActs(r: Room, m: RoomModel, ev: Ev, mine: boolean) {
     onclick: () => { writeIn(r); S.replyTo = { room: r.id, event: ev.event_id }; S.focusComposer = true; render(); },
   }, icon('undo')));
   const seen = mine ? seenOf(r, ev) : [];
-  return h('div', { class: `macts${actsOver === ev.event_id ? ' over' : ''}`, 'data-seq': receiptSeq },
+  return h('div', { class: `macts${actsPlace?.id === ev.event_id ? ` ${actsPlace.cls}` : ''}`, 'data-seq': receiptSeq },
     seen.length ? h('span', { class: 'mseen' }, seenView(r, seen, dmPartner(r))) : null,
     quickReacts().map((key) => h('button', { class: `qr${m.ownReacts.has(`${ev.event_id}|${key}`) ? ' me' : ''}`, onclick: () => toggleReact(r, ev, key) }, key)),
     h('button', { class: 'qmore', title: T('Iná reakcia'), onclick: () => openEmoji(r, ev.event_id) }, icon('smile')),
