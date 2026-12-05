@@ -1693,4 +1693,5 @@ export default {
   "Weft na tomto zariadení": "Weft on this device",
   "Prihlásený": "Signed in",
   "Odhlásiť sa z Weftu": "Sign out of Weft",
+  "Podobné mená": "Similar names",
 };

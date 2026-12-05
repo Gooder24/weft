@@ -30,14 +30,17 @@ export function nameScore(text: string, query: string): number {
   if (tokens.every((tok) => words.some((w) => w.startsWith(tok)))) return 1;
   return t.includes(query) ? 2 : -1;
 }
-/** Beeper's name match: the word is anywhere in the name; from four letters on, one typo is forgiven
+/** A search word as messages are matched by: from four letters on a final vowel is dropped, so a Slovak word finds
+ *  its other forms („omša“ finds „omši“, „omšu“). `tok` is normalized (norm). */
+export const stemOf = (tok: string) => (tok.length >= 4 && /[aeiouy]$/.test(tok) ? tok.slice(0, -1) : tok);
+/** Beeper's name match: the word is anywhere in the name; from five letters on, one typo is forgiven
  * (a letter changed, added, dropped, or two neighbours swapped). One pass over the name: the edit distance of the
  * word to the best piece of the name ending at each letter, without cutting the name into pieces. */
 export const typoRows: [Int32Array, Int32Array, Int32Array] = [new Int32Array(64), new Int32Array(64), new Int32Array(64)];
 export function tokenIn(text: string, tok: string): boolean {
   if (text.includes(tok)) return true;
   const m = tok.length;
-  if (m < 4) return false;
+  if (m < 5) return false;
   if (m >= typoRows[0].length) for (let k = 0; k < 3; k++) typoRows[k] = new Int32Array(m + 1);
   let [before, prev, cur] = typoRows; // rows for the name's letters i-2, i-1 and i
   for (let j = 0; j <= m; j++) prev[j] = j; // the word against nothing of the name
@@ -73,7 +76,7 @@ export function serverSearch(o: Overlay): void {
       o.server = (data.search_categories?.room_events?.results || []).map((x) => x.result);
       overlayRedraw(o);
     }, () => {}); // local results stay
-    fetch(`/_archive/search?q=${q(query)}&limit=100`, { headers: { Authorization: `Bearer ${S.token}` } })
+    fetch(`/_archive/search?q=${q(norm(query).split(/\s+/).map(stemOf).join(' '))}&limit=100`, { headers: { Authorization: `Bearer ${S.token}` } })
       .then((res) => (res.ok ? res.json() as Promise<ArchiveSearch> : null)).then(async (data) => {
         if (!current() || !data) return;
         await refreshArchiveChats((data.results || []).some((a) => !S.rooms.has(a.room)));
@@ -187,6 +190,7 @@ export function searchResults(o: Overlay): Section[] {
   }
   o.grow = null;
   const tokens = query ? query.split(/\s+/) : [];
+  const stems = tokens.map(stemOf);
   // Chats whose name matches, then chats with someone whose name matches, then messages. Among the chats a person
   // (a one-to-one chat) comes first, then EduPage messages by their sender (a teacher is a person too), then groups
   // (Karchi, 20. 11.: the teacher above a group named after her); within each the closer
@@ -207,11 +211,11 @@ export function searchResults(o: Overlay): Section[] {
   // The sender's name is looked up only for the messages shown: a single letter matches thousands.
   const add = (e: Entry, ev: Ev, text: string) => { if (!seen.has(ev.event_id)) { seen.add(ev.event_id); messages.push({ e, ev, text }); } };
   // Typing on narrows: what matches the longer query matched the shorter one too, so only the chats and messages
-  // that matched it are looked at again. Not across three to four letters, where a typo starts to be forgiven.
+  // that matched it are looked at again. Not across four to five letters, where a typo starts to be forgiven.
   const last = o.narrow;
   // Every earlier word must hold a letter or digit: a lone "(" leaves names unchecked against a chat's person.
   const narrower = last && last.base === o.base && tokens.length >= last.tokens.length
-    && last.tokens.every((t, i) => /[\p{L}\p{N}]/u.test(t) && tokens[i]!.startsWith(t) && (t.length >= 4 || tokens[i]!.length < 4));
+    && last.tokens.every((t, i) => /[\p{L}\p{N}]/u.test(t) && tokens[i]!.startsWith(t) && (t.length >= 5 || tokens[i]!.length < 5));
   const pool: SearchNarrow['pool'] = [];
   for (const { it, rows: from } of narrower ? last!.pool : base.items.map((it) => ({ it, rows: it.rows }))) {
     const { e, partner, name: title, partnerName, groupName, members } = it;
@@ -236,14 +240,15 @@ export function searchResults(o: Overlay): Section[] {
       chats.push({ e, rank: score < 0 ? 9 + kind : kind * 3 + score, person: name !== e.title && e.kind === 'room' && !e.room!.mailAddress ? name : '' });
     }
     if (e.kind === 'room' && !partner) {
-      const who = members.find((member) => matchName(member, wordTokens));
+      // A member is found by the words as typed, never by a typo: a forgiven letter matched half the groups.
+      const who = wordTokens.length ? members.find((member) => wordTokens.every((tok) => norm(member).includes(tok))) : undefined;
       if (who) hit = true;
       // A group already found by its name is not shown a second time.
       if (who && chats.at(-1)?.e !== e) groups.push({ e, who });
     }
     const rows: SearchHit[] = [];
     for (const row of from) {
-      if (tokens.length && !tokens.every((tok) => row.words.some((w) => w.startsWith(tok)))) continue;
+      if (stems.length && !stems.every((tok) => row.words.some((w) => w.startsWith(tok)))) continue;
       rows.push(row);
       add(e, row.ev, row.text);
     }
@@ -265,7 +270,10 @@ export function searchResults(o: Overlay): Section[] {
   chats.sort((a, b) => a.rank! - b.rank!); // stable: the newest first within a rank
   const shown = messages.slice(0, 30);
   for (const x of shown) x.sender = x.e.kind === 'room' ? memberName(x.e.room, x.ev.sender) : nameOf(x.ev.sender);
-  return [[T('Chaty'), onePerPerson(chats, base.merged, query).slice(0, 30)], [T('V skupinách'), groups.slice(0, 30)], [T('Správy'), shown]];
+  // Names that match only with a typo come last and few: they are guesses, the messages are not.
+  const sure = chats.filter((x) => x.rank! < 9), typo = chats.filter((x) => x.rank! >= 9);
+  return [[T('Chaty'), onePerPerson(sure, base.merged, query).slice(0, 30)], [T('V skupinách'), groups.slice(0, 30)], [T('Správy'), shown],
+    [T('Podobné mená'), onePerPerson(typo, base.merged, query).slice(0, 5)]];
 }
 
 /** Chat results with a merged person's chats as one row, the merged chat, where its first chat came. */
@@ -301,7 +309,7 @@ export function openResult(x: SearchRow) {
 
 /** A text with the query's words marked (bold in results, underlined as `found` in the chat). */
 export function highlighted(text: string, query: string | null | undefined, cls = ''): Child {
-  const tokens = norm(query).split(/\s+/).filter(Boolean);
+  const tokens = norm(query).split(/\s+/).filter(Boolean).map(stemOf);
   if (!tokens.length) return text;
   const out: Child[] = [];
   const re = /[\p{L}\p{N}]+|[^\p{L}\p{N}]+/gu;
@@ -312,7 +320,7 @@ export function highlighted(text: string, query: string | null | undefined, cls 
 /** A long message cut so that its first matching word shows, as Beeper does in results. */
 export function snippet(text: string, query: string | null | undefined, lead = 16): string {
   const flat = String(text).replace(/\s+/g, ' ');
-  const tokens = norm(query).split(/\s+/).filter(Boolean);
+  const tokens = norm(query).split(/\s+/).filter(Boolean).map(stemOf);
   for (const m of flat.matchAll(/[\p{L}\p{N}]+/gu)) {
     if (!tokens.some((t) => norm(m[0]).startsWith(t))) continue;
     if (m.index <= lead) return flat;
