@@ -221,6 +221,10 @@ describe('feed', () => {
     ]);
     expect(r.body.coverage).toEqual({ stories: 1, storyBatch: 1, posts: 1, bounded: false });
     expect(sent.find((s) => s.url.startsWith('https://ig.test/feed/reels_media/'))!.url).toBe('https://ig.test/feed/reels_media/?reel_ids=5');
+    // Instagram refuses a GET of the timeline (405): it goes as the app sends it, a POST with why it asks.
+    const tl = sent.find((s) => s.url.startsWith('https://ig.test/feed/timeline/'))!;
+    expect(tl.method).toBe('POST');
+    expect(String(tl.body)).toContain('reason=cold_start_fetch');
 
     // a picture: once from the network, then from the cache
     const bytes = new Uint8Array([0xff, 0xd8, 1, 2]);

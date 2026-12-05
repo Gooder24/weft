@@ -588,7 +588,13 @@ export function feedService(opts: FeedOptions): Service {
       const bounded = () => ids.length > 25 || truthy(get(tray, 'remaining_reel_ids_to_fetch')) || truthy(get(tray, 'cursor'));
       let timeline: Obj;
       try {
-        timeline = await this.request(`feed/timeline/?${urlencode([['count', 30], ['pagination_source', 'following'], ['variant', 'following']])}`);
+        // The app POSTs this one (a GET is refused with 405 Method Not Allowed), with the device's ids and why it asks.
+        const device = pyStr(get(this.cookies, 'ig_did', ''));
+        timeline = await this.request(`feed/timeline/?${urlencode([['count', 30], ['pagination_source', 'following'], ['variant', 'following']])}`, {
+          reason: 'cold_start_fetch', is_pull_to_refresh: '0', feed_view_info: '[]', _uuid: device, device_id: device, phone_id: device,
+          _csrftoken: pyStr(get(this.cookies, 'csrftoken', '')), timezone_offset: String(-new Date().getTimezoneOffset() * 60),
+          battery_level: '100', is_charging: '0', will_sound_on: '0', is_dark_mode: '0',
+        });
       } catch (e) {
         if (!(e instanceof InstagramError)) throw e;
         // The feed endpoint may refuse a web-derived login even when stories work: keep the stories, never retry
