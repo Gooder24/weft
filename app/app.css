@@ -486,7 +486,7 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .msg { display: flex; flex-direction: column; margin-top: 8px; max-width: 100%; }
 .msg.grouped { margin-top: 2px; }
 .mname { margin: 0 0 2px 38px; font-size: var(--fs); color: var(--muted); }
-.mrow { display: flex; align-items: flex-end; gap: 8px; max-width: 78%; }
+.mrow { display: flex; align-self: flex-start; align-items: flex-end; gap: 8px; max-width: 78%; }
 .msg.mine .mrow { align-self: flex-end; flex-direction: row-reverse; }
 .mav { flex: none; width: 28px; height: 28px; border-radius: 50%; object-fit: cover; font-size: var(--fs); }
 .bubble { min-width: 0; padding: 7px 11px 5px; border-radius: var(--radius-l); background: var(--soft); overflow-wrap: anywhere; }
