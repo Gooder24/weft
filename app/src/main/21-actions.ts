@@ -70,13 +70,16 @@ export function select(id: string | null) {
   S.surface = 'calendar';
   if (S.selected === id) { history.replaceState(null, '', workspaceUrl()); render(); return; }
   noteOpened(S.selected); // a chat opened from the page's link was never noted
+  const was = S.selected;
   S.selected = id;
   noteOpened(id);
   S.replyTo = null;
   S.focusEvent = null;
   S.findQuery = '';
   S.eduNote = null;
+  // Closing (Esc) is a step of its own like Ctrl+D's, so Alt+← opens the chat again.
   if (id) history.pushState({ thread: id }, '', workspaceUrl(id, false));
+  else if (was) history.pushState({ closed: true }, '', workspaceUrl(null, false));
   else history.replaceState(null, '', workspaceUrl(null, false));
   render();
   document.querySelector<HTMLElement>('.detail .eduactions a')?.focus();
