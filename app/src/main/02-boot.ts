@@ -112,7 +112,7 @@ export function clearSession() {
  *  The account's data on the server (stash, calendar, chats) stays for the next sign-in. */
 export async function signOutWeft() {
   const unsent = outbox().length;
-  if (!confirm(unsent ? T`Odhlásiť sa z Weftu na tomto zariadení? ${unsent} neodoslaných správ sa zahodí a koncepty v tomto prehliadači sa zmažú.` : T('Odhlásiť sa z Weftu na tomto zariadení? Koncepty v tomto prehliadači sa zmažú.'))) return;
+  if (!confirm(unsent ? (unsent === 1 ? T('Odhlásiť sa z Weftu na tomto zariadení? 1 neodoslaná správa sa zahodí a koncepty v tomto prehliadači sa zmažú.') : unsent < 5 ? T`Odhlásiť sa z Weftu na tomto zariadení? ${unsent} neodoslané správy sa zahodia a koncepty v tomto prehliadači sa zmažú.` : T`Odhlásiť sa z Weftu na tomto zariadení? ${unsent} neodoslaných správ sa zahodí a koncepty v tomto prehliadači sa zmažú.`) : T('Odhlásiť sa z Weftu na tomto zariadení? Koncepty v tomto prehliadači sa zmažú.'))) return;
   const user = S.userId;
   await call('POST', '/logout', {}).catch(() => {}); // an expired or unreachable session ends here anyway
   bootRun++;
