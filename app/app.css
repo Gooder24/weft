@@ -613,6 +613,8 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 /* The bar stays 0.3 s after the mouse left its message, so a way to it across ↓ or a neighbour still reaches it. */
 .macts { transition: visibility 0s 0.3s; }
 .mrow:hover .macts, .msg.acts .macts { visibility: visible; transition-delay: 0s; }
+/* A bar on its way out stays on top, so the way to it is never cut by the next message's bar in the same place. */
+.mrow:not(:hover) > .macts { z-index: 4; }
 .macts button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; font-size: 16px; cursor: pointer; }
 .macts button:hover { background: var(--hover); }
 .macts .mseen { align-self: center; padding: 0 8px; color: var(--muted); }
