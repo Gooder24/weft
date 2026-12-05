@@ -536,6 +536,12 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
     class: 'mrow',
     // The bar of reactions and actions is built when the mouse first comes to the message, not for every one.
     // A bar from before the receipts came is built again: it says who saw the message.
+    // Once its bar is gone (0.3 s), bars it hid show again, unless the message now under the mouse covers them still.
+    onmouseleave: acts ? () => setTimeout(() => {
+      for (const bar of document.querySelectorAll('.macts.gone')) bar.classList.remove('gone');
+      const row = document.querySelector<HTMLElement>('.msgs .mrow:hover');
+      if (row && hoverMsg && row.closest<HTMLElement>('[data-event]')?.dataset.event === hoverMsg) fitActs(row, hoverMsg);
+    }, 320) : null,
     onmouseenter: acts ? (e: MouseEvent & { currentTarget: HTMLElement }) => {
       hoverMsg = ev.event_id;
       const row = e.currentTarget;
@@ -803,7 +809,8 @@ function fitActs(row: HTMLElement, id: string) {
     }
     if (!place) {
       const r = row.getBoundingClientRect();
-      const top = Math.max(0, pane.top + 4 - r.top); // may reach below a bubble whose end only is in sight
+      // 4 px under the chat's top, or over its bottom when only the bubble's start is in sight (then above the row).
+      const top = Math.min(Math.max(0, pane.top + 4 - r.top), pane.bottom - 4 - bar.offsetHeight - r.top);
       place = { id, cls: 'pin', top };
       bar.classList.add('pin');
       bar.style.top = `${top}px`;

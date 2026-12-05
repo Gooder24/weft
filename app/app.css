@@ -1550,7 +1550,7 @@ button.prof-status:hover { background: var(--hover); }
 /* The keyboard's message (↑ from an empty message box): ringed, with its bar of reactions and actions shown. */
 .msgs:focus { outline: none; }
 .msg.picked .bubble { outline: var(--bw) solid var(--link); outline-offset: 2px; }
-.msg.picked .macts { visibility: visible; }
+.msg.picked .macts { visibility: visible; transition-delay: 0s; }
 .macts button:focus-visible { outline: var(--bw) solid var(--link); outline-offset: -2px; }
 /* The rail at the chat's right edge: a tick per day (longer) and per block after an hour of silence. */
 .detail.chat.railed .msgs { padding-right: 34px; }
