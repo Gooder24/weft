@@ -595,13 +595,21 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 /* The gap between the bubble and the bar still counts as the message, so the bar stays while the mouse crosses it. */
 .macts::before { content: ''; position: absolute; top: 0; bottom: 0; left: -8px; width: 8px; }
 .msg.mine .macts::before { left: auto; right: -8px; }
+/* While a message is under the mouse, the free band beside its whole row belongs to it, so the way to the bar (in the
+   band's middle) never leaves the message, however tall it is. 100cqi is the chat's width (.msgs is the container). */
+.mrow:hover::after { content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: calc(100cqi - 100%); }
+.msg.mine .mrow:hover::after { left: auto; right: 100%; }
+/* A bar over or under the bubble gets the strip above or below the whole row the same way. */
+.mrow:hover:has(> .macts.over)::before, .mrow:hover:has(> .macts.under)::before { content: ''; position: absolute; left: 0; right: 0; height: 38px; }
+.mrow:hover:has(> .macts.over)::before { bottom: 100%; }
+.mrow:hover:has(> .macts.under)::before { top: 100%; }
 .macts.over { top: auto; bottom: 100%; left: 0; right: auto; transform: none; margin: 0 0 2px; }
 .msg.mine .macts.over { left: auto; right: 0; margin: 0 0 2px; }
 .macts.over::before, .msg.mine .macts.over::before { top: 100%; bottom: auto; left: 0; right: 0; width: auto; height: 8px; }
 .macts.under { top: 100%; bottom: auto; left: 0; right: auto; transform: none; margin: 2px 0 0; }
 .msg.mine .macts.under { left: auto; right: 0; margin: 2px 0 0; }
 .macts.under::before, .msg.mine .macts.under::before { top: auto; bottom: 100%; left: 0; right: 0; width: auto; height: 8px; }
-.macts.pin { bottom: auto; left: 0; right: auto; transform: none; margin: 0; }
+.macts.pin { bottom: auto; left: 0; right: auto; transform: none; margin: 0; z-index: 3; } /* over ↓ (z-index 2): only a tiny chat has no other place */
 .msg.mine .macts.pin { left: auto; right: 0; }
 .macts.pin::before { display: none; }
 @container chat (max-width: 1350px) { .macts .qr ~ .qr ~ .qr ~ .qr { display: none; } }

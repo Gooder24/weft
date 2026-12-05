@@ -789,8 +789,9 @@ function fitActs(row: HTMLElement, id: string) {
   const pane = row.closest('.msgs')?.getBoundingClientRect();
   if (!bar || !pane) return;
   const jump = row.closest('.detail')?.querySelector<HTMLElement>('.tonew button:not([hidden])')?.getBoundingClientRect();
+  // ↓ must stay clear of the bar and of the 8 px the mouse crosses to reach it.
   const fits = (b: DOMRect) => b.left >= pane.left && b.right <= pane.right && b.top >= pane.top && b.bottom <= pane.bottom &&
-    !(jump && b.left < jump.right && b.right > jump.left && b.top < jump.bottom && b.bottom > jump.top);
+    !(jump && b.left - 8 < jump.right && b.right + 8 > jump.left && b.top - 8 < jump.bottom && b.bottom + 8 > jump.top);
   bar.classList.remove('over', 'under', 'pin');
   bar.style.top = '';
   let place: typeof actsPlace = null;
@@ -810,6 +811,16 @@ function fitActs(row: HTMLElement, id: string) {
   }
   actsPlace = place ?? (actsPlace?.id === id ? null : actsPlace);
 }
+// Scrolling under a still mouse moves the bar with its message: placed again once a frame.
+let refit = 0;
+document.addEventListener('scroll', (e) => {
+  if (refit || !(e.target instanceof Element) || !e.target.matches('.msgs')) return;
+  refit = requestAnimationFrame(() => {
+    refit = 0;
+    const row = document.querySelector<HTMLElement>('.msgs .mrow:hover');
+    if (row && hoverMsg && row.closest<HTMLElement>('[data-event]')?.dataset.event === hoverMsg && row.querySelector(':scope > .macts')) fitActs(row, hoverMsg);
+  });
+}, true);
 /** The bar over a message: quick reactions, another reaction, reply, and for his own edit or delete. */
 export function msgActs(r: Room, m: RoomModel, ev: Ev, mine: boolean) {
   // An app's chat from the phone: only an answer to one of its messages goes back (beta).
