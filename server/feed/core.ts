@@ -289,10 +289,12 @@ function reSubOrig(url: unknown) {
   return url.replace(/([?&]name=)orig(?![\p{L}\p{N}_])/gu, '$1small');
 }
 
-/** An X profile's recent posts and reposts, and its replies within its own threads; replies to others are left out.
+/** An X profile's recent posts and reposts, and its replies within its own threads; replies to others are left out,
+ *  and so are reposts of anyone who is not one of Karchi's X sources (`follows`, lower case; Karchi, 2026-12-05:
+ *  only the people he follows, nobody else).
  *  `media` holds every picture the card shows, each with its `role`: avatar, media (the post's own, a video with its
  *  poster), quote-avatar and quote (the quoted post's). */
-export function xItems(posts: unknown[], source: Obj) {
+export function xItems(posts: unknown[], source: Obj, follows: Set<string> = new Set()) {
   const handleName = at(source, 'handle');
   const handle = lower(handleName);
   const out: Item[] = [];
@@ -301,6 +303,7 @@ export function xItems(posts: unknown[], source: Obj) {
     const user = truthy(userRaw) ? userRaw : {};
     const screen = get(user, 'screen_name');
     const author = truthy(screen) ? screen : handleName;
+    if (typeof author === 'string' && author.toLowerCase() !== handle && !follows.has(author.toLowerCase())) continue;
     const replying = get(p, 'replying_to');
     const to = get(truthy(replying) ? replying : {}, 'screen_name');
     if ((truthy(to) && lower(to) !== handle) || !pyIsdecimal(pyStr(get(p, 'id', '')))) continue;

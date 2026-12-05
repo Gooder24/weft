@@ -173,7 +173,9 @@ describe('feed', () => {
   test('refresh reads the sources once a window, a redirect inside is refused, failures keep the old items', async () => {
     pages.set('https://example.org/feed.xml', reply('', 302, { location: '/moved.xml' }));
     pages.set('https://example.org/moved.xml', reply(RSS(item(1, 'Tue, 01 Dec 2026 08:00:00 +0100') + item(2, 'Tue, 01 Dec 2026 09:00:00 +0100'))));
-    pages.set('https://api.fxtwitter.com/2/profile/SomeOne/statuses', jsonReply({ code: 200, results: [{ id: '7', text: 'hi', author: { screen_name: 'SomeOne', name: 'S' }, created_timestamp: 1764576000 }] }));
+    // The second is a repost of someone who is not a source: only people Karchi follows show.
+    pages.set('https://api.fxtwitter.com/2/profile/SomeOne/statuses', jsonReply({ code: 200, results: [{ id: '7', text: 'hi', author: { screen_name: 'SomeOne', name: 'S' }, created_timestamp: 1764576000 },
+      { id: '8', text: 'repost', author: { screen_name: 'Stranger', name: 'X' }, created_timestamp: 1764576100 }] }));
     asked.length = 0;
     let r = await call('owner', 'POST', 'refresh');
     expect(r.status).toBe(200);

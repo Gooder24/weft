@@ -481,9 +481,9 @@ export function feedService(opts: FeedOptions): Service {
     return { url, name };
   }
 
-  async function sourceItems(source: Obj) {
+  async function sourceItems(source: Obj, follows: Set<string>) {
     if (get(source, 'kind') === 'x') lower(at(source, 'handle')); // what x_items asks first, before the network
-    return get(source, 'kind') === 'x' ? xItems(await xPosts(at(source, 'handle') as string), source) : parseFeed(await publicBytes(at(source, 'url') as string), source);
+    return get(source, 'kind') === 'x' ? xItems(await xPosts(at(source, 'handle') as string), source, follows) : parseFeed(await publicBytes(at(source, 'url') as string), source);
   }
 
   // -------------------------------------------------------------- Instagram
@@ -715,9 +715,10 @@ export function feedService(opts: FeedOptions): Service {
       const coverageRaw = get(prev, 'coverage');
       let coverage = truthy(coverageRaw) ? coverageRaw : {};
       const sources = iter(cfg.sources) as Obj[];
+      const follows = new Set(sources.filter((s) => get(s, 'kind') === 'x').map((s) => String(get(s, 'handle', '')).toLowerCase()));
       const readSource = async (source: Obj): Promise<[Item[] | null, Obj | null]> => {
         try {
-          return [await sourceItems(source), null];
+          return [await sourceItems(source, follows), null];
         } catch {
           const what = source.kind === 'x' ? 'Profil na X' : source.kind === 'youtube' ? 'YouTube kanál' : 'RSS';
           const name = get(source, 'name');
