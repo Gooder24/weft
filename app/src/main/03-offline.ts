@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { S, accountOut, bridgeChannel, call, dayLabel, failLocal, feed, flushCal, forgetAvatars, h, heldReply, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, sendAgain, sendReceipt, stashDo, talkOf, timeLabel } from './all.ts';
+import { S, accountOut, bridgeChannel, call, failLocal, feed, flushCal, forgetAvatars, h, heldReply, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -39,8 +39,8 @@ export function goOffline(since: number = Date.now()) {
 addEventListener('offline', () => S.token && goOffline());
 
 export function offlineBanner() {
-  const when = S.offlineSince ? `${dayLabel(S.offlineSince)} ${timeLabel(S.offlineSince)}` : '';
-  return h('div', { class: 'banner offline' }, h('span', {}, T`Offline · správy z ${when}. Čo napíšeš, odíde, keď bude sieť.`));
+  const text = S.offlineSince ? T`Offline od ${seenLabel(S.offlineSince)}. Čo napíšeš, odíde, keď bude sieť.` : T('Offline. Čo napíšeš, odíde, keď bude sieť.');
+  return h('div', { class: 'banner offline' }, h('span', {}, text));
 }
 
 export function flushAll() {
