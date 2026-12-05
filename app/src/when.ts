@@ -177,12 +177,16 @@ const STOP = new Set(('a aj ale ahoj cau caute cus nazdar zdravim tak takze teda
   + 'budem budes budu je su sme som si ide ideme idem ides idete pojdeme pojdes pojdem pojdete nezabudni nezabudnite pripominam pripomienka '
   + 'uz este potom tam tu sa mi ti nam vam my vy ja ty on ona oni ono len iba asi mozno hej ok okej jasne prosim dakujem vdaka by '
   + 'mozes mozete mozeme mozem chces chcete chceme chcem treba musime musim musis dalo da daj dajte teda tiez vlastne bud '
+  + 'pozyvame pozyvam pozyva pozyvaju srdecne vas teba vsetkych '
   + 'hi hey hello so and but that we you i have has is are am there theres its our my the a an to for let lets dont forget '
   + 'remember will ll going gonna be please okay yeah then just also can could would wanna want shall should does do not see').split(' '));
 
 // Words dropped from inside a title too: the verb of "X bude o 5" and parts of the day the time already holds.
 const FILLER = new Set(('bude budeme budu je su sme mame mate mam is are rano doobeda dopoludnia poobede popoludni vecer veceri navecer morning afternoon evening tonight '
-  + 'stretneme stretnime stretnem stretnes uvidime vidime zideme meet').split(' '));
+  + 'stretneme stretnime stretnem stretnes uvidime vidime zideme meet '
+  + 'dnesne dnesny dnesna dnesnu dnesnom dnesnej zajtrajsie zajtrajsi zajtrajsia zajtrajsiu zajtrajsom zajtrajsej').split(' '));
+
+const RELATIVE = /^(?:ktor[aeiouy]\p{L}*|kde|kam|odkial|ktory|which|where|who)$/u;
 
 const DAYPART = new RegExp(String.raw`\b(dnes|zajtra|pozajtra|today|tomorrow|pondelok|utorok|stredu|stvrtok|piatok|sobotu|nedelu|monday|tuesday|wednesday|thursday|friday|saturday|sunday`
   + String.raw`)\s(vecer|rano|poobede|popoludni|doobeda|dopoludnia|v noci|evening|morning|afternoon|night)\b`);
@@ -234,6 +238,8 @@ function titleOf(text: string, spans: [number, number][]) {
   const clean = (s: string) => {
     let words = s.replace(/\u0000+/g, ' ').replace(/(^|\s)['’]s(?=\s|$)/g, ' ').replace(/(^|\s)[-–—]+(?=\s|$)/g, ' ').replace(/['‚‘’]/g, '').replace(/(?<!\d)\.+|\.(?=\s*$)|[!?;,:()"„“”]+/g, ' ').split(/\s+/).filter(Boolean);
     while (words.length && STOP.has(fold(words[0]!))) words.shift();
+    // A part that starts „ktoré bude…“, „kde…“ says more about a thing named before it, never what the event is.
+    if (words.length && RELATIVE.test(fold(words[0]!))) return '';
     while (words.length && STOP.has(fold(words.at(-1)!))) words.pop();
     words = words.filter((w) => !FILLER.has(fold(w)));
     // Leftover prepositions from a removed time ("v", "o") at the ends.

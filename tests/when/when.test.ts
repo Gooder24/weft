@@ -31,6 +31,8 @@ const YES: Yes[] = [
   ['tréning o 17:00', 18, 17, 0, { title: 'Tréning' }],
   ['Zajtra 16:00–17:30 hodina klavíra', 19, 16, 0, { end: [19, 17, 30] }],
   ['v nedeľu o 10:00 omša', 22, 10, 0, { title: 'Omša' }],
+  ['pozývame na dnešné stretko, ktoré bude o 18:00 po sv. omši', 18, 18, 0, { title: 'Stretko' }],
+  ['Pozývam Vás na zajtrajšie stretko o 19:00', 19, 19, 0, { title: 'Stretko' }],
   ['Na 17:00 zajtra, ok?', 19, 17, 0, {}],
   ['Narodeniny mám 3. 12.', at(3).setMonth(11), null, 0, { allDay: true }],
   ['tento piatok o 20:00 koncert', 20, 20, 0, { title: 'Koncert' }],
