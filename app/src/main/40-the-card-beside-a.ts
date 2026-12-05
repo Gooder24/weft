@@ -4,7 +4,7 @@ import type { EmojiOverlay } from './11-emoji.ts';
 import type { LaterOverlay } from './13-send-later.ts';
 import { LOCALE, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { BATCH_MODES, BOXES, LINKS, MONTHS, RING_MODES, S, appOf, appsInUse, archiveFixed, archiveGet, avatar, batchPrefs, batchTarget, bcBeta, bcData, bcKeyOf, bcView, board, callButtonTarget, callWhere, canMerge, canOpenWindow, cancelLink, chatLookView, closeOverlay, cmdInput, dmPartner, emojiView, entryOf, forwardLast, forwardPickView, gal, gifView, h, hiddenApps, highlighted, isDirect, lastEditableIn, laterView, listScroll, memberName, memberStart, menuView, mergePickView, msgMenuView, newChatView, nextUnread, nickView, norm, offered, openBroadcast, openBroadcastItem, openCall, openEmoji, openGallery, openGifs, openLater, openMail, openMergePick, openNewChat, openNewGroup, openNick, openOverlay, openProfile, openRelay, openRemind, openSearch, openWindow, personChat, prov, q, relayPickView, remindView, render, replyToLast, resultRow, ringMode, roomAvatar, sameSig, saveBatches, saveRing, searchRedrawSoon, searchSig, searchView, selectedEntry, setBox, setShowAll, startEdit, stashAskView, switchVia, toggleApp, toggleArchive, toggleBoard, toggleCalendar, togglePanel, toggleRead, toggleRecording, unmergeChats, viewerView, voice, voiceShortcut, windowMinutes } from './all.ts';
+import { BATCH_MODES, BOXES, LINKS, MONTHS, RING_MODES, S, appOf, appsInUse, archiveFixed, archiveGet, avatar, batchPrefs, batchTarget, bcBeta, bcData, bcKeyOf, bcView, board, callButtonTarget, callWhere, canMerge, canOpenWindow, cancelLink, chatLookView, closeOverlay, cmdInput, dmPartner, emojiView, entryOf, forwardLast, forwardPickView, gal, gifView, h, hiddenApps, highlighted, isDirect, editLast, laterView, listScroll, memberName, memberStart, menuView, mergePickView, msgMenuView, newChatView, nextUnread, nickView, norm, offered, openBroadcast, openBroadcastItem, openCall, openEmoji, openGallery, openGifs, openLater, openMail, openMergePick, openNewChat, openNewGroup, openNick, openOverlay, openProfile, openRelay, openRemind, openSearch, openWindow, personChat, prov, q, relayPickView, remindView, render, replyToLast, resultRow, ringMode, roomAvatar, sameSig, saveBatches, saveRing, searchRedrawSoon, searchSig, searchView, selectedEntry, setBox, setShowAll, stashAskView, switchVia, toggleApp, toggleArchive, toggleBoard, toggleCalendar, togglePanel, toggleRead, toggleRecording, unmergeChats, viewerView, voice, voiceShortcut, windowMinutes } from './all.ts';
 // ------------------------------------------------------------------ the card beside a message's picture
 
 // A click on the picture beside someone's message opens a small card out of it: what Karchi and that person wrote
@@ -173,9 +173,9 @@ export function whoCard(o: WhoCard, r: Room, e: Entry | null | undefined) {
 export const SHORTCUTS = [
   ['Ctrl+J', T('Nájsť nástroj podľa mena (bez skratky)')], ['Ctrl+K', T('Hľadať chaty, ľudí a správy')], ['Ctrl+Shift+K', T('Nová správa (aj Ctrl+N)')], ['Ctrl+U', T('Ďalší neprečítaný chat')],
   // avoid-ai-design-ignore: CP3 — literal arrow keys in the shortcut reference.
-  ['Ctrl+1 … 9', T('Prvých 9 chatov')], ['Ctrl+Tab', T('Ďalší chat (so Shift predošlý)')], ['Ctrl+Alt+← →', T('Späť a dopredu medzi chatmi')], ['Ctrl+↓', T('Na najnovšie správy v chate')],
+  ['Ctrl+1 … 9', T('Prvých 9 chatov')], ['Ctrl+Tab', T('Ďalší chat (so Shift predošlý)')], ['Alt+← →', T('Späť a dopredu medzi chatmi')], ['Ctrl+↓', T('Na najnovšie správy v chate')],
   ['Ctrl+E', T('Archivovať / vrátiť')], ['Ctrl+Shift+U', T('Prečítané / neprečítané')],
-  ['Ctrl+L', T('Pripomenúť neskôr')], ['Ctrl+R', T('Odpovedať na poslednú správu')], ['Ctrl+Enter', T('Odoslať a archivovať')],
+  ['Ctrl+L', T('Pripomenúť neskôr')], ['Ctrl+R', T('Odpovedať na poslednú správu')], ['Ctrl+Z', T('Upraviť svoju poslednú správu (v prázdnom poli)')], ['Ctrl+Enter', T('Odoslať a archivovať')],
   ['Ctrl+Shift+A', T('Nahrať hlasovku (Enter odošle, Esc zahodí)')],
   ['Ctrl+Shift+Space', T('Hlasovka: prehrať / pozastaviť (v chate prvú nevypočutú)')], ['← →', T('Na hlasovke: o 5 s späť a dopredu (Space prehrá, Ctrl+S stiahne)')],
   ['↑ ↓', T('Označiť správu v chate (↑ v prázdnom poli; ↓ za najnovšou a Esc späť do poľa)')], ['Ctrl+↑ ↓', T('Označená správa: o deň alebo dlhú pauzu (čiarky na pravom okraji chatu)')],
@@ -226,7 +226,7 @@ export function toolList(): Tool[] {
     ...(archiveFixed(e) && !e!.unread ? [] : [[e?.unread ? T('Označiť ako prečítané') : T('Označiť ako neprečítané'), 'read unread precitane neprecitane', 'Ctrl+Shift+U', () => toggleRead(e), !!e]]),
     [T('Pripomenúť chat neskôr'), 'remind snooze pripomienka', 'Ctrl+L', () => openRemind(e), !!e],
     [T('Odpovedať na poslednú správu'), 'reply odpoved', 'Ctrl+R', replyToLast, !!r],
-    [T('Upraviť svoju poslednú správu'), 'edit opravit', null, () => { const [lr, ev] = r ? lastEditableIn(r) : []; if (ev) startEdit(lr as Room, ev as Ev); render(); }, !!r],
+    [T('Upraviť svoju poslednú správu'), 'edit opravit upravit', 'Ctrl+Z', editLast, !!r],
     [T('Nahrať hlasovku'), 'voice hlasova sprava audio nahravka mikrofon', 'Ctrl+Shift+A', toggleRecording, !!r],
     [T('Prehrať / pozastaviť hlasovku'), 'voice hlasovka prehrat pustit pozastavit audio play pause', 'Ctrl+Shift+Space', voiceShortcut, !!voice.event || !!r],
     ...(offered.later() ? [[T('Odoslať neskôr'), 'send later sendlater naplanovat', 'Ctrl+Shift+Enter', () => openLater(r!), !!r]] : []),

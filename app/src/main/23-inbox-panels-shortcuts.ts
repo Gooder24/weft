@@ -1,7 +1,7 @@
 import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { EDU_NEW, FRIENDS, LINKS, MAIL, MAIL_APPS, S, activeCode, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn } from './all.ts';
+import { EDU_NEW, FRIENDS, LINKS, MAIL, MAIL_APPS, S, activeCode, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, lastEditableIn, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn } from './all.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
 type Point = { x: number; y: number };
@@ -132,6 +132,23 @@ export function nextUnread() {
   const i = pool.findIndex((x) => x.key === selKey());
   const next = unread.find((e) => pool.indexOf(e) > i) || unread[0];
   if (next) select(next.key);
+}
+
+/** Whether Ctrl+Z now means „edit my last message“: a chat is open, nothing is being edited, and the keys are in
+ *  its empty message box without files or in no field at all. */
+export function editLastKey(typing: boolean) {
+  const r = S.rooms.get(S.selected as string);
+  if (!r || S.editing || S.attach.get(r.id)?.length) return false;
+  if (!typing) return true;
+  const box = document.activeElement as HTMLTextAreaElement;
+  return !!box.closest('.ccompose') && !box.value;
+}
+export function editLast() {
+  const r = S.rooms.get(S.selected as string);
+  const [lr, ev] = r ? lastEditableIn(r) : [];
+  if (ev) startEdit(lr as Room, ev as Ev);
+  else alert(T('V tomto chate nie je tvoja správa, ktorú sa dá upraviť.'));
+  render();
 }
 
 export function replyToLast() {
@@ -302,6 +319,11 @@ document.addEventListener('keydown', (e) => {
   else if ((S.panel === 'calendar' || (!S.panel && document.activeElement?.closest('.home-calendar'))) && !typing && !mod && !e.altKey && calendarKey(e)) e.preventDefault();
   else if (S.panel === 'board' && !S.overlay && board.key(e)) e.preventDefault();
   else if (S.overlay || S.panel) return;
+  // Alt+← → (also Ctrl+Alt+← →): back and forward between the chats opened, as a browser's history. Back stops at
+  // the first chat Weft opened here, so it never leaves Weft.
+  else if (e.altKey && !e.shiftKey && !e.metaKey && (key === 'arrowleft' || key === 'arrowright')) run(() => (key === 'arrowright' ? history.forward() : history.state?.thread && history.back()));
+  // Ctrl+Z in an empty message box (or outside any field) edits Karchi's last message; with text it undoes typing.
+  else if (mod && !e.shiftKey && key === 'z' && editLastKey(typing)) run(editLast);
   else if (chatKey(e, key, typing)) e.preventDefault();
   else if (mod && !e.shiftKey && key === 'e') run(() => toggleArchive(selectedEntry()));
   else if (mod && e.shiftKey && key === 'u') run(() => toggleRead(selectedEntry()));
@@ -313,8 +335,6 @@ document.addEventListener('keydown', (e) => {
   // By key position, not the character: on a Slovak keyboard the number row gives + ľ š č ť ž ý á í.
   else if (e.ctrlKey && !e.shiftKey && !e.altKey && /^Digit[1-9]$/.test(e.code)) run(() => { const t = visibleEntries().shown[Number(e.code.slice(5)) - 1]; if (t) select(t.key); });
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'arrowdown' && document.querySelector('[data-scroll=chat]')) run(chatToNew);
-  else if (e.ctrlKey && e.altKey && key === 'arrowleft') run(() => history.back());
-  else if (e.ctrlKey && e.altKey && key === 'arrowright') run(() => history.forward());
   else if (key === 'escape' && S.editing) run(endEdit);
   else if (key === 'escape' && S.replyTo) run(() => { S.replyTo = null; render(); });
   else if (key === 'escape' && typing) run(() => (document.activeElement as HTMLElement).blur());

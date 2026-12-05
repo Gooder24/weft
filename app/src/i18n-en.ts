@@ -1694,4 +1694,6 @@ export default {
   "Prihlásený": "Signed in",
   "Odhlásiť sa z Weftu": "Sign out of Weft",
   "Podobné mená": "Similar names",
+  "Upraviť svoju poslednú správu (v prázdnom poli)": "Edit your last message (in an empty box)",
+  "V tomto chate nie je tvoja správa, ktorú sa dá upraviť.": "This chat has no message of yours that can be edited.",
 };
