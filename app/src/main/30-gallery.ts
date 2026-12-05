@@ -792,7 +792,7 @@ function fitActs(row: HTMLElement, id: string) {
   // ↓ must stay clear of the bar and of the 8 px the mouse crosses to reach it.
   const fits = (b: DOMRect) => b.left >= pane.left && b.right <= pane.right && b.top >= pane.top && b.bottom <= pane.bottom &&
     !(jump && b.left - 8 < jump.right && b.right + 8 > jump.left && b.top - 8 < jump.bottom && b.bottom + 8 > jump.top);
-  bar.classList.remove('over', 'under', 'pin');
+  bar.classList.remove('over', 'under', 'pin', 'gone');
   bar.style.top = '';
   let place: typeof actsPlace = null;
   if (!fits(bar.getBoundingClientRect())) {
@@ -810,6 +810,13 @@ function fitActs(row: HTMLElement, id: string) {
     }
   }
   actsPlace = place ?? (actsPlace?.id === id ? null : actsPlace);
+  // Another message's bar still showing (its 0.3 s after the mouse left) under this one goes now.
+  const b = bar.getBoundingClientRect();
+  for (const other of row.closest('.msgs')!.querySelectorAll<HTMLElement>('.macts')) {
+    if (other === bar || getComputedStyle(other).visibility !== 'visible') continue;
+    const o = other.getBoundingClientRect();
+    if (o.left < b.right && o.right > b.left && o.top < b.bottom && o.bottom > b.top) other.classList.add('gone');
+  }
 }
 // Scrolling under a still mouse moves the bar with its message: placed again once a frame.
 let refit = 0;
