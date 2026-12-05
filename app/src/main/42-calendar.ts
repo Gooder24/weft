@@ -558,7 +558,7 @@ export function calList() {
       rows.push(h('button', { class: 'calline', onclick: () => (run ? (cal.cursor = d, calSetView('day')) : calShow(i)) },
         h('i', { style: { background: calFill(i) } }),
         h('span', { class: 'calt' }, Cal.isBar(i) ? T('celý deň') : `${calHm(i.start)} – ${calHm(i.end)}`),
-        h('span', {}, run ? T`${i.cal.name}: ${i.parts!.length} hodín` : i.event.title, i.event.location && !run ? h('small', {}, ` · ${i.event.location}`) : null,
+        h('span', {}, run ? `${i.cal.name}: ${lessonsCount(i.parts!.length)}` : i.event.title, i.event.location && !run ? h('small', {}, ` · ${i.event.location}`) : null,
           run && calRunChanged(i) ? h('small', {}, ` · ${T('zmena v rozvrhu')}`) : null)));
     }
   }
@@ -585,7 +585,7 @@ export function calYear() {
     return h('section', { class: 'calym' },
       h('button', { class: 'calym-name', title: T('Otvoriť mesiac'), onclick: () => { cal.cursor = start; calSetView('month'); } }, MONTH_NAMES[m]),
       h('div', { class: 'calym-grid' },
-        WD_SHORT.map((d) => h('span', { class: 'calym-dow', 'aria-hidden': 'true' }, d[0])),
+        WD_SHORT.map((d) => h('span', { class: 'calym-dow', 'aria-hidden': 'true' }, d)),
         Array.from({ length: (start.getDay() + 6) % 7 }, () => h('span')),
         Array.from({ length: Cal.daysInMonth(year, m) }, (_, k) => {
           const day = new Date(year, m, k + 1);
@@ -694,9 +694,10 @@ export function calDetail(): HTMLElement | null {
   const day = Cal.startOfDay(i.start);
   const sameDay = i.allDay ? [] : calFold(calExpand(day.getTime(), Cal.addDays(day, 1).getTime()).filter((x) => !Cal.isBar(x)))
     .flatMap((x) => (x.parts ? x.parts : [x])).sort((a, b) => a.start - b.start);
-  const at = sameDay.findIndex((x) => x.key === parts[0]!.key);
-  const before = at > 0 ? sameDay[at - 1] : null;
-  const after = at >= 0 ? sameDay.find((x, n) => n > at && !parts.some((p) => p.key === x.key)) : null;
+  // A lesson of a parallel group at the same time is neither before nor after it.
+  const others = sameDay.filter((x) => !parts.some((p) => p.key === x.key));
+  const before = others.filter((x) => x.end <= start).at(-1) || null;
+  const after = others.find((x) => x.start >= end) || null;
   const neighbour = (label: string, x: Occ | null | undefined) => (x ? h('button', { type: 'button', class: 'calnear', style: calChipStyle(x), onclick: () => calShow(x) },
     h('small', {}, label), h('b', {}, `${calHm(x.start)} ${Files.splitCancelled(x.event.title || '').title}`), x.event.location ? h('small', {}, x.event.location) : null)
     : h('div', { class: 'calnear none' }, h('small', {}, label), '–'));
@@ -744,7 +745,7 @@ export function calDetail(): HTMLElement | null {
       i.recurring ? row('calendar', T('Opakovanie'), calRepeatText(ev.rrule, Date.parse(ev.start))) : null,
       ev.alarmMinutes !== '' && ev.alarmMinutes != null && Number.isFinite(+ev.alarmMinutes) ? row('bell', T('Pripomienka'), alarmLabel(+ev.alarmMinutes)) : null,
       details.notes ? h('div', { class: 'calnotes' }, calLinked(details.notes)) : null),
-    at >= 0 && sameDay.length > parts.length ? h('div', { class: 'calaround' }, neighbour(T('Predtým'), before), neighbour(T('Potom'), after)) : null,
+    others.length ? h('div', { class: 'calaround' }, neighbour(T('Predtým'), before), neighbour(T('Potom'), after)) : null,
     h('div', { class: 'caldetail-foot' }, foot));
 }
 

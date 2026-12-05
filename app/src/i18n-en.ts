@@ -635,7 +635,6 @@ export default {
   "Offline a kalendár ešte nie je uložený na tomto počítači.": "Offline, and the calendar is not stored on this computer yet.",
   "Kalendár je zatiaľ prázdny: kalendár si pridáš v Nastaveniach → Kalendár.": "The calendar is empty so far: add a calendar in Settings → Calendar.",
   "+{} ďalšie": "+{} more",
-  "{}: {} hodín": "{}: {} hours",
   "Najbližšie dva týždne nič.": "Nothing in the next two weeks.",
   "Neopakuje sa": "Does not repeat",
   "Denne": "Daily",
