@@ -7,13 +7,15 @@ preberá jej triedy, texty a klávesy.
 ## Prečo dnes maily vo Wefte nepíšeš
 
 Nie je to pocit, kód to tak robí. Mailové vlákna Gmailu a Outlooku sú vo Wefte len kópie z archívu
-(`archiveOnly`, iba na čítanie) a do inboxu sa nedostanú nikdy:
+(`archiveOnly`, iba na čítanie) a do inboxu sa dostanú len výnimočne:
 
 - `BOXES` v `app/src/main/23-inbox-panels-shortcuts.ts`: zobrazenie „Maily“ je jediné miesto, kde sú, a je
   schované v menu nad inboxom („never in the inbox“).
 - `visibleEntries` ich do inboxu pustí len v troch prípadoch: čaká v nich koncept (`weft draft`), sú v Odložených,
-  alebo je celá adresa označená „Práca: do inboxu“ (`workMailNew`).
-- `archiveFixed` im zakáže Archivovať (Ctrl+E) a mail nikdy nesvieti ako neprečítaný.
+  alebo je celá adresa označená „Práca: do inboxu“ (`workMailNew`; len takýto mail svieti ako neprečítaný a dá sa
+  archivovať).
+- Všetkým ostatným `archiveFixed` zakáže Archivovať (Ctrl+E) a neprečítaný stav. Pripomenúť (Ctrl+L) sa im dá
+  uložiť, ale vlákno sa potom aj tak neukáže, lebo `chatEntries` ho vyradí.
 
 Mail teda nie je v slučke, ktorou Karchi prechádza správy. Nevidí, že prišiel, preto naň vo Wefte neodpíše.
 
@@ -25,14 +27,15 @@ Koľko mailov to je (archív na asuse, posledných 30 dní k 5. 12. 2026, len s�
 | Outlook | 744 | 34 | 17 | 10 |
 
 Z ~1 250 vlákien za mesiac je od ľudí, s ktorými si korešpondoval, asi 34, teda jedno denne. Zvyšok sú
-automaty. Preto ich Weft skrýva všetky, a preto s nimi zmizlo aj to jedno denne, na ktoré treba odpísať.
+väčšinou automaty, newslettre a noví odosielatelia. Weft ich skrýva všetky, a preto s nimi zmizlo aj to jedno
+denne, na ktoré treba odpísať.
 
 ## Čo je Inbox Zero naozaj
 
 - Merlin Mann, 43 Folders, 2006, a jeho prednáška v Google 2007. Ku každému mailu jedno rozhodnutie:
   **zmazať, delegovať, odpovedať, odložiť, urobiť**. Potom mail z inboxu odchádza (archív, nie kôš).
-- „Nula“ nie je počet mailov. Je to čas, ktorý ti v inboxe trávi hlava. Mann v roku 2020 (Wired) povedal, že
-  vlastný inbox prázdny nemá a že ľudia to pochopili príliš doslova: nejde o kontrolu každú hodinu, ani o
+- „Nula“ nie je počet mailov. Je to čas, ktorý ti v inboxe trávi hlava. Mann v roku 2020 (Wired; podľa
+  Wikipédie) povedal, že vlastný inbox prázdny nemá a že ľudia to pochopili príliš doslova: nejde o kontrolu každú hodinu, ani o
   archivovanie každého mailu hneď. Ide o poradie: najprv dôležité, mail v pevných časoch dňa, plánované chvíle
   offline. Kniha „Inbox Zero“ (ohlásená 2009) nikdy nevyšla, v roku 2011 ju zrušil.
 - Výskum (Univerzita v Sussexe, 2023, prehľad 62 štúdií za 25 rokov o pracovnom maile) odporúča štyri veci,
@@ -40,8 +43,8 @@ automaty. Preto ich Weft skrýva všetky, a preto s nimi zmizlo aj to jedno denn
   preusporiadať)**, pracovný mail len na prácu a slušnosť. Prázdny inbox ako cieľ neodporúča.
 - Cal Newport (A World Without Email): osobné návyky ako „mail dvakrát denne“ nepomôžu, kým je mail hlavný
   spôsob, ako sa ľudia dohadujú. Pomáha menej nečakaných správ, nie rýchlejšie upratovanie.
-- Ľudia na Hacker News: väčšina „inbox zero“ ľudí **nemaže, archivuje všetko a spolieha sa na vyhľadávanie**;
-  inbox je zoznam toho, čo ešte treba spraviť, nie sklad.
+- Ľudia na Hacker News (jednotlivé skúsenosti, nie prieskum): viacerí „inbox zero“ ľudia **nemažú, archivujú
+  všetko a spoliehajú sa na vyhľadávanie**; inbox je zoznam toho, čo ešte treba spraviť, nie sklad.
 
 Pre Weft z toho plynie: cieľ nie je nula mailov, ale aby v inboxe bolo len to, na čom je Karchi na ťahu, a
 aby všetko ostatné malo svoje miesto, kde ho nájde. Weft už má polovicu: Archivovať (Ctrl+E), Pripomenúť
@@ -51,8 +54,8 @@ aby všetko ostatné malo svoje miesto, kde ho nájde. Weft už má polovicu: Ar
 
 | Appka | Ako rozhodne, čo je v inboxe | Čo ľudia chvália | Čo kritizujú |
 |---|---|---|---|
-| **HEY** (37signals, platená, uzavretá) | **Screener**: prvý mail od nového odosielateľa čaká, kým raz povieš áno/nie. Áno ide do **Imbox** (ľudia), **The Feed** (newslettre, už otvorené, len scrolluješ) alebo **Paper Trail** (účtenky, potvrdenia). Ďalej **Reply Later**, **Set Aside**, **Bubble Up** (vráti sa neskôr). Imbox delí „nové“ a „predtým videné“. | Screener je dôvod, prečo ho ľudia platia; „už sa nebojím otvoriť mail“; po roku 30–40 vecí denne → menej než 10 (Bryan Clark). Kto odišiel, Screener si postavil inde (pravidlami vo Fastmaile) | rozhodovanie stojí čas, keď píše veľa nových ľudí („Screener ma stojí veľa času“, HN); The Feed sa zle číta; slabé vyhľadávanie; bez IMAP; jedna adresa nemôže ísť raz do Imboxu, raz do Feedu; cena 99 $ ročne |
-| **Inbox by Gmail** (Google, 2014–2019) | **Bundles**: automaty zoskupené podľa témy (Nákupy, Cestovanie, Propagácie), jeden riadok za skupinu, celá skupina sa dala zametať naraz; **Done** namiesto archivovania, **Snooze**, **Pin** | ľudia za ním smútia dodnes: kombinácia Bundles + Done + Snooze ako jeden postup; Gmail prevzal len Snooze | Google ho zrušil; kritici: odovzdáš kontrolu nad triedením stroju |
+| **HEY** (37signals, platená, uzavretá) | **Screener**: prvý mail od nového odosielateľa čaká, kým raz povieš áno/nie. Áno ide do **Imbox** (ľudia), **The Feed** (newslettre, už otvorené, len scrolluješ) alebo **Paper Trail** (účtenky, potvrdenia). Ďalej **Reply Later**, **Set Aside**, **Bubble Up** (vráti sa neskôr). Imbox delí „nové“ a „predtým videné“. | Screener je dôvod, prečo ho ľudia platia; „už sa nebojím otvoriť mail“; po roku 30–40 vecí denne → menej než 10 (Bryan Clark). Kto odišiel, Screener si postavil inde (pravidlami vo Fastmaile) | rozhodovanie stojí čas, keď píše veľa nových ľudí („Screener ma stojí veľa času“, HN); The Feed sa zle číta; slabé vyhľadávanie; bez IMAP; pravidlá sú po odosielateľoch (jednotlivý mail sa dá presunúť len ručne); cena 99 $ ročne |
+| **Inbox by Gmail** (Google, 2014–2019) | **Bundles**: automaty zoskupené podľa témy (Nákupy, Cestovanie, Propagácie), jeden riadok za skupinu, celá skupina sa dala zametať naraz; **Done** namiesto archivovania, **Snooze**, **Pin** | ľudia za ním smútia dodnes: kombinácia Bundles + Done + Snooze ako jeden postup; Gmail prevzal Snooze, Nudges a Smart Reply, Bundles nie | Google ho zrušil; kritici: odovzdáš kontrolu nad triedením stroju |
 | **Superhuman** (platená, uzavretá) | **Split Inbox**: inbox rozdelený na pruhy (Dôležité, Ostatné, vlastné podľa odosielateľa); **E** = Hotovo, **H** = pripomenúť, aj „len ak neodpíše“ | rýchlosť, klávesnica, pripomienka „ak neodpíše“ je podľa Computerworldu jedna z najužitočnejších funkcií | 30 $ mesačne; pruhy treba nastaviť ručne podľa adries |
 | **Spark** | **Smart Inbox**: Ľudia / Upozornenia / Newslettre, **Gatekeeper** (pustiť nového odosielateľa) | lacný, zadarmo základ | AI a cenníky sa menia |
 | **Shortwave** (len Gmail) | **Bundles** ako Inbox by Gmail + AI zhrnutia | pre ľudí, čo Inbox chýbal | AI zhrnutia; len Gmail |
@@ -110,7 +113,7 @@ Pod riadkom aj v hlavičke mailu: „odpísal si mu 12. 11.“, „Práca: celý
 | odpovedať | **Odpovedať** | R | mail cez Gmail/Outlook (už existuje „Odpovedať mailom“) |
 | odložiť | **Neskôr** | Ctrl+L | dnes 18:00 / zajtra 8:00 / pondelok / o týždeň, voliteľne **„len ak dovtedy neodpíše“** |
 | odložiť koncept | **Odložiť** | Ctrl+S | dnešné Odložené |
-| delegovať | Preposlať | (už existuje) | |
+| delegovať | Preposlať | (dnes len chaty) | pre mail treba doplniť (dnes ho `40-the-card-beside-a.ts` vynechá) |
 
 ### 4. Čaká na odpoveď
 
@@ -121,7 +124,7 @@ Mail, ktorý Karchi poslal a na ktorý do N dní nikto neodpísal, sa vráti do 
 
 Papiere je jeden riadok s číslom, nikdy nesvieti; otvorený ukáže zoznam podľa času a „Hotovo, všetky“
 (Ctrl+E) ich zametie naraz (Bundles z Inboxu od Googlu). Čítanie ide do Feedu a jeho okien, nie do nekonečného
-zoznamu (výčitka The Feed v HEY). Dnešné mazanie Promotions a Social v Gmaile (`matrix-gmail cleanup`) ostáva.
+zoznamu (výčitka The Feed v HEY). Dnešné presúvanie Promotions a Social do koša v Gmaile (`matrix-gmail cleanup`, len pre účty, kde je zapnuté) ostáva.
 
 ### 6. Nič nečaká
 
@@ -129,8 +132,9 @@ Prázdny inbox povie pokojne, čo kde je (vybavené, Papiere, Čítanie, Nikdy),
 
 ## Čo treba postaviť
 
-1. **Klient** (`app/src/main/`): mailové vlákna ako riadky inboxu s neprečítaným stavom; Ctrl+E a Ctrl+L aj
-   pre ne (dnes ich `archiveFixed` blokuje); riadky „Noví odosielatelia“ a „Papiere“; „Prečo je tu“.
+1. **Klient** (`app/src/main/`): mailové vlákna ako riadky inboxu s neprečítaným stavom (dnes ich `archiveFixed`
+   a `chatEntries` mimo „Práce“ vyraďujú); Ctrl+E, Ctrl+L a Preposlať aj pre ne; riadky „Noví odosielatelia“ a
+   „Papiere“; „Prečo je tu“.
 2. **Account data** `sk.karchi.mail.senders`: `{ "<adresa>": { kind: "inbox" | "read" | "paper" | "never", since } }`,
    rovnaké na všetkých zariadeniach a pre `weft` (aj `weft chats` má ukázať, čo je v inboxe).
 3. **Most** (matrix-gmail, matrix-microsoft): pri importe uložiť pár faktov o maile, ktoré dnes zahadzuje,
@@ -152,7 +156,8 @@ potrebovalo zápis do schránky: dnes sú oba mosty pre import len na čítanie.
 
 ## Zdroje
 
-- Merlin Mann: [Wikipedia](https://en.wikipedia.org/wiki/Merlin_Mann), rozhovor 2020 cez
+- Merlin Mann: [Wikipedia](https://en.wikipedia.org/wiki/Merlin_Mann),
+  [Wired 2020](https://www.wired.com/story/everything-you-thought-you-knew-about-inbox-zero-is-wrong/), jeho zhrnutie v
   [Observador](https://observador.pt/2020/01/12/afinal-ter-a-caixa-de-email-com-zero-mensagens-por-ler-pode-nao-ser-assim-tao-produtivo/)
   (pôvodne Wired), [MIT Sloan: Inbox Zero, is it worth the effort?](https://sloanreview.mit.edu/?p=17874)
 - [Univerzita v Sussexe, 2023](https://www.sussex.ac.uk/news/research?id=61721)
@@ -164,7 +169,8 @@ potrebovalo zápis do schránky: dnes sú oba mosty pre import len na čítanie.
   [Salem Smith](https://salemsmith.substack.com/p/so-i-tried-hey-email),
   HN: [Saying Good Bye to Hey.com](https://news.ycombinator.com/item?id=27218295),
   [Basecamp's email rebellion](https://news.ycombinator.com/item?id=23527499)
-- [Inbox by Gmail (Wikipedia)](https://en.wikipedia.org/wiki/Inbox_by_Gmail)
+- [Inbox by Gmail (Wikipedia)](https://en.wikipedia.org/wiki/Inbox_by_Gmail),
+  [Google: čo z Inboxu prešlo do Gmailu](https://blog.google/products-and-platforms/products/gmail/inbox-signing-find-your-favorite-features-new-gmail/)
 - Superhuman: [Computerworld](https://www.computerworld.com/article/1635565/superhuman-email-app.html),
   [Zapier](https://zapier.com/blog/superhuman-email)
 - Spark a Shortwave: [Clean Email: Shortwave](https://clean.email/blog/email-clients/shortwave-review),
