@@ -1,7 +1,7 @@
 import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { EDU_NEW, FRIENDS, INBOX, LINKS, MAIL, MAIL_APPS, S, activeCode, archiveFixed, archivedAt, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, inboxState, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, putAccount, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn } from './all.ts';
+import { EDU_NEW, FRIENDS, LINKS, MAIL, MAIL_APPS, S, activeCode, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn } from './all.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
 type Point = { x: number; y: number };
@@ -132,17 +132,6 @@ export function nextUnread() {
   const i = pool.findIndex((x) => x.key === selKey());
   const next = unread.find((e) => pool.indexOf(e) > i) || unread[0];
   if (next) select(next.key);
-}
-
-export function archiveAllRead() {
-  const read = visibleEntries().pool.filter((e) => !e.unread && !archiveFixed(e));
-  if (!read.length) return;
-  const all = { ...inboxState() };
-  for (const e of read) all[e.key] = { ...all[e.key], done: archivedAt(e) };
-  S.account[INBOX] = all;
-  if (read.some((e) => e.key === selKey())) select(null);
-  putAccount(INBOX, all).catch(() => alert(T('Zmena sa neuložila.')));
-  render();
 }
 
 export function replyToLast() {
@@ -315,7 +304,6 @@ document.addEventListener('keydown', (e) => {
   else if (S.overlay || S.panel) return;
   else if (chatKey(e, key, typing)) e.preventDefault();
   else if (mod && !e.shiftKey && key === 'e') run(() => toggleArchive(selectedEntry()));
-  else if (mod && e.shiftKey && key === 'e') run(archiveAllRead);
   else if (mod && e.shiftKey && key === 'u') run(() => toggleRead(selectedEntry()));
   else if (mod && !e.shiftKey && key === 'u') run(nextUnread);
   else if (mod && !e.shiftKey && key === 'l') run(() => openRemind(selectedEntry()));

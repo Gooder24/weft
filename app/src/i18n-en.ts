@@ -531,7 +531,6 @@ export default {
   "Späť a dopredu medzi chatmi": "Back and forward between chats",
   "Na najnovšie správy v chate": "To the newest messages in the chat",
   "Archivovať / vrátiť": "Archive / move back",
-  "Archivovať všetky prečítané": "Archive everything read",
   "Prečítané / neprečítané": "Read / unread",
   "Pripomenúť neskôr": "Remind later",
   "Odpovedať na poslednú správu": "Reply to the last message",
