@@ -56,7 +56,7 @@ export function threads(): Thread[] {
 export type PeopleState = { colors?: Record<string, string>; me?: string };
 export const people = (): PeopleState => (S.account[PEOPLE] as PeopleState | undefined) || { colors: {}, me: '' };
 export const prefs = () => ({ ...DEFAULT_PREFS, ...(S.account[PREFS] || {}) });
-export const nameOf = (id: string) => (id === S.userId ? T('Ja') : S.names.get(id) || id.slice(1).split(':')[0]!);
+export const nameOf = (id: string) => (id === S.userId ? T('Ty') : S.names.get(id) || id.slice(1).split(':')[0]!);
 export const colorOf = (id: string) => (id === S.userId ? ME_COLOR : people().colors?.[id] || OTHER_COLOR);
 export const initials = (id: string) =>
   (id === S.userId && people().me ? people().me! : nameOf(id))

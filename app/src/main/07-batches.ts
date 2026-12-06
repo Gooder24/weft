@@ -541,7 +541,7 @@ export const bareName = (s: string) => String(s).replace(/\s+\(WA\)$/, '');
  *  named (its localpart as the name) gets the name the archive knows for it (peopleOf), else its localpart; with
  *  `guess` false never the archive's, which comes from an export and does not prove who it is (merging). */
 export function networkName(r: Room | null | undefined, id: string, guess: boolean = true) {
-  if (id === S.userId) return T('Ja');
+  if (id === S.userId) return T('Ty');
   const local = id.slice(1).split(':')[0]!;
   const name = r?.members.get(id)?.name || S.names.get(id) || dc.names.get(id) || '';
   if ((name && name !== local) || !guess) return bareName(name || local);
