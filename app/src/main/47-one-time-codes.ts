@@ -9,11 +9,14 @@ import { LANGS, LINKS, S, SETUP_KEY, autosize, boot, bootRun, bridge, bubbleMemo
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
 // per Gmail account: a window, a window and a system notification, or nothing (the bridge keeps the choice and
 // watches only accounts that want it). Copying or closing a code closes it on every device.
+// A mail that signs in by a link („Your secure link to Claude is here“) comes the same way with `link` and no code:
+// Enter or the button opens it in the browser and closes the window everywhere. Outlook's mail comes through the
+// archive (the Gmail bridge reads it there), each address with its own mode under the login `outlook:<address>`.
 
 /** One code the Gmail bridge keeps for ten minutes (GET /codes, github.com/Gooder24/matrix-gmail). */
 export type OneTimeCode = {
   id: string; login: string; account: string; address: string; from: string; subject: string; mail: string;
-  code: string; at: number; mode: string; dismissed: boolean;
+  code: string; link?: string; at: number; mode: string; dismissed: boolean;
 };
 /** The bridge's answer to a long poll: `seq` is what Weft asks from next, `now` is the bridge's clock in ms. */
 type CodesReply = { seq: number; ttl: number; now: number; codes: OneTimeCode[] };
@@ -24,6 +27,8 @@ export type CodeState = {
   timer: number | ReturnType<typeof setTimeout>;
   /** Web Push works on this device (pushSetup). */
   pushed?: boolean;
+  /** The modes Karchi picked for Outlook addresses (GET /codes/modes); the rest are 'popup'. */
+  other?: Record<string, string>;
 };
 /** A handler's event with the element it is on: the same shape main/42-calendar.ts uses (not exported there). */
 type On<E extends Event = Event, El extends HTMLElement = HTMLElement> = E & { currentTarget: El; target: El };
@@ -97,7 +102,7 @@ export function forgetCodes() {
   codes.run++;
   for (const n of codes.notes.values()) n.close();
   clearTimeout(codes.timer);
-  Object.assign(codes, { seq: 0, skew: 0, list: [], seen: new Set(), gone: new Set(), copied: null, failed: null, notes: new Map() });
+  Object.assign(codes, { seq: 0, skew: 0, list: [], seen: new Set(), gone: new Set(), copied: null, failed: null, notes: new Map(), other: undefined });
 }
 
 /** Enter copies the code while no field, list or button has the keyboard (keydown handler; Esc closes it there
@@ -106,7 +111,7 @@ export function codeKey(e: KeyboardEvent, key: string) {
   const c = activeCode();
   if (!c || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
   const free = !document.activeElement || document.activeElement === document.body;
-  if (key === 'enter' && free) { e.preventDefault(); copyCode(c); return true; }
+  if (key === 'enter' && free) { e.preventDefault(); if (c.link) openLink(c); else copyCode(c); return true; }
   return false;
 }
 
@@ -117,8 +122,9 @@ export function notifyCode(c: OneTimeCode) {
     // Nor may the sender or account carry it: every word with a digit in it goes ("G-583472", "583 473", "A7K2PQ").
     const hide = (s: string) => s.replace(/[^\s@]*\p{Nd}[^\s@]*(?:\s+\p{Nd}[^\s@]*)*/gu, '…');
     // The tag of the service worker's push notification: on a device that has both, one replaces the other.
-    const n = new Notification(T('Prišiel overovací kód'), { body: `${hide(c.from)} · ${hide(c.account)}`, tag: 'weft-code' });
-    n.onclick = () => { window.desktop?.focus?.(); window.focus(); n.close(); };
+    const n = new Notification(c.link ? T('Prišiel prihlasovací odkaz') : T('Prišiel overovací kód'), { body: `${hide(c.from)} · ${hide(c.account)}`, tag: 'weft-code' });
+    // A sign-in link opens straight from the notification; a code waits in Weft's window.
+    n.onclick = () => { if (c.link) openLink(c); else { window.desktop?.focus?.(); window.focus(); } n.close(); };
     codes.notes.set(c.id, n);
   } catch { /* a browser that only notifies from a service worker: the window still shows */ }
 }
@@ -145,6 +151,18 @@ export async function copyCode(c: OneTimeCode) {
   render();
   setTimeout(() => dismissCode(c), 900);
 }
+
+/** A sign-in link: into the browser (the desktop app hands it to the system's), then closed on every device. */
+export function openLink(c: OneTimeCode) {
+  if (!c.link || !/^https:\/\//.test(c.link)) return;
+  window.open(c.link, '_blank', 'noopener');
+  codes.copied = c.id;
+  render();
+  setTimeout(() => dismissCode(c), 900);
+}
+
+/** The site a sign-in link goes to, shown big where a code would be. */
+const linkHost = (link: string) => { try { return new URL(link).host; } catch { return link; } };
 
 export function dismissCode(c: OneTimeCode | null) {
   if (!c || codes.gone.has(c.id)) return;
@@ -188,32 +206,50 @@ export function codeView() {
   if (!c) return null;
   const copied = codes.copied === c.id;
   return h('div', {
-    class: 'codepop', role: 'alertdialog', 'aria-label': T('Overovací kód'), 'data-key': `code:${c.id}`,
+    class: 'codepop', role: 'alertdialog', 'aria-label': c.link ? T('Prihlasovací odkaz') : T('Overovací kód'), 'data-key': `code:${c.id}`,
   },
   h('div', { class: 'codepop-head' },
     h('span', {}, h('b', {}, c.from), c.subject ? h('small', {}, c.subject) : null, h('small', {}, c.account)),
     h('button', { class: 'ghost', title: T('Zavrieť (Esc)'), onclick: () => dismissCode(c) }, icon('close'), T('Zavrieť'))),
-  h('div', { class: 'codepop-code', 'aria-live': 'polite' }, c.code),
+  c.link ? h('div', { class: 'codepop-code codepop-link', 'aria-live': 'polite' }, linkHost(c.link)) : h('div', { class: 'codepop-code', 'aria-live': 'polite' }, c.code),
   codes.failed === c.id ? h('div', { class: 'err', role: 'alert' }, T('Kód sa nedal skopírovať; označ ho a skopíruj sám.')) : null,
-  h('button', { class: 'primary', 'data-copy': '', onclick: () => copyCode(c) }, copied ? T('Skopírované') : T('Kopírovať (Enter)')));
+  c.link ? h('button', { class: 'primary', 'data-open': '', onclick: () => openLink(c) }, icon('link'), copied ? T('Otvorené v prehliadači') : T('Otvoriť v prehliadači (Enter)'))
+    : h('button', { class: 'primary', 'data-copy': '', onclick: () => copyCode(c) }, copied ? T('Skopírované') : T('Kopírovať (Enter)')));
 }
 
-export function codeModeSelect(l: Login) {
-  const mode = l['sk.karchi.codes'] || 'popup';
-  return h('select', { class: 'codemode', 'aria-label': T`Overovacie kódy z ${l.name}`, title: T('Keď príde overovací kód'), onchange: (e: On<Event, HTMLSelectElement>) => setCodeMode(l, e.currentTarget) },
+/** The login a code of this account has at the Gmail bridge: a Gmail login's own id, an Outlook address's
+ *  `outlook:<address>` (the bridge reads Outlook's mail from the archive). */
+const codeLogin = (l: Login, app: string) => (app === 'outlook' ? `outlook:${(l.name ?? "").toLowerCase()}` : l.id);
+const codeModeOf = (l: Login, app: string) => (app === 'outlook' ? codes.other?.[codeLogin(l, app)] : l['sk.karchi.codes']) || 'popup';
+
+export function codeModeSelect(l: Login, app = 'gmail') {
+  if (!gmailApp()) return null; // the Gmail bridge shows every account's codes
+  if (app === 'outlook' && !codes.other) loadOtherModes();
+  const mode = codeModeOf(l, app);
+  return h('select', { class: 'codemode', 'aria-label': T`Overovacie kódy z ${l.name}`, title: T('Keď príde overovací kód alebo prihlasovací odkaz'), onchange: (e: On<Event, HTMLSelectElement>) => setCodeMode(l, app, e.currentTarget) },
     CODE_MODES.map(([value, label]) => h('option', { value, selected: value === mode }, label)));
 }
 
-export async function setCodeMode(l: Login, select: HTMLSelectElement) {
+/** Outlook addresses' modes, once per session (and after each change). */
+async function loadOtherModes() {
+  codes.other = {};
+  try {
+    codes.other = (await call<{ modes: Record<string, string> }>('GET', `/codes/modes?user_id=${q(S.userId!)}`, undefined, gmailApp()!.base)).modes || {};
+    render();
+  } catch { /* an older bridge: every Outlook address shows „okno“ */ }
+}
+
+export async function setCodeMode(l: Login, app: string, select: HTMLSelectElement) {
   const mode = select.value;
   // A browser asks once whether Weft may notify; the choice is a click, so it may ask now (the desktop app may always).
   if (mode === 'notify' && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission().catch(() => {});
   try {
-    await call('POST', `/codes/mode/${q(l.id)}?user_id=${q(S.userId!)}`, { mode }, gmailApp()!.base);
-    l['sk.karchi.codes'] = mode;
+    await call('POST', `/codes/mode/${q(codeLogin(l, app))}?user_id=${q(S.userId!)}`, { mode }, gmailApp()!.base);
+    if (app === 'outlook') codes.other = { ...codes.other, [codeLogin(l, app)]: mode };
+    else l['sk.karchi.codes'] = mode;
     if (mode === 'notify') pushSetup();
   } catch {
-    select.value = l['sk.karchi.codes'] || 'popup'; // the list shows what the bridge kept
+    select.value = codeModeOf(l, app); // the list shows what the bridge kept
     alert(T('Nastavenie sa neuložilo.'));
   }
   render();

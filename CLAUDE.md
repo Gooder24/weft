@@ -150,8 +150,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`POST /send/<login>`); Gmail keeps it in Sent. Checks: `overenie/gmail-send/run.sh`.
   One-time codes: the bridge watches each account's INBOX with IMAP IDLE (read-only) and
   Weft shows a code in a small corner window within seconds (Enter copies, Esc closes; closing reaches every
-  device); Settings → Účty → Gmail sets per account window / window and system notification / nothing. Codes
-  stay in the bridge's memory only. Every mail thread of both (the archive's) is listed only in the view „Maily“ (the
+  device); Settings → Účty → Gmail sets per account window / window and system notification / nothing. A sign-in
+  link instead of a code (Claude's „secure link“, Wolt, Perplexity; `codes/link.go`, never a sign-in alert or a
+  password reset) shows the same way with its site: Enter or a click opens it in the browser and closes the window
+  everywhere. Outlook's codes and links come through the same bridge: it reads the Outlook rows of archive.db
+  read-only (`codes/archive.go`, so within ~35 s of the mail), and Settings → Účty → Outlook sets their mode
+  (`codes-modes.json`). Codes and links stay in the bridge's memory only. Every mail thread of both (the archive's) is listed only in the view „Maily“ (the
   inbox head's menu, `BOXES`), newest first, its subject as the row; check: `overenie/outlook-odkazy/link.cjs`. „Window and notification“ also reaches a closed Weft: an empty Web Push
   (the bridge's own VAPID key) to each phone or browser that allowed notifications, shown by `app/src/sw.ts`
   without the code; the desktop shell has no push and hears codes only while it is open (closing its window with
