@@ -398,6 +398,18 @@ export const offered = {
   later: () => !S.feedAbsent,
 };
 
+/** Which networks the inbox shows, in a few words: the shorter list of names, else a count, so the head stays one line. */
+function netsNote(hidden: Set<string>) {
+  const nets = appsInUse(hidden);
+  const off = nets.filter((a) => hidden.has(a.id)), on = nets.filter((a) => !hidden.has(a.id));
+  const names = (list: typeof nets) => list.map((a) => a.name).join(', ');
+  if (!off.length) return '';
+  if (!on.length) return T(' · všetky siete skryté');
+  if (on.length <= 2 && on.length < off.length) return T` · len ${names(on)}`;
+  if (off.length <= 2) return T` · bez ${names(off)}`;
+  return T` · bez ${off.length} sietí`;
+}
+
 /** Inbox filter, search and settings; new chat on touch screens. */
 export function sideHead() {
   const hidden = hiddenApps();
@@ -406,7 +418,7 @@ export function sideHead() {
     h('button', { class: 'boxname', title: T('Zobrazenie'), onclick: (e: MouseEvent) => { e.stopPropagation(); S.menu = !S.menu; render(); } },
       h('b', {}, BOXES.find(([id]) => id === S.box)![1]),
       h('small', {}, S.box === 'inbox' && !S.showAll ? T('Neprečítané') : T('Všetky'),
-        hidden.size ? T` · bez ${APPS.filter((a) => hidden.has(a.id)).map((a) => a.name).join(', ')}` : '',
+        netsNote(hidden),
         batchWindow().until ? T` · otvorené do ${timeLabel(batchWindow().until)}` : batchWindow().next ? T` · ďalšie o ${timeLabel(batchWindow().next)}` : '')),
     // Messages that wait come in with one click, never by themselves; no count, so nothing draws the eye.
     batchPrefs().mode !== 'live' && !S.feedAbsent ? windowButton() : null,
