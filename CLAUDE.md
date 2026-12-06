@@ -399,7 +399,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`connectors/orders.ts`) tracks purchases: AliExpress one chat per thing bought (its order and package mails in
   Slovak, the same news once), other shops one per order number with a status in the subject, Gmail only (the
   work Outlook's orders are customers'); a mail it does not know (AliExpress' codes and promos), trouble (not delivered, a dispute) or a pick-up
-  code stays in the inbox. A connector's „mazať maily“ (on for Objednávky, off for the others until Karchi turns it on) moves each
+  code (also only in its text: a PIN, a locker, a pick-up point) stays in the inbox. A connector's „mazať maily“ (on for Objednávky, off for the others until Karchi turns it on) moves each
   mail it took to Trash once its news is in the chats, through the bridges' `POST …/trash` (Gmail IMAP MOVE with the
   cleanup's audit, Outlook Graph to Deleted Items; never expunged, archive.db keeps the copy); a mail with a file
   (tickets, invoices) or a picture of its own stays. The host asks as Karchi with its own device „Weft: konektory“ (appservice login through

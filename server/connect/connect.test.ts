@@ -116,6 +116,7 @@ describe('orders', () => {
     expect(orders(m('Package LP1 could not be delivered', pkg))).toEqual([]);
     expect(orders(m('Package LP1 is ready for pickup — PIN 8844', pkg))).toEqual([]);
     expect(orders(m('Order 3000000000000001: not delivered? open a dispute', pkg))).toEqual([]);
+    expect(orders(m('Order 3000000000000001: delivery update', `We were unable to deliver your package. ${pkg}`))).toEqual([]);
     expect(orders(m('Order 3000000000000001: something new', pkg))).toEqual([]);
     expect(orders(m('Package LP1: out for delivery', pkg, ALI, 'outlook:0123456789abcdef0123:0123456789abcdef0123456789abcdef'))).toEqual([]);
   });
@@ -143,6 +144,11 @@ describe('orders', () => {
     expect(orders(m('Market order 12345 confirmed', 'x', 'Broker <trade@broker.example>'))).toEqual([]);
     expect(orders(m('Exekučný titul objednávka 12345 doručená', 'x', shop))).toEqual([]);
     expect(orders(m('Order #12345 could not be delivered', 'x', shop))).toEqual([]);
+    expect(orders(m('Order #62488 is ready', 'Pick it up at the locker with PIN 1234.', shop))).toEqual([]);
+    expect(orders(m('Order #62489 delivered? Open a dispute', 'x', shop))).toEqual([]);
+    expect(orders(m('Objednávka 12345 nebola doručená', 'x', shop))).toEqual([]);
+    expect(orders(m('Buy order 12345 confirmed', 'x', 'Broker <trade@broker.example>'))).toEqual([]);
+    expect(orders(m('Your order 12345 is ready for collection', 'x', shop))).toEqual([]);
     expect(orders(m('Objednávka 12345 – otázka k dodaniu', 'x', shop))).toEqual([]);
     expect(orders(m('[Obchodík] Objednávka 2026035175', 'x', shop))[0]?.thread).toBe('order:obchodik.example:2026035175');
   });

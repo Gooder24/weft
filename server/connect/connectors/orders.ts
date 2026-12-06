@@ -38,11 +38,13 @@ const PACKAGE: [RegExp, (n: string) => string][] = [
   [/(?:has been )?delivered$/, (n) => `Balík ${n} je doručený.`],
 ];
 // News that something went wrong, or that carries a pick-up code: it stays in the inbox, where Karchi acts on it.
-const TROUBLE = /\bnot\b|n't|could not|failed|unsuccessful|unable|dispute|refund|cancel|return|pick-?up|\bPIN\b|\bcode\b|kód|nedoruč|nepodar/i;
+const TROUBLE = /\bnot\b|n't|could not|failed|unsuccessful|unable|dispute|refund|cancel|return|pick-?up|\bPIN\b|\bcode\b|kód|nedoruč|nebol[aio]? doruč|nepodar|collection|locker|z-?box|výdajn/i;
+// The same in a mail's text, where a shop's or AliExpress' footer may name refunds and disputes in general.
+const TROUBLE_TEXT = /\bPIN\b|pick-?up code|collection code|code to open|kód (?:na|pre) (?:otvorenie|vyzdvihnutie)|locker|parcel box|z-?box|výdajn|unable to deliver|could not be delivered|delivery (?:failed|attempt)|nedoruč|nebol[aio]? doruč|nepodarilo|vyzdvihn|ready for (?:pick-?up|collection)/i;
 
 function aliexpress(m: Mail): Item[] {
   const s = m.subject;
-  if (TROUBLE.test(s.replace(/^Your order \d+ is closed$/, ''))) return [];
+  if (TROUBLE.test(s.replace(/^Your order \d+ is closed$/, '')) || TROUBLE_TEXT.test(m.text)) return [];
   const total = m.text.match(/Order total (\S+)/)?.[1];
   let say: string | null = '';
   let fallback = '';
@@ -83,7 +85,7 @@ const ID = '((?=[A-Z-]*\\d)[A-Z0-9][A-Z0-9-]{2,}[A-Z0-9])'; // „86615“, „2
 const NUMBER = new RegExp(`\\b(?:order|objedn[aá]vk[auy]?|bestellung|zamówienie)\\b\\s*(?:#|č\\.|číslo|no\\.|nr\\.?|number|:)?\\s*${ID}\\b`, 'i');
 const IN_TEXT = new RegExp(`(?:order|objedn[aá]vk\\w*)\\s*(?:#|č\\.|číslo:?)\\s*${ID}\\b`, 'i');
 // Newsletters and pick-up notices (their codes and places must stay in the inbox) are not orders.
-const NOT = /%|zľav|zlav|sleva|\bsale\b|promo|newsletter|\btip|vyzdvihn|pick-?up|\bPIN\b|kód|\bcode\b|court|súd|exek|príkaz|výzv|upomien|faktúr|invoice|market order|limit order|stop order|trade|broker|stock|shares|akci[eí]|cenn[ée] papier|\bnot\b|n't|failed|nedoruč|storn|cancel|refund|return/i;
+const NOT = /%|zľav|zlav|sleva|\bsale\b|promo|newsletter|\btip|vyzdvihn|pick-?up|\bPIN\b|kód|\bcode\b|court|súd|exek|príkaz|výzv|upomien|faktúr|invoice|market order|limit order|stop order|buy order|sell order|\bETF\b|trade|broker|stock|shares|akci[eí]|cenn[ée] papier|\bnot\b|n't|failed|nedoruč|nebol[aio]? doruč|dispute|storn|cancel|refund|return|collection|locker|z-?box|výdajn/i;
 // What a purchase's mail says about it; „Objednávka 123“ alone only as a shop's whole subject („[Shop] Objednávka 123“).
 const STATUS = /confirm|received|shipped|shipping|on its way|dispatched|na ceste|delivered|ready|\bpaid\b|summary|potvrd|prijal|prijat|odoslan|expedov|doručen|uhraden|pripravuj|zaplaten|zhrnutie|^(?:\[[^\]]*\]\s*)?objedn[aá]vka\s+\S+$/i;
 
@@ -95,7 +97,7 @@ function shop(sender: string) {
 }
 
 export function other(m: Mail): Item[] {
-  if (NOT.test(m.subject) || !STATUS.test(m.subject.trim())) return [];
+  if (NOT.test(m.subject) || !STATUS.test(m.subject.trim()) || TROUBLE_TEXT.test(m.text)) return [];
   const n = m.subject.match(NUMBER)?.[1]
     ?? (/\border\b|objedn[aá]vk/i.test(m.subject) ? m.text.slice(0, 400).match(IN_TEXT)?.[1] : undefined);
   if (!n) return [];
