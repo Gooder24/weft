@@ -21,7 +21,7 @@ export function things(text: string) {
     const m = raw.replace(/^[.\s]+/, '').match(/^(.+?)\s?\.\.\.(?:\s|$)/);
     if (!m) continue;
     // The old „delivery update“ mail puts the shop first: „Shop1103611374 Store Guitar Capo, …“.
-    const name = m[1]!.replace(/^Placed on .*?\d{2}:\d{2}\s+/, '').replace(/^\S+ Store\s+/, '').trim();
+    const name = m[1]!.replace(/^(?:Order details\s+)?Placed on .*?\d{2}:\d{2}\s+/, '').replace(/^\S+ Store\s+/, '').trim();
     const key = name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
     if (key.length >= 6 && !out.some((x) => x.key === key)) out.push({ key, name });
   }
@@ -36,11 +36,13 @@ const PACKAGE: [RegExp, (n: string) => string][] = [
   [/cleared customs$/, (n) => `Balík ${n} prešiel colnicou.`],
   [/out for delivery$/, (n) => `Balík ${n} je dnes na ceste k tebe.`],
   [/(?:has been )?delivered$/, (n) => `Balík ${n} je doručený.`],
-  [/ready for pick-?up|awaiting pick-?up/i, (n) => `Balík ${n} čaká na vyzdvihnutie.`],
 ];
+// News that something went wrong, or that carries a pick-up code: it stays in the inbox, where Karchi acts on it.
+const TROUBLE = /\bnot\b|n't|could not|failed|unsuccessful|unable|dispute|refund|cancel|return|pick-?up|\bPIN\b|\bcode\b|kód|nedoruč|nepodar/i;
 
 function aliexpress(m: Mail): Item[] {
   const s = m.subject;
+  if (TROUBLE.test(s.replace(/^Your order \d+ is closed$/, ''))) return [];
   const total = m.text.match(/Order total (\S+)/)?.[1];
   let say: string | null = '';
   let fallback = '';
@@ -81,7 +83,7 @@ const ID = '((?=[A-Z-]*\\d)[A-Z0-9][A-Z0-9-]{2,}[A-Z0-9])'; // „86615“, „2
 const NUMBER = new RegExp(`\\b(?:order|objedn[aá]vk[auy]?|bestellung|zamówienie)\\b\\s*(?:#|č\\.|číslo|no\\.|nr\\.?|number|:)?\\s*${ID}\\b`, 'i');
 const IN_TEXT = new RegExp(`(?:order|objedn[aá]vk\\w*)\\s*(?:#|č\\.|číslo:?)\\s*${ID}\\b`, 'i');
 // Newsletters and pick-up notices (their codes and places must stay in the inbox) are not orders.
-const NOT = /%|zľav|zlav|sleva|\bsale\b|promo|newsletter|\btip|vyzdvihn|pick-?up|\bPIN\b|kód|\bcode\b|court|súd|exekú|príkaz|výzv|upomien|faktúr|invoice/i;
+const NOT = /%|zľav|zlav|sleva|\bsale\b|promo|newsletter|\btip|vyzdvihn|pick-?up|\bPIN\b|kód|\bcode\b|court|súd|exek|príkaz|výzv|upomien|faktúr|invoice|market order|limit order|stop order|trade|broker|stock|shares|akci[eí]|cenn[ée] papier|\bnot\b|n't|failed|nedoruč|storn|cancel|refund|return/i;
 // What a purchase's mail says about it; „Objednávka 123“ alone only as a shop's whole subject („[Shop] Objednávka 123“).
 const STATUS = /confirm|received|shipped|shipping|on its way|dispatched|na ceste|delivered|ready|\bpaid\b|summary|potvrd|prijal|prijat|odoslan|expedov|doručen|uhraden|pripravuj|zaplaten|zhrnutie|^(?:\[[^\]]*\]\s*)?objedn[aá]vka\s+\S+$/i;
 

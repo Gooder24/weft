@@ -112,6 +112,10 @@ describe('orders', () => {
     expect(orders(m('Your AliExpress verification code', 'Your code is 123456'))).toEqual([]);
     expect(orders(m('Up to 70% off this weekend', pkg))).toEqual([]);
     expect(orders(m('Package LP1: something new happened', pkg))).toEqual([]);
+    // Trouble and pick-up codes stay where Karchi acts on them.
+    expect(orders(m('Package LP1 could not be delivered', pkg))).toEqual([]);
+    expect(orders(m('Package LP1 is ready for pickup — PIN 8844', pkg))).toEqual([]);
+    expect(orders(m('Order 3000000000000001: not delivered? open a dispute', pkg))).toEqual([]);
     expect(orders(m('Order 3000000000000001: something new', pkg))).toEqual([]);
     expect(orders(m('Package LP1: out for delivery', pkg, ALI, 'outlook:0123456789abcdef0123:0123456789abcdef0123456789abcdef'))).toEqual([]);
   });
@@ -122,6 +126,7 @@ describe('orders', () => {
   });
   test('the old delivery mail puts the shop before the thing', () => {
     expect(things('View update . Shop1234567 Store Guitar Capo Metal... Black x1 . . Order ID 1')).toEqual([{ key: 'guitarcapometal', name: 'Guitar Capo Metal' }]);
+    expect(things('View update . Order details Placed on Aug 21,2025, 08:02 Shop1234567 Store Guitar Capo Metal... Black x1 . . Order ID 1')).toEqual([{ key: 'guitarcapometal', name: 'Guitar Capo Metal' }]);
   });
   test('another shop: one chat per order number in the subject, only in Gmail, never a newsletter or a pick-up', () => {
     const shop = 'Obchodík <info@obchodik.example>';
@@ -135,6 +140,9 @@ describe('orders', () => {
     expect(orders(m('Objednávka 12345 je pripravená na vyzdvihnutie', 'PIN 1234', shop))).toEqual([]);
     expect(orders(m('Hello', 'nothing', shop))).toEqual([]);
     expect(orders(m('Court order 12345 regarding your case', 'x', 'Úrad <podatelna@urad.example>'))).toEqual([]);
+    expect(orders(m('Market order 12345 confirmed', 'x', 'Broker <trade@broker.example>'))).toEqual([]);
+    expect(orders(m('Exekučný titul objednávka 12345 doručená', 'x', shop))).toEqual([]);
+    expect(orders(m('Order #12345 could not be delivered', 'x', shop))).toEqual([]);
     expect(orders(m('Objednávka 12345 – otázka k dodaniu', 'x', shop))).toEqual([]);
     expect(orders(m('[Obchodík] Objednávka 2026035175', 'x', shop))[0]?.thread).toBe('order:obchodik.example:2026035175');
   });
