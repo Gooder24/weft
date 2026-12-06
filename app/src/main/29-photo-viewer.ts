@@ -70,6 +70,11 @@ export function eduPictures(ev: Ev | null | undefined) {
 }
 /** What the viewer pages through: a chat's pictures and videos, or one EduPage homework's pictures. */
 export function viewerSource(o: Overlay): Source {
+  // A calendar event's photos (main/42-calendar.ts calPhotoStrip): o.photos, named by the event's title.
+  if (o.photos) {
+    const list = (o.photos as string[]).map((url) => ({ event_id: url, sender: '', origin_server_ts: Number(o.ts) || Date.now(), content: { msgtype: 'm.image', url, body: String(o.title || '') } }));
+    return { list, content: (ev: Pic) => ev.content, who: () => ({ name: String(o.title || '') }), done: true };
+  }
   if (o.edu) {
     return { list: eduPictures(eduTimeline().find((ev) => ev.event_id === o.edu)), content: (ev: Pic) => ev.content,
       who: (ev: Pic) => ({ name: nameOf(ev.sender) }), done: true };

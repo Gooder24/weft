@@ -1044,6 +1044,13 @@ input.day { width: 13ch; text-align: center; font-variant-numeric: tabular-nums;
 input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--error); }
 .calwhen .bcheck { display: flex; align-items: center; gap: 4px; font-size: 14px; }
 .calnotes { white-space: pre-wrap; font-size: 14px; }
+.calphotos { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.calphoto { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.calphoto .mthumb { width: 96px; height: 96px; }
+.calphoto .ghost, .calphotoadd { display: inline-flex; align-items: center; gap: 4px; }
+.calphotoadd { cursor: pointer; padding: 4px 8px; border-radius: var(--radius); color: var(--link); }
+.calphotoadd:hover { background: var(--hover); }
+.calphotos .err { flex-basis: 100%; margin: 0; }
 .calbtns { display: flex; gap: 8px; align-items: center; }
 .calbtns .danger { margin-left: auto; }
 .calrepeat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; }
