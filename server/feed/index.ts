@@ -55,7 +55,7 @@ const REDIRECTS = [301, 302, 303, 307, 308];
 // Fields by which Instagram marks an ad or a post it recommends (on the post or its feed_items wrapper): the following
 // feed shows neither. A followed person's post often has no friendship_status at all, so that alone keeps nothing out.
 const RECOMMENDED = ['ad_id', 'is_ad', 'injected', 'is_sponsored', 'explore', 'explore_context', 'explore_source_token',
-  'is_suggested', 'suggested', 'recommendation_data', 'suggested_users', 'end_of_feed_demarcator', 'stories_netego'];
+  'is_suggested', 'suggested', 'suggested_users', 'end_of_feed_demarcator', 'stories_netego'];
 
 // ------------------------------------------------------------------ errors, as feed.py's handlers tell them apart
 

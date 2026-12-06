@@ -218,7 +218,7 @@ describe('feed', () => {
       { pk: '14', code: 'Ef', taken_at: clock / 1000 - 20, user: { pk: 9, username: 'stranger', friendship_status: { following: false } } },
     ], feed_items: [
       // a recommended post says so on its wrapper or on itself, without friendship_status or ad_id
-      { media_or_ad: { pk: '15', code: 'Gh', taken_at: clock / 1000 - 10, user: { pk: 10, username: 'rec1' } }, explore_story: true, recommendation_data: '{}' },
+      { media_or_ad: { pk: '15', code: 'Gh', taken_at: clock / 1000 - 10, user: { pk: 10, username: 'rec1' } }, injected: { label: 'Suggested' } },
       { media_or_ad: { pk: '16', code: 'Ij', taken_at: clock / 1000 - 10, explore: { explanation: 'Suggested' }, user: { pk: 11, username: 'rec2' } } },
       { media_or_ad: { pk: '17', code: 'Kl', taken_at: clock / 1000 - 50, user: { pk: 12, username: 'friend3' } } },
     ] }));
