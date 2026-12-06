@@ -89,9 +89,9 @@ const RELAY_STATUS: Record<string, string> = {
 const NETWORKS: Record<string, string> = {
   facebookgo: 'messenger', facebook: 'messenger', instagramgo: 'instagram', instagram: 'instagram',
   discordgo: 'discord', discord: 'discord', whatsapp: 'whatsapp', teams: 'teams',
-  vinted: 'vinted', packeta: 'packeta', sms: 'sms', phone: 'phone',
+  vinted: 'vinted', packeta: 'packeta', orders: 'orders', sms: 'sms', phone: 'phone',
 };
-const READ_ONLY = new Set(['vinted', 'packeta']); // connectors (server/connect) made from mail: nothing goes back
+const READ_ONLY = new Set(['vinted', 'packeta', 'orders']); // connectors (server/connect) made from mail: nothing goes back
 const PHONE = new Set(['sms', 'phone']); // beta: Karchi's phone sends it (server/connect/outbox.ts), an app's chat only as an answer
 const BOT = /^@(messenger|instagram|discord|edupage|whatsapp|gmail|telegram|teams)bot:/;
 const EDU_FILES = 'sk.karchi.edupage.files'; // files of an EduPage message, as Weft sends them

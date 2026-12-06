@@ -2,7 +2,7 @@ import { T } from '../i18n.ts';
 import type { ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeGroup, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
 export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
 import { icon } from '../icons.ts';
-import { ROOM_FEATURES, S, call, callOf, contentOf, copyLink, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
+import { ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
 // ------------------------------------------------------------------ editing and deleting own messages
 
 /** How long, and how many times, a network lets a sent message be edited or deleted (seconds), for a room
@@ -30,11 +30,12 @@ export function msgRules(r: Room): MsgRules {
 export const ageOk = (ev: Ev, maxSec: number | undefined) => !maxSec || Date.now() - ev.origin_server_ts < maxSec * 1000;
 export function canEdit(r: Room, m: RoomModel, ev: Ev) {
   const l = msgRules(r);
-  return ev.sender === S.userId && !ev.pending && !isRedacted(m, ev) && ev.type === 'm.room.message' && l.editOk
+  return ev.sender === S.userId && !ev.pending && !ev.archived && !r.archiveOnly && !isRedacted(m, ev) && ev.type === 'm.room.message' && l.editOk
     && ['m.text', 'm.emote', 'm.notice'].includes(contentOf(m, ev).msgtype!) && !pollIn(ev, ev.content) && !callOf(ev) && ageOk(ev, l.edit) && !(m.editCount.get(ev.event_id)! >= l.edits!);
 }
-// A call's line is the network's record of it, not a message Karchi wrote: it is never edited or deleted from here.
-export const canDelete = (r: Room, m: RoomModel, ev: Ev) => { const l = msgRules(r); return ev.sender === S.userId && !ev.pending && !isRedacted(m, ev) && !callOf(ev) && l.deleteOk && ageOk(ev, l.delete); };
+// A call's line is the network's record of it, not a message Karchi wrote: it is never edited or deleted from here; nor
+// is a copy the archive keeps (an older message, a mail).
+export const canDelete = (r: Room, m: RoomModel, ev: Ev) => { const l = msgRules(r); return ev.sender === S.userId && !ev.pending && !ev.archived && !r.archiveOnly && !isRedacted(m, ev) && !callOf(ev) && l.deleteOk && ageOk(ev, l.delete); };
 /** The text of a message without the quote of the message it answers (the reply fallback). */
 export function plainBody(c: Content) {
   const body = c.body || '';
@@ -126,12 +127,22 @@ export function lastEditableIn(r: Room) {
 /** The "⋯" of Karchi's own message: edit, delete. */
 export function openMsgMenu(e: MouseEvent, r: Room, ev: Ev) {
   const at = (e.currentTarget as HTMLElement).getBoundingClientRect?.();
-  const o = { kind: 'msgmenu', room: r.id, event: ev.event_id, x: e.type === 'contextmenu' ? e.clientX : at.left, y: e.type === 'contextmenu' ? e.clientY : at.bottom + 4 };
+  const sel = getSelection();
+  const marked = sel && !sel.isCollapsed && (e.currentTarget as HTMLElement).closest?.('.msg')?.contains(sel.anchorNode) ? sel.toString().trim() : '';
+  const o = { kind: 'msgmenu', room: r.id, event: ev.event_id, marked, x: e.type === 'contextmenu' ? e.clientX : at.left, y: e.type === 'contextmenu' ? e.clientY : at.bottom + 4 };
   if (!msgMenuView(o)) return; // nothing to offer (a bot's name): the browser's own menu
   e.preventDefault();
   e.stopPropagation();
   S.overlay = o;
   render();
+}
+/** An EduPage message's right-click menu (its thread on the right, 22-view.ts eduMenu): its text or the part marked. */
+export function eduMenuView(o: Overlay) {
+  const item = (label: string, key: string | null, text: string) => ctxItem(icon('copy'), label, key, () => { S.overlay = null; render(); void copyPlain(text); });
+  const marked = String(o.marked || '');
+  const text = String(o.text || '');
+  return ctxMenu(o, [[marked ? item(T('Kopírovať označené'), 'Ctrl+C', marked) : null,
+    text ? item(T('Kopírovať text'), !marked && o.root ? 'Ctrl+C' : null, text) : null]]);
 }
 export function msgMenuView(o: Overlay) {
   const r = S.rooms.get(o.room!)!;
@@ -140,12 +151,18 @@ export function msgMenuView(o: Overlay) {
   if (!ev) return null;
   const item = (glyph: Child, label: string, key: string | null, fn: () => void, danger?: boolean) => ctxItem(glyph, label, key, () => { S.overlay = null; render(); fn(); }, danger);
   const c = contentOf(m, ev);
+  const kind = copyKind(m, ev);
+  // Text marked inside the message (a right click on it) copies that part, as the browser's own menu would.
+  const marked = String(o.marked || '');
+  const picked = S.pick?.event === ev.event_id;
   return ctxMenu(o, [
-    [c.msgtype === 'm.audio' && c.url ? item(icon('download'), T('Stiahnuť hlasovku'), 'Ctrl+S', () => downloadVoice(r, ev, c)) : null],
+    [marked ? item(icon('copy'), T('Kopírovať označené'), 'Ctrl+C', () => { void copyPlain(marked); }) : null,
+      kind ? item(icon('copy'), kind === 'image' ? T('Kopírovať fotku') : kind === 'file' ? T('Kopírovať súbor') : T('Kopírovať text'), !marked && picked ? 'Ctrl+C' : null, () => copyMessage(r, ev)) : null,
+      c.msgtype === 'm.audio' && c.url ? item(icon('download'), T('Stiahnuť hlasovku'), 'Ctrl+S', () => downloadVoice(r, ev, c)) : null],
     [canEdit(r, m, ev) ? item(icon('pencil'), T('Upraviť'), S.pick?.event === ev.event_id ? 'E' : null, () => startEdit(r, ev)) : null,
       !r.archiveOnly && !shareLink(c) && forwardContent(m, ev) ? item(icon('forward'), T('Preposlať…'), null, () => forwardMessage(r, ev)) : null,
       ev.sender === S.userId && !r.archiveOnly && !ev.archived ? item(icon('eye'), T('Keď odpíše, ukázať kamošovi…'), null, () => openRelay(r, ev)) : null,
-      ev.sender !== S.userId && !isBot(ev.sender) && !dmPartner(r) ? item(icon('label'), T`Prezývka pre ${memberName(r, ev.sender)}…`, null, () => openNickFor([ev.sender], networkName(r, ev.sender))) : null],
+      ev.sender !== S.userId && !ev.archived && !r.archiveOnly && !isConnector(r) && !isBot(ev.sender) && !dmPartner(r) ? item(icon('label'), T`Prezývka pre ${memberName(r, ev.sender)}…`, null, () => openNickFor([ev.sender], networkName(r, ev.sender))) : null],
     // A shared post or reel: the one place besides Preposlať where its address shows.
     ((link) => (link ? [item(icon('forward'), T('Preposlať…'), null, () => openForward(link)), item(icon('link'), T('Kopírovať odkaz'), null, () => copyLink(link))] : []))(isRedacted(m, ev) ? '' : shareLink(contentOf(m, ev))),
     // The one thing that reaches other people and cannot be undone: last, apart, in the error colour.

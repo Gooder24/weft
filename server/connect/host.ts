@@ -1,6 +1,8 @@
 // The connector host: reads new mail from the archive (read-only) and takes what Karchi's phone sends, lets each
 // switched-on connector make items of it, and posts them into one Matrix room per thread through the appservice. Its own state (where each connector
-// is in the archive, rooms, ghosts, what was posted, the switches) is one SQLite file.
+// is in the archive, rooms, ghosts, what was posted, the switches) is one SQLite file. A mail a connector took goes to
+// Trash in its mailbox when Karchi lets that connector (`trashes`): the bridges move it (Gmail IMAP, Outlook Graph),
+// never expunge it, and the archive keeps its copy.
 import { Database } from 'bun:sqlite';
 import { flatten } from './mail.ts';
 import { Matrix, MatrixError } from './matrix.ts';
@@ -22,7 +24,10 @@ export class Host {
   private busy: Promise<number> | null = null;
   private line: Promise<unknown> = Promise.resolve(); // mail and the phone post one at a time: a new thread gets one room
 
-  constructor(readonly opts: { archive: string; state: string; matrix: Matrix; connectors: Connector[]; now?: () => number }) {
+  constructor(readonly opts: {
+    archive: string; state: string; matrix: Matrix; connectors: Connector[]; now?: () => number;
+    bridges?: { gmail: string; outlook: string }; // the provisioning roots that take `POST …/trash {ids}`
+  }) {
     this.db = new Database(opts.state, { create: true, strict: true });
     this.db.exec(`PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS cursors (connector TEXT PRIMARY KEY, rowid INTEGER NOT NULL);
@@ -31,7 +36,10 @@ export class Host {
       CREATE TABLE IF NOT EXISTS ghosts (mxid TEXT PRIMARY KEY, name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS members (room TEXT NOT NULL, mxid TEXT NOT NULL, PRIMARY KEY (room, mxid));
       CREATE TABLE IF NOT EXISTS posted (key TEXT PRIMARY KEY, connector TEXT NOT NULL, room TEXT NOT NULL, event TEXT NOT NULL, ts INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS unseen (room TEXT PRIMARY KEY, ts INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS unseen (room TEXT PRIMARY KEY, ts INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS trashing (connector TEXT PRIMARY KEY, active INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS trash (mail TEXT PRIMARY KEY, connector TEXT NOT NULL, ts INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
     // The phone an item came from: an answer to it goes back through the same phone (outbox.ts).
     if (!this.db.query<{ name: string }, []>('PRAGMA table_info(posted)').all().some((c) => c.name === 'device')) this.db.exec('ALTER TABLE posted ADD COLUMN device TEXT');
     this.archive = new Database(opts.archive, { readonly: true, strict: true });
@@ -55,12 +63,84 @@ export class Host {
     return true;
   }
 
+  trashes(id: string) {
+    const c = this.opts.connectors.find((x) => x.id === id);
+    if (!c?.mail) return false;
+    const row = this.db.query<{ active: number }, [string]>('SELECT active FROM trashing WHERE connector = ?').get(id);
+    return row ? row.active === 1 : c.trash === true;
+  }
+
+  /** On: from now each mail it takes, and the ones it already took, go to Trash. Off: what has not gone yet stays. */
+  setTrash(id: string, active: boolean) {
+    if (!this.opts.connectors.some((c) => c.id === id && c.mail)) return false;
+    this.db.query('INSERT INTO trashing VALUES (?, ?) ON CONFLICT (connector) DO UPDATE SET active = excluded.active').run(id, active ? 1 : 0);
+    if (!active) this.db.query('DELETE FROM trash WHERE connector = ? AND done = 0').run(id);
+    else {
+      const add = this.db.query('INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, ?, ?)');
+      for (const { key, ts } of this.db.query<{ key: string; ts: number }, [string]>('SELECT key, ts FROM posted WHERE connector = ?').all(id)) {
+        const mail = key.slice(id.length + 1).replace(/:\d+$/, '');
+        if (TRASHABLE.test(mail)) add.run(mail, id, ts);
+      }
+    }
+    return true;
+  }
+
   status() {
     return this.opts.connectors.map((c) => {
       const n = this.db.query<{ chats: number }, [string]>('SELECT COUNT(*) AS chats FROM rooms WHERE connector = ?').get(c.id);
       const p = this.db.query<{ items: number; last: number | null }, [string]>('SELECT COUNT(*) AS items, MAX(ts) AS last FROM posted WHERE connector = ?').get(c.id);
-      return { id: c.id, name: c.name, on: this.isOn(c.id), chats: n?.chats ?? 0, items: p?.items ?? 0, last: p?.last ?? null };
+      const t = this.db.query<{ trashed: number }, [string]>('SELECT COUNT(*) AS trashed FROM trash WHERE connector = ? AND done = 1').get(c.id);
+      return {
+        id: c.id, name: c.name, on: this.isOn(c.id), chats: n?.chats ?? 0, items: p?.items ?? 0, last: p?.last ?? null,
+        ...(c.mail ? { trash: this.trashes(c.id), trashed: t?.trashed ?? 0 } : {}),
+      };
     });
+  }
+
+  /** Asks the bridges to move the waiting mails to Trash (each mail once; what a bridge no longer finds counts as gone).
+   *  A mail with a file or a picture of its own (a ticket, an invoice) stays in the mailbox: done = 2. A bridge that is away keeps them for the
+   *  next call. Returns how many went. */
+  async emptyTrash() {
+    const bridges = this.opts.bridges;
+    if (!bridges) return 0;
+    let moved = 0;
+    const hasFile = this.archive.query('SELECT 1 FROM message_media WHERE message = ? LIMIT 1');
+    const keep = this.db.query('UPDATE trash SET done = 2 WHERE mail = ?');
+    for (const [net, root] of Object.entries(bridges)) {
+      const ids = this.db.query<{ mail: string }, [string]>('SELECT mail FROM trash WHERE done = 0 AND mail LIKE ? ORDER BY ts LIMIT 100').all(`${net}:%`)
+        .map((r) => r.mail).filter((id) => !(hasFile.get(id) && keep.run(id)));
+      if (!ids.length) continue;
+      const res = await this.ownerFetch(`${root}/trash`, { ids });
+      if (!res) continue;
+      const done = this.db.query('UPDATE trash SET done = 1 WHERE mail = ?');
+      for (const id of [...(res.trashed ?? []), ...(res.missing ?? [])]) if (typeof id === 'string') done.run(id);
+      moved += res.trashed?.length ?? 0;
+    }
+    return moved;
+  }
+
+  /** A POST to a bridge's provisioning API as Karchi, which is the only one they serve: with a token of his own device
+   *  „Weft: konektory“ (an appservice login through the double puppet), kept in `kv` and made again when refused. */
+  private async ownerFetch(url: string, body: unknown): Promise<{ trashed?: unknown[]; missing?: unknown[] } | null> {
+    for (const fresh of [false, true]) {
+      const token = await this.ownerToken(fresh);
+      const res = await fetch(url, {
+        method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000),
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      }).catch((err) => { console.log(`trash: ${url}: ${err instanceof Error ? err.name : err}`); return null; });
+      if (!res) return null;
+      if (res.ok) return await res.json().catch(() => null);
+      if (res.status !== 401 && res.status !== 403) { console.log(`trash: ${url}: ${res.status}`); return null; }
+    }
+    return null;
+  }
+
+  private async ownerToken(fresh: boolean) {
+    const kept = this.db.query<{ value: string }, []>("SELECT value FROM kv WHERE key = 'owner_token'").get()?.value;
+    if (kept && !fresh) return kept;
+    const token = await this.opts.matrix.login('WEFT_CONNECT', 'Weft: konektory');
+    this.db.query("INSERT INTO kv VALUES ('owner_token', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(token);
+    return token;
   }
 
   /** One pass over new mail for every connector that is on; returns how many items it posted. Never two at once. */
@@ -134,10 +214,16 @@ export class Host {
       WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND m.rowid > ? AND m.ts > ? ORDER BY m.rowid LIMIT 2000`).all(cursor, this.now() - BACK);
     // The archive takes old mail newest first: a batch goes in by time, so a chat reads in order. The cursor moves
     // only past a whole batch; a failure retries it, and what was posted is not posted again.
+    const trash = this.trashes(c.id) ? this.db.query('INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, ?, ?)') : null;
     for (const row of rows.toSorted((a, b) => a.ts - b.ts)) {
       if (!rules.from(row.sender)) continue;
       const mail: Mail = { id: row.id, from: row.sender, ts: row.ts, ...flatten(row.body) };
-      for (const [i, item] of rules.parse(mail).entries()) if (await this.post(c, `${c.id}:${mail.id}:${i}`, mail.ts, item, { mail: mail.id })) posted++;
+      const items = rules.parse(mail);
+      for (const [i, item] of items.entries()) {
+        const key = item.once ? `${c.id}:once:${item.once}` : `${c.id}:${mail.id}:${i}`;
+        if (item.text && await this.post(c, key, mail.ts, item, { mail: mail.id })) posted++;
+      }
+      if (items.length && TRASHABLE.test(mail.id)) trash?.run(mail.id, c.id, mail.ts); // only once it is in its chats
     }
     const last = rows.at(-1);
     if (last) this.db.query('INSERT INTO cursors VALUES (?, ?) ON CONFLICT (connector) DO UPDATE SET rowid = excluded.rowid').run(c.id, last.rowid);
@@ -256,3 +342,5 @@ export class Host {
 }
 
 const q = encodeURIComponent;
+// The archive ids the bridges' /trash takes: Gmail's message id, Outlook's hash of its immutable id.
+const TRASHABLE = /^(?:gmail:[0-9a-f]{20}:\d{1,20}|outlook:[0-9a-f]{20}:[0-9a-f]{32})$/;

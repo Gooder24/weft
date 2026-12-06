@@ -46,8 +46,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   elements by hand are wrapped in `opaque()` and replaced whole. Lists pair children by `data-key`/`data-event`.
   The inbox draws only rows in sight. Every scrolling list and pane carries a `data-scroll` key (overlay lists
   `listScroll(o)`, Settings `settings:<tab>`), so a render keeps its place; the mouse marking a row never scrolls,
-  the keyboard's choice comes into sight, a new query starts at the top. Checks: `tests/rewrite/run.sh` (`behave.ts`,
-  `noop-mutations.ts`), `overenie/scroll/run.sh`.
+  the keyboard's choice comes into sight, a new query starts at the top. Opening a chat or thread (any way: a shortcut, a click, a link or reload,
+  Alt+←) puts the keys in its message box (`focusOpened`; not on touch screens, not under an overlay); Esc in the
+  empty box closes the chat. Checks: `tests/rewrite/run.sh` (`behave.ts`,
+  `noop-mutations.ts`), `overenie/scroll/run.sh`, `overenie/fokus/run.sh`.
 - Look: Weft wears Karchi's desktop (karchi-os `DESIGN.md`, desktop-future palette, Departure Mono 11 px),
   the same theme Kalendarix takes, with Kalendarix's rounding. New CSS uses the tokens at the top of `app.css`
   (`--accent` is a fill with `--accent-text` on it, `--link` the accent as text), no other colours, no shadows.
@@ -148,8 +150,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`POST /send/<login>`); Gmail keeps it in Sent. Checks: `overenie/gmail-send/run.sh`.
   One-time codes: the bridge watches each account's INBOX with IMAP IDLE (read-only) and
   Weft shows a code in a small corner window within seconds (Enter copies, Esc closes; closing reaches every
-  device); Settings → Účty → Gmail sets per account window / window and system notification / nothing. Codes
-  stay in the bridge's memory only. Every mail thread of both (the archive's) is listed only in the view „Maily“ (the
+  device); Settings → Účty → Gmail sets per account window / window and system notification / nothing. A sign-in
+  link instead of a code (Claude's „secure link“, Wolt, Perplexity; `codes/link.go`, never a sign-in alert or a
+  password reset) shows the same way with its site: Enter or a click opens it in the browser and closes the window
+  everywhere. Outlook's codes and links come through the same bridge: it reads the Outlook rows of archive.db
+  read-only (`codes/archive.go`, so within ~35 s of the mail), and Settings → Účty → Outlook sets their mode
+  (`codes-modes.json`). Codes and links stay in the bridge's memory only. Every mail thread of both (the archive's) is listed only in the view „Maily“ (the
   inbox head's menu, `BOXES`), newest first, its subject as the row; check: `overenie/outlook-odkazy/link.cjs`. „Window and notification“ also reaches a closed Weft: an empty Web Push
   (the bridge's own VAPID key) to each phone or browser that allowed notifications, shown by `app/src/sw.ts`
   without the code; the desktop shell has no push and hears codes only while it is open (closing its window with
@@ -196,7 +202,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   the calendar section of app.js); checks: `overenie/kalendar/run.sh`. Its editor does what Kalendarix's does: repetition
   (weekdays, nth/last weekday of the month, count or end date), reminder, category and second colour, and changing or
   deleting only one occurrence, it and the following, or the whole series; events move by dragging (a series moves
-  whole); Settings → Kalendár adds and deletes calendars of Karchi's own (ops `addcal`, `delcal`; not the timetable, nor „Testy“, which the EduPage bridge finds by name), hides calendars in Weft only (`sk.karchi.calendar.shown`) and turns off single timetable subjects, by `titleKey` so their substituted lessons go too (`hiddenSubjects`; not drawn, no reminder). Check: `overenie/kalendar-kategorie/`. The rest of Kalendarix is there too (`app/src/kalendarix-files.ts`, its ics, phone, details and search code): a year view, a click opens an event's detail (lessons, place, parsed fields, neighbours, second colour, delete), `/` searches, Settings → Kalendár edits a calendar (name, category, colour, second colour by name: ops `updcal`, `accent`), keeps Karchi's own categories (`addcat`, `updcat`, `delcat`), imports and exports .ics (also dropped on the calendar), writes a file for an old phone (`sk.karchi.calendar.phone`) and subscribes to an .ics address, which asus downloads for the page (`/_calendar/fetch`, public addresses only) and Weft refreshes every 30 minutes (`feed`). Not taken over: the ActivityWatch lane and the mini-month (the year view jumps). Check: `overenie/kalendar-parity/run.sh`. Off by default (Kalendarix gives every event 120 minutes for the phone), once Settings → Kalendár `notify` turns it on an event's reminder (`alarmMinutes`) shows a system notification at its time on each device where Weft runs
+  whole); Settings → Kalendár adds and deletes calendars of Karchi's own (ops `addcal`, `delcal`; not the timetable, nor „Testy“, which the EduPage bridge finds by name), hides calendars in Weft only (`sk.karchi.calendar.shown`) and turns off single timetable subjects, by `titleKey` so their substituted lessons go too (`hiddenSubjects`; not drawn, no reminder). Check: `overenie/kalendar-kategorie/`. The rest of Kalendarix is there too (`app/src/kalendarix-files.ts`, its ics, phone, details and search code): a year view, a click opens an event's detail (lessons, place, parsed fields, neighbours, second colour, delete), `/` searches, Settings → Kalendár edits a calendar (name, category, colour, second colour by name: ops `updcal`, `accent`), keeps Karchi's own categories (`addcat`, `updcat`, `delcat`), imports and exports .ics (also dropped on the calendar), writes a file for an old phone (`sk.karchi.calendar.phone`) and subscribes to an .ics address, which asus downloads for the page (`/_calendar/fetch`, public addresses only) and Weft refreshes every 30 minutes (`feed`). Not taken over: the ActivityWatch lane and the mini-month (the year view jumps). Check: `overenie/kalendar-parity/run.sh`. A picture pasted (Ctrl+V) into an event's note, or added by „Pridať fotku“, is uploaded to the homeserver and kept as the event's `photos` (mxc addresses, Weft's own field: a ticket, a screenshot of a connection); the editor and the detail show them small, a click opens the viewer; Uložiť pressed during an upload saves once it is done (a failed one keeps the editor open). Off by default (Kalendarix gives every event 120 minutes for the phone), once Settings → Kalendár `notify` turns it on an event's reminder (`alarmMinutes`) shows a system notification at its time on each device where Weft runs
   (on x270 only while the desktop app is open; a missed one still comes until the event starts; a click
   opens the event with the keys in it); no Web Push to phones for it yet. Check: `overenie/pripomienky/run.sh`. A message that names a time
   („zajtra o 17:00 tréning“, „v piatok test z mat“) gets „Pridať do kalendára“ under it: on the device chrono-node
@@ -237,8 +243,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   over the whole archive and every network of a merged chat (archive `GET /_archive/stats?room=…`, which first copies
   the rooms' newest messages from the homeserver); in a group it is Karchi's own chat with that person. Its name opens
   the profile. Check: `overenie/profil-karta/run.sh` (`stats_test.py`, `ui.cjs`).
-- New chats (Ctrl+N, or „Nová“ in the inbox head): recent people first (Enter opens the newest; Karchi, 2026-11-27),
-  under them „Začať nový chat“, one row per connected network that says where to start on it (`START_NETS`: EduPage
+- New chats (Ctrl+N, or „Nová“ in the inbox head): first one row of chips, one per connected network, that start on it
+  (Karchi, 2026-12-06: „siete hore“), then recent people; the mark starts on the newest person, so Enter opens them and
+  ↑ reaches the chips (Karchi, 2026-11-27) (`START_NETS`: EduPage
   narrows the list to classes, groups and people, Discord to its friends, WhatsApp, Teams, Messenger and Instagram open
   their network mode, Gmail and Outlook a new mail from that account); a typed number
   goes to WhatsApp at once (0900 123 456 is read as +421), and „Hľadať mimo
@@ -290,6 +297,13 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   A shared reel or story is its video alone, without the page's card or address; Preposlať (the hover bar, a right
   click on it, the viewer) shows the address without Instagram's tracking parameters and puts it into a picked chat's
   message box, unsent; „Kopírovať odkaz“ copies it. Check: `overenie/reels/ui.cjs`.
+- Copying (Karchi, 2026-12-06: „každá message alebo fotka alebo hocičo“): every message's ⋯ and right click offer
+  „Kopírovať“ (text as it reads, a poll with its answers, text marked in it), and Ctrl+C on a picked message or in the
+  viewer does the same; a photo goes to the clipboard as PNG, another file (video, voice, document) only in the desktop
+  shell, which writes it to its profile's `clipboard/` folder and offers it as copied files (`copy-file` in
+  `desktop/main.js`; check `SPRAVY_SELFTEST=copy`, `desktop/selftest-copy.js`, under Xvfb with xclip). The open chat's
+  status line says „Skopírované“. An older message from the archive (a mail too) has ⋯ and the menu for copying only,
+  never Upraviť or Odstrániť; an EduPage thread copies a notice or reply by its right click, and Ctrl+C its first message.
 - Forwarding any other message („Preposlať“: the bar over a message, its ⋯ menu, Ctrl+J for the newest) sends a copy
   into a picked chat as Karchi's own new message: text without the quote it answers or mentions, a file or voice
   message as the same upload; a note over the message box says whether it went. The picker, like „Keď odpíše…“, stands
@@ -328,7 +342,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   expired stories are never shown. Checks: `server/feed/feed.test.ts` (offline, fakes every source), `tests/hostia/feed.ts`.
   Feed is one grid of square tiles, newest first, filtered by Všetko/X/YouTube/Instagram/Novinky and then Karchi's own topics, a source's `category`
   set in Zdroje a filtre (preset „Open-source platby“; an item stays in its network's tab too) (keys 1–9, kept per
-  user), each with its network's logo; Enter opens one item whole in a reader (←/→ next, Esc back). X posts are drawn
+  user), each with its network's logo, one tile a profile (an Instagram account, an X profile, a YouTube channel; its
+  newest post, „12 príspevkov“ on its last line; Karchi, 2026-12-06), an article of Novinky its own; Enter opens it
+  whole in a reader (its posts 1 / N, ←/→ on to the next profile, Esc back; check `overenie/feed-profily/run.sh`). X posts are drawn
   from FxTwitter's data in a reading font (text, repost, quoted post, photos, video posters, counts), not embedded or
   screenshotted; pictures load once in sight through `/_feed/media`. Instagram's tab stays with „!“ and a sign-in row
   when its session is gone. Check: `overenie/feed-layout/run.sh` (on asus).
@@ -381,7 +397,15 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `matrix-spike-connect`, 127.0.0.1:29335 behind Caddy's `/_connect/`, appservice `appservices/connect.yaml`, ghosts
   `@cx_*`): chats made from the mails a platform already sends (Vinted: one chat per item; Packeta: one per parcel
   with box, deadline and code), read from `archive.db` read-only, so no platform is ever contacted. Rooms are
-  read-only (`isConnector` in app.js, `READ_ONLY` in `weft`); Settings → Účty → „Z mailov“ switches each. A new
+  read-only (`isConnector` in app.js, `READ_ONLY` in `weft`); Settings → Účty → „Z mailov“ switches each. „Objednávky“
+  (`connectors/orders.ts`) tracks purchases: AliExpress one chat per thing bought (its order and package mails in
+  Slovak, the same news once), other shops one per order number with a status in the subject, Gmail only (the
+  work Outlook's orders are customers'); a mail it does not know (AliExpress' codes and promos), trouble (not delivered, a dispute) or a pick-up
+  code (also only in its text: a PIN, a locker, a pick-up point) stays in the inbox. A connector's „mazať maily“ (on for Objednávky, off for the others until Karchi turns it on) moves each
+  mail it took to Trash once its news is in the chats, through the bridges' `POST …/trash` (Gmail IMAP MOVE with the
+  cleanup's audit, Outlook Graph to Deleted Items; never expunged, archive.db keeps the copy); a mail with a file
+  (tickets, invoices) or a picture of its own stays. The host asks as Karchi with its own device „Weft: konektory“ (appservice login through
+  the double puppet). A new
   platform is one file in `server/connect/connectors/` plus its icon and `CONNECTORS` line (README there). Karchi's
   Android phone sends SMS (both ways, one chat per number; his own as himself) and the notifications of apps he ticks
   (one chat per app) through `android/` (Weft Telefón, Kotlin, minSdk 26 as Tailscale; `android/build.sh publish` on

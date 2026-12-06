@@ -52,6 +52,10 @@ const WINDOW_TYPE = 'sk.karchi.window'; // account data the message list reads t
 const YT_FEED = 'https://www.youtube.com/feeds/videos.xml?channel_id=';
 const DEFAULTS = { sources: [], instagram: true, daily: true, limitOnce: true, hiddenStories: {} };
 const REDIRECTS = [301, 302, 303, 307, 308];
+// Fields by which Instagram marks an ad or a post it recommends (on the post or its feed_items wrapper): the following
+// feed shows neither. A followed person's post often has no friendship_status at all, so that alone keeps nothing out.
+const RECOMMENDED = ['ad_id', 'is_ad', 'injected', 'is_sponsored', 'explore', 'explore_context', 'explore_source_token',
+  'is_suggested', 'suggested', 'suggested_users', 'end_of_feed_demarcator', 'stories_netego'];
 
 // ------------------------------------------------------------------ errors, as feed.py's handlers tell them apart
 
@@ -604,7 +608,9 @@ export function feedService(opts: FeedOptions): Service {
           postsError: 'Instagram neposkytol príspevky sledovaných; stories ostali dostupné.',
         }];
       }
-      const feedItems = iter(get(timeline, 'feed_items', [])).map((f) => get(f, 'media_or_ad')).filter(truthy);
+      // A recommendation or an ad says so on the post or on its feed_items wrapper; such a wrapper drops the post.
+      const pushed = (o: unknown) => RECOMMENDED.some((k) => truthy(get(o, k)));
+      const feedItems = iter(get(timeline, 'feed_items', [])).filter((f) => !pushed(f)).map((f) => get(f, 'media_or_ad')).filter(truthy);
       const items = get(timeline, 'items', []);
       if (!Array.isArray(items)) throw new TypeError('can only concatenate list');
       for (const item of [...items, ...feedItems].slice(0, 100)) {
@@ -613,8 +619,9 @@ export function feedService(opts: FeedOptions): Service {
         const pkRaw = get(u, 'pk');
         const pk = pyStr(truthy(pkRaw) ? pkRaw : '');
         const friendship = get(u, 'friendship_status');
-        // Never recommendations or ads in a following feed.
-        if (truthy(get(item, 'ad_id')) || truthy(get(item, 'is_ad')) || !truthy(get(truthy(friendship) ? friendship : {}, 'following'))) continue;
+        // Never ads or someone Karchi does not follow. The following feed often leaves friendship_status out of a
+        // followed person's post (it once kept only pages' posts), so only an explicit „not following“ is dropped.
+        if (!pk || pushed(item) || (truthy(friendship) && get(friendship, 'following') === false)) continue;
         people.set(pk, { id: pk, username: get(u, 'username', ''), name: get(u, 'full_name', ''), following: true });
         out.push(igItem(item, people.get(pk)!, 'post'));
       }

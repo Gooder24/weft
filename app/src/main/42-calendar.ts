@@ -5,7 +5,7 @@ import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import { findWhen } from '../when.ts';
 import type { CallError, Child, Ev, Room } from '../types.ts';
-import { DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
+import { DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ calendar
 // Weft's own calendars, kept on asus (server/calendar/ in weft-api) in Kalendarix's calendars.json layout, with all
 // Kalendarix does, no Kalendarix needed: Settings → Kalendár adds, edits and deletes calendars and categories, imports,
@@ -42,6 +42,10 @@ type CalRef = { from?: string; uid: string; at?: number; recurring?: boolean };
 type CalEdit = CalRef & {
   isNew?: boolean; managed?: boolean; cal: string; title: string; allDay: boolean; date: string; time: string; endDate: string; endTime: string;
   location: string; notes: string; alarm: string; category: string; accent: string; more: boolean;
+  /** Photos pasted into the note (Ctrl+V) or picked, as mxc:// addresses; `adding` counts uploads still on their way. */
+  photos: string[]; adding?: number; photoError?: string;
+  /** Uložiť pressed while a photo was uploading: the save (its scope) runs once the uploads are done. */
+  saveAfter?: { scope: 'one' | 'following' | 'all' | null };
   repeat: string; interval: number | string; byday: number[]; monthMode: string; ending: string; count: number | string; until: string;
   keptRule: Cal.Rule | null; ruleTouched: boolean; daysTouched: boolean; asking?: 'save' | 'del' | null; error?: string; errShown?: boolean;
 };
@@ -744,7 +748,8 @@ export function calDetail(): HTMLElement | null {
       details.fields.map((f) => row(CAL_FIELD_ICONS[f.kind]!, f.label, calLinked(f.value))),
       i.recurring ? row('calendar', T('Opakovanie'), calRepeatText(ev.rrule, Date.parse(ev.start))) : null,
       ev.alarmMinutes !== '' && ev.alarmMinutes != null && Number.isFinite(+ev.alarmMinutes) ? row('bell', T('Pripomienka'), alarmLabel(+ev.alarmMinutes)) : null,
-      details.notes ? h('div', { class: 'calnotes' }, calLinked(details.notes)) : null),
+      details.notes ? h('div', { class: 'calnotes' }, calLinked(details.notes)) : null,
+      calPhotoStrip(calPhotosOf(ev), title, start)),
     others.length ? h('div', { class: 'calaround' }, neighbour(T('Predtým'), before), neighbour(T('Potom'), after)) : null,
     h('div', { class: 'caldetail-foot' }, foot));
 }
@@ -997,7 +1002,7 @@ export function calRuleOf(ed: CalEdit, ref: Date, anchor: Date = ref, movedFrom:
  *  brings it back to the eye. Escape, Zrušiť and Uložiť still close it. */
 // A change is a field Karchi fills in, as written (also a blank or invalid one); what only shows or asks, or was
 // changed and set back, is none.
-export const CAL_EDIT_FIELDS: (keyof CalEdit)[] = ['cal', 'title', 'allDay', 'date', 'time', 'endDate', 'endTime', 'location', 'notes', 'alarm', 'category', 'accent',
+export const CAL_EDIT_FIELDS: (keyof CalEdit)[] = ['cal', 'title', 'allDay', 'date', 'time', 'endDate', 'endTime', 'location', 'notes', 'photos', 'alarm', 'category', 'accent',
   'repeat', 'interval', 'ending', 'count', 'until', 'monthMode'];
 export const calEditSig = (ed: CalEdit) => JSON.stringify([...CAL_EDIT_FIELDS.map((k) => String(ed[k] ?? '')), [...new Set(ed.byday || [])].sort((x, y) => x - y)]);
 export const calTouched = () => !!cal.edit && calEditSig(cal.edit) !== cal.editFrom;
@@ -1024,7 +1029,7 @@ export function calNew(at: Date | null = null, fill: Partial<CalEdit> = {}) {
   if (!s) { s = new Date(cal.cursor); s.setHours(Cal.dayNumber(s) === Cal.dayNumber(Date.now()) ? new Date().getHours() + 1 : 9, 0, 0, 0); }
   const e = new Date(s.getTime() + Cal.MS_HOUR);
   calEditOpen({ isNew: true, cal: cals.some((c) => c.id === cal.lastCal) ? cal.lastCal! : cals[0]!.id, uid: Cal.newUid(), title: '', allDay: false,
-    date: calYmd(s), time: calHm(s), endDate: calYmd(e), endTime: calHm(e), location: '', notes: '', alarm: '', category: '', accent: '', more: false,
+    date: calYmd(s), time: calHm(s), endDate: calYmd(e), endTime: calHm(e), location: '', notes: '', photos: [], alarm: '', category: '', accent: '', more: false,
     ...calRepeatState(null, s), ...fill });
   render();
   calEditBox()?.querySelector<HTMLElement>('input[name=title]')?.focus();
@@ -1040,6 +1045,7 @@ export function calOpen(i: Occ) {
   const lastDay = ev.allDay ? Cal.addDays(e, Cal.dayNumber(e) > Cal.dayNumber(s) && e.getHours() === 0 && e.getMinutes() === 0 ? -1 : 0) : e;
   calEditOpen({ isNew: false, managed: i.managed, cal: i.cal.id, from: i.cal.id, uid: ev.uid, at: i.start, title: ev.title, allDay: !!ev.allDay, recurring: i.recurring,
     date: calYmd(s), time: calHm(s), endDate: calYmd(lastDay), endTime: calHm(e), location: ev.location || '', notes: ev.notes || ev.description || '',
+    photos: calPhotosOf(ev),
     alarm: ev.alarmMinutes === '' || ev.alarmMinutes == null || Number.isNaN(+ev.alarmMinutes) ? '' : String(+ev.alarmMinutes),
     category: ev.category || '', accent: Cal.isHexColor(ev.accent) ? ev.accent!.toLowerCase() : '', more: !!(ev.category || ev.accent),
     ...calRepeatState(ev.rrule, s) });
@@ -1239,11 +1245,15 @@ export function calEditor() {
       h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; render(); calEditBox()?.querySelector<HTMLElement>('.calbtns .danger')?.focus(); } }, T('Späť')));
   } else {
     buttons = h('div', { class: 'calbtns' },
-      h('button', { class: 'primary', type: 'submit' }, T('Uložiť')),
+      h('button', { class: 'primary', type: 'submit' }, ed.saveAfter ? T('Uložím po nahratí fotky…') : T('Uložiť')),
       h('button', { class: 'ghost', type: 'button', onclick: close }, T('Zrušiť')),
       ed.isNew ? null : h('button', { class: 'ghost danger', type: 'button', onclick: () => { ed.asking = 'del'; render(); calEditBox()?.querySelector<HTMLElement>('.calask .danger')?.focus(); } }, T('Zmazať')));
   }
-  return h('form', { class: 'caledit', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calSubmit(); } },
+  return h('form', {
+    class: 'caledit', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calSubmit(); },
+    // Ctrl+Enter saves from any field, the note too, as it sends a message.
+    onkeydown: (e: On<KeyboardEvent, HTMLFormElement>) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !ed.asking) { e.preventDefault(); e.stopPropagation(); e.currentTarget.requestSubmit(); } },
+  },
     h('input', { name: 'title', value: ed.title, placeholder: T('Názov'), required: true, oninput: set('title'), 'data-root': '__calTitle' }),
     h('div', { class: 'calwhen' },
       dayInput({ root: '__calDate', get: () => ed.date, put: moveStart('date'), required: true, 'aria-label': T('Začiatok') }),
@@ -1261,11 +1271,58 @@ export function calEditor() {
       [...new Set([...CAL_ALARMS.map(([m]) => m), ...(ed.alarm === '' ? [] : [+ed.alarm])])].sort((a, b) => a - b)
         .map((m) => h('option', { value: String(m), selected: ed.alarm === String(m) }, T`Pripomenúť ${alarmLabel(m)}`))),
     h('input', { value: ed.location, placeholder: T('Miesto'), oninput: set('location') }),
-    h('textarea', { value: ed.notes, placeholder: T('Poznámka'), rows: 3, oninput: set('notes') }),
+    h('textarea', { value: ed.notes, placeholder: T('Poznámka (aj fotka cez Ctrl+V)'), rows: 3, oninput: set('notes'), onpaste: (e: ClipboardEvent) => calPastePhotos(e, ed) }),
+    calPhotoStrip(ed.photos, ed.title, Date.now(), ed),
     more,
     // Once shown, the complaint keeps its place (hidden when fixed) while the editor is open: Uložiť never moves under a press.
     ed.error || ed.errShown ? h('div', { class: 'err', style: ed.error ? null : { visibility: 'hidden' } }, ed.error || ' ') : null,
     buttons);
+}
+
+/** An event's photos: the mxc:// addresses it keeps (another program may have written anything there). */
+export const calPhotosOf = (ev: Cal.CalEvent) => (Array.isArray(ev.photos) ? ev.photos.filter((u): u is string => typeof u === 'string' && u.startsWith('mxc://')) : []);
+/** Ctrl+V in the editor's note: each pasted picture is uploaded to the homeserver and kept with the event (a ticket, a
+ *  screenshot of a connection); pasted text still goes into the note. */
+export function calPastePhotos(e: ClipboardEvent, ed: CalEdit) {
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+  if (!files.length) return;
+  if (!e.clipboardData?.types.includes('text/plain')) e.preventDefault();
+  void calAddPhotos(files, ed);
+}
+export async function calAddPhotos(files: File[], ed: CalEdit) {
+  ed.photoError = '';
+  ed.adding = (ed.adding || 0) + files.length;
+  render();
+  for (const file of files) {
+    try {
+      const up = await fileContent(file.name ? file : new File([file], 'fotka.png', { type: file.type }));
+      ed.photos = [...ed.photos, up.url];
+    } catch {
+      ed.photoError = T('Fotku sa nepodarilo nahrať. Skús ju vložiť znova.');
+      ed.saveAfter = undefined; // a waiting Uložiť never saves without it, also when another photo comes meanwhile
+    }
+    ed.adding!--;
+    render();
+  }
+  // Uložiť pressed meanwhile: save now (a failed photo dropped it: the editor stays open with the complaint).
+  const after = ed.saveAfter;
+  if (ed.adding || !after || cal.edit !== ed) return;
+  ed.saveAfter = undefined;
+  calSubmit(after.scope);
+}
+/** The photos under a note: small, a click shows them large (the viewer, where Ctrl+C copies one); in the editor
+ *  (`ed`) each has „Odobrať“, and a picker adds more. */
+export function calPhotoStrip(photos: string[], title: string, ts: number, ed: CalEdit | null = null) {
+  if (!photos.length && !ed) return null;
+  const pick = ed ? h('label', { class: 'ghost calphotoadd', title: T('Fotku vložíš aj cez Ctrl+V do poznámky') }, icon('images'), h('span', {}, ed.adding ? T('Nahrávam…') : T('Pridať fotku')),
+    h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: (e: On<Event, HTMLInputElement>) => { const files = [...(e.currentTarget.files || [])]; e.currentTarget.value = ''; if (files.length) void calAddPhotos(files, ed); } })) : null;
+  return h('div', { class: 'calphotos' },
+    photos.map((url) => h('div', { class: 'calphoto', 'data-key': url },
+      h('button', { type: 'button', class: 'mthumb', title: T('Ukázať veľkú'), onclick: () => openOverlay('image', { photos, title, ts, event: url, zoom: 1, x: 0, y: 0 }) },
+        mediaInPlace(url, 96, (src) => h('img', { src, alt: '' }), () => h('span', { class: 'mwait' }))),
+      ed ? h('button', { type: 'button', class: 'ghost', onclick: () => { ed.photos = ed.photos.filter((x) => x !== url); render(); } }, icon('close'), h('span', {}, T('Odobrať'))) : null)),
+    pick,
+    ed?.photoError ? h('p', { class: 'err' }, ed.photoError) : null);
 }
 
 /** Whether the occurrence being edited is the series' first, so "this and the following" would be the whole series. */
@@ -1281,6 +1338,7 @@ export function calFields(ed: CalEdit, old: Partial<Cal.CalEvent> = {}) {
   const end = ed.allDay ? Cal.addDays(calDate(ed.endDate), 1) : calDate(ed.endDate, ed.endTime);
   const out: Partial<Cal.CalEvent> = { title: ed.title.trim(), start: start.toISOString(), end: end.toISOString(), allDay: ed.allDay,
     location: ed.location.trim(), notes: ed.notes, description: ed.notes, alarmMinutes: ed.alarm === '' ? '' : +ed.alarm };
+  if (ed.photos.length || old.photos?.length) out.photos = ed.photos;
   // Cleared colours are written empty: the asus copy keeps fields a change leaves out.
   if (ed.category || old.category) out.category = ed.category;
   if (ed.accent || old.accent) out.accent = ed.accent;
@@ -1289,6 +1347,7 @@ export function calFields(ed: CalEdit, old: Partial<Cal.CalEvent> = {}) {
 
 export function calSubmit(scope: 'one' | 'following' | 'all' | null = null) {
   const ed = cal.edit!;
+  if (ed.adding) { ed.saveAfter = { scope }; ed.asking = null; render(); return; }
   const start = ed.allDay ? calDate(ed.date) : calDate(ed.date, ed.time);
   const end = ed.allDay ? Cal.addDays(calDate(ed.endDate), 1) : calDate(ed.endDate, ed.endTime);
   const fail = (text: string) => { ed.error = text; ed.errShown = true; ed.asking = null; render(); };

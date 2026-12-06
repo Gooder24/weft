@@ -37,6 +37,18 @@ export class Matrix {
     return data;
   }
 
+  /** A token of Karchi's own device, logged in through the double puppet's appservice (no password). */
+  async login(device: string, name: string) {
+    const res = await fetch(`${this.homeserver}/_matrix/client/v3/login`, {
+      method: 'POST', signal: AbortSignal.timeout(30_000),
+      headers: { Authorization: `Bearer ${this.puppetToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'm.login.application_service', identifier: { type: 'm.id.user', user: this.admin }, device_id: device, initial_device_display_name: name }),
+    });
+    const data: Record<string, unknown> = await res.json().catch(() => ({}));
+    if (!res.ok || typeof data.access_token !== 'string') throw new MatrixError(res.status, String(data.errcode ?? ''), String(data.error ?? 'no token'));
+    return data.access_token;
+  }
+
   /** The Matrix id an owner token belongs to (Weft's requests to /_connect/ carry Karchi's token). */
   async whoami(token: string) {
     const res = await fetch(`${this.homeserver}/_matrix/client/v3/account/whoami`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) });

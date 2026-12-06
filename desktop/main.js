@@ -5,9 +5,10 @@
 // logs in there as usual; once the page reaches its logged-in URL, the shell reads the values
 // the bridge asked for (cookies, local storage, request headers) and hands them back to the
 // app, which passes them to the bridge. Passwords never leave the login page.
-const { app, BrowserWindow, dialog, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, ClipboardItem, clipboard, dialog, ipcMain, session, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
 const os = require('node:os');
 const net = require('node:net');
 const { spawn, execFile } = require('node:child_process');
@@ -1171,6 +1172,42 @@ ipcMain.handle('focus', (event) => {
   main.focus();
 });
 
+// „Kopírovať“ on a message's file (a video, a voice message, a document): the page cannot put a file on the
+// clipboard, so the shell writes it to its own folder in its profile (emptied at the next copy and at start) and puts that file on
+// the clipboard as file managers and browsers paste it (text/uri-list).
+const COPY_DIR = path.join(app.getPath('userData'), 'clipboard');
+fs.rmSync(COPY_DIR, { recursive: true, force: true });
+// A file name fits 255 bytes on Linux and Windows' 255 characters: a long one is cut by its UTF-8 bytes, keeping its
+// extension (up to 32 characters without a space, as „.pdf“), never in the middle of a character.
+function fitName(name, max = 240) {
+  const enc = (t) => Buffer.byteLength(t);
+  if (enc(name) <= max) return name;
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 && [...name.slice(dot)].length <= 32 && !/\s/.test(name.slice(dot)) ? name.slice(dot) : '';
+  let stem = '';
+  for (const ch of name.slice(0, name.length - ext.length)) {
+    if (enc(stem + ch) + enc(ext) > max) break;
+    stem += ch;
+  }
+  return stem.trim() + ext;
+}
+ipcMain.handle('copy-file', (event, { name, bytes }) => {
+  if (event.senderFrame?.origin !== APP_ORIGIN) throw new Error('Not allowed');
+  const safe = fitName(String(name || 'subor').replace(/[\\/\0]+/g, ' ').trim()) || 'subor';
+  if (/^\.+$/.test(safe)) throw new Error('Bad name');
+  fs.rmSync(COPY_DIR, { recursive: true, force: true });
+  fs.mkdirSync(COPY_DIR, { recursive: true, mode: 0o700 });
+  const file = path.join(COPY_DIR, safe);
+  fs.writeFileSync(file, Buffer.from(bytes));
+  const uri = pathToFileURL(file).href;
+  // Electron with ClipboardItem (44 and 45 checked) writes text/uri-list as the system's „copied files“, and GNOME's
+  // file managers read their own format beside it; an older one has only writeBuffer.
+  if (typeof ClipboardItem === 'function' && typeof clipboard.write === 'function') {
+    return clipboard.write([new ClipboardItem({ 'text/uri-list': `${uri}\r\n`, 'electron application/osclipboard;format="x-special/gnome-copied-files"': `copy\n${uri}` })]);
+  }
+  clipboard.writeBuffer('text/uri-list', Buffer.from(`${uri}\r\n`));
+});
+
 // The board („Nástenka“, localsend.js): LocalSend in the shell, so files and text go to Karchi's own devices with the
 // LocalSend app and theirs land in Downloads/Weft. The window sees the board's state and asks through 'board'.
 const { createPeer, STOP_MS } = require('./localsend.js');
@@ -1300,6 +1337,7 @@ app.whenReady().then(() => {
   if (process.env.SPRAVY_SELFTEST?.startsWith('follow')) {
     return require('./selftest-follow.js')({ APP_URL, APP_ORIGIN, FOLLOW_NETS, follows, openFollow, callSession, callWindows, forgetCalls, fromApp, tunnels, setMain: (w) => { main = w; } });
   }
+  if (process.env.SPRAVY_SELFTEST === 'copy') return require('./selftest-copy.js')({ APP_URL, openMain, getMain: () => main });
   if (process.env.SPRAVY_SELFTEST === 'board') {
     return require('./selftest-board.js')({ APP_URL, openMain, startBoard, getMain: () => main, getBoard: () => board });
   }

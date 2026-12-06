@@ -334,7 +334,7 @@ export function snippet(text: string, query: string | null | undefined, lead = 1
 }
 
 export function resultRow(o: Overlay, x: unknown, i: number, body: Child, extra = '') {
-  return h('button', { class: `res${extra}${i === o.index ? ' on' : ''}`, onmousemove: (ev: MouseEvent) => { if (pointerMoved(o, ev) && o.index !== i) { o.index = i; overlayMark(o, true); } }, onclick: () => o.flat![i]!() }, body);
+  return h('button', { class: `res${extra}${i === o.index ? ' on' : ''}`, onmousemove: (ev: MouseEvent) => { if (pointerMoved(o, ev) && o.index !== i) { o.index = i; o.navigated = true; overlayMark(o, true); } }, onclick: () => o.flat![i]!() }, body);
 }
 
 /** One redraw of Ctrl+K's results for any number of renders under it; until then typing searches what it had. */
@@ -378,7 +378,7 @@ export function cmdInput(o: Overlay, placeholder: string) {
     value: o.query,
     'data-root': '__overlay',
     // Typing in Ctrl+N only filters what Weft has; the network mode asks its network on Enter alone.
-    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.index = 0; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') overlayRedraw(o); else render(); },
+    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.index = 0; o.navigated = false; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') overlayRedraw(o); else render(); },
     onkeydown: (e: KeyboardEvent) => {
       const opt = o.kind === 'relay' && e.altKey && !e.ctrlKey && relayOpts.find(([, keys]) => e.code === `Key${keys.at(-1)}`);
       if (opt) { e.preventDefault(); return relayToggle(o, opt[0]); }
@@ -399,6 +399,7 @@ export function cmdInput(o: Overlay, placeholder: string) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         o.touched = false; // its scrolling into sight is no finger's
+        o.navigated = true;
         const n = o.flat?.length || 0;
         // Down from the last row shows more where a list has more (o.grow), else goes round to the top.
         if (n) { o.index = e.key === 'ArrowDown' && o.index === n - 1 && o.grow?.() ? n : (o.index! + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; overlayMark(o); }

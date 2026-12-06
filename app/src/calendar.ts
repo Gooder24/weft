@@ -14,7 +14,9 @@ export type Rule = {
 /** An event of calendars.json (fields this code reads; others travel along). */
 export type CalEvent = {
   uid: string; title: string; start: string; end: string; allDay?: boolean; rrule?: Rule | null; exdates?: string[];
-  category?: string | null; accent?: string | null; remote?: boolean; description?: string; [k: string]: unknown;
+  category?: string | null; accent?: string | null; remote?: boolean; description?: string;
+  /** Photos pasted into the event's note (Weft), as the homeserver's mxc:// addresses. */
+  photos?: string[]; [k: string]: unknown;
 };
 export type Cal = {
   id: string; name?: string; color?: string; customColor?: string; category?: string | null; visible?: boolean;

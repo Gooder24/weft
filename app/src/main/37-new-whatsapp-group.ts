@@ -8,7 +8,7 @@ type FailedInvite = { user_mxid?: string; dm_room_mxid?: string; invite_content?
 type CreatedGroup = { mxid?: string; failed_participants?: Record<string, FailedInvite> };
 type MatrixAsk = { user?: string; room?: string };
 /** A row of Ctrl+N's start list: its icon, title and note, and what it does. */
-type StartRow = { go: () => void; av: Child[]; title: string; note: string };
+type StartRow = { go: () => void; av: Child[]; title: string; note: string; chip?: string; logo?: string };
 type DiscordOpen = Parameters<typeof openDiscord>[0] & { chat?: string };
 /** What startChat is given: a row of Ctrl+N's list, a Discord friend's key, or a person a network found (main/36). */
 export type ChatStart = { key?: string; app?: string | null; login?: string | null; contact?: BridgeContact };
@@ -104,7 +104,6 @@ export async function createGroup(o: Overlay) {
       { name: { name }, participants: g.picked.map((p) => p.id) }, waApp().base);
     if (!data.mxid) throw new Error(T('most nevrátil chat skupiny'));
     if (S.overlay === o) S.overlay = null;
-    S.focusComposer = true;
     select(data.mxid);
     render();
     const failed = Object.entries(data.failed_participants || {});
@@ -210,7 +209,6 @@ export async function matrixStart(o: Overlay, mx: MatrixAsk) {
   render();
   try {
     const data = await prov<{ room_id: string }>(LINKS.find((a) => a.id === 'matrix')!, 'POST', '/join', { room: mx.room });
-    S.focusComposer = true;
     select(data.room_id);
     render();
   } catch (err) {
@@ -234,15 +232,13 @@ export async function startChat(x: ChatStart) {
     if (x.contact?.discord && !known) return await openDiscord(x.contact.discord as DiscordOpen, link || ((x.contact.discord as DiscordOpen).chat ? `archive:${(x.contact.discord as DiscordOpen).chat}` : null));
     if (x.contact?.discordProfile && !known) return void window.open(discordProfileUrl(x.contact.discordProfile), '_blank', 'noopener');
     if (known) {
-      select(known);
-      S.focusComposer = true;
-      return render();
+      return select(known);
     }
     render();
     const app = LINKS.find((a) => a.id === x.app)!;
     const data = await call<{ dm_room_mxid?: string }>('POST', `/create_dm/${q(x.contact!.id!)}?user_id=${q(S.userId!)}${x.login ? `&login_id=${q(x.login)}` : ''}`, {}, app.base);
     if (data.dm_room_mxid && link) await linkArchived(link, data.dm_room_mxid);
-    else if (data.dm_room_mxid) { S.focusComposer = true; select(data.dm_room_mxid); }
+    else if (data.dm_room_mxid) select(data.dm_room_mxid);
   } catch (err) {
     alert(T`Chat sa nepodarilo otvoriť: ${(err as CallError).message}`);
   } finally {
@@ -285,6 +281,7 @@ export function startNets(o: Overlay, query: string, mailTo: string): StartRow[]
         go,
         av: [h('div', { class: `icon ${n.mail ? 'mailicon' : 'grpicon'}` }, icon(n.mail ? 'mail' : 'pencil')), h('img', { class: 'badge', src: app.icon, alt: '' })],
         title: n.mail && mailTo ? T`Nový mail pre ${mailTo}` : n.title(),
+        chip: app.name, logo: app.icon,
         note: n.mail && mailTo ? n.title() : out ? T('EduPage je odpojený · otvorí Nastavenia → Účty') : n.note(),
       };
     });
@@ -317,9 +314,9 @@ export function newChatView(o: Overlay) {
   const mxRow = mx ? [{ go: () => matrixStart(o, mx),
     av: [h('div', { class: 'icon grpicon' }, icon(mx.room ? 'users' : 'plus')), h('img', { class: 'badge', src: mx.user && isPriamo(mx.user) ? '/priamo.svg' : mxApp.icon, alt: '' })],
     title: mx.user && isPriamo(mx.user) ? T`Nový chat cez Priamo s ${mx.user}` : mx.user ? T`Nový chat na Matrixe s ${mx.user}` : mx.room ? T`Vstúpiť do ${mx.room}` : T('Nový chat na Matrixe'),
-    note: mx.user || mx.room ? appLabel(mxApp) : T('Napíš @meno:server alebo #miestnosť:server') }] : [];
-  // Typed straight hits (a number, a mail address, @name:server) come first; then Nedávni, and under them where to
-  // start on each network.
+    note: mx.user || mx.room ? appLabel(mxApp) : T('Napíš @meno:server alebo #miestnosť:server'), chip: mxApp.name, logo: mxApp.icon }] : [];
+  // Typed straight hits (a number, a mail address, @name:server) come first; then where to start on each network,
+  // then Nedávni.
   const starts = o.link || o.only ? [] : startNets(o, query, mailTo);
   const top: StartRow[] = [
     ...(mailTo ? starts : []),
@@ -332,23 +329,27 @@ export function newChatView(o: Overlay) {
     ...(mailTo ? [] : starts),
     ...(group ? [{ go: () => openGroup(o),
       av: [h('div', { class: 'icon grpicon' }, icon('users')), h('img', { class: 'badge', src: waIcon, alt: '' })],
-      title: T('Nová skupina na WhatsAppe'), note: T('Vyber ľudí a názov · WhatsApp im to hneď oznámi') }] : []),
+      title: T('Nová skupina na WhatsAppe'), note: T('Vyber ľudí a názov · WhatsApp im to hneď oznámi'), chip: T('Skupina'), logo: waIcon }] : []),
     ...(mx && !mx.user && !mx.room ? mxRow : []),
   ];
-  o.flat = [...top.map((t) => t.go), ...people.map(({ x }) => () => startChat(x)), ...nets.map((t) => t.go), ...(o.only ? [] : [outside])];
+  // Where to start on each network comes first, as one compact row of chips (Karchi, 2026-12-06: „siete hore“); the
+  // keyboard still starts on the newest person, so Enter in an empty field opens them and ↑ reaches the chips.
+  o.flat = [...top.map((t) => t.go), ...nets.map((t) => t.go), ...people.map(({ x }) => () => startChat(x)), ...(o.only ? [] : [outside])];
   if (o.index! >= o.flat!.length) o.index = 0;
-  const shift = top.length;
+  const shift = top.length + nets.length;
+  if (!query && !o.navigated && o.index === 0 && people.length) o.index = shift;
   const startRow = (t: StartRow, i: number) => resultRow(o, null, i, [h('div', { class: 'avwrap' }, t.av), h('div', { class: 'rmeta' }, h('b', {}, t.title), h('small', {}, t.note))]);
+  const chip = (t: StartRow, i: number) => h('span', { title: `${t.title} · ${t.note}` }, resultRow(o, null, i, [t.logo ? h('img', { class: 'chiplogo', src: t.logo, alt: '' }) : null, h('span', {}, t.chip || t.title)], ' chip'));
   const onlyApp = o.only && APPS.find((a) => a.id === o.only);
   return [
     cmdInput(o, o.link ? T`Kto je ${S.rooms.get(o.link)?.bridgeName || 'to'}? Jeho stará história pôjde s ním` : o.only ? ONLY_ASK[o.only]!() : T('Komu chceš napísať?')),
     h('div', { class: 'results', ...listScroll(o) },
       top.map(startRow),
+      nets.length ? h('div', { class: 'netchips', role: 'group', 'aria-label': T('Začať nový chat') }, nets.map((t, i) => chip(t, i + top.length))) : null,
       people.length ? [h('div', { class: 'rsec' }, onlyApp ? onlyApp.name : query ? T('Ľudia') : T('Nedávni')), people.map(({ x }, i) => resultRow(o, x, i + shift, [
         h('div', { class: 'avwrap' }, avatar(x.avatar!, x.name, 40), APPS.find((a) => a.id === x.app) ? h('img', { class: 'badge', src: APPS.find((a) => a.id === x.app)!.icon, alt: '' }) : null),
         h('div', { class: 'rmeta' }, h('b', {}, highlighted(x.name, o.query!)), h('small', {}, [APPS.find((a) => a.id === x.app)?.name || '', x.note].filter(Boolean).join(' · '))),
       ]))] : h('div', { class: 'empty' }, T('Nikoho takého nepoznám.')),
-      nets.length ? [h('div', { class: 'rsec' }, T('Začať nový chat')), nets.map((t, i) => startRow(t, i + shift + people.length))] : null,
       o.only ? h('div', { class: 'rnote dim' }, T('Esc sa vráti ku všetkým sieťam.')) : resultRow(o, null, o.flat.length - 1, [
         h('div', { class: 'avwrap' }, h('div', { class: 'icon outside' }, icon('search'))),
         h('div', { class: 'rmeta' }, h('b', {}, o.query!.trim() ? T`Hľadať „${o.query!.trim()}“ mimo kontaktov` : T('Hľadať mimo kontaktov')),

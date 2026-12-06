@@ -124,6 +124,8 @@ export interface Overlay {
   redrawSoon?: boolean; drawn?: string; shown?: number;
   /** A finger on a list (main/35 growsAtEnd): whether it touches, and where it began. */
   touched?: boolean; touchY?: number;
+  /** The keyboard or mouse moved the mark since the list last started over (Ctrl+N starts it on the newest person). */
+  navigated?: boolean;
 }
 /** One format of a KLIPY GIF: its address and size. */
 export type GifFormat = { url?: string; dims?: number[] };

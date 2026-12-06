@@ -68,7 +68,7 @@ export function select(id: string | null) {
   }
   if (S.surface === 'feed') feed.leave();
   S.surface = 'calendar';
-  if (S.selected === id) { history.replaceState(null, '', workspaceUrl()); render(); return; }
+  if (S.selected === id) { history.replaceState(null, '', workspaceUrl()); render(); focusOpened(); return; }
   noteOpened(S.selected); // a chat opened from the page's link was never noted
   const was = S.selected;
   S.selected = id;
@@ -82,7 +82,36 @@ export function select(id: string | null) {
   else if (was) history.pushState({ closed: true }, '', workspaceUrl(null, false));
   else history.replaceState(null, '', workspaceUrl(null, false));
   render();
-  document.querySelector<HTMLElement>('.detail .eduactions a')?.focus();
+  focusOpened();
+}
+
+// The chat whose box takes the keys once drawn; a page loaded on a chat waits for it too.
+let openFocus: string | null = S.selected;
+/** After each render: the chat opened before its box was drawn gets the keys now, unless Karchi went elsewhere
+ * (another chat, a field of his own) meanwhile. */
+export function focusLate() {
+  if (!openFocus) return;
+  if (openFocus !== S.selected) { openFocus = null; return; }
+  const at = document.activeElement;
+  if (at && at !== document.body && at.matches('input, textarea, select, [contenteditable]')) { openFocus = null; return; }
+  if (document.querySelector('.ccompose textarea, .compose textarea, .detail .eduactions a')) focusOpened();
+}
+
+/** A chat or thread just opened: the keys go into its message box, so Karchi starts typing at once (Karchi,
+ * 2026-12-06). A school notice's form link takes them instead; an overlay or panel keeps them; a touch screen does
+ * not pop its keyboard up; a chat without a box (archive, connector) leaves them where they were. */
+export function focusOpened() {
+  openFocus = null;
+  if (!S.selected || S.overlay || S.panel) return;
+  const form = document.querySelector<HTMLElement>('.detail .eduactions a');
+  if (form) return form.focus();
+  if (!matchMedia('(pointer: fine)').matches) return;
+  const box = document.querySelector<HTMLTextAreaElement>('.ccompose textarea, .compose textarea');
+  // Not drawn yet (a chat just made, the page loaded on a chat): the render that draws its box gives it the keys.
+  if (!box) { openFocus = S.selected; return; }
+  if (box === document.activeElement) return;
+  box.focus({ preventScroll: true });
+  box.setSelectionRange(box.value.length, box.value.length); // a kept draft goes on where it ended
 }
 
 /** Close the conversation and give its space back to the calendar. */
@@ -103,7 +132,9 @@ window.addEventListener('popstate', () => {
   if (S.surface === 'feed') feed.enter();
   if (S.selected !== S.shownThread) S.focusEvent = null; // a search hit belongs to the chat it opened
   noteOpened(S.selected);
+  const was = S.shownThread;
   render();
+  if (S.selected !== was) focusOpened(); // Alt+← → opened another chat
 });
 
 export async function setPref(key: string, value: unknown) {

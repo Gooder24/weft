@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, chatStatus, chatTint, chatToNew, closeThread, contentOf, dayLabel, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, igThreadCompose, igThreadOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, seenOf, selKey, sendState, sendWords, setSpotWant, shareLink, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo } from './all.ts';
+import { APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, chatStatus, chatTint, chatToNew, closeThread, contentOf, dayLabel, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, igThreadCompose, igThreadOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, seenOf, selKey, sendState, sendWords, setSpotWant, shareLink, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo } from './all.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
 // A chat falls into blocks: each day, and within a day whatever comes after an hour of silence. A block starts under
@@ -227,6 +227,7 @@ export function railMark(box: HTMLElement) {
 
 // The keyboard's message (Beeper's): ↑ in an empty message box picks the newest, ↑ ↓ move by one, Ctrl+↑ ↓ by blocks,
 // → to Karchi's previous message, ← to the previous one of someone else; R answers it, F forwards it, E edits his own,
+// Ctrl+C copies it (its text, photo or file),
 // Tab walks its bar (reactions, reply, forward, ⋯), Esc or ↓ past the newest gives the keys back to the message box.
 // S.pick = { chat: inbox key, event }; the message box taking the keys drops it.
 export function pickedIn() {
@@ -332,6 +333,9 @@ export function chatKey(e: KeyboardEvent, key: string, typing: boolean) {
     if (!er.archiveOnly && ((shareLink(contentOf(m, ev)) && !isRedacted(m, ev)) || forwardContent(m, ev))) forwardMessage(er, ev);
   } else if (key === 'e' && !ctrl && !e.shiftKey) {
     if (canEdit(er, m, ev)) { S.pick = null; startEdit(er, ev); }
+  } else if (key === 'c' && ctrl && !e.shiftKey) {
+    if (!getSelection()?.isCollapsed) return false; // marked text copies as everywhere
+    void copyMessage(er, ev);
   } else return false;
   return true;
 }
@@ -511,8 +515,9 @@ export async function reachArchived(r: Room) {
 /** A connector's chat takes no message: it says where it comes from and opens the platform. */
 export function connectorCompose(r: Room) {
   const c = CONNECTORS.find((x) => x.id === r.app)!;
-  return h('div', { class: 'cnote' }, T`Z mailov, ktoré ti posiela ${c.name} · iba na čítanie `,
-    h('button', { class: 'primary', type: 'button', onclick: () => window.open(c.link, '_blank', 'noopener') }, T`Otvoriť ${c.name}`));
+  const link = 'link' in c ? c.link : undefined;
+  return h('div', { class: 'cnote' }, 'note' in c ? c.note : T`Z mailov, ktoré ti posiela ${c.name} · iba na čítanie `,
+    link ? h('button', { class: 'primary', type: 'button', onclick: () => window.open(link, '_blank', 'noopener') }, T`Otvoriť ${c.name}`) : null);
 }
 
 /** Over the message box of a phone's chat: where the message goes (beta). */

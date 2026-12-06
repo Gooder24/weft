@@ -583,7 +583,7 @@ export function appAccounts(app: LinkApp, logins: Login[]) {
     open ? h('div', { class: 'acctopts' },
       logins.map((l) => h('div', { class: 'subacct', 'data-key': `${app.id}:${l.id}` },
         h('span', {}, l.name, linkStatus(l) ? h('small', {}, linkStatus(l).slice(3)) : null),
-        app.id === 'gmail' ? codeModeSelect(l) : null,
+        app.id === 'gmail' || app.id === 'outlook' ? codeModeSelect(l, app.id) : null,
         MAIL_APPS.includes(app.id) ? workMailToggle(l) : null,
         h('div', { class: 'row' }, signedOut(l) ? h('button', { class: 'primary', type: 'button', onclick: () => signInAgain(app, l) }, T('Znova prihlásiť')) : null,
           h('button', { class: 'ghost danger', type: 'button', onclick: () => unlink(app, l, l.name) }, T('Odhlásiť'))))),

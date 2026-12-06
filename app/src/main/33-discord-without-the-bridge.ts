@@ -116,7 +116,7 @@ export async function openDiscord(x: Dm, archived: string | null = null) {
     }
     x.room = res.room_id;
     const room = archived ? await linkArchived(archived, res.room_id) : res.room_id;
-    if (S.selected === from && S.selected !== room) { select(room); S.focusComposer = true; }
+    if (S.selected === from && S.selected !== room) select(room);
     loadDiscord(true);
   } catch (err) {
     alert(T`Chat sa nepodarilo otvoriť: ${(err as Error).message}`);
@@ -254,7 +254,7 @@ export async function linkArchived(id: string, room: string): Promise<string> {
   else if (!res.ok) throw new Error(body.error || T`archív odpovedal ${res.status}`);
   const live = S.rooms.get(room);
   if (live) { live.historyDone = false; live.archiveRetry = 0; }
-  if (S.selected === id) { select(room); S.focusComposer = true; }
+  if (S.selected === id) select(room);
   S.rooms.delete(id);
   refreshArchiveChats(true);
   render();

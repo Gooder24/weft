@@ -11,10 +11,18 @@ Runs on asus as `matrix-spike-connect` (Bun, `~/matrix-spike/connect/`, 127.0.0.
 the switches). The first start, and a connector turned on again, looks back 30 days; items older than a day come
 read. Settings → Účty → „Z mailov“ turns each one on or off (`GET`/`PUT /_connect/connectors[/<id>]`, Karchi's token).
 
+„Mazať maily“ (`{"trash": bool}`; a connector's default is its `trash`) moves each mail a connector took (its rules
+gave at least one item; an item with empty text posts nothing) to Trash once it is in the chats: the queue is the
+table `trash`, which `emptyTrash` hands every minute to the Gmail bridge (`GMAIL_PROVISION`, IMAP MOVE to Trash) and
+the Microsoft one (`OUTLOOK_PROVISION`, Graph to Deleted Items) as Karchi, with a token of his device „Weft:
+konektory“ (an appservice login through the double puppet, kept in `kv`). A mail with a file or picture of its own stays (`done = 2`).
+Turned on, the mails a connector already posted go too.
+
 ## A new platform
 
 1. `connectors/<id>.ts`: `export const <id>: Connector` with `mail.from(sender)` and `mail.parse(mail) → Item[]`
-   (pure: no `fetch`, no files). One `thread` per chat; `from` names the person, else the connector speaks.
+   (pure: no `fetch`, no files). One `thread` per chat; `from` names the person, else the connector speaks; `once`
+   posts the same news from several mails once.
 2. A line in `connectors/index.ts`, a test with made-up mails in `connect.test.ts`, `bun dry-run.ts` on asus to
    see what the last 30 days would give (writes nothing).
 3. Its icon in `app/` and a line in `CONNECTORS` in `app/src/main/23-inbox-panels-shortcuts.ts` (and `NETWORKS`), and its id in `NETWORKS`

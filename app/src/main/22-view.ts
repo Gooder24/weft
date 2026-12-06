@@ -4,7 +4,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, Thread, ViewNode } from '../types.ts';
-import { APPS, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
+import { APPS, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
 // ------------------------------------------------------------------ view
 
 // Every view function builds a fresh tree with h(); render() then patches the live DOM to match it, so only what
@@ -430,6 +430,22 @@ export function signinCard(ev: Ev) {
       h('small', {}, T('Prihlasuje sa na EduPage.'))) : null);
 }
 
+/** What „Kopírovať“ takes from an EduPage message: its text as it reads. */
+export const eduCopyText = (ev: Ev) => eduParts(ev).text.trim();
+/** A right click on an EduPage message offers copying it (or the text marked in it); a link keeps the browser's menu. */
+function eduMenu(ev: Ev, root: boolean) {
+  return (e: MouseEvent) => {
+    if ((e.target as Element).closest('a, input, textarea')) return;
+    const sel = getSelection();
+    const marked = sel && !sel.isCollapsed && (e.currentTarget as HTMLElement).contains(sel.anchorNode) ? sel.toString().trim() : '';
+    const text = eduCopyText(ev);
+    if (!marked && !text) return;
+    e.preventDefault();
+    S.overlay = { kind: 'edumenu', text, marked, root, x: e.clientX, y: e.clientY };
+    render();
+  };
+}
+
 /** The open thread on the right: whole first message, every reply, and the reply box. */
 export function detailView(t: Thread | null | undefined) {
   if (!t) return h('div', { class: 'detail', 'data-scroll': 'detail' }, h('div', { class: 'empty' }, T('Vyber správu vľavo.')));
@@ -441,8 +457,8 @@ export function detailView(t: Thread | null | undefined) {
       h('div', { class: 'dhead' },
         h('button', { class: 'back', title: T('Späť'), onclick: closeThread }, '‹'),
         iconOf(t),
-        h('div', {}, h('b', {}, titleOf(t)), h('small', {}, `${dayLabel(root.origin_server_ts)} ${timeLabel(root.origin_server_ts)}`, root.sender === S.userId ? eduMark(root) : null))),
-      h('div', { class: 'text' },
+        h('div', {}, h('b', {}, titleOf(t)), h('small', {}, `${dayLabel(root.origin_server_ts)} ${timeLabel(root.origin_server_ts)}`, root.sender === S.userId ? eduMark(root) : null, copyNote ? ` · ${copyNote}` : null))),
+      h('div', { class: 'text', oncontextmenu: eduMenu(root, true) },
         notice ? null : [h('b', {}, nameOf(root.sender)), to ? [' → ', h('b', {}, to)] : null, ': '],
         signinCard(root) || linkified(eduParts(root).text, findIn(root)), eduFiles(root), eduActions(root)),
       h('div', { class: 'replies' }, t.replies.map((r) => {
@@ -452,6 +468,7 @@ export function detailView(t: Thread | null | undefined) {
           class: `reply${bot ? ' bot' : ''}${r.pending ? ' pending' : ''}`,
           // Inline, as h() sets style properties, not custom properties.
           style: bot ? {} : { background: `color-mix(in srgb, ${colorOf(r.sender)} 14%, var(--panel))` },
+          oncontextmenu: eduMenu(r, false),
         },
         bot ? null : h('div', { class: 'sq', style: { background: color, color: textOn(color) } }, initials(r.sender)),
         h('div', { class: 'rt' }, bot ? null : [h('b', {}, nameOf(r.sender)), ': '], linkified(eduParts(r).text, findIn(r)), eduFiles(r), eduActions(r)),

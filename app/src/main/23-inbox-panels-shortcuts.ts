@@ -1,7 +1,7 @@
 import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { EDU_NEW, FRIENDS, LINKS, MAIL, MAIL_APPS, S, activeCode, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn } from './all.ts';
+import { EDU_NEW, FRIENDS, LINKS, MAIL, MAIL_APPS, S, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn } from './all.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
 type Point = { x: number; y: number };
@@ -15,6 +15,7 @@ type Down = { id: string; name: string; icon: string; app?: LinkApp; out: Partia
 export const CONNECTORS = [
   { id: 'vinted', name: 'Vinted', icon: '/vinted.png', link: 'https://www.vinted.sk/inbox', about: T('Nákupy, ponuky a nové správy, chat ku každej veci.') },
   { id: 'packeta', name: 'Packeta', icon: '/packeta.png', link: 'https://tracking.packeta.com/', about: T('Zásielky: kde sú, do kedy a kód na Z-BOX.') },
+  { id: 'orders', name: T('Objednávky'), icon: '/orders.svg', about: T('Objednávky z e-shopov (AliExpress a ďalšie): chat ku každej veci či objednávke, ako ide.'), note: T('Z mailov e-shopov · iba na čítanie') },
   { id: 'sms', name: 'SMS', icon: '/sms.svg', phone: true, about: T('SMS z telefónu, chat ku každému číslu.') },
   { id: 'phone', name: T('Telefón'), icon: '/phone.svg', phone: true, about: T('Notifikácie appiek, ktoré si v telefóne vybral, chat ku každej appke.') },
 ];
@@ -225,12 +226,12 @@ export function closeOverlay(back = false) {
   const o = S.overlay;
   if (o?.kind === 'new' && o.remote) {
     remoteDrop(o);
-    if (back) { o.remote = null; o.index = 0; render(); return; }
+    if (back) { o.remote = null; o.index = 0; o.navigated = false; render(); return; }
   }
-  if (o?.kind === 'new' && o.eduClass && back) { Object.assign(o, { eduClass: null, query: '', index: 0 }); render(); return; }
-  if (o?.kind === 'new' && o.only && !o.eduAdd && back) { Object.assign(o, { only: null, index: 0 }); render(); return; }
+  if (o?.kind === 'new' && o.eduClass && back) { Object.assign(o, { eduClass: null, query: '', index: 0, navigated: false }); render(); return; }
+  if (o?.kind === 'new' && o.only && !o.eduAdd && back) { Object.assign(o, { only: null, index: 0, navigated: false }); render(); return; }
   if (o?.kind === 'new' && o.group && back) {
-    if ((o.group as { state?: string }).state !== 'creating') { Object.assign(o, { group: null, query: '', index: 0 }); render(); }
+    if ((o.group as { state?: string }).state !== 'creating') { Object.assign(o, { group: null, query: '', index: 0, navigated: false }); render(); }
     return; // Esc while the group is being made waits for its answer
   }
   // Ctrl+K's overlay goes as it came, the window under it stays; the cursor returns where it was.
@@ -319,13 +320,19 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'escape' && (S.panel || S.menu)) run(() => { S.panel = null; S.menu = false; render(); });
   else if ((S.panel === 'calendar' || (!S.panel && document.activeElement?.closest('.home-calendar'))) && !typing && !mod && !e.altKey && calendarKey(e)) e.preventDefault();
   else if (S.panel === 'board' && !S.overlay && board.key(e)) e.preventDefault();
-  else if (S.overlay || S.panel) return;
+  // A message's menu shows Ctrl+C at the row it copies: the key does the same while the menu is open.
+  else if (mod && !e.shiftKey && key === 'c' && (S.overlay?.kind === 'msgmenu' || S.overlay?.kind === 'edumenu')) {
+    const row = [...document.querySelectorAll<HTMLElement>('.menu.ctx .mi')].find((b) => b.querySelector('kbd')?.textContent === 'Ctrl+C');
+    if (row) run(() => row.click());
+  } else if (S.overlay || S.panel) return;
   // Alt+← → (also Ctrl+Alt+← →): back and forward between the chats opened, as a browser's history. Back stops at
   // the first chat Weft opened here, so it never leaves Weft.
   else if (e.altKey && !e.shiftKey && !e.metaKey && (key === 'arrowleft' || key === 'arrowright')) run(() => (key === 'arrowright' ? history.forward() : (history.state?.thread || history.state?.closed) && history.back()));
   // Ctrl+Z in an empty message box (or outside any field) edits Karchi's last message; with text it undoes typing.
   else if (mod && !e.shiftKey && key === 'z' && editLastKey(typing)) run(editLast);
   else if (chatKey(e, key, typing)) e.preventDefault();
+  // Ctrl+C in an open EduPage thread, nothing marked: its first message (replies through their right click).
+  else if (mod && !e.shiftKey && key === 'c' && (!typing || boxBare(false)) && getSelection()?.isCollapsed !== false && selectedEntry()?.kind === 'thread') run(() => copyPlain(eduCopyText(selectedEntry()!.thread!.root)));
   else if (mod && !e.shiftKey && key === 'e') run(() => toggleArchive(selectedEntry()));
   else if (mod && e.shiftKey && key === 'u') run(() => toggleRead(selectedEntry()));
   else if (mod && !e.shiftKey && key === 'u') run(nextUnread);
@@ -338,7 +345,9 @@ document.addEventListener('keydown', (e) => {
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'arrowdown' && document.querySelector('[data-scroll=chat]')) run(chatToNew);
   else if (key === 'escape' && S.editing) run(endEdit);
   else if (key === 'escape' && S.replyTo) run(() => { S.replyTo = null; render(); });
-  else if (key === 'escape' && typing) run(() => (document.activeElement as HTMLElement).blur());
+  // Esc in an empty message box goes on to the steps below (a ringing call, a code, closing the chat), as it did
+  // before the box took the keys on opening.
+  else if (key === 'escape' && typing && !boxBare(true)) run(() => (document.activeElement as HTMLElement).blur());
   else if (key === 'escape' && ringing.list.length) run(() => { const it = ringing.list.at(-1); stopRing((x) => x === it); render(); });
   else if (key === 'escape' && activeCode()) run(() => dismissCode(activeCode()));
   else if (key === 'escape' && board.popShown()) board.popKey(e);
@@ -349,6 +358,14 @@ document.addEventListener('keydown', (e) => {
     document.querySelector<HTMLElement>('.ccompose textarea')?.focus();
   }
 });
+
+/** The keys are in the open chat's message box with nothing marked in it; `empty` also asks for no text or files. */
+function boxBare(empty: boolean) {
+  const box = document.activeElement;
+  if (!(box instanceof HTMLTextAreaElement) || !box.matches('.ccompose textarea, .compose textarea')) return false;
+  if (!empty) return box.selectionStart === box.selectionEnd;
+  return !box.value && !(S.attach.get(box.dataset.root || '') || []).length;
+}
 
 // In the narrow window the inbox is a sideways strip: the mouse wheel moves along it.
 document.addEventListener('wheel', (e) => {

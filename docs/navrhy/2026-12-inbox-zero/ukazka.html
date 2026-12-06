@@ -180,7 +180,7 @@ const fresh = () => ({
     { id: 'm1', kind: 'mail', acc: 'Gmail · osobný', av: 'PM', c: 'c4', name: 'Peter Mrázik', subj: 'Re: Stáž v lete – termín pohovoru', prev: 'Dobrý deň, hodil by sa vám štvrtok 11. 12. o 10:00?', why: 'odpísal si mu 12. 11.', time: '9:41', unread: true,
       body: 'Dobrý deň,\n\nďakujem za životopis aj odkaz na projekt. Radi by sme sa stretli osobne, hodil by sa vám štvrtok 11. 12. o 10:00 u nás v kancelárii? Ak nie, pošlite dva iné termíny.\n\nS pozdravom\nPeter Mrázik' },
     { id: 'c1', kind: 'chat', net: 'Messenger', av: 'JK', c: 'c1', name: 'Janka Kováčová', prev: 'ok, tak v sobotu', time: '9:12', unread: true },
-    { id: 'm2', kind: 'mail', acc: 'Gmail · osobný', av: 'JL', c: 'c3', name: 'Jazyková škola Lingua', subj: 'Prihláška na kurz – angličtina B2', prev: 'Ty: Dobrý deň, posielam prihlášku na kurz…', why: 'neodpísali 4 dni (pripomenúť, ak neodpíšu)', time: 'po', unread: false, waiting: true,
+    { id: 'm2', kind: 'mail', acc: 'Gmail · osobný', av: 'KB', c: 'c3', name: 'Kurzy angličtiny Breza', subj: 'Prihláška na kurz – angličtina B2', prev: 'Ty: Dobrý deň, posielam prihlášku na kurz…', why: 'neodpísali 4 dni (pripomenúť, ak neodpíšu)', time: 'po', unread: false, waiting: true,
       body: 'Ty, 1. 12. 2026:\n\nDobrý deň,\n\nposielam vyplnenú prihlášku na januárový kurz angličtiny B2. Prosím o potvrdenie a údaje na platbu.\n\nĎakujem' },
     { id: 'c2', kind: 'chat', net: 'WhatsApp', av: 'ZA', c: '', name: 'Zbor – alty', prev: 'Zuzka: kedy je skúška?', time: '8:50', unread: true },
     { id: 'm3', kind: 'mail', acc: 'Outlook · práca', av: 'JB', c: 'c2', name: 'Ján Baláž', subj: 'Faktúra 2026/114 – kontrola', prev: 'Ahoj, pozrieš prosím tú faktúru do piatku?', why: 'Práca: celý účet', time: '8:20', unread: true,
@@ -189,7 +189,7 @@ const fresh = () => ({
       body: 'Dobrý deň,\n\nvaša žiadosť bola zaevidovaná pod číslom 2026/4471. O výsledku vás budeme informovať do 30 dní.\n\nPodateľňa' },
   ],
   senders: [
-    { id: 's1', av: 'MH', c: 'c4', name: 'Mária Holá', addr: 'm.hola@example.sk', subj: 'Podklady k súťaži', first: 'Dobrý deň, posielam vám podklady k súťaži, ako sme sa…', guess: 'inbox', hint: 'píše len tebe, bez odkazu na odhlásenie' },
+    { id: 's1', av: 'MH', c: 'c4', name: 'Mária Holá', addr: 'm.hola@example.com', subj: 'Podklady k súťaži', first: 'Dobrý deň, posielam vám podklady k súťaži, ako sme sa…', guess: 'inbox', hint: 'píše len tebe, bez odkazu na odhlásenie' },
     { id: 's2', av: 'BB', c: '', name: 'Balíkobox', addr: 'noreply@balikobox.example', first: 'Zásielka 77120 čaká v boxe Hlavná 5 do 8. 12.', guess: 'paper', hint: 'noreply, číslo zásielky' },
     { id: 's3', av: 'TK', c: 'c2', name: 'Týždenník Kód', addr: 'newsletter@kod.example', first: 'Tento týždeň: Rust v jadre, nové Bun 2.1 a…', guess: 'read', hint: 'hromadný mail s odkazom na odhlásenie' },
     { id: 's4', av: 'GP', c: 'c1', name: 'Growth Hacks Pro', addr: 'hello@growthhacks.example', first: 'Ahoj, 3 triky, ako zdvojnásobiť…', guess: 'read', hint: 'hromadný mail s odkazom na odhlásenie' },
@@ -295,13 +295,13 @@ function screenerHtml() {
 function laterHtml() {
   const opts = ['Dnes o 18:00', 'Zajtra o 8:00', 'V pondelok o 8:00', 'O týždeň'];
   return opts.map((o, i) => `<button class="mi${i === S.later.i ? ' on' : ''}" data-o="${i}">${ic('clock')} ${o}<kbd>${i + 1}</kbd></button>`).join('')
-    + `<div class="sw" id="ifNoReply"><span class="box2${S.later.ifNoReply ? ' on' : ''}">${S.later.ifNoReply ? ic('check', 12) : ''}</span>Len ak dovtedy neodpíše</div>`;
+    + `<div class="sw" id="ifNoReply"><span class="box2${S.later.ifNoReply ? ' on' : ''}">${S.later.ifNoReply ? ic('check', 12) : ''}</span>Len ak dovtedy neodpíše<kbd style="margin-left:auto">Medzerník</kbd></div>`;
 }
 
 function render() {
   document.querySelectorAll('.step').forEach((b) => b.classList.toggle('on', +b.dataset.step === S.step));
   const unread = S.items.filter((x) => x.unread).length;
-  document.getElementById('icount').textContent = S.items.length ? `${plural(S.items.length, 'vec', 'veci', 'vecí')} · ${unread} nové` : 'prázdny';
+  document.getElementById('icount').textContent = S.items.length ? `${plural(S.items.length, 'vec', 'veci', 'vecí')} · ${plural(unread, 'nová', 'nové', 'nových')}` : 'prázdny';
   const list = document.getElementById('list');
   const scroll = list.scrollTop;
   list.innerHTML = (S.items.length ? '' : '<div class="sec">Inbox je prázdny</div>') + rows().map(rowHtml).join('');
@@ -322,6 +322,7 @@ function render() {
   if (rb && document.activeElement !== rb) rb.focus();
 }
 
+function closeScr() { S.step = 1; S.sel = S.items[0]?.id || 'paper'; history.replaceState(null, '', '#1'); render(); }
 function select(id) { S.sel = id; S.reply = false; S.note = ''; S.later.open = false; const x = S.items.find((i) => i.id === id); if (x) x.unread = false; render(); }
 function nextAfter(id) {
   const r = rows(); const at = r.findIndex((x) => x.id === id);
@@ -345,19 +346,27 @@ function later(i) {
   const x = S.items.find((it) => it.id === S.sel); if (!x) return;
   const when = ['dnes o 18:00', 'zajtra o 8:00', 'v pondelok o 8:00', 'o týždeň'][i];
   S.later.open = false;
+  const cond = S.later.ifNoReply;
+  S.later.ifNoReply = false; S.later.i = 0;
   const next = nextAfter(x.id);
   S.items = S.items.filter((it) => it.id !== x.id);
   S.sel = next; if (!S.items.length) { S.step = 5; S.sel = null; }
   render();
-  flash(`Vráti sa ${when}${S.later.ifNoReply ? ', len ak dovtedy neodpíše' : ''}.`);
+  flash(`Vráti sa ${when}${cond ? ', len ak dovtedy neodpíše' : ''}.`);
 }
 function flash(t) {
   const x = document.querySelector('.bar') || document.getElementById('pane');
   const n = document.createElement('div'); n.className = 'note'; n.textContent = t; x.before(n);
 }
 function pick(sid, k) {
-  S.scr.picked[sid] = k;
   const s = S.senders.find((x) => x.id === sid);
+  const was = S.scr.picked[sid];
+  if (was === k) return;
+  // A changed mind undoes the earlier pick first.
+  if (was === 'inbox') { S.items = S.items.filter((i) => i.id !== `n-${sid}`); if (S.sel === `n-${sid}`) S.sel = S.items[0]?.id || 'paper'; }
+  if (was === 'paper') S.papers = S.papers.filter((p) => p.who !== s.name);
+  if (was === 'read') S.reading--;
+  S.scr.picked[sid] = k;
   if (k === 'inbox' && !S.items.some((i) => i.id === `n-${sid}`)) {
     S.items.unshift({ id: `n-${sid}`, kind: 'mail', acc: 'Gmail · osobný', av: s.av, c: s.c, name: s.name, subj: s.subj || s.first, prev: s.first, why: 'pustil si ho do inboxu dnes', time: 'teraz', unread: true, body: s.first.replace('…', '.') + '\n\n(zvyšok mailu)' });
   }
@@ -373,7 +382,8 @@ function go(step) {
   if (step === 1) S.sel = S.items[0]?.id || 'paper';
   if (step === 3) S.sel = S.items.find((i) => i.kind === 'mail')?.id || null;
   if (step === 4) S.sel = 'paper';
-  if (step === 5) { S.done = S.items.map((i) => i.id); S.items = []; S.sel = null; for (const x of S.senders) S.scr.picked[x.id] ||= x.guess; }
+  // Jumping to the end decides the waiting senders by their guess, with the same effects as in step 2.
+  if (step === 5) { for (const x of S.senders) if (!S.scr.picked[x.id]) pick(x.id, x.guess); S.done = S.items.map((i) => i.id); S.items = []; S.sel = null; }
   history.replaceState(null, '', `#${step}`);
   render();
 }
@@ -387,7 +397,7 @@ document.addEventListener('click', (e) => {
   if (t.classList.contains('srow')) { S.scr.i = +t.dataset.i; return render(); }
   if (t.dataset.id) { if (t.dataset.id === 'scr' && S.sel === 'scr') return go(2); S.step = t.dataset.id === 'paper' ? 4 : S.step === 2 ? 1 : S.step === 5 ? 1 : S.step; return select(t.dataset.id); }
   if (t.id === 'openScr') return go(2);
-  if (t.id === 'scrDone') { S.step = 1; S.sel = S.items[0]?.id || 'paper'; return render(); }
+  if (t.id === 'scrDone') return closeScr();
   if (t.id === 'done' || t.id === 'sweep') return done();
   if (t.id === 'replyBtn') { S.reply = true; return render(); }
   if (t.id === 'cancelReply') { S.reply = false; return render(); }
@@ -406,9 +416,9 @@ document.addEventListener('keydown', (e) => {
     const s = S.senders[S.scr.i];
     if (e.key === 'ArrowDown') { S.scr.i = Math.min(S.senders.length - 1, S.scr.i + 1); render(); e.preventDefault(); return; }
     if (e.key === 'ArrowUp') { S.scr.i = Math.max(0, S.scr.i - 1); render(); e.preventDefault(); return; }
-    if (e.key === 'Enter' && e.ctrlKey) { S.step = 1; S.sel = S.items[0]?.id || 'paper'; render(); return; }
+    if (e.key === 'Enter' && e.ctrlKey) { closeScr(); return; }
     if (e.key === 'Enter') { pick(s.id, s.guess); e.preventDefault(); return; }
-    if (e.key === 'Escape') { S.step = 1; render(); return; }
+    if (e.key === 'Escape') { closeScr(); return; }
     const map = { i: 'inbox', 'č': 'read', c: 'read', p: 'paper', n: 'never' };
     if (map[k]) { pick(s.id, map[k]); e.preventDefault(); }
     return;
@@ -418,6 +428,7 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { S.later.i = (S.later.i + (e.key === 'ArrowDown' ? 1 : 3)) % 4; render(); e.preventDefault(); return; }
     if (e.key === 'Enter') { later(S.later.i); e.preventDefault(); return; }
     if ('1234'.includes(e.key)) { later(+e.key - 1); return; }
+    if (e.key === ' ') { S.later.ifNoReply = !S.later.ifNoReply; render(); e.preventDefault(); return; }
     return;
   }
   if (typing) {

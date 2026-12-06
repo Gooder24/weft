@@ -12,13 +12,19 @@ for (const c of CONNECTORS) {
   const rules = c.mail;
   if (!rules) continue; // the phone's connectors have no mail rules
   const chats = new Map<string, string[]>();
+  const once = new Set<string>();
+  let taken = 0; // mails that would go to Trash with „Mazať maily“ on
   for (const row of rows) {
     if (!rules.from(row.sender)) continue;
-    for (const item of rules.parse({ id: row.id, from: row.sender, ts: row.ts, ...flatten(row.body) })) {
-      const key = `${item.title}`;
+    const items = rules.parse({ id: row.id, from: row.sender, ts: row.ts, ...flatten(row.body) });
+    if (items.length) taken++;
+    for (const item of items) {
+      if (!item.text || (item.once && once.has(item.once))) continue; // the host posts neither
+      if (item.once) once.add(item.once);
+      const key = [...chats.keys()].find((k) => k.endsWith(` (${item.thread})`)) ?? `${item.title} (${item.thread})`;
       chats.set(key, [...(chats.get(key) ?? []), `${new Date(row.ts).toISOString().slice(5, 16)} ${item.from ?? c.name}: ${item.text}`]);
     }
   }
-  console.log(`\n== ${c.name}: ${[...chats.values()].flat().length} items in ${chats.size} chats`);
+  console.log(`\n== ${c.name}: ${[...chats.values()].flat().length} items in ${chats.size} chats from ${taken} mails`);
   for (const [title, lines] of chats) console.log(`  # ${title}\n${lines.map((l) => `    ${l}`).join('\n')}`);
 }

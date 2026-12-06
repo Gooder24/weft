@@ -10,7 +10,7 @@ type Source = { list: Pic[]; content: (ev: Pic) => Content; who: (ev: Pic) => Wh
 /** A Space held over a video: the viewer it belongs to, the video, its timer, and the speed it goes back to once the fast play began. */
 type SpaceHold = { o: Overlay; video: HTMLVideoElement; timer: ReturnType<typeof setTimeout>; rate?: number };
 import { icon } from '../icons.ts';
-import { S, avatar, contentOf, dayLabel, download, eduParts, eduTimeline, fullDate, gal, galFiles, galKey, galleryViewerView, h, isRedacted, loadContext, loadRoomHistory, media, mediaInPlace, memberName, nameOf, openForward, openOverlay, render, roomModel, shareLink, statusPosts, timeLabel } from './all.ts';
+import { S, avatar, contentOf, copyFile, copyNote, fileOf, dayLabel, download, eduParts, eduTimeline, fullDate, gal, galFiles, galKey, galleryViewerView, h, isRedacted, loadContext, loadRoomHistory, media, mediaInPlace, memberName, nameOf, openForward, openOverlay, render, roomModel, shareLink, statusPosts, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ photo viewer
 
 /** The chat's pictures and videos, oldest first: what the viewer pages through. A shared post's photos each count,
@@ -70,6 +70,11 @@ export function eduPictures(ev: Ev | null | undefined) {
 }
 /** What the viewer pages through: a chat's pictures and videos, or one EduPage homework's pictures. */
 export function viewerSource(o: Overlay): Source {
+  // A calendar event's photos (main/42-calendar.ts calPhotoStrip): o.photos, named by the event's title.
+  if (o.photos) {
+    const list = (o.photos as string[]).map((url) => ({ event_id: url, sender: '', origin_server_ts: Number(o.ts) || Date.now(), content: { msgtype: 'm.image', url, body: String(o.title || '') } }));
+    return { list, content: (ev: Pic) => ev.content, who: () => ({ name: String(o.title || '') }), done: true };
+  }
   if (o.edu) {
     return { list: eduPictures(eduTimeline().find((ev) => ev.event_id === o.edu)), content: (ev: Pic) => ev.content,
       who: (ev: Pic) => ({ name: nameOf(ev.sender) }), done: true };
@@ -146,11 +151,31 @@ export function viewerView(o: Overlay) {
     h('div', { class: 'vwho' }, h('b', {}, who.name), h('small', {}, `${dayLabel(ts)} ${timeLabel(ts)}`)),
     list.length > 1 ? h('span', { class: 'vcount', title: src.done ? '' : T('Staršie obrázky sa ešte načítavajú') }, T`${i + 1} z ${list.length}${src.done ? '' : '+'}`) : null,
     shareLink(c) ? h('button', { class: 'vbtn', title: T('Preposlať…'), onclick: () => openForward(shareLink(c)) }, icon('forward')) : null,
+    copyNote ? h('span', { class: 'vnote', role: 'status' }, copyNote) : null,
+    viewerCanCopy(c) ? h('button', { class: 'vbtn word', title: video ? T('Kopírovať video (Ctrl+C)') : T('Kopírovať fotku (Ctrl+C)'), onclick: () => viewerCopy(o) }, icon('copy'), h('span', {}, T('Kopírovať'))) : null,
     h('button', { class: 'vbtn', title: T('Stiahnuť (Ctrl+S)'), onclick: () => viewerDownload(o) }, icon('download')),
     h('button', { class: 'vbtn', title: T('Zavrieť (Esc)'), onclick: close }, icon('close'))),
   h('div', { class: 'vstage' }, stage, o.fast ? h('span', { class: 'vfast' }, '2×') : null),
   i > 0 ? h('button', { class: 'vnav vprev', title: T('Predošlý (Ctrl+←)'), onclick: (e: MouseEvent) => { stop(e); stepViewer(-1); } }, icon('chevron-left')) : null,
   i < list.length - 1 ? h('button', { class: 'vnav vnext', title: T('Ďalší (Ctrl+→)'), onclick: (e: MouseEvent) => { stop(e); stepViewer(1); } }, icon('chevron-right')) : null);
+}
+
+/** The viewer's file can go to the clipboard: a photo always, a video only in the desktop app. */
+const viewerCanCopy = (c: Content) => c.msgtype !== 'm.video' || !!window.desktop?.copyFile;
+/** Ctrl+C or the copy button in the viewer: the photo (or video) in front. */
+export function viewerCopy(o: Overlay) {
+  if (o.gallery) {
+    const it = gal?.items[o.index!];
+    const url = it && galFiles.get(galKey(it));
+    if (!url || (it.kind === 'video' && !window.desktop?.copyFile)) return;
+    return void copyFile(it.kind === 'video' ? 'file' : 'image', async () => (await fetch(url)).blob(), `${fullDate(it.ts).replace(/\. /g, '-')} ${timeLabel(it.ts).replace(':', '.')}.${it.kind === 'video' ? 'mp4' : 'jpg'}`);
+  }
+  const src = viewerSource(o);
+  const ev = src.list.find((x) => x.event_id === o.event);
+  if (!ev) return;
+  const c = src.content(ev);
+  if (!c.url || !viewerCanCopy(c)) return;
+  void copyFile(c.msgtype === 'm.video' ? 'file' : 'image', () => fileOf(c.url!), String(c.filename || c.body || 'video.mp4'));
 }
 
 export function viewerDownload(o: Overlay) {
@@ -232,6 +257,7 @@ export function viewerKey(e: KeyboardEvent) {
   else if (arrow) video!.currentTime = Math.max(0, Math.min(video!.duration || Infinity, video!.currentTime + arrow * 5));
   else if (e.key === ' ' && !mod && !e.altKey) { if (video && !e.repeat && !spaceHold) holdSpace(o, video); } // on a picture: nothing
   else if (mod && e.key.toLowerCase() === 's') viewerDownload(o);
+  else if (mod && !e.shiftKey && e.key.toLowerCase() === 'c' && getSelection()?.isCollapsed !== false) viewerCopy(o);
   else if (!mod && img && ['+', '='].includes(e.key)) zoomAt(o, img, o.zoom! * 1.5, ...middle());
   else if (!mod && img && e.key === '-') zoomAt(o, img, o.zoom! / 1.5, ...middle());
   else if (!mod && img && e.key === '0') zoomAt(o, img, 1, ...middle());
