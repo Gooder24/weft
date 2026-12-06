@@ -331,7 +331,7 @@ document.addEventListener('keydown', (e) => {
   else if (mod && !e.shiftKey && key === 'z' && editLastKey(typing)) run(editLast);
   else if (chatKey(e, key, typing)) e.preventDefault();
   // Ctrl+C in an open EduPage thread, nothing marked: its first message (replies through their right click).
-  else if (mod && !e.shiftKey && key === 'c' && !typing && getSelection()?.isCollapsed !== false && selectedEntry()?.kind === 'thread') run(() => copyPlain(eduCopyText(selectedEntry()!.thread!.root)));
+  else if (mod && !e.shiftKey && key === 'c' && (!typing || boxBare(false)) && getSelection()?.isCollapsed !== false && selectedEntry()?.kind === 'thread') run(() => copyPlain(eduCopyText(selectedEntry()!.thread!.root)));
   else if (mod && !e.shiftKey && key === 'e') run(() => toggleArchive(selectedEntry()));
   else if (mod && e.shiftKey && key === 'u') run(() => toggleRead(selectedEntry()));
   else if (mod && !e.shiftKey && key === 'u') run(nextUnread);
@@ -344,7 +344,9 @@ document.addEventListener('keydown', (e) => {
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'arrowdown' && document.querySelector('[data-scroll=chat]')) run(chatToNew);
   else if (key === 'escape' && S.editing) run(endEdit);
   else if (key === 'escape' && S.replyTo) run(() => { S.replyTo = null; render(); });
-  else if (key === 'escape' && typing) run(() => (document.activeElement as HTMLElement).blur());
+  // Esc in an empty message box goes on to the steps below (a ringing call, a code, closing the chat), as it did
+  // before the box took the keys on opening.
+  else if (key === 'escape' && typing && !boxBare(true)) run(() => (document.activeElement as HTMLElement).blur());
   else if (key === 'escape' && ringing.list.length) run(() => { const it = ringing.list.at(-1); stopRing((x) => x === it); render(); });
   else if (key === 'escape' && activeCode()) run(() => dismissCode(activeCode()));
   else if (key === 'escape' && board.popShown()) board.popKey(e);
@@ -355,6 +357,14 @@ document.addEventListener('keydown', (e) => {
     document.querySelector<HTMLElement>('.ccompose textarea')?.focus();
   }
 });
+
+/** The keys are in the open chat's message box with nothing marked in it; `empty` also asks for no text or files. */
+function boxBare(empty: boolean) {
+  const box = document.activeElement;
+  if (!(box instanceof HTMLTextAreaElement) || !box.matches('.ccompose textarea, .compose textarea')) return false;
+  if (!empty) return box.selectionStart === box.selectionEnd;
+  return !box.value && !(S.attach.get(box.dataset.root || '') || []).length;
+}
 
 // In the narrow window the inbox is a sideways strip: the mouse wheel moves along it.
 document.addEventListener('wheel', (e) => {
