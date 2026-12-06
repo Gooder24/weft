@@ -171,7 +171,7 @@ export function whoCard(o: WhoCard, r: Room, e: Entry | null | undefined) {
 }
 
 export const SHORTCUTS = [
-  ['Ctrl+J', T('Nájsť nástroj podľa mena (bez skratky)')], ['Ctrl+K', T('Hľadať chaty, ľudí a správy')], ['Ctrl+Shift+K', T('Nová správa (aj Ctrl+N)')], ['Ctrl+U', T('Ďalší neprečítaný chat')],
+  ['Ctrl+J', T('Nájsť nástroj podľa mena (bez skratky)')], ['Ctrl+K', T('Hľadať chaty, ľudí a správy')], ['Ctrl+N', T('Nová správa (aj Ctrl+Shift+K)')], ['Ctrl+Shift+F', T('Denný feed (otvorí okno na čítanie)')], ['Ctrl+U', T('Ďalší neprečítaný chat')],
   // avoid-ai-design-ignore: CP3 — literal arrow keys in the shortcut reference.
   ['Ctrl+1 … 9', T('Prvých 9 chatov')], ['Ctrl+Tab', T('Ďalší chat (so Shift predošlý)')], ['Alt+← →', T('Späť a dopredu medzi chatmi')], ['Ctrl+↓', T('Na najnovšie správy v chate')],
   ['Ctrl+E', T('Archivovať / vrátiť')], ['Ctrl+Shift+U', T('Prečítané / neprečítané')],
@@ -180,7 +180,7 @@ export const SHORTCUTS = [
   ['Ctrl+Shift+Space', T('Hlasovka: prehrať / pozastaviť (v chate prvú nevypočutú)')], ['← →', T('Na hlasovke: o 5 s späť a dopredu (Space prehrá, Ctrl+S stiahne)')],
   ['↑ ↓', T('Označiť správu v chate (↑ v prázdnom poli; ↓ za najnovšou a Esc späť do poľa)')], ['Ctrl+↑ ↓', T('Označená správa: o deň alebo dlhú pauzu (čiarky na pravom okraji chatu)')],
   ['→ ←', T('Označená správa: tvoja predošlá / predošlá od niekoho iného')], ['R  F  E', T('Označená správa: odpovedať, preposlať, upraviť svoju')], ['Tab', T('Označená správa: reakcie a akcie nad ňou (Enter vyberie)')],
-  ['Shift+Enter', T('Nový riadok')], ['Ctrl+Shift+S', T('Len neprečítané / všetky')], ['Ctrl+S', T('Odložiť koncept (spýta sa, kedy pripomenúť; Ctrl+S znova = bez pripomienky); v prázdnom poli vziať odložený')], ['Ctrl+G', T('Známky (Tab prepína)')], ['Ctrl+M', T('Ľudia: mapa, koho odkiaľ poznáš')], ['Ctrl+D', T('Kalendár (D T M Z zobrazenie, ← → posun, N nová)')],
+  ['Shift+Enter', T('Nový riadok')], ['Ctrl+Shift+S', T('Len neprečítané / všetky')], ['Ctrl+S', T('Odložiť koncept (spýta sa, kedy pripomenúť; Ctrl+S znova = bez pripomienky); v prázdnom poli vziať odložený')], ['Ctrl+G', T('Známky (Tab prepína)')], ['Ctrl+M', T('Ľudia: mapa, koho odkiaľ poznáš')], ['Ctrl+D', T('Kalendár (D T M R Z zobrazenie, ← → posun, Home dnes, N nová, / hľadať)')],
   ...(window.desktop?.board ? [['Ctrl+B', T('Nástenka: súbory a text do tvojich zariadení cez LocalSend (↓ z poľa do zoznamu)')]] : []),
   ['Ctrl+,', T('Nastavenia')], ['Esc', T('Zavrieť, zrušiť odpoveď, zavrieť chat')],
   ['Ctrl+V', T('Vložiť obrázok do správy')], ['Ctrl+← →, koliesko', T('Obrázky a videá: predošlý a ďalší (na obrázku aj ← →)')], ['← → / Space', T('Video: o 5 s späť a dopredu / prehrať; podržať Space = 2× rýchlo')], ['Ctrl+koliesko', T('Obrázky: priblížiť (aj dvojklik, + − 0)')],
