@@ -546,7 +546,7 @@ export function mainView() {
     opaque(S.panel === 'profile' ? panel(profileView()) : null),
     // Patched, so a send or an arrival never takes the cursor out of its text box.
     S.panel === 'board' ? panel(board.view()) : null,
-    S.overlay?.kind === 'later' ? overlayView() : opaque(overlayView()), // „Odoslať neskôr“ is patched: its clicks stay
+    ['later', 'remind', 'stashask'].includes(S.overlay?.kind as string) ? overlayView() : opaque(overlayView()), // the „when“ lists are patched: their typed time and clicks stay
     codeView(),
     board.popView(),
     ringView(),

@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { Child, Entry, LinkApp, Login, Overlay, StashItem } from '../types.ts';
 import { icon } from '../icons.ts';
-import { LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, remindChoices, render, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
+import { LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, remindChoices, render, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -191,21 +191,18 @@ export function newMailDrafts() {
     } }, icon('trash'))));
 }
 
-export function remindView(o: Overlay) {
+export function remindView(o: Overlay & { custom?: string }) {
   const e = entryOf(o.key);
   const choices = remindChoices();
-  o.flat = choices.map(([, ts]) => () => remindAt(e, ts));
+  const own = ownTime(o, choices.length + 1, (ts) => remindAt(e, ts), T('Pripomenúť'));
+  o.flat = [...choices.map(([, ts]) => () => remindAt(e, ts)), own.run];
   if (e?.remind) o.flat.push(() => remindAt(e, null));
   return [
     h('div', { class: 'rsec' }, T`Pripomenúť: ${e?.title || ''}`),
-    h('div', { class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay', onkeydown: (ev: KeyboardEvent) => {
-      const n = Number(ev.key);
-      if (n >= 1 && n <= o.flat!.length) { ev.preventDefault(); o.flat![n - 1]!(); }
-      else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); o.index = (o.index! + (ev.key === 'ArrowDown' ? 1 : -1) + o.flat!.length) % o.flat!.length; render(); }
-      else if (ev.key === 'Enter') { ev.preventDefault(); o.flat![o.index!]!(); }
-    } },
-    choices.map(([label, ts], i) => resultRow(o, null, i, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, `${dayLabel(ts)} ${timeLabel(ts)}`)])),
-    e?.remind ? resultRow(o, null, choices.length, [h('kbd', { class: 'num' }, String(choices.length + 1)), h('div', { class: 'rmeta' }, h('b', {}, T('Zrušiť pripomienku'))), h('time', {}, `${dayLabel(e.remind)} ${timeLabel(e.remind)}`)]) : null),
+    h('div', { class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay', onkeydown: whenKeys(o, own.run) },
+      choices.map(([label, ts], i) => resultRow(o, null, i, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, `${dayLabel(ts)} ${timeLabel(ts)}`)])),
+      own.row,
+      e?.remind ? resultRow(o, null, choices.length + 1, [h('kbd', { class: 'num' }, String(choices.length + 2)), h('div', { class: 'rmeta' }, h('b', {}, T('Zrušiť pripomienku'))), h('time', {}, `${dayLabel(e.remind)} ${timeLabel(e.remind)}`)]) : null),
   ];
 }
 

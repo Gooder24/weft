@@ -78,6 +78,7 @@ export default {
   "Odoslať neskôr: {}": "Send later: {}",
   "Vlastný čas": "Custom time",
   "Naplánovať": "Schedule",
+  "Pripomenúť": "Remind",
   "Neodoslalo sa: {}": "Not sent: {}",
   "Čaká na server…": "Waiting for the server…",
   "Odíde {} {}": "Goes out {} {}",

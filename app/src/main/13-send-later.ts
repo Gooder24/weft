@@ -105,39 +105,54 @@ export async function scheduleChat(r: Room, at: number) {
   render();
 }
 
+/** „Vlastný čas“, the last row of each „when“ list (send later, Ctrl+L, Ctrl+S): a day and a 24-hour time typed
+ *  apart (a day cleared for a moment keeps the time), the button `label`; `go` gets the chosen time. Its overlay keeps
+ *  the typed value in `custom` and is patched, not replaced, so typing keeps the cursor. */
+export function ownTime(o: Overlay & { custom?: string; index?: number }, n: number, go: (ts: number) => void, label: string, at = n - 1) {
+  o.custom ??= localInput(Math.ceil((Date.now() + 3600e3) / 900e3) * 900e3); // in an hour, on a quarter
+  const run = () => {
+    if (hmStop('__overlay-laterday')) return alert(T('Deň napíš ako 25.11.2026 alebo 25.11.'));
+    if (hmStop('__overlay-latertime')) return alert(T('Čas napíš ako 7:30 alebo 1930.'));
+    const ts = new Date(o.custom || '').getTime();
+    if (ts) go(ts); else document.querySelector<HTMLElement>('.laterat')?.focus();
+  };
+  const row = h('div', { class: `res${o.index === at ? ' on' : ''}` },
+    h('kbd', { class: 'num' }, String(n)),
+    h('div', { class: 'rmeta' }, h('b', {}, T('Vlastný čas'))),
+    dayInput({ class: 'laterat', root: '__overlay-laterday', get: () => o.custom!.split('T')[0]!, put: (d: string) => { o.custom = `${d}T${o.custom!.split('T')[1]}`; }, 'aria-label': T('Deň') }),
+    hmInput({ class: 'laterat', root: '__overlay-latertime', get: () => o.custom!.split('T')[1]!, put: (t: string) => { o.custom = `${o.custom!.split('T')[0]}T${t}`; }, 'aria-label': T('Čas') }),
+    h('button', { class: 'primary', 'data-root': '__overlay-laterplan', onclick: run }, label));
+  return { run, row };
+}
+/** Keys of a „when“ list with ownTime: in its fields Enter runs it and nothing else is taken; on its button Enter is
+ *  the button's; else a digit n picks `flat[n - first]`, ↑ ↓ move, Enter runs the marked row. */
+export function whenKeys(o: Overlay, run: () => void, first = 1) {
+  return (ev: KeyboardEvent) => {
+    const flat = o.flat!;
+    if ((ev.target as HTMLElement).tagName === 'INPUT') { if (ev.key === 'Enter') { ev.preventDefault(); run(); } return; }
+    if ((ev.target as HTMLElement).tagName === 'BUTTON') return;
+    const n = Number(ev.key);
+    const pick = n >= 1 ? flat[n - first] : undefined;
+    if (pick) { ev.preventDefault(); pick(); }
+    else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); o.index = ((o.index as number) + (ev.key === 'ArrowDown' ? 1 : -1) + flat.length) % flat.length; render(); }
+    else if (ev.key === 'Enter') { ev.preventDefault(); flat[o.index as number]!(); }
+  };
+}
+
 export const localInput = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 export function laterView(o: LaterOverlay) {
   const r = S.rooms.get(o.room)!;
   const text = (S.drafts.get(r.id) || '').trim();
   const files = (S.attach.get(r.id) || []).length;
   const choices = remindChoices();
-  const own = () => {
-    if (hmStop('__overlay-laterday')) return alert(T('Deň napíš ako 25.11.2026 alebo 25.11.'));
-    if (hmStop('__overlay-latertime')) return alert(T('Čas napíš ako 7:30 alebo 1930.'));
-    const ts = new Date(o.custom || '').getTime();
-    if (ts) scheduleChat(r, ts); else document.querySelector<HTMLElement>('.laterat')?.focus();
-  };
-  o.flat = [...choices.map(([, ts]) => () => scheduleChat(r, ts)), own];
-  o.custom ??= localInput(Math.ceil((Date.now() + 3600e3) / 900e3) * 900e3); // in an hour, on a quarter
+  const own = ownTime(o, choices.length + 1, (ts) => scheduleChat(r, ts), T('Naplánovať'));
+  o.flat = [...choices.map(([, ts]) => () => scheduleChat(r, ts)), own.run];
   const what = [files ? `${files} ${files === 1 ? T('príloha') : files < 5 ? T('prílohy') : T('príloh')}` : '', text].filter(Boolean).join(', ');
   return [
     h('div', { class: 'rsec' }, T`Odoslať neskôr: ${what.length > 70 ? `${what.slice(0, 70)}…` : what}`),
-    h('div', { class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay', onkeydown: (ev: KeyboardEvent) => {
-      if ((ev.target as HTMLElement).tagName === 'INPUT') { if (ev.key === 'Enter') { ev.preventDefault(); own(); } return; }
-      if ((ev.target as HTMLElement).tagName === 'BUTTON') return; // „Naplánovať“ reached by Tab: Enter is its own click
-      const n = Number(ev.key);
-      if (n >= 1 && n <= o.flat.length) { ev.preventDefault(); o.flat[n - 1]!(); }
-      else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); o.index = (o.index + (ev.key === 'ArrowDown' ? 1 : -1) + o.flat.length) % o.flat.length; render(); }
-      else if (ev.key === 'Enter') { ev.preventDefault(); o.flat[o.index]!(); }
-    } },
-    choices.map(([label, ts], i) => resultRow(o, null, i, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, `${dayLabel(ts)} ${timeLabel(ts)}`)])),
-    h('div', { class: `res${o.index === choices.length ? ' on' : ''}` },
-      h('kbd', { class: 'num' }, String(choices.length + 1)),
-      h('div', { class: 'rmeta' }, h('b', {}, T('Vlastný čas'))),
-      // Day and time apart (the time always 24 h); a day cleared for a moment keeps the time.
-      dayInput({ class: 'laterat', root: '__overlay-laterday', get: () => o.custom!.split('T')[0]!, put: (d: string) => { o.custom = `${d}T${o.custom.split('T')[1]}`; }, 'aria-label': T('Deň') }),
-      hmInput({ class: 'laterat', root: '__overlay-latertime', get: () => o.custom!.split('T')[1]!, put: (t: string) => { o.custom = `${o.custom.split('T')[0]}T${t}`; }, 'aria-label': T('Čas') }),
-      h('button', { class: 'primary', 'data-root': '__overlay-laterplan', onclick: own }, T('Naplánovať')))),
+    h('div', { class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay', onkeydown: whenKeys(o, own.run) },
+      choices.map(([label, ts], i) => resultRow(o, null, i, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, `${dayLabel(ts)} ${timeLabel(ts)}`)])),
+      own.row),
   ];
 }
 

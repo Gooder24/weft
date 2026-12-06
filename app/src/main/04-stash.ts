@@ -4,7 +4,7 @@ import type { LaterItem } from './13-send-later.ts';
 import { STASH, applyStash, stashOf, stashHas, GONE_MS } from '../stash.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { AGENT_DRAFTS, S, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel } from './all.ts';
+import { AGENT_DRAFTS, S, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ stash („Odložené“, app/stash.js)
 // What Karchi stashes, and what agents draft, lives in account data on asus and shows in every window. This window
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy
@@ -386,21 +386,18 @@ export function stashShortcut() {
 }
 export const openStashAsk = (r: Room) => { if (!S.stashing) openOverlay('stashask', { room: r.id }); };
 /** „Odložiť: …“ – only stash, or stash and remind at one of Ctrl+L's times (the same numbers). */
-export function stashAskView(o: Overlay) {
+export function stashAskView(o: Overlay & { custom?: string }) {
   const r = S.rooms.get(o.room as string);
   const choices: [string, number][] = remindChoices();
   const go = (ts: number) => { S.overlay = null; render(); if (r) stashBox(r, ts); };
-  o.flat = [() => go(0), ...choices.map(([, ts]) => () => go(ts))];
+  const own = ownTime(o, choices.length + 1, go, T('Odložiť'), choices.length + 1);
+  o.flat = [() => go(0), ...choices.map(([, ts]) => () => go(ts)), own.run];
   return [
     h('div', { class: 'rsec' }, T`Odložiť koncept a pripomenúť: ${entryOf(o.room)?.title || ''}`),
-    h('div', { class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay', onkeydown: (ev: KeyboardEvent) => {
-      const n = Number(ev.key);
-      if (n >= 1 && n <= choices.length) { ev.preventDefault(); o.flat![n]!(); }
-      else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); o.index = ((o.index as number) + (ev.key === 'ArrowDown' ? 1 : -1) + o.flat!.length) % o.flat!.length; render(); }
-      else if (ev.key === 'Enter') { ev.preventDefault(); o.flat![o.index as number]!(); }
-    } },
-    resultRow(o, null, 0, [h('kbd', { class: 'num' }, 'Ctrl+S'), h('div', { class: 'rmeta' }, h('b', {}, T('Len odložiť'))), h('time', {}, T('bez pripomienky'))]),
-    choices.map(([label, ts], i) => resultRow(o, null, i + 1, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, `${dayLabel(ts)} ${timeLabel(ts)}`)]))),
+    h('div', { class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay', onkeydown: whenKeys(o, own.run, 0) },
+      resultRow(o, null, 0, [h('kbd', { class: 'num' }, 'Ctrl+S'), h('div', { class: 'rmeta' }, h('b', {}, T('Len odložiť'))), h('time', {}, T('bez pripomienky'))]),
+      choices.map(([label, ts], i) => resultRow(o, null, i + 1, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, `${dayLabel(ts)} ${timeLabel(ts)}`)])),
+      own.row),
   ];
 }
 export function startStashEdit(it: Item) {
