@@ -421,13 +421,8 @@ export function sideHead() {
         h('span', { class: 'check' }, hidden.has(app.id) ? '' : '✓'),
         h('img', { src: app.icon, alt: '' }), app.name)),
       h('hr'),
-      h('button', { class: 'mi', onclick: () => setShowAll(!S.showAll) }, h('span', { class: 'check' }, S.showAll ? '' : '✓'), T('Len neprečítané'), h('kbd', {}, 'Ctrl+Shift+S')),
-      offered.grades() ? h('button', { class: 'mi', onclick: () => togglePanel('grades') }, h('span', { class: 'check' }), T('Známky'), h('kbd', {}, 'Ctrl+G')) : null,
-      offered.people() ? h('button', { class: 'mi', onclick: () => togglePanel('people') }, h('span', { class: 'check' }), T('Ľudia'), h('kbd', {}, 'Ctrl+M')) : null,
-      offered.calendar() ? h('button', { class: 'mi', onclick: toggleCalendar }, h('span', { class: 'check' }), T('Kalendár'), h('kbd', {}, 'Ctrl+D')) : null,
-      offered.automations() ? h('button', { class: 'mi', onclick: () => { location.href = '/automatizacie/'; } }, h('span', { class: 'check' }), T('Automatizácie')) : null,
-      h('button', { class: 'mi', onclick: () => togglePanel('settings') }, h('span', { class: 'check' }), T('Nastavenia'), h('kbd', {}, 'Ctrl+,')),
-      h('button', { class: 'mi', onclick: openTools }, h('span', { class: 'check' }), T('Všetky nástroje'), h('kbd', {}, 'Ctrl+J'))) : null);
+      // Only views and filters: Známky, Kalendár, Nastavenia and the rest have their keys, buttons and Ctrl+J.
+      h('button', { class: 'mi', onclick: () => setShowAll(!S.showAll) }, h('span', { class: 'check' }, S.showAll ? '' : '✓'), T('Len neprečítané'), h('kbd', {}, 'Ctrl+Shift+S'))) : null);
 }
 document.addEventListener('click', () => { if (S.menu) { S.menu = false; render(); } });
 
