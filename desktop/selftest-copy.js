@@ -42,6 +42,9 @@ module.exports = async function selftestCopy(t) {
     await run(`window.desktop.copyFile({ name: '${'ž'.repeat(300)}.pdf', bytes: new Uint8Array([3]) })`);
     const long = path.basename(fileURLToPath(String(await xclip('-t', 'text/uri-list', '-o')).trim()));
     check('dlhé meno s diakritikou sa skráti a ostane .pdf', long.endsWith('.pdf') && Buffer.byteLength(long) <= 255 && long.startsWith('žž'), `${Buffer.byteLength(long)} B`);
+    await run(`window.desktop.copyFile({ name: '${'ž'.repeat(300)}.zaloha-2026-12-06', bytes: new Uint8Array([3]) })`);
+    const ext = path.basename(fileURLToPath(String(await xclip('-t', 'text/uri-list', '-o')).trim()));
+    check('dlhá prípona ostane', ext.endsWith('.zaloha-2026-12-06') && Buffer.byteLength(ext) <= 255, ext.slice(-24));
   } catch (e) {
     check('beh', false, String(e && e.stack || e));
   } finally {

@@ -1178,12 +1178,12 @@ ipcMain.handle('focus', (event) => {
 const COPY_DIR = path.join(app.getPath('userData'), 'clipboard');
 fs.rmSync(COPY_DIR, { recursive: true, force: true });
 // A file name fits 255 bytes on Linux and Windows' 255 characters: a long one is cut by its UTF-8 bytes, keeping its
-// extension (a short one, as „.pdf“), never in the middle of a character.
+// extension (up to 32 characters without a space, as „.pdf“), never in the middle of a character.
 function fitName(name, max = 240) {
   const enc = (t) => Buffer.byteLength(t);
   if (enc(name) <= max) return name;
   const dot = name.lastIndexOf('.');
-  const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : '';
+  const ext = dot > 0 && name.length - dot <= 32 && !/\s/.test(name.slice(dot)) ? name.slice(dot) : '';
   let stem = '';
   for (const ch of name.slice(0, name.length - ext.length)) {
     if (enc(stem + ch) + enc(ext) > max) break;
