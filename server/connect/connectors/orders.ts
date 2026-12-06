@@ -37,22 +37,29 @@ const PACKAGE: [RegExp, (n: string) => string][] = [
   [/out for delivery$/, (n) => `Balík ${n} je dnes na ceste k tebe.`],
   [/(?:has been )?delivered$/, (n) => `Balík ${n} je doručený.`],
 ];
+// Mails are written with and without diacritics („zrusenie“, „kod“): the words below are matched on text without them.
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '');
+// Bun's transpiler keeps a source's „ó“ as „\u00F3“: the letters come back before their marks go.
+const loose = (re: RegExp) =>
+  new RegExp(plain(re.source.replace(/\\u([0-9a-fA-F]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))), re.flags);
+
 // News that something went wrong, or that carries a pick-up code: it stays in the inbox, where Karchi acts on it.
-const TROUBLE = /\bnot\b|n't|could not|failed|unsuccessful|unable|dispute|refund|cancel|return|pick-?up|\bPIN\b|\bcode\b|kód|nedoruč|nebol[aio]? doruč|nepodar|collection|locker|z-?box|alza-?box|bal[ií]ko-?box|bal[ií]komat|výdajn|pobočk|customs fee|held|action required/i;
+const TROUBLE = loose(/\bnot\b|n't|could not|failed|unsuccessful|unable|dispute|refund|cancel|return|pick-?up|\bPIN\b|\bcode\b|kód|nedoruč|nebol[aio]? doruč|nepodar|collection|locker|z-?box|alza-?box|bal[ií]ko-?box|bal[ií]komat|výdajn|pobočk|customs fee|held|action required/i);
 // The same in a mail's text, where a shop's or AliExpress' footer may name refunds and disputes in general.
 // A mail that carries what Karchi still needs (a box's code, payment details, a download) stays whole in the inbox.
-const TROUBLE_TEXT = new RegExp([
+const TROUBLE_TEXT = loose(new RegExp([
   String.raw`\bPIN\b|pick-?up (?:code|station|point)|collection code|code to open|kód (?:na|pre) (?:otvorenie|vyzdvihnutie)|kódom|heslo`,
   String.raw`locker|parcel box|z-?box|alza-?box|bal[ií]ko-?box|bal[ií]komat|výdajn|pobočk|odbern|post office|collect (?:it|your \w+) (?:from|at)`,
   String.raw`unable to deliver|could not be delivered|(?:failed|unsuccessful) (?:to deliver|delivery)|delivery (?:failed|attempt)|returned to sender`,
   String.raw`held (?:at|by) customs|customs (?:fee|duty|duties|charge)|import (?:duty|tax|vat)|\bclo\b|nezastih|nedoruč|nebol[aio]? doruč|nepodarilo|vyzdvihn`,
-  String.raw`ready for (?:pick-?up|collection)|action required|\bIBAN\b|variabiln|\bVS\b|bank transfer|prevodom|platba neprebehla|payment (?:failed|declined|was not (?:successful|completed|processed))`,
-  String.raw`ready to (?:download|claim)|download (?:your|link|here|now)|claim (?:your|it)|na stiahnutie|stiahn(?:ite|uť) si|license|licen[cč]n|product key|voucher|poukaz|e-?ticket|vstupenk`, // not AliExpress' „Download to get app-only deals“
-].join('|'), 'i');
+  String.raw`ready for (?:pick-?up|collection)|action required|\bIBAN\b|\bSK\d{2}(?: ?\d{4}){5}|číslo účtu|variabiln|\bVS:? ?\d|bank transfer|prevodom|pay by square|splatnos|platba neprebehla|payment (?:failed|declined|was not (?:successful|completed|processed))`,
+  String.raw`ready to (?:download|claim)|download (?:your|link|here|now)|claim (?:your|it)|stiahn|license|licen[cč]n|product key|activation code|aktivačn|gift card|darčekov|voucher|poukaz|e-?ticket|vstupenk`, // not AliExpress' „Download to get app-only deals“
+  String.raw`\bdomain|domén|expir|platnosť do`, // a domain's order carries the date it runs out
+].join('|'), 'i'));
 
 function aliexpress(m: Mail): Item[] {
   const s = m.subject;
-  if (TROUBLE.test(s.replace(/^Your order \d+ is closed$/, '')) || TROUBLE_TEXT.test(m.text)) return [];
+  if (TROUBLE.test(plain(s.replace(/^Your order \d+ is closed$/, ''))) || TROUBLE_TEXT.test(plain(m.text))) return [];
   const total = m.text.match(/Order total (\S+)/)?.[1];
   let say: string | null = '';
   let fallback = '';
@@ -93,7 +100,7 @@ const ID = '((?=[A-Z-]*\\d)[A-Z0-9][A-Z0-9-]{2,}[A-Z0-9])'; // „86615“, „2
 const NUMBER = new RegExp(`\\b(?:order|objedn[aá]vk[auy]?|bestellung|zamówienie)\\b\\s*(?:#|č\\.|číslo|no\\.|nr\\.?|number|:)?\\s*${ID}\\b`, 'i');
 const IN_TEXT = new RegExp(`(?:order|objedn[aá]vk\\w*)\\s*(?:#|č\\.|číslo:?)\\s*${ID}\\b`, 'i');
 // Newsletters and pick-up notices (their codes and places must stay in the inbox) are not orders.
-const NOT = /%|zľav|zlav|sleva|\bsale\b|promo|newsletter|\btip|vyzdvihn|pick-?up|\bPIN\b|kód|\bcode\b|court|súd|exek|príkaz|výzv|upomien|faktúr|invoice|market order|limit order|stop order|buy order|sell order|\bETF\b|trade|broker|stock|shares|akci[eí]|cenn[ée] papier|\bnot\b|n't|failed|nedoruč|nebol[aio]? doruč|dispute|storn|zrušen|cancel|refund|return|reklamác|faktur|collection|locker|z-?box|alza-?box|bal[ií]ko-?box|bal[ií]komat|výdajn|pobočk|action required/i;
+const NOT = loose(/%|zľav|zlav|sleva|\bsale\b|promo|newsletter|\btip|vyzdvihn|pick-?up|\bPIN\b|kód|\bcode\b|court|súd|exek|príkaz|výzv|upomien|faktúr|invoice|market order|limit order|stop order|buy order|sell order|\bETF\b|trade|broker|stock|shares|akci[eí]|cenn[ée] papier|\bnot\b|n't|failed|nedoruč|nebol[aio]? doruč|dispute|storn|zrušen|cancel|refund|return|reklamác|faktur|collection|locker|z-?box|alza-?box|bal[ií]ko-?box|bal[ií]komat|výdajn|pobočk|action required/i);
 // What a purchase's mail says about it; „Objednávka 123“ alone only as a shop's whole subject („[Shop] Objednávka 123“).
 const STATUS = /confirm|received|shipped|shipping|on its way|dispatched|na ceste|delivered|ready|\bpaid\b|summary|potvrd|prijal|prijat|odoslan|expedov|doručen|uhraden|pripravuj|zaplaten|zhrnutie|^(?:\[[^\]]*\]\s*)?objedn[aá]vka\s+\S+$/i;
 
@@ -105,7 +112,7 @@ function shop(sender: string) {
 }
 
 export function other(m: Mail): Item[] {
-  if (NOT.test(m.subject) || !STATUS.test(m.subject.trim()) || TROUBLE_TEXT.test(m.text)) return [];
+  if (NOT.test(plain(m.subject)) || !STATUS.test(m.subject.trim()) || TROUBLE_TEXT.test(plain(m.text))) return [];
   const n = m.subject.match(NUMBER)?.[1]
     ?? (/\border\b|objedn[aá]vk/i.test(m.subject) ? m.text.slice(0, 400).match(IN_TEXT)?.[1] : undefined);
   if (!n) return [];

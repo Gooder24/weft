@@ -169,6 +169,14 @@ describe('orders', () => {
     expect(orders(m('Package LP1: has an update', `Your parcel is held at customs, customs fee due. ${pkg}`))).toEqual([]);
     expect(orders(m('Package LP1: has an update', `It was returned to sender. ${pkg}`))).toEqual([]);
     expect(orders(m('Package LP1 delivered', `Delivered to a pickup station, collect your parcel from the post office. ${pkg}`))).toEqual([]);
+    // Written without diacritics, a raw account number, a gift card, a domain with its expiry.
+    expect(orders(m('Potvrdenie zrusenia objednavky 7788', 'x', shop))).toEqual([]);
+    expect(orders(m('Reklamacia objednavky 7789 bola prijata', 'x', shop))).toEqual([]);
+    expect(orders(m('Objednávka 7790 prijatá', 'Kod na otvorenie: 1234, zasielka na pobocke', shop))).toEqual([]);
+    expect(orders(m('Objednávka 7791 prijatá', 'Uhraďte na číslo účtu 1234567890/0900, splatnosť 7 dní.', shop))).toEqual([]);
+    expect(orders(m('Order #7792 confirmed', 'Your gift card code is GC-1234.', shop))).toEqual([]);
+    expect(orders(m('Your order 7793 is ready', 'Domain example.sk is active until 18-03-2030.', shop))).toEqual([]);
+    expect(orders(m('Order #7794 confirmed', 'Arduino vs ESP32: thanks for your order.', shop))).toHaveLength(1);
     // AliExpress' own footer names the app's download, which is no download of a purchase.
     expect(orders(m('Package LP1: out for delivery', `${pkg} Download to get app-only deals`))).toHaveLength(2);
   });
