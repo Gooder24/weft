@@ -346,7 +346,10 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   /** Whether an item belongs in tab `f`: everything, its network, or its source's topic. */
   function inCat(i: FeedItem, f: string, topicOf: Map<string, string | undefined>) { return f === 'all' || cat(i) === f || (topicOf.get(i.source!) && `topic:${topicOf.get(i.source!)}` === f); }
   // A new tab starts at its first tile (or its button when empty), so 1–9 and the arrows go on without a click.
-  function setFilter(c: string) { localStorage.setItem(filterKey(), c); state.reader = null; state.limit = PAGE; refresh(); readerAt = 0; requestAnimationFrame(() => focusTile(null)); }
+  function setFilter(c: string) {
+    localStorage.setItem(filterKey(), c); state.reader = null; state.limit = PAGE; refresh(); readerAt = 0;
+    requestAnimationFrame(() => { document.querySelector('.daily-feed')?.closest<HTMLElement>('.feed-drawer')?.scrollTo({ top: 0 }); focusTile(null, false); });
+  }
   /** YouTube's own list as one row a video: the title, then its line. */
   function videoRow(item: FeedItem) {
     return h('article', { class: `feed-tile feed-row${state.sel === item.id ? ' sel' : ''}`, tabindex: '0', 'data-feed-id': item.id, 'data-key': item.id,
@@ -435,7 +438,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   }
   // Where the read profile's tile stood, so the keys land on its neighbour when the profile goes (hidden, unfollowed).
   let readerAt = 0;
-  function focusTile(own: string | null) {
+  function focusTile(own: string | null, scroll = true) {
     // Never out of a box being typed in elsewhere; the calendar under the Feed takes an empty focus on render.
     const at = document.activeElement;
     if (at && !at.closest('.daily-feed') && at.matches('input, textarea, select, [contenteditable]')) return;
@@ -443,7 +446,8 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     // No tile left in the tab: its button, so 1–9 and the arrows still reach the Feed.
     const el = (own && document.querySelector<HTMLElement>(`.feed-tile[data-feed-id="${CSS.escape(own)}"]`)) || all[Math.min(readerAt, all.length - 1)]
       || document.querySelector<HTMLElement>('.daily-feed .feed-filters button.on');
-    el?.scrollIntoView({ block: 'nearest' }); el?.focus();
+    if (scroll) el?.scrollIntoView({ block: 'nearest' });
+    el?.focus({ preventScroll: true });
   }
   function openReader(id: string) { state.reader = id; state.sel = id; refresh(); requestAnimationFrame(() => document.querySelector<HTMLElement>('.feed-read')?.focus()); }
   function closeReader() {
