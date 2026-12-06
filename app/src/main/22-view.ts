@@ -4,7 +4,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, Thread, ViewNode } from '../types.ts';
-import { APPS, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
+import { APPS, norm, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
 // ------------------------------------------------------------------ view
 
 // Every view function builds a fresh tree with h(); render() then patches the live DOM to match it, so only what
@@ -185,8 +185,11 @@ export const titleOf = (t: Thread) => {
   const to = root.content[TO_KEY] as string | undefined;
   const label = EDU_KINDS[kindOf(t)]?.[0];
   if (label) return nameOf(root.sender) === 'EduPage' ? label : `${label} · ${nameOf(root.sender)}`;
-  return root.content.msgtype === 'm.notice' || !to ? nameOf(root.sender) : `${nameOf(root.sender)} → ${to}`;
+  return root.content.msgtype === 'm.notice' || !to || eduToMe(to) ? nameOf(root.sender) : `${nameOf(root.sender)} → ${to}`;
 };
+/** Whether EduPage's „to“ is Karchi himself (his EduPage name, as the bridge's login has it): a message that came to
+ *  him needs no „→ <his name>“, one to a class or another person keeps it. */
+export const eduToMe = (to: string) => S.logins.some((l) => !!l.name && norm(l.name) === norm(to));
 export const iconOf = (t: Thread) => {
   const notice = t.root.content.msgtype === 'm.notice';
   const kind = kindOf(t);
@@ -460,7 +463,7 @@ export function detailView(t: Thread | null | undefined) {
         iconOf(t),
         h('div', {}, h('b', {}, titleOf(t)), h('small', {}, `${dayLabel(root.origin_server_ts)} ${timeLabel(root.origin_server_ts)}`, root.sender === S.userId ? eduMark(root) : null, copyNote ? ` · ${copyNote}` : null))),
       h('div', { class: 'text', oncontextmenu: eduMenu(root, true) },
-        notice ? null : [h('b', {}, nameOf(root.sender)), to ? [' → ', h('b', {}, to)] : null, ': '],
+        notice ? null : [h('b', {}, nameOf(root.sender)), to && !eduToMe(to) ? [' → ', h('b', {}, to)] : null, ': '],
         signinCard(root) || linkified(eduParts(root).text, findIn(root)), eduFiles(root), eduActions(root)),
       h('div', { class: 'replies' }, t.replies.map((r) => {
         const bot = r.content[MARK] === 0;
