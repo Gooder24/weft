@@ -613,8 +613,9 @@ export function feedService(opts: FeedOptions): Service {
         const pkRaw = get(u, 'pk');
         const pk = pyStr(truthy(pkRaw) ? pkRaw : '');
         const friendship = get(u, 'friendship_status');
-        // Never recommendations or ads in a following feed.
-        if (truthy(get(item, 'ad_id')) || truthy(get(item, 'is_ad')) || !truthy(get(truthy(friendship) ? friendship : {}, 'following'))) continue;
+        // Never ads or someone Karchi does not follow. The following feed often leaves friendship_status out of a
+        // followed person's post (it once kept only pages' posts), so only an explicit „not following“ is dropped.
+        if (!pk || truthy(get(item, 'ad_id')) || truthy(get(item, 'is_ad')) || (truthy(friendship) && get(friendship, 'following') === false)) continue;
         people.set(pk, { id: pk, username: get(u, 'username', ''), name: get(u, 'full_name', ''), following: true });
         out.push(igItem(item, people.get(pk)!, 'post'));
       }

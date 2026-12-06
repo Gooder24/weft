@@ -213,13 +213,16 @@ describe('feed', () => {
     igAnswers.set('feed/timeline/', () => jsonReply({ status: 'ok', items: [
       { pk: '11', code: 'Ab', taken_at: clock / 1000 - 30, caption: { text: 'post' }, user: { pk: 6, username: 'other', friendship_status: { following: true } } },
       { pk: '12', is_ad: true, user: { pk: 7, friendship_status: { following: true } } },
+      // a followed person's post often comes without friendship_status; a stranger's says following: false
+      { pk: '13', code: 'Cd', taken_at: clock / 1000 - 40, caption: { text: 'friend post' }, user: { pk: 8, username: 'friend2' } },
+      { pk: '14', code: 'Ef', taken_at: clock / 1000 - 20, user: { pk: 9, username: 'stranger', friendship_status: { following: false } } },
     ] }));
     r = await call('owner', 'POST', 'refresh');
     expect(r.status).toBe(200);
     expect(r.body.items.filter((i: any) => i.source === 'instagram').map((i: any) => [i.id, i.url])).toEqual([
-      ['ig:post:11', 'https://www.instagram.com/p/Ab/'], ['ig:story:9_5', 'https://www.instagram.com/stories/friend/9/'],
+      ['ig:post:11', 'https://www.instagram.com/p/Ab/'], ['ig:post:13', 'https://www.instagram.com/p/Cd/'], ['ig:story:9_5', 'https://www.instagram.com/stories/friend/9/'],
     ]);
-    expect(r.body.coverage).toEqual({ stories: 1, storyBatch: 1, posts: 1, bounded: false });
+    expect(r.body.coverage).toEqual({ stories: 1, storyBatch: 1, posts: 2, bounded: false });
     expect(sent.find((s) => s.url.startsWith('https://ig.test/feed/reels_media/'))!.url).toBe('https://ig.test/feed/reels_media/?reel_ids=5');
     // Instagram refuses a GET of the timeline (405): it goes as the app sends it, a POST with why it asks.
     const tl = sent.find((s) => s.url.startsWith('https://ig.test/feed/timeline/'))!;
