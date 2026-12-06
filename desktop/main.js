@@ -1177,9 +1177,23 @@ ipcMain.handle('focus', (event) => {
 // the clipboard as file managers and browsers paste it (text/uri-list).
 const COPY_DIR = path.join(app.getPath('userData'), 'clipboard');
 fs.rmSync(COPY_DIR, { recursive: true, force: true });
+// A file name fits 255 bytes on Linux and Windows' 255 characters: a long one is cut by its UTF-8 bytes, keeping its
+// extension (a short one, as „.pdf“), never in the middle of a character.
+function fitName(name, max = 240) {
+  const enc = (t) => Buffer.byteLength(t);
+  if (enc(name) <= max) return name;
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : '';
+  let stem = '';
+  for (const ch of name.slice(0, name.length - ext.length)) {
+    if (enc(stem + ch) + enc(ext) > max) break;
+    stem += ch;
+  }
+  return stem.trim() + ext;
+}
 ipcMain.handle('copy-file', (event, { name, bytes }) => {
   if (event.senderFrame?.origin !== APP_ORIGIN) throw new Error('Not allowed');
-  const safe = String(name || 'subor').replace(/[\\/\0]+/g, ' ').trim().slice(0, 200) || 'subor';
+  const safe = fitName(String(name || 'subor').replace(/[\\/\0]+/g, ' ').trim()) || 'subor';
   if (/^\.+$/.test(safe)) throw new Error('Bad name');
   fs.rmSync(COPY_DIR, { recursive: true, force: true });
   fs.mkdirSync(COPY_DIR, { recursive: true, mode: 0o700 });

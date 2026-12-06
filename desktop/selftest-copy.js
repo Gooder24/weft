@@ -6,6 +6,7 @@
 const { app } = require('electron');
 const http = require('node:http');
 const fs = require('node:fs');
+const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { fileURLToPath } = require('node:url');
 
@@ -38,6 +39,9 @@ module.exports = async function selftestCopy(t) {
     const sub = String(await xclip('-t', 'text/uri-list', '-o')).trim();
     check('meno s lomkou ostane v priečinku schránky', await run(`window.desktop.copyFile({ name: '../../von.txt', bytes: new Uint8Array([1]) }).then(() => true)`)
       && fileURLToPath(String(await xclip('-t', 'text/uri-list', '-o')).trim()).startsWith(fileURLToPath(sub).replace(/[^/]*$/, '')));
+    await run(`window.desktop.copyFile({ name: '${'ž'.repeat(300)}.pdf', bytes: new Uint8Array([3]) })`);
+    const long = path.basename(fileURLToPath(String(await xclip('-t', 'text/uri-list', '-o')).trim()));
+    check('dlhé meno s diakritikou sa skráti a ostane .pdf', long.endsWith('.pdf') && Buffer.byteLength(long) <= 255 && long.startsWith('žž'), `${Buffer.byteLength(long)} B`);
   } catch (e) {
     check('beh', false, String(e && e.stack || e));
   } finally {
