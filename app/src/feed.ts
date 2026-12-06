@@ -345,7 +345,8 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   const filter = () => (cats().includes(localStorage.getItem(filterKey())!) ? localStorage.getItem(filterKey())! : 'all');
   /** Whether an item belongs in tab `f`: everything, its network, or its source's topic. */
   function inCat(i: FeedItem, f: string, topicOf: Map<string, string | undefined>) { return f === 'all' || cat(i) === f || (topicOf.get(i.source!) && `topic:${topicOf.get(i.source!)}` === f); }
-  function setFilter(c: string) { localStorage.setItem(filterKey(), c); state.reader = null; state.limit = PAGE; refresh(); }
+  // A new tab starts at its first tile (or its button when empty), so 1–9 and the arrows go on without a click.
+  function setFilter(c: string) { localStorage.setItem(filterKey(), c); state.reader = null; state.limit = PAGE; refresh(); readerAt = 0; requestAnimationFrame(() => focusTile(null)); }
   /** YouTube's own list as one row a video: the title, then its line. */
   function videoRow(item: FeedItem) {
     return h('article', { class: `feed-tile feed-row${state.sel === item.id ? ' sel' : ''}`, tabindex: '0', 'data-feed-id': item.id, 'data-key': item.id,
