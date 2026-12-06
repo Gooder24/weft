@@ -2,7 +2,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { AGENTS, FROM_NETWORK, POLL_START, S, SEND_STATUS_SINCE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, panViewer, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomAt } from './all.ts';
+import { AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, panViewer, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomAt } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -501,6 +501,8 @@ export function galleryViewerView(o: Overlay & { index: number; zoom: number }) 
     avatar(null, who, 32, 'mav'),
     h('div', { class: 'vwho' }, h('b', {}, who), h('small', {}, `${dayLabel(it.ts)} ${timeLabel(it.ts)}`)),
     h('span', { class: 'vcount' }, T`${o.index + 1} z ${g.total}`),
+    copyNote ? h('span', { class: 'vnote', role: 'status' }, copyNote) : null,
+    it.kind !== 'video' || window.desktop?.copyFile ? h('button', { class: 'vbtn word', title: it.kind === 'video' ? T('Kopírovať video (Ctrl+C)') : T('Kopírovať fotku (Ctrl+C)'), onclick: () => viewerCopy(o) }, icon('copy'), h('span', {}, T('Kopírovať'))) : null,
     h('button', { class: 'vbtn', title: T('Ukázať v chate (J)'), onclick: () => { g.sel = o.index; galJump(); } }, icon('arrow-right')),
     h('button', { class: 'vbtn', title: T('Stiahnuť (Ctrl+S)'), onclick: () => viewerDownload(o) }, icon('download')),
     h('button', { class: 'vbtn', title: T('Späť do galérie (Esc)'), onclick: back }, icon('close'))),
@@ -524,9 +526,10 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
     oncontextmenu: (e: MouseEvent & { target: Element }) => {
       // Someone else's name or picture in a group: the menu offers a nickname for them.
       // A shared post or reel: anywhere on it, for Preposlať and its address.
+      // Any other message: Kopírovať (its text, photo or file) and what else it offers; a link keeps the browser's
+      // own menu (its address), and a message with nothing to offer too.
       if (!ev.archived && !ev.pending && !gone && shareLink(contentOf(m, ev))) openMsgMenu(e, r, ev);
-      else if (mine ? !ev.archived && !ev.pending && !e.target.closest('a, img, video') : !ev.archived && e.target.closest('.mname, .mav')) openMsgMenu(e, r, ev);
-      else if (e.target.closest('.voice')) openMsgMenu(e, r, ev); // a voice message's menu downloads it
+      else if (!ev.pending && !e.target.closest('a')) openMsgMenu(e, r, ev);
     },
     // Touch screens have no hover: a tap on the message shows its bar.
     onclick: (e: MouseEvent & { target: Element }) => { if (matchMedia('(hover: none)').matches && !e.target.closest('a, button')) { S.actsFor = S.actsFor === ev.event_id ? null : ev.event_id; render(); } },
@@ -855,7 +858,7 @@ export function msgActs(r: Room, m: RoomModel, ev: Ev, mine: boolean) {
     shareLink(contentOf(m, ev)) ? h('button', { class: 'qmenu', title: T('Preposlať…'), onclick: () => openForward(shareLink(contentOf(m, ev))!) }, icon('forward'))
       : forwardContent(m, ev) ? h('button', { class: 'qfwd', title: T('Preposlať'), onclick: () => forwardMessage(r, ev) }, icon('forward')) : null,
     contentOf(m, ev).msgtype === 'm.audio' && contentOf(m, ev).url ? h('button', { class: 'qmenu', title: T('Stiahnuť hlasovku'), onclick: () => downloadVoice(r, ev, contentOf(m, ev)) }, icon('download')) : null,
-    mine ? h('button', { class: 'qmenu', title: canEdit(r, m, ev) || canDelete(r, m, ev) ? T('Upraviť, odstrániť, počkať na odpoveď') : T('Počkať na odpoveď'), onclick: (e: MouseEvent) => openMsgMenu(e, r, ev) }, icon('more-horizontal')) : null);
+    h('button', { class: 'qmenu', title: !mine ? T('Kopírovať a ďalšie') : canEdit(r, m, ev) || canDelete(r, m, ev) ? T('Kopírovať, upraviť, odstrániť, počkať na odpoveď') : T('Kopírovať, počkať na odpoveď'), onclick: (e: MouseEvent) => openMsgMenu(e, r, ev) }, icon('more-horizontal')));
 }
 
 /** The reactions in the hover bar: the ones Karchi uses most, filled up with common ones. */

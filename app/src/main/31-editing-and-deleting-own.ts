@@ -2,7 +2,7 @@ import { T } from '../i18n.ts';
 import type { ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeGroup, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
 export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
 import { icon } from '../icons.ts';
-import { ROOM_FEATURES, S, call, callOf, contentOf, copyLink, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
+import { ROOM_FEATURES, S, call, callOf, contentOf, copyKind, copyLink, copyMessage, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
 // ------------------------------------------------------------------ editing and deleting own messages
 
 /** How long, and how many times, a network lets a sent message be edited or deleted (seconds), for a room
@@ -126,7 +126,9 @@ export function lastEditableIn(r: Room) {
 /** The "⋯" of Karchi's own message: edit, delete. */
 export function openMsgMenu(e: MouseEvent, r: Room, ev: Ev) {
   const at = (e.currentTarget as HTMLElement).getBoundingClientRect?.();
-  const o = { kind: 'msgmenu', room: r.id, event: ev.event_id, x: e.type === 'contextmenu' ? e.clientX : at.left, y: e.type === 'contextmenu' ? e.clientY : at.bottom + 4 };
+  const sel = getSelection();
+  const marked = sel && !sel.isCollapsed && (e.currentTarget as HTMLElement).closest?.('.msg')?.contains(sel.anchorNode) ? sel.toString().trim() : '';
+  const o = { kind: 'msgmenu', room: r.id, event: ev.event_id, marked, x: e.type === 'contextmenu' ? e.clientX : at.left, y: e.type === 'contextmenu' ? e.clientY : at.bottom + 4 };
   if (!msgMenuView(o)) return; // nothing to offer (a bot's name): the browser's own menu
   e.preventDefault();
   e.stopPropagation();
@@ -140,8 +142,14 @@ export function msgMenuView(o: Overlay) {
   if (!ev) return null;
   const item = (glyph: Child, label: string, key: string | null, fn: () => void, danger?: boolean) => ctxItem(glyph, label, key, () => { S.overlay = null; render(); fn(); }, danger);
   const c = contentOf(m, ev);
+  const kind = copyKind(m, ev);
+  // Text marked inside the message (a right click on it) copies that part, as the browser's own menu would.
+  const marked = String(o.marked || '');
+  const picked = S.pick?.event === ev.event_id;
   return ctxMenu(o, [
-    [c.msgtype === 'm.audio' && c.url ? item(icon('download'), T('Stiahnuť hlasovku'), 'Ctrl+S', () => downloadVoice(r, ev, c)) : null],
+    [marked ? item(icon('copy'), T('Kopírovať označené'), 'Ctrl+C', () => { void navigator.clipboard.writeText(marked); }) : null,
+      kind ? item(icon('copy'), kind === 'image' ? T('Kopírovať fotku') : kind === 'file' ? T('Kopírovať súbor') : T('Kopírovať text'), !marked && picked ? 'Ctrl+C' : null, () => copyMessage(r, ev)) : null,
+      c.msgtype === 'm.audio' && c.url ? item(icon('download'), T('Stiahnuť hlasovku'), 'Ctrl+S', () => downloadVoice(r, ev, c)) : null],
     [canEdit(r, m, ev) ? item(icon('pencil'), T('Upraviť'), S.pick?.event === ev.event_id ? 'E' : null, () => startEdit(r, ev)) : null,
       !r.archiveOnly && !shareLink(c) && forwardContent(m, ev) ? item(icon('forward'), T('Preposlať…'), null, () => forwardMessage(r, ev)) : null,
       ev.sender === S.userId && !r.archiveOnly && !ev.archived ? item(icon('eye'), T('Keď odpíše, ukázať kamošovi…'), null, () => openRelay(r, ev)) : null,

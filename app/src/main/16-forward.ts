@@ -1,7 +1,7 @@
 import type { Content, Ev, Obj, Overlay, Room, RoomModel } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { POLL_START, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, groupOf, h, inboxState, isHeld, isRedacted, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, talkOf, timelineOf, txnId, workMailUnread } from './all.ts';
+import { POLL_START, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, talkOf, timelineOf, txnId, workMailUnread } from './all.ts';
 // ------------------------------------------------------------------ forward: a message again, in another chat
 /** The content a forwarded copy carries: its text (msgtype m.text) or its file, as Matrix keeps it. */
 type FwdContent = { msgtype: string; body: string; [k: string]: unknown };
@@ -107,6 +107,76 @@ export function forwardBar(rooms: Room[]) {
 
 export async function copyLink(link: string) {
   try { await navigator.clipboard.writeText(link); } catch { prompt(T('Odkaz:'), link); }
+}
+
+/** What „Kopírovať“ takes from a message: a photo as a picture, another file as the file itself (the desktop app
+ *  only: a page cannot put a file on the clipboard), anything else as its text as it reads now. */
+export function copyKind(m: RoomModel, ev: Ev): 'image' | 'file' | 'text' | null {
+  if (isRedacted(m, ev) || callOf(ev)) return null;
+  const c = contentOf(m, ev);
+  const url = c.url || '';
+  if ((c.msgtype === 'm.image' || ev.type === 'm.sticker') && url) return 'image';
+  if (['m.video', 'm.audio', 'm.file'].includes(c.msgtype as string) && url) return window.desktop?.copyFile ? 'file' : null;
+  return copyText(m, ev) ? 'text' : null;
+}
+function copyText(m: RoomModel, ev: Ev) {
+  const c = contentOf(m, ev);
+  const poll = pollIn(ev, c);
+  if (poll) return [poll.question, ...poll.answers.map((a) => `- ${a.text}`)].join('\n');
+  return plainBody(c).trim();
+}
+/** The note „Skopírované“ (or why not) in the open chat's status line, for a moment. */
+export let copyNote: string | null = null;
+let copyNoteGone: ReturnType<typeof setTimeout> | undefined;
+function noteCopy(text: string) {
+  copyNote = text;
+  clearTimeout(copyNoteGone);
+  copyNoteGone = setTimeout(() => { copyNote = null; render(); }, 2500);
+  render();
+}
+/** A picture as PNG, the one picture type every clipboard takes. */
+async function asPng(blob: Blob) {
+  if (blob.type === 'image/png') return blob;
+  const bmp = await createImageBitmap(blob);
+  const canvas = h('canvas', { width: bmp.width, height: bmp.height }) as HTMLCanvasElement;
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0);
+  bmp.close();
+  return new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('png'))), 'image/png'));
+}
+export async function fileOf(url: string) {
+  const res = await fetch(mediaPath(url), { headers: { Authorization: `Bearer ${S.token}` } });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.blob();
+}
+/** „Kopírovať“ on a message (its ⋯ menu, a right click, Ctrl+C on a picked one). */
+export async function copyMessage(r: Room, ev: Ev) {
+  const m = roomModel(r);
+  const kind = copyKind(m, ev);
+  if (!kind) return;
+  const c = contentOf(m, ev);
+  if (kind !== 'text') return copyFile(kind, () => fileOf(c.url!), String(c.filename || c.body || 'subor'));
+  try {
+    await navigator.clipboard.writeText(copyText(m, ev));
+    noteCopy(T('Skopírované'));
+  } catch {
+    noteCopy(T('Nepodarilo sa skopírovať'));
+  }
+}
+/** A photo onto the clipboard as a picture, another file (the desktop app only) as the file; also the viewer's Ctrl+C. */
+export async function copyFile(kind: 'image' | 'file', blob: () => Promise<Blob>, name: string) {
+  try {
+    if (kind === 'image') {
+      // The item is handed over at once, its picture as a promise: the click's permission does not wait for the download.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob().then(asPng) })]);
+      noteCopy(T('Fotka je skopírovaná'));
+    } else {
+      if (!window.desktop?.copyFile) throw new Error('no shell');
+      await window.desktop.copyFile({ name, bytes: new Uint8Array(await (await blob()).arrayBuffer()) });
+      noteCopy(T('Súbor je skopírovaný'));
+    }
+  } catch {
+    noteCopy(T('Nepodarilo sa skopírovať'));
+  }
 }
 
 /** "Keď odpíše, ukázať…": waits from Karchi's message `ev` (or his last one in the chat) and asks which chat gets it. */

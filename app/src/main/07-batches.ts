@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { Content, Ev, Member, Obj, Room, RoomModel, Entry, Inbox } from '../types.ts';
-import { BATCHES, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, dc, failReason, feed, firstName, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, setChatState, timeLabel, typingMine } from './all.ts';
+import { BATCHES, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, firstName, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, setChatState, timeLabel, typingMine } from './all.ts';
 // ------------------------------------------------------------------ batches
 
 /** Messages from others come when Karchi wants them: when he asks ('manual': the eye) or at the times he sets
@@ -332,7 +332,7 @@ export function chatStatus(parts: Room[], partner: ReturnType<typeof dmPartner>,
   const mine = typingMine(parts);
   return h('div', { class: 'cstatus', 'data-key': '__cstatus' },
     h('span', { class: 'theirs', role: 'status' }, theirs),
-    h('span', { class: 'own', role: 'status', title: mine ? null : word?.[1] || null }, mine || word?.[0] || null));
+    h('span', { class: 'own', role: 'status', title: mine || copyNote ? null : word?.[1] || null }, copyNote || mine || word?.[0] || null));
 }
 
 /** The eye beside the search: opens one of today's windows, shows while it runs, rests once all were used. */

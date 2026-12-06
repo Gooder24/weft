@@ -291,6 +291,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   A shared reel or story is its video alone, without the page's card or address; Preposlať (the hover bar, a right
   click on it, the viewer) shows the address without Instagram's tracking parameters and puts it into a picked chat's
   message box, unsent; „Kopírovať odkaz“ copies it. Check: `overenie/reels/ui.cjs`.
+- Copying (Karchi, 2026-12-06: „každá message alebo fotka alebo hocičo“): every message's ⋯ and right click offer
+  „Kopírovať“ (text as it reads, a poll with its answers, text marked in it), and Ctrl+C on a picked message or in the
+  viewer does the same; a photo goes to the clipboard as PNG, another file (video, voice, document) only in the desktop
+  shell, which writes it to its profile's `clipboard/` folder and offers it as copied files (`copy-file` in
+  `desktop/main.js`; check `SPRAVY_SELFTEST=copy`, `desktop/selftest-copy.js`, under Xvfb with xclip). The open chat's
+  status line says „Skopírované“.
 - Forwarding any other message („Preposlať“: the bar over a message, its ⋯ menu, Ctrl+J for the newest) sends a copy
   into a picked chat as Karchi's own new message: text without the quote it answers or mentions, a file or voice
   message as the same upload; a note over the message box says whether it went. The picker, like „Keď odpíše…“, stands

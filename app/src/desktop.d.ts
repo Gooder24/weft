@@ -15,6 +15,8 @@ interface DesktopBridge {
   beeperPiece(name: string, offset: number, length: number): Promise<Uint8Array>;
   beeperMedia(ids: string[]): Promise<Record<string, number>>;
   beeperDone(): Promise<void>;
+  /** Puts a file of a message on the system clipboard as a file (main.js copy-file); absent in older shells. */
+  copyFile?(file: { name: string; bytes: Uint8Array }): Promise<void>;
   board: {
     call(op: string, ...args: unknown[]): Promise<unknown>;
     send(what: { files?: Iterable<File>; text?: string; to?: unknown }): Promise<unknown>;

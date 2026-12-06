@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('desktop', {
   beeperPiece: (name, offset, length) => ipcRenderer.invoke('beeper-piece', name, offset, length),
   beeperMedia: (ids) => ipcRenderer.invoke('beeper-media', ids),
   beeperDone: () => ipcRenderer.invoke('beeper-done'),
+  // „Kopírovať“ on a message's file (main.js copy-file): its bytes, put on the clipboard as a file.
+  copyFile: ({ name, bytes }) => ipcRenderer.invoke('copy-file', { name, bytes }),
   // The board (main.js, localsend.js). A file goes by the path of the File the page holds (dropped or picked), so the
   // page cannot name another; a File without one (a pasted picture) goes as its bytes.
   board: {
