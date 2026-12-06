@@ -439,7 +439,9 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     const at = document.activeElement;
     if (at && !at.closest('.daily-feed') && at.matches('input, textarea, select, [contenteditable]')) return;
     const all = document.querySelectorAll<HTMLElement>('.daily-feed .feed-tile');
-    const el = (own && document.querySelector<HTMLElement>(`.feed-tile[data-feed-id="${CSS.escape(own)}"]`)) || all[Math.min(readerAt, all.length - 1)];
+    // No tile left in the tab: its button, so 1–9 and the arrows still reach the Feed.
+    const el = (own && document.querySelector<HTMLElement>(`.feed-tile[data-feed-id="${CSS.escape(own)}"]`)) || all[Math.min(readerAt, all.length - 1)]
+      || document.querySelector<HTMLElement>('.daily-feed .feed-filters button.on');
     el?.scrollIntoView({ block: 'nearest' }); el?.focus();
   }
   function openReader(id: string) { state.reader = id; state.sel = id; refresh(); requestAnimationFrame(() => document.querySelector<HTMLElement>('.feed-read')?.focus()); }
