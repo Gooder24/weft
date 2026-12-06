@@ -44,7 +44,7 @@ export function linkCards(r: Room, ev: Ev, c: Content, text: string) {
     const open = linkOpen.has(key);
     const toggle = k.description.length > 140 || k.transcript.length > 140 ? (e: Event) => { e.stopPropagation(); if (open) linkOpen.delete(key); else linkOpen.add(key); linkVer.set(ev.event_id, (linkVer.get(ev.event_id) || 0) + 1); render(); } : null;
     const state = k.status === 'loading' ? T('Načítavam, čo je za odkazom…')
-      : ['ok', 'partial', 'bridge'].includes(k.status) ? [k.transcript, k.source && T`zdroj: ${k.source}`].filter(Boolean).join(' · ')
+      : ['ok', 'partial', 'bridge'].includes(k.status) ? k.transcript // where the card came from only confused; `weft read` still prints it
       : k.reason || T('Obsah odkazu sa nedá načítať.');
     const ask = held ? h('button', { class: 'linkbtn', onclick: (e: Event) => { e.stopPropagation(); linkReader.want(url); linkVer.set(ev.event_id, (linkVer.get(ev.event_id) || 0) + 1); render(); } }, T('Načítať')) : null;
     return h('div', { class: `lcard${toggle ? ' more' : ''}`, 'data-key': url, 'data-link': read === undefined && !held ? url : null, title: url, onclick: toggle },
@@ -53,7 +53,7 @@ export function linkCards(r: Room, ev: Ev, c: Content, text: string) {
         h('small', { class: 'lhead' }, `${k.name} · ${k.kindName}${k.author ? ` · ${k.author}` : ''}`),
         k.title ? h('b', {}, k.title) : null,
         k.description ? h('p', { class: open ? 'open' : '' }, k.description) : null,
-        h('small', { class: open ? 'lstate open' : 'lstate' }, state, ask && ' ', ask)));
+        state || ask ? h('small', { class: open ? 'lstate open' : 'lstate' }, state, ask && ' ', ask) : null));
   });
 }
 
