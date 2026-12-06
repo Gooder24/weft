@@ -237,8 +237,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   over the whole archive and every network of a merged chat (archive `GET /_archive/stats?room=…`, which first copies
   the rooms' newest messages from the homeserver); in a group it is Karchi's own chat with that person. Its name opens
   the profile. Check: `overenie/profil-karta/run.sh` (`stats_test.py`, `ui.cjs`).
-- New chats (Ctrl+N, or „Nová“ in the inbox head): recent people first (Enter opens the newest; Karchi, 2026-11-27),
-  under them „Začať nový chat“, one row per connected network that says where to start on it (`START_NETS`: EduPage
+- New chats (Ctrl+N, or „Nová“ in the inbox head): first one row of chips, one per connected network, that start on it
+  (Karchi, 2026-12-06: „siete hore“), then recent people; the mark starts on the newest person, so Enter opens them and
+  ↑ reaches the chips (Karchi, 2026-11-27) (`START_NETS`: EduPage
   narrows the list to classes, groups and people, Discord to its friends, WhatsApp, Teams, Messenger and Instagram open
   their network mode, Gmail and Outlook a new mail from that account); a typed number
   goes to WhatsApp at once (0900 123 456 is read as +421), and „Hľadať mimo

@@ -684,6 +684,11 @@ kbd.num { margin: 0; min-width: 22px; text-align: center; padding: 2px 0; border
 .veil.search { padding-top: 24vh; background: none; }
 .rsec .more { float: right; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
 .res.mini { padding: 5px 10px; }
+/* Ctrl+N: where to start on each network, one compact row of chips above the people. */
+.netchips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 4px; }
+.res.chip { width: auto; gap: 6px; padding: 4px 10px 4px 6px; border: var(--bw) solid var(--line); }
+.res.chip.on { border-color: var(--accent); }
+.chiplogo { width: 17px; height: 17px; border-radius: var(--radius-s); }
 .chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 4px; }
 .chip { border: var(--bw) solid var(--line); border-radius: var(--radius); padding: 4px 11px; background: var(--soft); color: var(--text); font: inherit; font-size: var(--fs); font-weight: 600; cursor: pointer; }
 .chip.on { border-color: var(--link); color: var(--link); }

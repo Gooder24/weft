@@ -484,6 +484,7 @@ export default {
   "Z tvojho účtu Outlook": "From your Outlook account",
   "Ktorému priateľovi na Discorde?": "Which friend on Discord?",
   "Začať nový chat": "Start a new chat",
+  "Skupina na WhatsAppe": "WhatsApp group",
   "Esc sa vráti ku všetkým sieťam.": "Esc goes back to every network.",
   "EduPage je odpojený · otvorí Nastavenia → Účty": "EduPage is disconnected · opens Settings → Accounts",
   "Nedávni": "Recent",
