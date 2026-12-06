@@ -2,9 +2,9 @@ import type { Child, Entry, Ev, Overlay, Room, ViewNode } from '../types.ts';
 import type { BcOverlay } from './14-rozoslat.ts';
 import type { EmojiOverlay } from './11-emoji.ts';
 import type { LaterOverlay } from './13-send-later.ts';
-import { LOCALE, T } from '../i18n.ts';
+import { LANG, LOCALE, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { BATCH_MODES, BOXES, LINKS, MONTHS, RING_MODES, S, appOf, eduMenuView, appsInUse, archiveFixed, archiveGet, avatar, batchPrefs, batchTarget, bcBeta, bcData, bcKeyOf, bcView, board, callButtonTarget, callWhere, canMerge, canOpenWindow, cancelLink, chatLookView, closeOverlay, cmdInput, dmPartner, emojiView, entryOf, forwardLast, forwardPickView, gal, gifView, h, hiddenApps, highlighted, isDirect, editLast, laterView, listScroll, memberName, memberStart, menuView, mergePickView, msgMenuView, newChatView, nextUnread, nickView, norm, offered, openBroadcast, openBroadcastItem, openCall, openEmoji, openGallery, openGifs, openLater, openMail, openMergePick, openNewChat, openNewGroup, openNick, openOverlay, openProfile, openRelay, openRemind, openSearch, openWindow, personChat, prov, q, relayPickView, remindView, render, replyToLast, resultRow, ringMode, roomAvatar, sameSig, saveBatches, saveRing, searchRedrawSoon, searchSig, searchView, selectedEntry, setBox, setShowAll, stashAskView, switchVia, toggleApp, toggleArchive, toggleBoard, toggleCalendar, togglePanel, toggleRead, toggleRecording, unmergeChats, viewerView, voice, voiceShortcut, windowMinutes } from './all.ts';
+import { BATCH_MODES, BOXES, LANGS, LINKS, MONTHS, RING_MODES, S, showFeed, signOutWeft, stashShortcut, switchLang, appOf, eduMenuView, appsInUse, archiveFixed, archiveGet, avatar, batchPrefs, batchTarget, bcBeta, bcData, bcKeyOf, bcView, board, callButtonTarget, callWhere, canMerge, canOpenWindow, cancelLink, chatLookView, closeOverlay, cmdInput, dmPartner, emojiView, entryOf, forwardLast, forwardPickView, gal, gifView, h, hiddenApps, highlighted, isDirect, editLast, laterView, listScroll, memberName, memberStart, menuView, mergePickView, msgMenuView, newChatView, nextUnread, nickView, norm, offered, openBroadcast, openBroadcastItem, openCall, openEmoji, openGallery, openGifs, openLater, openMail, openMergePick, openNewChat, openNewGroup, openNick, openOverlay, openProfile, openRelay, openRemind, openSearch, openWindow, personChat, prov, q, relayPickView, remindView, render, replyToLast, resultRow, ringMode, roomAvatar, sameSig, saveBatches, saveRing, searchRedrawSoon, searchSig, searchView, selectedEntry, setBox, setShowAll, stashAskView, switchVia, toggleApp, toggleArchive, toggleBoard, toggleCalendar, togglePanel, toggleRead, toggleRecording, unmergeChats, viewerView, voice, voiceShortcut, windowMinutes } from './all.ts';
 // ------------------------------------------------------------------ the card beside a message's picture
 
 // A click on the picture beside someone's message opens a small card out of it: what Karchi and that person wrote
@@ -218,6 +218,8 @@ export function toolList(): Tool[] {
     ...(offered.automations() ? [[T('Automatizácie'), 'procesy skripty cron ulohy systemd hermes automatizacie', '', () => { location.href = '/automatizacie/'; }]] : []),
     [T('Nastavenia'), 'settings ucty ucet pripojit siete tema tmavy gmail outlook teams microsoft mail email login', 'Ctrl+,', show('settings')],
     ...(offered.grades() ? [[T('EduPage: oznamy a predmety'), 'edupage oznamy typy predmety skryt suplovanie farby ikony skupina nastavenia', '', () => togglePanel('settings', 'edupage')]] : []),
+    ...(!S.feedAbsent ? [[T('Denný feed'), 'feed citanie clanky x youtube instagram novinky rss', 'Ctrl+Shift+F', showFeed]] : []),
+    ...LANGS.filter(([id]) => id !== LANG).map(([id, label]) => [T`Jazyk: ${label}`, 'jazyk language anglictina english slovencina', '', () => switchLang(id)]),
     [S.showAll ? T('Len neprečítané') : T('Všetky chaty, aj prečítané'), 'unread neprecitane precitane vsetky filter', 'Ctrl+Shift+S', () => setShowAll(!S.showAll)],
     [T('Ďalší neprečítaný chat'), 'next unread dalsi neprecitany', 'Ctrl+U', nextUnread],
     [T('Späť na predošlý chat'), 'back spat predosly naspat chat historia', 'Alt+←', () => { if (history.state?.thread || history.state?.closed) history.back(); }],
@@ -231,6 +233,7 @@ export function toolList(): Tool[] {
     // An old chat or mail of the archive is never unread: no line for it.
     ...(archiveFixed(e) && !e!.unread ? [] : [[e?.unread ? T('Označiť ako prečítané') : T('Označiť ako neprečítané'), 'read unread precitane neprecitane', 'Ctrl+Shift+U', () => toggleRead(e), !!e]]),
     [T('Pripomenúť chat neskôr'), 'remind snooze pripomienka', 'Ctrl+L', () => openRemind(e), !!e],
+    [T('Odložiť koncept / vziať odložený'), 'odlozit odlozene stash koncept draft neskor', 'Ctrl+S', stashShortcut, !!r],
     [T('Odpovedať na poslednú správu'), 'reply odpoved', 'Ctrl+R', replyToLast, !!r],
     [T('Upraviť svoju poslednú správu'), 'edit opravit upravit', 'Ctrl+Z', editLast, !!r],
     [T('Nahrať hlasovku'), 'voice hlasova sprava audio nahravka mikrofon', 'Ctrl+Shift+A', toggleRecording, !!r],
@@ -251,6 +254,7 @@ export function toolList(): Tool[] {
       ...e.rooms!.filter((x) => x.id !== S.selected).map((x) => [T`Odoslať cez ${appOf(x.app)?.name}`, 'via siet poslat cez prepnut ucet', '', () => switchVia(e, x.id)]),
     ] : []),
     [T('Klávesové skratky'), 'shortcuts skratky klavesy help pomoc', 'Ctrl+/', () => openOverlay('help')],
+    [T('Odhlásiť sa z Weftu'), 'odhlasit logout sign out koniec', '', signOutWeft, true, true],
   ] as Tool[]).map<Tool>(([name, more, key, fn, can = true, last = false]) => [name, more, key, fn, can, last]);
 }
 
@@ -272,7 +276,7 @@ export function toolsView(o: Overlay) {
     const [name, more] = [split(t[0]), split(t[1])];
     const fits = words.map((w) => Math.max(...name.map((x) => wordFit(w, x) * (t[5] ? 1 : 2)), ...more.map((x) => wordFit(w, x))));
     return { t, score: fits.every(Boolean) ? fits.reduce((a, b) => a + b, 0) - (t[5] ? 0.5 : 0) : 0 };
-  }).filter((x) => !words.length || x.score > 0)
+  }).filter((x) => (words.length ? x.score > 0 : x.t[4])) // nothing typed: only what can run now
     .sort((a, b) => (words.length ? (b.t[4] as unknown as number) - (a.t[4] as unknown as number) || b.score - a.score || a.t[0].length - b.t[0].length : 0)).map((x) => x.t);
   // A chat's action without an open chat stays listed, greyed, and says why it does nothing. Running a tool closes
   // the panel under it, so what it does (a reply, a recording) is not hidden behind the map.

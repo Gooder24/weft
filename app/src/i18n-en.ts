@@ -635,6 +635,8 @@ export default {
   "Zavrieť feed": "Close the feed",
   "Otvoriť denný feed": "Open the daily feed",
   "Denný feed": "Daily feed",
+  "Jazyk: {}": "Language: {}",
+  "Odložiť koncept / vziať odložený": "Stash the draft / take a stashed one",
   "Deň": "Day",
   "Týždeň": "Week",
   "Mesiac": "Month",
