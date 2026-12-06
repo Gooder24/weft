@@ -108,8 +108,7 @@ export function gradesView() {
   return [
     h('div', { class: 'phead' },
       h('button', { class: S.gradeMode === 'table' ? 'on' : '', onclick: () => setGradeMode('table') }, T('Predmety')),
-      h('button', { class: S.gradeMode === 'recent' ? 'on' : '', onclick: () => setGradeMode('recent') }, T('Najnovšie')),
-      h('kbd', {}, 'Tab')),
+      h('button', { class: S.gradeMode === 'recent' ? 'on' : '', onclick: () => setGradeMode('recent') }, T('Najnovšie'))),
     !ready ? h('div', { class: 'empty' }, T('Známky ešte neprišli z EduPage.'))
       : S.gradeMode === 'table' ? gradesTable(book!) : gradesRecent(book!),
   ];
