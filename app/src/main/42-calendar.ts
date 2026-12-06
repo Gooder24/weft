@@ -1249,7 +1249,11 @@ export function calEditor() {
       h('button', { class: 'ghost', type: 'button', onclick: close }, T('Zrušiť')),
       ed.isNew ? null : h('button', { class: 'ghost danger', type: 'button', onclick: () => { ed.asking = 'del'; render(); calEditBox()?.querySelector<HTMLElement>('.calask .danger')?.focus(); } }, T('Zmazať')));
   }
-  return h('form', { class: 'caledit', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calSubmit(); } },
+  return h('form', {
+    class: 'caledit', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calSubmit(); },
+    // Ctrl+Enter saves from any field, the note too, as it sends a message.
+    onkeydown: (e: On<KeyboardEvent, HTMLFormElement>) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !ed.asking) { e.preventDefault(); e.stopPropagation(); e.currentTarget.requestSubmit(); } },
+  },
     h('input', { name: 'title', value: ed.title, placeholder: T('Názov'), required: true, oninput: set('title'), 'data-root': '__calTitle' }),
     h('div', { class: 'calwhen' },
       dayInput({ root: '__calDate', get: () => ed.date, put: moveStart('date'), required: true, 'aria-label': T('Začiatok') }),
@@ -1295,15 +1299,15 @@ export async function calAddPhotos(files: File[], ed: CalEdit) {
       ed.photos = [...ed.photos, up.url];
     } catch {
       ed.photoError = T('Fotku sa nepodarilo nahrať. Skús ju vložiť znova.');
+      ed.saveAfter = undefined; // a waiting Uložiť never saves without it, also when another photo comes meanwhile
     }
     ed.adding!--;
     render();
   }
-  // Uložiť pressed meanwhile: save now, unless a photo failed (the editor stays open with the complaint).
+  // Uložiť pressed meanwhile: save now (a failed photo dropped it: the editor stays open with the complaint).
   const after = ed.saveAfter;
   if (ed.adding || !after || cal.edit !== ed) return;
   ed.saveAfter = undefined;
-  if (ed.photoError) return render();
   calSubmit(after.scope);
 }
 /** The photos under a note: small, a click shows them large (the viewer, where Ctrl+C copies one); in the editor
