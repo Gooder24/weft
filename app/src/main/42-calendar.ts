@@ -90,6 +90,7 @@ export const calHm = (d: Date | number) => timeLabel(d as number);
 export const calDate = (ymd: string, hm = '00:00') => { const [y, m, d] = ymd.split('-').map(Number) as [number, number, number]; const [hh, mm] = hm.split(':').map(Number) as [number, number]; return new Date(y, m - 1, d, hh || 0, mm || 0); };
 export const calOut = () => readJson<CalOp[]>('ep_cal_out', []);
 /** Calendars Weft may add to: not a subscribed feed and not one a sync program fills. */
+const calLastKey = () => `ep_cal_last:${S.userId}`;
 export const calWritable = (): Cal.Cal[] => (cal.doc?.calendars || []).filter((c) => !c.sourceUrl && !Cal.isSynced(c));
 /** Weft's own choice of calendars to draw (Settings), else what the file says. */
 export const calShown = (c: Cal.Cal): boolean => (S.account[CAL_PREFS] as CalPrefs | undefined)?.shown?.[c.id] ?? c.visible !== false;
@@ -1028,7 +1029,10 @@ export function calNew(at: Date | null = null, fill: Partial<CalEdit> = {}) {
   let s: Date | null = at;
   if (!s) { s = new Date(cal.cursor); s.setHours(Cal.dayNumber(s) === Cal.dayNumber(Date.now()) ? new Date().getHours() + 1 : 9, 0, 0, 0); }
   const e = new Date(s.getTime() + Cal.MS_HOUR);
-  calEditOpen({ isNew: true, cal: cals.some((c) => c.id === cal.lastCal) ? cal.lastCal! : cals[0]!.id, uid: Cal.newUid(), title: '', allDay: false,
+  // The calendar used last on this device, else the one with the most events (not simply the first in the file).
+  cal.lastCal ??= localStorage.getItem(calLastKey());
+  const most = cals.reduce((a, c) => ((c.events?.length || 0) > (a.events?.length || 0) ? c : a));
+  calEditOpen({ isNew: true, cal: cals.some((c) => c.id === cal.lastCal) ? cal.lastCal! : most.id, uid: Cal.newUid(), title: '', allDay: false,
     date: calYmd(s), time: calHm(s), endDate: calYmd(e), endTime: calHm(e), location: '', notes: '', photos: [], alarm: '', category: '', accent: '', more: false,
     ...calRepeatState(null, s), ...fill });
   render();
@@ -1359,6 +1363,7 @@ export function calSubmit(scope: 'one' | 'following' | 'all' | null = null) {
   if (ed.repeat !== 'none' && ed.ending === 'until' && !(calDate(ed.until) >= Cal.startOfDay(start))) return fail(T('Opakovanie končí pred začiatkom.'));
   if (ed.repeat === 'WEEKLY' && !ed.byday.length) return fail(T('Vyber aspoň jeden deň v týždni.'));
   cal.lastCal = ed.cal;
+  localStorage.setItem(calLastKey(), ed.cal);
   const place = (event: Cal.CalEvent, from: string | undefined = ed.from): CalOp[] => (from && from !== ed.cal ? [{ op: 'del', cal: from, uid: event.uid }] as CalOp[] : [] as CalOp[]).concat({ op: 'put', cal: ed.cal, event });
   if (ed.isNew) return calSave([{ op: 'put', cal: ed.cal, event: { uid: ed.uid, ...calFields(ed), rrule: calRuleOf(ed, start), exdates: [] } as Cal.CalEvent }]);
   const old = calEvent(ed.from, ed.uid);
