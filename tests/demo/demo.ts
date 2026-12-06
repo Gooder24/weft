@@ -112,17 +112,17 @@ async function main(): Promise<never> {
     await p.keyboard.down('Control'); await p.keyboard.press(','); await p.keyboard.up('Control');
     await sleep(300);
 
-    // Ctrl+N: one row per connected network, Gmail's a new mail from that account.
+    // Ctrl+N: one chip per connected network on top, its title says where it starts; Gmail's a new mail from that account.
     await p.keyboard.down('Control'); await p.keyboard.press('n'); await p.keyboard.up('Control');
     await p.waitForSelector('.cmd.new .cmdinput', { timeout: 5000 });
     await sleep(500);
-    const newChat = await p.$eval('.cmd.new', inner);
-    ok('Ctrl+N offers a new mail from Gmail', newChat.includes('Nový mail z Gmailu'), newChat.slice(0, 160).replace(/\s+/g, ' '));
+    const chips = await p.$$eval('.cmd.new .netchips [title]', (es) => es.map((e) => e.getAttribute('title') ?? ''));
+    ok('Ctrl+N offers a new mail from Gmail', chips.some((t) => t.includes('Nový mail z Gmailu')), chips.join(' | ').slice(0, 160));
     await shot('05-new-mail-gmail');
     // …and, with a Matrix account, a new chat by @name:server and a room by #alias:server.
-    ok('Ctrl+N offers a new Matrix chat', newChat.includes('Nový chat na Matrixe'));
-    // Choosing the row with nothing typed puts "@" in the field and the address is typed after it.
-    const mxRow = await p.evaluateHandle(() => [...document.querySelectorAll('.cmd.new .results > *')].find((e) => (e as HTMLElement).innerText.includes('Nový chat na Matrixe')));
+    ok('Ctrl+N offers a new Matrix chat', chips.some((t) => t.includes('Nový chat na Matrixe')));
+    // Choosing the chip with nothing typed puts "@" in the field and the address is typed after it.
+    const mxRow = await p.evaluateHandle(() => [...document.querySelectorAll('.cmd.new .netchips [title]')].find((e) => (e.getAttribute('title') ?? '').includes('Nový chat na Matrixe')));
     const mxEl = mxRow.asElement() as ElementHandle<Element> | null;
     if (mxEl) await mxEl.click();
     await sleep(300);
