@@ -319,7 +319,11 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'escape' && (S.panel || S.menu)) run(() => { S.panel = null; S.menu = false; render(); });
   else if ((S.panel === 'calendar' || (!S.panel && document.activeElement?.closest('.home-calendar'))) && !typing && !mod && !e.altKey && calendarKey(e)) e.preventDefault();
   else if (S.panel === 'board' && !S.overlay && board.key(e)) e.preventDefault();
-  else if (S.overlay || S.panel) return;
+  // A message's menu shows Ctrl+C at the row it copies: the key does the same while the menu is open.
+  else if (mod && !e.shiftKey && key === 'c' && (S.overlay?.kind === 'msgmenu' || S.overlay?.kind === 'edumenu')) {
+    const row = [...document.querySelectorAll<HTMLElement>('.menu.ctx .mi')].find((b) => b.querySelector('kbd')?.textContent === 'Ctrl+C');
+    if (row) run(() => row.click());
+  } else if (S.overlay || S.panel) return;
   // Alt+← → (also Ctrl+Alt+← →): back and forward between the chats opened, as a browser's history. Back stops at
   // the first chat Weft opened here, so it never leaves Weft.
   else if (e.altKey && !e.shiftKey && !e.metaKey && (key === 'arrowleft' || key === 'arrowright')) run(() => (key === 'arrowright' ? history.forward() : (history.state?.thread || history.state?.closed) && history.back()));
