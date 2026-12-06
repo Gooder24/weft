@@ -1186,8 +1186,8 @@ ipcMain.handle('copy-file', (event, { name, bytes }) => {
   const file = path.join(COPY_DIR, safe);
   fs.writeFileSync(file, Buffer.from(bytes));
   const uri = pathToFileURL(file).href;
-  // Electron 45 and later write through ClipboardItem (text/uri-list is the system's „copied files“); older ones
-  // (x270's system Electron 44) have writeBuffer. GNOME's file managers read their own format beside it.
+  // Electron with ClipboardItem (44 and 45 checked) writes text/uri-list as the system's „copied files“, and GNOME's
+  // file managers read their own format beside it; an older one has only writeBuffer.
   if (typeof ClipboardItem === 'function' && typeof clipboard.write === 'function') {
     return clipboard.write([new ClipboardItem({ 'text/uri-list': `${uri}\r\n`, 'electron application/osclipboard;format="x-special/gnome-copied-files"': `copy\n${uri}` })]);
   }
