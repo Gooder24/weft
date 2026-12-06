@@ -6,13 +6,16 @@ export type Mail = { id: string; from: string; subject: string; text: string; ts
 
 /** One message for Weft. `thread` picks the chat (one per Vinted item, one per parcel); `from` is the person in it,
  *  the connector itself when left out. */
-export type Item = { thread: string; title: string; from?: string; text: string; mine?: boolean }; // mine: Karchi wrote it
+export type Item = { thread: string; title: string; from?: string; text: string; mine?: boolean; once?: string }; // mine: Karchi wrote it
+// once: a key of its own instead of the mail's, so the same news from several mails posts once.
+// An item with empty text posts nothing: the mail was the connector's, but its news is already in the chats (host.ts).
 
 export type Connector = {
   id: string; // also the m.bridge protocol id Weft reads, and the ghosts' prefix
   name: string;
   link?: string; // the platform's own page, for „Otvoriť vo …“
   mail?: { from: (sender: string) => boolean; parse: (mail: Mail) => Item[] };
+  trash?: boolean; // its mails go to Trash once in its chats unless Karchi turns it off (others: until he turns it on)
 };
 
 /** What Karchi's phone (android/, Weft Telefón) sends: an SMS or a notification of an app he picked there. `id` is the

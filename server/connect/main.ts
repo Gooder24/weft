@@ -1,10 +1,11 @@
 // matrix-spike-connect: the connector host as a service. Environment (asus ~/.config/weft/weft.env and the unit):
-// ADMIN_MXID, HOMESERVER, REGISTRATION (appservices/connect.yaml), DOUBLEPUPPET, ARCHIVE_DB, CONNECT_STATE, CONNECT_PORT.
+// ADMIN_MXID, HOMESERVER, REGISTRATION (appservices/connect.yaml), DOUBLEPUPPET, ARCHIVE_DB, CONNECT_STATE, CONNECT_PORT,
+// GMAIL_PROVISION and OUTLOOK_PROVISION (the bridges that move a taken mail to Trash).
 //
 // HTTP on 127.0.0.1 only:
 //   /_matrix/app/v1/…           the homeserver's appservice calls (hs_token): Karchi's messages in the phone's chats
 //   GET /_connect/connectors     Karchi's token: each connector, whether it is on, its chats and items
-//   PUT /_connect/connectors/<id> {"on": bool}
+//   PUT /_connect/connectors/<id> {"on": bool} or {"trash": bool} (its mails to Trash once in its chats)
 //   POST /_connect/phones/code      Karchi's token: a pairing code for a phone (10 minutes, once)
 //   GET /_connect/phones, DELETE /_connect/phones/<id>
 //   POST /_connect/phone/claim {code, name}   the phone: its id and token for a valid code
@@ -35,6 +36,10 @@ const host = new Host({
   archive: env('ARCHIVE_DB', `${home}/matrix-spike/archive/archive.db`),
   state: env('CONNECT_STATE', `${home}/matrix-spike/connect/state/connect.db`),
   matrix, connectors: CONNECTORS,
+  bridges: {
+    gmail: env('GMAIL_PROVISION', 'http://127.0.0.1:29323/_matrix/provision/v3'),
+    outlook: env('OUTLOOK_PROVISION', 'http://127.0.0.1:29330/outlook/_matrix/provision/v3'),
+  },
 });
 
 const phones = new Phones(host.db, () => host.now());
@@ -98,7 +103,13 @@ Bun.serve({
     if (req.method === 'GET' && url.pathname === '/_connect/connectors') return json({ connectors: host.status() });
     const id = url.pathname.match(/^\/_connect\/connectors\/([a-z0-9-]+)$/)?.[1];
     if (req.method === 'PUT' && id) {
-      const body: { on?: unknown } = await req.json().catch(() => ({}));
+      const body: { on?: unknown; trash?: unknown } = await req.json().catch(() => ({}));
+      if (typeof body.trash === 'boolean') {
+        if (!host.setTrash(id, body.trash)) return json({ errcode: 'M_BAD_JSON' }, 400);
+        console.log(`${id}: mail to Trash ${body.trash ? 'on' : 'off'}`);
+        if (body.trash) void trash();
+        return json({ connectors: host.status() });
+      }
       if (typeof body.on !== 'boolean' || !host.setOn(id, body.on)) return json({ errcode: 'M_BAD_JSON' }, 400);
       console.log(`${id} turned ${body.on ? 'on' : 'off'}`);
       if (body.on) void round(id);
@@ -154,8 +165,18 @@ async function phone(req: Request, url: URL) {
   return json({ errcode: 'M_NOT_FOUND' }, 404);
 }
 
+async function trash() {
+  try {
+    const n = await host.emptyTrash();
+    if (n) console.log(`trash: ${n} mails moved`);
+  } catch (err) {
+    console.log(`trash: ${err instanceof Error ? err.message : err}`); // they wait for the next minute
+  }
+}
+
 await round('start');
+void trash();
 setInterval(() => {
-  void round('mail');
+  void round('mail').then(trash);
   host.outbox.expire().catch((err) => console.log(`outbox: ${err instanceof Error ? err.message : err}`));
 }, 60_000);

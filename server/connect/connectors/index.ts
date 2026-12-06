@@ -1,7 +1,8 @@
 // Every connector the host runs. A new platform is a file next to this one and a line here (plus its icon and
 // name in the client's `CONNECTORS`, app/src/main/).
 import { packeta } from './packeta.ts';
+import { orders } from './orders.ts';
 import { notifications, sms } from './phone.ts';
 import { vinted } from './vinted.ts';
 
-export const CONNECTORS = [vinted, packeta, sms, notifications];
+export const CONNECTORS = [vinted, packeta, orders, sms, notifications];

@@ -9,6 +9,7 @@ import { parse as packeta, place } from './connectors/packeta.ts';
 import { parse as vinted, vinted as vintedConnector } from './connectors/vinted.ts';
 import { packeta as packetaConnector } from './connectors/packeta.ts';
 import { number } from './connectors/phone.ts';
+import { parse as orders, things } from './connectors/orders.ts';
 import { CONNECTORS } from './connectors/index.ts';
 import { Host } from './host.ts';
 import { items, Phones } from './phone.ts';
@@ -84,6 +85,48 @@ describe('packeta', () => {
   });
 });
 
+describe('orders', () => {
+  const ALI = 'AliExpress <transaction@notice.aliexpress.com>';
+  const m = (subject: string, text: string, from = ALI, id = 'gmail:0123456789abcdef0123:42') => ({ id, from, ts: NOW, subject, text });
+  const pkg = 'Hi buyer , Your package has an update. Track delivery . . Package details . Pixel Lamp Retro Desk Light... White x1 . . USB Cable Braided 2m Type C... 1m x2 . . . Ship to Somewhere';
+  test('an AliExpress package goes into the chat of each thing in it, in Slovak, each news once', () => {
+    const items = orders(m('Package LP00123456789: left the departure region', pkg));
+    expect(items.map((i) => [i.thread, i.title, i.text])).toEqual([
+      ['aliexpress:pixellampretrode', 'Pixel Lamp Retro Desk Light…', 'Balík LP00123456789 opustil krajinu odoslania.'],
+      ['aliexpress:usbcablebraided2', 'USB Cable Braided 2m Type C…', 'Balík LP00123456789 opustil krajinu odoslania.'],
+    ]);
+    expect(items[0]?.once).toBe('aliexpress:pixellampretrode:Balík LP00123456789 opustil krajinu odoslania.');
+  });
+  test('an order names its total; the same thing cut shorter is the same chat', () => {
+    const [item] = orders(m('Order 3000000000000001: order confirmed', 'Your order 3000000000000001 has been confirmed. Track order . . Pixel Lamp Retro Desk... White x1 . . Order total €12.34 See order details'));
+    expect(item).toMatchObject({ thread: 'aliexpress:pixellampretrode', text: 'Objednávka 3000000000000001 je potvrdená, spolu €12.34.' });
+  });
+  test('an order without its things gets a chat of its own number; a closed unpaid one says why', () => {
+    expect(orders(m('Your order 3000000000000002 is closed', 'Payment was not made on time. . . ... Order total €1.00'))).toEqual([
+      { thread: 'order:aliexpress:3000000000000002', title: 'AliExpress 3000000000000002', from: 'AliExpress', text: 'Objednávka 3000000000000002 je zrušená: nebola zaplatená včas.' },
+    ]);
+  });
+  test('a review request and the summary of packages post nothing but are taken', () => {
+    expect(orders(m('Order 3000000000000001: how did it go?', `Write a review ${pkg}`)).every((i) => i.text === '')).toBe(true);
+    expect(orders(m('Your 3 packages have delivery updates', pkg))).toEqual([{ thread: 'aliexpress', title: 'AliExpress', from: 'AliExpress', text: '' }]);
+  });
+  test('the old delivery mail puts the shop before the thing', () => {
+    expect(things('View update . Shop1234567 Store Guitar Capo Metal... Black x1 . . Order ID 1')).toEqual([{ key: 'guitarcapometal', name: 'Guitar Capo Metal' }]);
+  });
+  test('another shop: one chat per order number in the subject, only in Gmail, never a newsletter or a pick-up', () => {
+    const shop = 'Obchodík <info@obchodik.example>';
+    expect(orders(m('Order #86615 has been shipped', 'Hi', shop))).toEqual([{ thread: 'order:obchodik.example:86615', title: 'Obchodík · 86615', from: 'Obchodík', text: 'Order #86615 has been shipped' }]);
+    expect(orders(m('Prijali sme vašu objednávku č. 2026-0042', 'Ďakujeme', shop))[0]?.thread).toBe('order:obchodik.example:2026-0042');
+    expect(orders(m('Order R-445-4BJ-RD5 confirmed', 'x', 'Cloud <noreply@cloud.example>'))[0]?.thread).toBe('order:cloud.example:R-445-4BJ-RD5');
+    expect(orders(m('Your order has been received!', 'Thanks. Order #49464 Total', shop))[0]?.thread).toBe('order:obchodik.example:49464');
+    expect(orders(m('Order #86615 is shipping', 'Hi', shop))).toHaveLength(1);
+    expect(orders(m('Objednávka 123456 od zákazníka', 'x', 'Zákazník <z@firma.example>', 'outlook:0123456789abcdef0123:0123456789abcdef0123456789abcdef'))).toEqual([]);
+    expect(orders(m('-20 % na objednávku 12345', 'x', shop))).toEqual([]);
+    expect(orders(m('Objednávka 12345 je pripravená na vyzdvihnutie', 'PIN 1234', shop))).toEqual([]);
+    expect(orders(m('Hello', 'nothing', shop))).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------- the host
 
 type Call = { method: string; path: string; user: string | null; body: Record<string, unknown> };
@@ -109,6 +152,7 @@ function fakeHomeserver(seen: Record<string, unknown> | null = { keep: 5 }) {
       if (path.includes('/receipt/') && fail.receipts > 0 && fail.receipts--) return Response.json({ errcode: 'M_UNKNOWN' }, { status: fail.status });
       if (path.includes('/send/') && fail.sends > 0 && fail.sends--) return Response.json({ errcode: 'M_UNKNOWN' }, { status: fail.status });
       if (path === '/createRoom') return Response.json({ room_id: `!r${++n}:test` });
+      if (path === '/login') return Response.json({ access_token: `tok${++n}` });
       if (path.includes('/send/')) return Response.json({ event_id: `$e${++n}` });
       if (req.method === 'GET' && path.includes('/account_data/')) return seen ? Response.json(seen) : Response.json({ errcode: 'M_NOT_FOUND' }, { status: 404 });
       return Response.json({});
@@ -125,14 +169,34 @@ function setup(seen?: Record<string, unknown> | null) {
   const archive = new Database(join(dir, 'archive.db'), { strict: true });
   archive.exec(`CREATE TABLE chats (id TEXT PRIMARY KEY, network TEXT, title TEXT, room TEXT, source TEXT NOT NULL);
     CREATE TABLE messages (id TEXT PRIMARY KEY, chat TEXT NOT NULL, ts INTEGER NOT NULL, sender TEXT NOT NULL, me INTEGER NOT NULL, body TEXT NOT NULL);
+    CREATE TABLE message_media (message TEXT NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL);
     INSERT INTO chats VALUES ('gmail:a:1', 'gmail', 't', NULL, 'gmail'), ('messenger:x', 'messenger', 't', NULL, 'x');`);
   const add = (id: string, sender: string, body: string, ts = NOW - 60_000, chat = 'gmail:a:1') =>
     archive.query('INSERT OR REPLACE INTO messages VALUES (?, ?, ?, ?, 0, ?)').run(id, chat, ts, sender, body);
   const hs = fakeHomeserver(seen);
   const matrix = new Matrix(hs.url, 'as', 'puppet', '@karchi:test', '@connectbot:test');
   const host = new Host({ archive: join(dir, 'archive.db'), state: join(dir, 'connect.db'), matrix, connectors: CONNECTORS, now: () => NOW });
-  return { add, hs, host };
+  return { add, hs, host, archive, dir };
 }
+
+/** A bridge's /trash: remembers each request with its token; refuses tokens in `refuse`, says `gone` ids are missing. */
+function fakeBridge(opts: { refuse?: Set<string>; gone?: Set<string> } = {}) {
+  const calls: { token: string; ids: string[] }[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
+      const { ids } = (await req.json()) as { ids: string[] };
+      calls.push({ token, ids });
+      if (opts.refuse?.has(token)) return Response.json({ errcode: 'M_FORBIDDEN' }, { status: 403 });
+      return Response.json({ trashed: ids.filter((i) => !opts.gone?.has(i)), missing: ids.filter((i) => opts.gone?.has(i)) });
+    },
+  });
+  servers.push(server);
+  return { calls, url: `http://127.0.0.1:${server.port}/_matrix/provision/v3` };
+}
+const G = (n: number) => `gmail:0123456789abcdef0123:${n}`;
+const PKG = (n: string) => `Package ${n}: out for delivery\n Track delivery . . Package details . Pixel Lamp Retro Desk Light... White x1 . . Ship to x`;
 const V = 'Vinted <no-reply@vinted.sk>';
 const sends = (calls: Call[]) => calls.filter((c) => c.path.includes('/send/'));
 
@@ -215,6 +279,65 @@ describe('host', () => {
     await expect(failing.round()).rejects.toThrow();
     expect(await host.round()).toBe(1);
     expect(sends(hs.calls)).toHaveLength(1);
+  });
+});
+
+describe('trash', () => {
+  const ALI = 'AliExpress <transaction@notice.aliexpress.com>';
+  test('the same news from three mails posts once; all three go to Trash as Karchi, a mail with a file stays', async () => {
+    const { add, hs, host, archive } = setup();
+    const bridge = fakeBridge({ gone: new Set([G(2)]) });
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+    for (const n of [1, 2, 3, 4]) add(G(n), ALI, PKG('LP1'), NOW - 60_000 + n);
+    add(G(5), 'Obchodík <info@obchodik.example>', 'Order #86615 has been shipped\n Hi');
+    add(G(6), V, 'Order update for Hrnček\n Hi, Shipped.'); // Vinted: not to Trash unless Karchi turns it on
+    add('gmail:0123456789abcdef0123:x', ALI, PKG('LP2')); // no id a bridge takes
+    archive.query("INSERT INTO message_media VALUES (?, 0, 'file')").run(G(4));
+    expect(await h.round()).toBe(4);
+    expect(sends(hs.calls).map((c) => c.body.body).toSorted()).toEqual(['Balík LP1 je dnes na ceste k tebe.', 'Balík LP2 je dnes na ceste k tebe.', 'Order #86615 has been shipped', 'Shipped.']);
+    expect(await h.emptyTrash()).toBe(3);
+    expect(bridge.calls).toEqual([{ token: expect.stringMatching(/^tok\d+$/), ids: [G(5), G(1), G(2), G(3)] }]); // oldest first
+    const login = hs.calls.find((c) => c.path === '/login');
+    expect(login?.body).toMatchObject({ type: 'm.login.application_service', identifier: { user: '@karchi:test' }, device_id: 'WEFT_CONNECT' });
+    expect(await h.emptyTrash()).toBe(0); // each once
+    expect(bridge.calls).toHaveLength(1);
+    expect(h.status().find((s) => s.id === 'orders')).toMatchObject({ trash: true, trashed: 4 }); // moved or already gone
+    expect(h.status().find((s) => s.id === 'vinted')).toMatchObject({ trash: false });
+    expect(h.status().find((s) => s.id === 'sms')).not.toHaveProperty('trash');
+  });
+
+  test('turned on, a connector\'s mails already in its chats go too; off, what waits stays', async () => {
+    const { add, host } = setup();
+    const bridge = fakeBridge();
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+    add(G(6), V, 'Order update for Hrnček\n Hi, Shipped.');
+    await h.round();
+    expect(h.setTrash('sms', true)).toBe(false);
+    h.setTrash('vinted', true);
+    h.setTrash('orders', false);
+    add(G(7), ALI, PKG('LP3'));
+    await h.round();
+    expect(await h.emptyTrash()).toBe(1);
+    expect(bridge.calls.map((c) => c.ids)).toEqual([[G(6)]]);
+  });
+
+  test('a refused token is made again once; a bridge that is away keeps the mails for the next call', async () => {
+    const { add, hs, host } = setup();
+    const refuse = new Set<string>();
+    const bridge = fakeBridge({ refuse });
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+    add(G(1), ALI, PKG('LP1'));
+    await h.round();
+    const away = new Host({ ...host.opts, bridges: { gmail: 'http://127.0.0.1:9/x', outlook: 'http://127.0.0.1:9/x' } });
+    expect(await away.emptyTrash()).toBe(0);
+    expect(await h.emptyTrash()).toBe(1);
+    refuse.add(bridge.calls[0]!.token);
+    add(G(2), ALI, PKG('LP2'));
+    await h.round();
+    expect(await h.emptyTrash()).toBe(1);
+    expect(bridge.calls.map((c) => c.ids)).toEqual([[G(1)], [G(2)], [G(2)]]);
+    expect(bridge.calls[2]!.token).not.toBe(bridge.calls[1]!.token);
+    expect(hs.calls.filter((c) => c.path === '/login')).toHaveLength(2);
   });
 });
 

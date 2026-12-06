@@ -15,6 +15,7 @@ type Down = { id: string; name: string; icon: string; app?: LinkApp; out: Partia
 export const CONNECTORS = [
   { id: 'vinted', name: 'Vinted', icon: '/vinted.png', link: 'https://www.vinted.sk/inbox', about: T('Nákupy, ponuky a nové správy, chat ku každej veci.') },
   { id: 'packeta', name: 'Packeta', icon: '/packeta.png', link: 'https://tracking.packeta.com/', about: T('Zásielky: kde sú, do kedy a kód na Z-BOX.') },
+  { id: 'orders', name: T('Objednávky'), icon: '/orders.svg', about: T('Objednávky z e-shopov (AliExpress a ďalšie): chat ku každej veci či objednávke, ako ide.'), note: T('Z mailov e-shopov · iba na čítanie') },
   { id: 'sms', name: 'SMS', icon: '/sms.svg', phone: true, about: T('SMS z telefónu, chat ku každému číslu.') },
   { id: 'phone', name: T('Telefón'), icon: '/phone.svg', phone: true, about: T('Notifikácie appiek, ktoré si v telefóne vybral, chat ku každej appke.') },
 ];

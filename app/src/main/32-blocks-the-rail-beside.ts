@@ -515,8 +515,9 @@ export async function reachArchived(r: Room) {
 /** A connector's chat takes no message: it says where it comes from and opens the platform. */
 export function connectorCompose(r: Room) {
   const c = CONNECTORS.find((x) => x.id === r.app)!;
-  return h('div', { class: 'cnote' }, T`Z mailov, ktoré ti posiela ${c.name} · iba na čítanie `,
-    h('button', { class: 'primary', type: 'button', onclick: () => window.open(c.link, '_blank', 'noopener') }, T`Otvoriť ${c.name}`));
+  const link = 'link' in c ? c.link : undefined;
+  return h('div', { class: 'cnote' }, 'note' in c ? c.note : T`Z mailov, ktoré ti posiela ${c.name} · iba na čítanie `,
+    link ? h('button', { class: 'primary', type: 'button', onclick: () => window.open(link, '_blank', 'noopener') }, T`Otvoriť ${c.name}`) : null);
 }
 
 /** Over the message box of a phone's chat: where the message goes (beta). */

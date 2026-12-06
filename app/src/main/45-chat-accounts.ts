@@ -576,13 +576,14 @@ export function accountSettings() {
 }
 
 /* Settings → Účty → „Z mailov“: each connector on or off (server/connect, GET/PUT /_connect/connectors). Off stops
- * new items at once and keeps its chats; on again catches up on the last 30 days without repeating any. */
-export async function loadConnectors(change?: { id: string; on: boolean }) {
+ * new items at once and keeps its chats; on again catches up on the last 30 days without repeating any. „Mazať maily“
+ * (`trash`) moves each mail it took to Trash in Gmail or Outlook; a mail with a file stays. */
+export async function loadConnectors(change?: { id: string; on?: boolean; trash?: boolean }) {
   try {
     const res = await fetch(change ? `/_connect/connectors/${q(change.id)}` : '/_connect/connectors', {
       method: change ? 'PUT' : 'GET', cache: 'no-store',
       headers: { Authorization: `Bearer ${S.token}`, ...(change ? { 'Content-Type': 'application/json' } : {}) },
-      body: change ? JSON.stringify({ on: change.on }) : undefined,
+      body: change ? JSON.stringify(change.trash === undefined ? { on: change.on } : { trash: change.trash }) : undefined,
     });
     if (!res.ok) throw Object.assign(new Error(res.status as unknown as string), { status: res.status });
     S.connectors = ((await res.json()) as { connectors: Obj[] }).connectors;
@@ -607,10 +608,16 @@ export function connectorRow(c: Connector) {
   const st = state?.find((x) => x.id === c.id);
   const what = state === undefined ? T('zisťujem…') : !st ? T('služba neodpovedá')
     : st.on ? T`${c.about} Chatov: ${st.chats}, správ: ${st.items}.` : c.phone ? T('Vypnuté: čo telefón pošle, zahodí, chaty ostávajú.') : T('Vypnuté: nové maily nečíta, chaty ostávajú.');
-  return h('label', { class: 'toggle', 'data-key': `connector:${c.id}` },
+  const row = h('label', { class: 'toggle', 'data-key': `connector:${c.id}` },
     h('img', { class: 'appicon', src: c.icon, alt: '' }),
     h('span', {}, c.name, h('small', {}, what)),
     h('input', { type: 'checkbox', checked: !!st?.on, disabled: !st, onchange: (e: Event) => loadConnectors({ id: c.id, on: (e.currentTarget as HTMLInputElement).checked }) }));
+  if (!st?.on || typeof st.trash !== 'boolean') return row; // the phone's connectors have no mail
+  return [row, h('label', { class: 'toggle', 'data-key': `connector-trash:${c.id}` },
+    h('span', {}, T`${c.name}: mazať maily`, h('small', {}, st.trash
+      ? T`Mail, ktorý je už v chate, presunie do Koša v Gmaile či Outlooku. Mail s prílohou ostane. Presunuté: ${st.trashed}.`
+      : T('Maily ostávajú v schránke.'))),
+    h('input', { type: 'checkbox', checked: st.trash, onchange: (e: Event) => loadConnectors({ id: c.id, trash: (e.currentTarget as HTMLInputElement).checked }) }))];
 }
 
 /* Settings → Účty → „Telefón“: Karchi's phones with Weft Telefón (android/), which send SMS and the notifications of
