@@ -1432,8 +1432,8 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .who .nets { flex: none; display: flex; gap: 2px; align-self: center; }
 .who .nets img { width: 12px; height: 12px; border-radius: var(--radius-s); }
 /* „práca“: what this person writes never waits for a reading window. */
-.who .work { flex: none; align-self: center; padding: 0 4px; border: 1px solid var(--link); border-radius: var(--radius-s); color: var(--link); font-style: normal; font-size: var(--fs); line-height: var(--lh); }
-.item.sel .who .work { border-color: var(--accent-text); color: var(--accent-text); }
+.meta .work { flex: none; align-self: center; padding: 0 4px; border: 1px solid var(--link); border-radius: var(--radius-s); color: var(--link); font-style: normal; font-size: var(--fs); line-height: var(--lh); }
+.item.sel .meta .work { border-color: var(--accent-text); color: var(--accent-text); }
 .res .rnet { flex: none; width: 16px; height: 16px; border-radius: var(--radius-s); }
 .cnote.via { display: flex; align-items: center; gap: 5px; }
 .cnote.via img { width: 12px; height: 12px; border-radius: var(--radius-s); }
@@ -1501,10 +1501,10 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .stashinfo { display: flex; align-items: center; gap: 8px; padding: 2px 8px; color: var(--muted); font-size: var(--fs); }
 .stashinfo span { flex: 1; min-width: 0; }
 .ccompose .stashbtn { display: flex; align-items: center; gap: 4px; }
-.who .stashmark { flex: none; align-self: center; padding: 0 4px; border: 1px solid var(--warning); border-radius: var(--radius-s); color: var(--warning); font-style: normal; font-size: var(--fs); line-height: var(--lh); }
-.item.sel .who .stashmark { border-color: var(--accent-text); color: var(--accent-text); }
-.who .annmark { flex: none; align-self: center; padding: 0 4px; border: 1px solid var(--muted); border-radius: var(--radius-s); color: var(--muted); font-style: normal; font-size: var(--fs); line-height: var(--lh); }
-.item.sel .who .annmark { border-color: var(--accent-text); color: var(--accent-text); }
+.meta .stashmark { flex: none; align-self: center; padding: 0 4px; border: 1px solid var(--warning); border-radius: var(--radius-s); color: var(--warning); font-style: normal; font-size: var(--fs); line-height: var(--lh); }
+.item.sel .meta .stashmark { border-color: var(--accent-text); color: var(--accent-text); }
+.meta .annmark { flex: none; align-self: center; padding: 0 4px; border: 1px solid var(--muted); border-radius: var(--radius-s); color: var(--muted); font-style: normal; font-size: var(--fs); line-height: var(--lh); }
+.item.sel .meta .annmark { border-color: var(--accent-text); color: var(--accent-text); }
 @media (hover: none) { .stashkeys { display: none; } }
 @media (max-width: 560px) { .stashrow.on .stashtext { -webkit-line-clamp: 5; } }
 @media (max-height: 600px) { .stashrow.on .stashtext { -webkit-line-clamp: 3; } } /* the list is 40vh: a low window keeps the 3 lines */
