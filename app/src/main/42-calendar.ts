@@ -44,6 +44,8 @@ type CalEdit = CalRef & {
   location: string; notes: string; alarm: string; category: string; accent: string; more: boolean;
   /** Photos pasted into the note (Ctrl+V) or picked, as mxc:// addresses; `adding` counts uploads still on their way. */
   photos: string[]; adding?: number; photoError?: string;
+  /** Uložiť pressed while a photo was uploading: the save (its scope) runs once the uploads are done. */
+  saveAfter?: { scope: 'one' | 'following' | 'all' | null };
   repeat: string; interval: number | string; byday: number[]; monthMode: string; ending: string; count: number | string; until: string;
   keptRule: Cal.Rule | null; ruleTouched: boolean; daysTouched: boolean; asking?: 'save' | 'del' | null; error?: string; errShown?: boolean;
 };
@@ -1243,7 +1245,7 @@ export function calEditor() {
       h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; render(); calEditBox()?.querySelector<HTMLElement>('.calbtns .danger')?.focus(); } }, T('Späť')));
   } else {
     buttons = h('div', { class: 'calbtns' },
-      h('button', { class: 'primary', type: 'submit' }, T('Uložiť')),
+      h('button', { class: 'primary', type: 'submit' }, ed.saveAfter ? T('Uložím po nahratí fotky…') : T('Uložiť')),
       h('button', { class: 'ghost', type: 'button', onclick: close }, T('Zrušiť')),
       ed.isNew ? null : h('button', { class: 'ghost danger', type: 'button', onclick: () => { ed.asking = 'del'; render(); calEditBox()?.querySelector<HTMLElement>('.calask .danger')?.focus(); } }, T('Zmazať')));
   }
@@ -1297,6 +1299,12 @@ export async function calAddPhotos(files: File[], ed: CalEdit) {
     ed.adding!--;
     render();
   }
+  // Uložiť pressed meanwhile: save now, unless a photo failed (the editor stays open with the complaint).
+  const after = ed.saveAfter;
+  if (ed.adding || !after || cal.edit !== ed) return;
+  ed.saveAfter = undefined;
+  if (ed.photoError) return render();
+  calSubmit(after.scope);
 }
 /** The photos under a note: small, a click shows them large (the viewer, where Ctrl+C copies one); in the editor
  *  (`ed`) each has „Odobrať“, and a picker adds more. */
@@ -1335,6 +1343,7 @@ export function calFields(ed: CalEdit, old: Partial<Cal.CalEvent> = {}) {
 
 export function calSubmit(scope: 'one' | 'following' | 'all' | null = null) {
   const ed = cal.edit!;
+  if (ed.adding) { ed.saveAfter = { scope }; ed.asking = null; render(); return; }
   const start = ed.allDay ? calDate(ed.date) : calDate(ed.date, ed.time);
   const end = ed.allDay ? Cal.addDays(calDate(ed.endDate), 1) : calDate(ed.endDate, ed.endTime);
   const fail = (text: string) => { ed.error = text; ed.errShown = true; ed.asking = null; render(); };

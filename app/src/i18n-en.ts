@@ -421,6 +421,7 @@ export default {
   "Fotku sa nepodarilo nahrať. Skús ju vložiť znova.": "The photo did not upload. Try pasting it again.",
   "Fotku vložíš aj cez Ctrl+V do poznámky": "You can also paste a photo into the note with Ctrl+V",
   "Nahrávam…": "Uploading…",
+  "Uložím po nahratí fotky…": "Saving once the photo is uploaded…",
   "Pridať fotku": "Add photo",
   "Ukázať veľkú": "Show large",
   "Kopírovať (Enter)": "Copy (Enter)",
