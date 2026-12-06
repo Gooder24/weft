@@ -1183,7 +1183,7 @@ function fitName(name, max = 240) {
   const enc = (t) => Buffer.byteLength(t);
   if (enc(name) <= max) return name;
   const dot = name.lastIndexOf('.');
-  const ext = dot > 0 && name.length - dot <= 32 && !/\s/.test(name.slice(dot)) ? name.slice(dot) : '';
+  const ext = dot > 0 && [...name.slice(dot)].length <= 32 && !/\s/.test(name.slice(dot)) ? name.slice(dot) : '';
   let stem = '';
   for (const ch of name.slice(0, name.length - ext.length)) {
     if (enc(stem + ch) + enc(ext) > max) break;
