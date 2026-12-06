@@ -106,9 +106,19 @@ describe('orders', () => {
       { thread: 'order:aliexpress:3000000000000002', title: 'AliExpress 3000000000000002', from: 'AliExpress', text: 'Objednávka 3000000000000002 je zrušená: nebola zaplatená včas.' },
     ]);
   });
-  test('a review request and the summary of packages post nothing but are taken', () => {
+  test('a review request posts nothing but is taken; what it does not know stays in the inbox', () => {
     expect(orders(m('Order 3000000000000001: how did it go?', `Write a review ${pkg}`)).every((i) => i.text === '')).toBe(true);
-    expect(orders(m('Your 3 packages have delivery updates', pkg))).toEqual([{ thread: 'aliexpress', title: 'AliExpress', from: 'AliExpress', text: '' }]);
+    expect(orders(m('Your 3 packages have delivery updates', pkg))).toEqual([]);
+    expect(orders(m('Your AliExpress verification code', 'Your code is 123456'))).toEqual([]);
+    expect(orders(m('Up to 70% off this weekend', pkg))).toEqual([]);
+    expect(orders(m('Package LP1: something new happened', pkg))).toEqual([]);
+    expect(orders(m('Order 3000000000000001: something new', pkg))).toEqual([]);
+    expect(orders(m('Package LP1: out for delivery', pkg, ALI, 'outlook:0123456789abcdef0123:0123456789abcdef0123456789abcdef'))).toEqual([]);
+  });
+  test('AliExpress\'s other spellings of shipped and delivered', () => {
+    expect(orders(m('Order 3000000000000001 : delivery confirmed', pkg))[0]?.text).toBe('Objednávka 3000000000000001 je doručená.');
+    expect(orders(m('Order 3000000000000001 has shipped', pkg))[0]?.text).toBe('Objednávka 3000000000000001 je odoslaná.');
+    expect(orders(m('Order 3000000000000001 has been signed for', pkg))[0]?.text).toBe('Objednávka 3000000000000001 je doručená.');
   });
   test('the old delivery mail puts the shop before the thing', () => {
     expect(things('View update . Shop1234567 Store Guitar Capo Metal... Black x1 . . Order ID 1')).toEqual([{ key: 'guitarcapometal', name: 'Guitar Capo Metal' }]);
@@ -124,6 +134,9 @@ describe('orders', () => {
     expect(orders(m('-20 % na objednávku 12345', 'x', shop))).toEqual([]);
     expect(orders(m('Objednávka 12345 je pripravená na vyzdvihnutie', 'PIN 1234', shop))).toEqual([]);
     expect(orders(m('Hello', 'nothing', shop))).toEqual([]);
+    expect(orders(m('Court order 12345 regarding your case', 'x', 'Úrad <podatelna@urad.example>'))).toEqual([]);
+    expect(orders(m('Objednávka 12345 – otázka k dodaniu', 'x', shop))).toEqual([]);
+    expect(orders(m('[Obchodík] Objednávka 2026035175', 'x', shop))[0]?.thread).toBe('order:obchodik.example:2026035175');
   });
 });
 
@@ -292,7 +305,7 @@ describe('trash', () => {
     add(G(5), 'Obchodík <info@obchodik.example>', 'Order #86615 has been shipped\n Hi');
     add(G(6), V, 'Order update for Hrnček\n Hi, Shipped.'); // Vinted: not to Trash unless Karchi turns it on
     add('gmail:0123456789abcdef0123:x', ALI, PKG('LP2')); // no id a bridge takes
-    archive.query("INSERT INTO message_media VALUES (?, 0, 'file')").run(G(4));
+    archive.query("INSERT INTO message_media VALUES (?, 0, 'image')").run(G(4)); // a ticket as a picture stays too
     expect(await h.round()).toBe(4);
     expect(sends(hs.calls).map((c) => c.body.body).toSorted()).toEqual(['Balík LP1 je dnes na ceste k tebe.', 'Balík LP2 je dnes na ceste k tebe.', 'Order #86615 has been shipped', 'Shipped.']);
     expect(await h.emptyTrash()).toBe(3);

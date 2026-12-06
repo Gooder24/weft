@@ -1,9 +1,10 @@
 // Orders from e-shops' mails. AliExpress: one chat per thing bought, because its order and package mails both name
 // the things (cut to different lengths) but never each other's numbers; each mail is one line in Slovak in the chat of
 // every thing it names (a package of three things, three chats). Other shops: one chat per order number in the
-// subject („Order #86615 has been shipped“, „prijali sme vašu objednávku 162300358“). A mail whose news the others
-// already carry (AliExpress' „Your 3 packages have delivery updates“, a review request) gives an item with no text:
-// nothing is posted, but the mail counts as taken (and goes to Trash when Karchi lets it, host.ts).
+// subject that says how it goes („Order #86615 has been shipped“, „prijali sme vašu objednávku 162300358“). Only
+// Gmail: the work Outlook's orders are customers' and suppliers'. Every mail it does not know (a verification code,
+// a promo, a summary of packages) stays in the inbox untouched; a review request gives an item with no text, which
+// posts nothing but counts as taken (and goes to Trash when Karchi lets it, host.ts).
 import type { Connector, Item, Mail } from '../types.ts';
 
 const ALI = /@notice\.aliexpress\.com>?\s*$/i;
@@ -41,31 +42,33 @@ const PACKAGE: [RegExp, (n: string) => string][] = [
 function aliexpress(m: Mail): Item[] {
   const s = m.subject;
   const total = m.text.match(/Order total (\S+)/)?.[1];
-  let say = '';
+  let say: string | null = '';
   let fallback = '';
   let x: RegExpMatchArray | null;
-  if ((x = s.match(/^Order (\d+): (.+)$/))) {
+  if ((x = s.match(/^Order (\d+)\s*:\s*(.+)$/) ?? s.match(/^Order (\d+) (has .+)$/))) {
     const [, n, what] = x;
     fallback = `order:aliexpress:${n}`;
     say = /order confirmed/.test(what!) ? `Objednávka ${n} je potvrdená${total ? `, spolu ${total}` : ''}.`
       : /awaiting payment/.test(what!) ? `Objednávka ${n} čaká na zaplatenie${total ? ` (${total})` : ''}.`
-      : /order shipped/.test(what!) ? `Objednávka ${n} je odoslaná.`
+      : /order shipped|has shipped|has been shipped/.test(what!) ? `Objednávka ${n} je odoslaná.`
+      : /delivery confirmed|signed for|delivered/.test(what!) ? `Objednávka ${n} je doručená.`
       : /collected by the carrier/.test(what!) ? `Dopravca prevzal balík s objednávkou ${n}.`
       : /delivery update/.test(what!) ? `Objednávka ${n}: nový stav doručenia.`
       : /awaiting confirmation/.test(what!) ? `Objednávka ${n} sa čoskoro označí ako dokončená. Ak neprišla alebo nie je v poriadku, nahlás to na AliExpresse.`
       : /how did it go/.test(what!) ? '' // a review request: nothing new
-      : `Objednávka ${n}: ${what}.`;
+      : null;
+    if (say === null) return []; // a subject it does not know stays in the inbox
   } else if ((x = s.match(/^Your order (\d+) is closed$/))) {
     fallback = `order:aliexpress:${x[1]}`;
     say = /not made on time/.test(m.text) ? `Objednávka ${x[1]} je zrušená: nebola zaplatená včas.` : `Objednávka ${x[1]} je uzavretá.`;
   } else if ((x = s.match(/^Package (\S+?):? (.+)$/))) {
     const [, n, what] = x;
     fallback = `package:aliexpress:${n}`;
-    say = PACKAGE.find(([re]) => re.test(what!))?.[1](n!) ?? `Balík ${n}: ${what}.`;
-  } else if (/^Your \d+ packages have delivery updates$/.test(s)) {
-    return [{ thread: 'aliexpress', title: 'AliExpress', from: 'AliExpress', text: '' }]; // each package's own mail says it
+    const known = PACKAGE.find(([re]) => re.test(what!));
+    if (!known) return [];
+    say = known[1](n!);
   } else {
-    return [{ thread: 'aliexpress', title: 'AliExpress', from: 'AliExpress', text: s }];
+    return []; // a verification code, a promo, „Your 3 packages have delivery updates“: not an order's news
   }
   const list = things(m.text);
   if (!list.length) return [{ thread: fallback, title: `AliExpress ${fallback.split(':').at(-1)}`, from: 'AliExpress', text: say }];
@@ -78,7 +81,9 @@ const ID = '((?=[A-Z-]*\\d)[A-Z0-9][A-Z0-9-]{2,}[A-Z0-9])'; // „86615“, „2
 const NUMBER = new RegExp(`\\b(?:order|objedn[aá]vk[auy]?|bestellung|zamówienie)\\b\\s*(?:#|č\\.|číslo|no\\.|nr\\.?|number|:)?\\s*${ID}\\b`, 'i');
 const IN_TEXT = new RegExp(`(?:order|objedn[aá]vk\\w*)\\s*(?:#|č\\.|číslo:?)\\s*${ID}\\b`, 'i');
 // Newsletters and pick-up notices (their codes and places must stay in the inbox) are not orders.
-const NOT = /%|zľav|zlav|sleva|\bsale\b|promo|newsletter|\btip|vyzdvihn|pick-?up|\bPIN\b|kód|\bcode\b/i;
+const NOT = /%|zľav|zlav|sleva|\bsale\b|promo|newsletter|\btip|vyzdvihn|pick-?up|\bPIN\b|kód|\bcode\b|court|súd|exekú|príkaz|výzv|upomien|faktúr|invoice/i;
+// What a purchase's mail says about it; „Objednávka 123“ alone only as a shop's whole subject („[Shop] Objednávka 123“).
+const STATUS = /confirm|received|shipped|shipping|on its way|dispatched|na ceste|delivered|ready|\bpaid\b|summary|potvrd|prijal|prijat|odoslan|expedov|doručen|uhraden|pripravuj|zaplaten|zhrnutie|^(?:\[[^\]]*\]\s*)?objedn[aá]vka\s+\S+$/i;
 
 function shop(sender: string) {
   const name = sender.match(/^"?([^"<]+?)"?\s*</)?.[1]?.trim();
@@ -88,8 +93,7 @@ function shop(sender: string) {
 }
 
 export function other(m: Mail): Item[] {
-  // Only Gmail: the work Outlook's orders are customers' and suppliers', never to be read as a purchase or trashed.
-  if (!m.id.startsWith('gmail:') || NOT.test(m.subject)) return [];
+  if (NOT.test(m.subject) || !STATUS.test(m.subject.trim())) return [];
   const n = m.subject.match(NUMBER)?.[1]
     ?? (/\border\b|objedn[aá]vk/i.test(m.subject) ? m.text.slice(0, 400).match(IN_TEXT)?.[1] : undefined);
   if (!n) return [];
@@ -98,6 +102,7 @@ export function other(m: Mail): Item[] {
 }
 
 export function parse(m: Mail): Item[] {
+  if (!m.id.startsWith('gmail:')) return []; // the work Outlook's orders are never read as a purchase or trashed
   return ALI.test(m.from) ? aliexpress(m) : other(m);
 }
 

@@ -397,11 +397,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   with box, deadline and code), read from `archive.db` read-only, so no platform is ever contacted. Rooms are
   read-only (`isConnector` in app.js, `READ_ONLY` in `weft`); Settings → Účty → „Z mailov“ switches each. „Objednávky“
   (`connectors/orders.ts`) tracks purchases: AliExpress one chat per thing bought (its order and package mails in
-  Slovak, the same news once), other shops one per order number, Gmail only (the work Outlook's orders are
-  customers'). A connector's „mazať maily“ (on for Objednávky, off for the others until Karchi turns it on) moves each
+  Slovak, the same news once), other shops one per order number with a status in the subject, Gmail only (the
+  work Outlook's orders are customers'); a mail it does not know (AliExpress' codes and promos) stays in the inbox. A connector's „mazať maily“ (on for Objednávky, off for the others until Karchi turns it on) moves each
   mail it took to Trash once its news is in the chats, through the bridges' `POST …/trash` (Gmail IMAP MOVE with the
   cleanup's audit, Outlook Graph to Deleted Items; never expunged, archive.db keeps the copy); a mail with a file
-  (tickets, invoices) stays. The host asks as Karchi with its own device „Weft: konektory“ (appservice login through
+  (tickets, invoices) or a picture of its own stays. The host asks as Karchi with its own device „Weft: konektory“ (appservice login through
   the double puppet). A new
   platform is one file in `server/connect/connectors/` plus its icon and `CONNECTORS` line (README there). Karchi's
   Android phone sends SMS (both ways, one chat per number; his own as himself) and the notifications of apps he ticks

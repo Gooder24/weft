@@ -98,13 +98,13 @@ export class Host {
   }
 
   /** Asks the bridges to move the waiting mails to Trash (each mail once; what a bridge no longer finds counts as gone).
-   *  A mail with a file (a ticket, an invoice) stays in the mailbox: done = 2. A bridge that is away keeps them for the
+   *  A mail with a file or a picture of its own (a ticket, an invoice) stays in the mailbox: done = 2. A bridge that is away keeps them for the
    *  next call. Returns how many went. */
   async emptyTrash() {
     const bridges = this.opts.bridges;
     if (!bridges) return 0;
     let moved = 0;
-    const hasFile = this.archive.query("SELECT 1 FROM message_media WHERE message = ? AND kind = 'file' LIMIT 1");
+    const hasFile = this.archive.query('SELECT 1 FROM message_media WHERE message = ? LIMIT 1');
     const keep = this.db.query('UPDATE trash SET done = 2 WHERE mail = ?');
     for (const [net, root] of Object.entries(bridges)) {
       const ids = this.db.query<{ mail: string }, [string]>('SELECT mail FROM trash WHERE done = 0 AND mail LIKE ? ORDER BY ts LIMIT 100').all(`${net}:%`)

@@ -15,7 +15,7 @@ read. Settings → Účty → „Z mailov“ turns each one on or off (`GET`/`PU
 gave at least one item; an item with empty text posts nothing) to Trash once it is in the chats: the queue is the
 table `trash`, which `emptyTrash` hands every minute to the Gmail bridge (`GMAIL_PROVISION`, IMAP MOVE to Trash) and
 the Microsoft one (`OUTLOOK_PROVISION`, Graph to Deleted Items) as Karchi, with a token of his device „Weft:
-konektory“ (an appservice login through the double puppet, kept in `kv`). A mail with a file stays (`done = 2`).
+konektory“ (an appservice login through the double puppet, kept in `kv`). A mail with a file or picture of its own stays (`done = 2`).
 Turned on, the mails a connector already posted go too.
 
 ## A new platform
