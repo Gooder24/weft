@@ -49,7 +49,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   the keyboard's choice comes into sight, a new query starts at the top. Opening a chat or thread (any way: a shortcut, a click, a link or reload,
   Alt+←) puts the keys in its message box (`focusOpened`; not on touch screens, not under an overlay); Esc in the
   empty box closes the chat. Checks: `tests/rewrite/run.sh` (`behave.ts`,
-  `noop-mutations.ts`), `overenie/scroll/run.sh`.
+  `noop-mutations.ts`), `overenie/scroll/run.sh`, `overenie/fokus/run.sh`.
 - Look: Weft wears Karchi's desktop (karchi-os `DESIGN.md`, desktop-future palette, Departure Mono 11 px),
   the same theme Kalendarix takes, with Kalendarix's rounding. New CSS uses the tokens at the top of `app.css`
   (`--accent` is a fill with `--accent-text` on it, `--link` the accent as text), no other colours, no shadows.
