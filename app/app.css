@@ -1015,6 +1015,7 @@ a.rnote.rlink { color: var(--link); text-decoration: none; }
 .calev small { opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .calev.managed, .calchip.managed { opacity: .85; }
 .calev .calsub { opacity: 1; font-weight: 600; }
+.calev b .calinl { font-weight: normal; opacity: .8; }
 .calnow { position: absolute; left: 0; right: 0; height: 2px; background: var(--message); pointer-events: none; }
 .calchip { display: block; width: 100%; padding: 1px 6px; border: 0; border-radius: 5px; font: inherit; font-size: 12px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .calmonth { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: minmax(96px, 1fr); }

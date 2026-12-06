@@ -79,6 +79,8 @@ export default {
   "Vlastný čas": "Custom time",
   "Naplánovať": "Schedule",
   "Pripomenúť": "Remind",
+  "Čas a miesto pri názve": "Time and place beside the name",
+  "V dni a týždni má každá udalosť pri názve svoj začiatok a učebňu alebo miesto, aj krátka hodina.": "In the day and week views every event shows its start and room or place beside its name, even a short lesson.",
   "Neodoslalo sa: {}": "Not sent: {}",
   "Čaká na server…": "Waiting for the server…",
   "Odíde {} {}": "Goes out {} {}",

@@ -28,7 +28,7 @@ type CalPhonePrefs = { profile?: string; alarm?: number | '' };
 /** Settings of this account (CAL_PREFS). */
 type CalPrefs = {
   view?: CalView; shown?: Record<string, boolean>; hiddenSubjects?: string[]; suggest?: boolean; dismissed?: string[];
-  dualFill?: 'category' | 'accent'; phone?: CalPhonePrefs; notify?: boolean;
+  dualFill?: 'category' | 'accent'; phone?: CalPhonePrefs; notify?: boolean; details?: boolean;
 };
 /** One change for the calendar service; each op reads only the fields it names (server/calendar/core.ts). */
 type CalOp = {
@@ -493,7 +493,8 @@ export function calGrid(days: Date[]) {
           style: { top: `${top}%`, height: `calc(${height}% - 1px)`, left: `calc(${(it.col / it.cols!) * 100}% + 1px)`, width: `calc(${100 / it.cols!}% - 3px)`, ...calChipStyle(it.whole) },
           onclick: (e: On<MouseEvent>) => { e.stopPropagation(); calShow(it.whole); },
           ...calDraggable(it.whole, (e: On<DragEvent>) => { const box = e.currentTarget.getBoundingClientRect(); return { ms: it.start - it.whole.start + (e.clientY - box.top) / box.height * (it.end - it.start) }; }),
-        }, h('b', {}, it.whole.event.title), note && height > 3 ? h('small', { class: 'calsub' }, note) : null, height > 5 ? h('small', {}, calWhen(it.whole)) : null);
+        }, h('b', {}, it.whole.event.title, calDetailsOn() ? h('small', { class: 'calinl' }, ` ${[calHm(it.whole.start), change?.room || it.whole.event.location].filter(Boolean).join(' · ')}`) : null),
+        note && height > 3 ? h('small', { class: 'calsub' }, note) : null, height > 5 && !calDetailsOn() ? h('small', {}, calWhen(it.whole)) : null);
       }),
       now >= start && now < end ? h('i', { class: 'calnow', style: { top: `${(now - start) / span * 100}%` } }) : null);
   });
@@ -1599,6 +1600,9 @@ export function calendarSettings() {
       h('input', { type: 'checkbox', checked: !off.has(s.key), 'data-focus': `subject:${s.key}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetSubject(s.key, e.currentTarget.checked)) }),
       h('i', { style: { background: paint!.get(s.key) } }), s.name))) : null,
     subjects.length ? h('p', { class: 'hint' }, T('Odškrtnutý predmet sa v kalendári nekreslí ani nepripomína, ani keď sa supluje. Odpadnutá hodina sa nekreslí nikdy.')) : null,
+    h('h3', {}, T('Zobrazenie')),
+    h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: calDetailsOn(), 'data-focus': 'details', onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetPrefs({ details: e.currentTarget.checked })) }),
+      h('span', {}, T('Čas a miesto pri názve'), h('small', {}, T('V dni a týždni má každá udalosť pri názve svoj začiatok a učebňu alebo miesto, aj krátka hodina.')))),
     h('h3', {}, T('Pripomienky')),
     h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: calRemindOn(), 'data-focus': 'remind', onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetRemind(e.currentTarget.checked)) }),
       h('span', {}, T('Upozorniť v čase pripomienky'), h('small', {}, T('Udalosť s pripomienkou ukáže notifikáciu na zariadení, kde Weft beží (desktopová appka beží aj so zatvoreným oknom), a klik ju otvorí. Kalendarix dáva každej udalosti pripomienku 2 hodiny vopred pre telefón, takže zapnuté pípne aj pri nich.')))),
@@ -1765,6 +1769,9 @@ export function calLookSettings() {
 // ---- suggestions from messages (like iMessage): app/when.js reads a message's text on this device, and a time it
 // names is offered under the message. Nothing is saved until Karchi saves the editor it opens.
 
+/** Settings → Kalendár „Čas a miesto pri názve“: each event of the day and week views says its start and room
+ *  (or place) beside its name, also a 45-minute lesson too short for a second line. Off by default. */
+export const calDetailsOn = () => (S.account[CAL_PREFS] as CalPrefs | undefined)?.details === true;
 export const calSuggestOn = () => (S.account[CAL_PREFS] as CalPrefs | undefined)?.suggest !== false;
 export async function calSetRemind(on: boolean) {
   // A browser asks once whether Weft may notify; the choice is a click, so it may ask now (the desktop app may always).
