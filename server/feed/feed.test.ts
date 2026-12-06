@@ -216,13 +216,18 @@ describe('feed', () => {
       // a followed person's post often comes without friendship_status; a stranger's says following: false
       { pk: '13', code: 'Cd', taken_at: clock / 1000 - 40, caption: { text: 'friend post' }, user: { pk: 8, username: 'friend2' } },
       { pk: '14', code: 'Ef', taken_at: clock / 1000 - 20, user: { pk: 9, username: 'stranger', friendship_status: { following: false } } },
+    ], feed_items: [
+      // a recommended post says so on its wrapper or on itself, without friendship_status or ad_id
+      { media_or_ad: { pk: '15', code: 'Gh', taken_at: clock / 1000 - 10, user: { pk: 10, username: 'rec1' } }, explore_story: true, recommendation_data: '{}' },
+      { media_or_ad: { pk: '16', code: 'Ij', taken_at: clock / 1000 - 10, explore: { explanation: 'Suggested' }, user: { pk: 11, username: 'rec2' } } },
+      { media_or_ad: { pk: '17', code: 'Kl', taken_at: clock / 1000 - 50, user: { pk: 12, username: 'friend3' } } },
     ] }));
     r = await call('owner', 'POST', 'refresh');
     expect(r.status).toBe(200);
     expect(r.body.items.filter((i: any) => i.source === 'instagram').map((i: any) => [i.id, i.url])).toEqual([
-      ['ig:post:11', 'https://www.instagram.com/p/Ab/'], ['ig:post:13', 'https://www.instagram.com/p/Cd/'], ['ig:story:9_5', 'https://www.instagram.com/stories/friend/9/'],
+      ['ig:post:11', 'https://www.instagram.com/p/Ab/'], ['ig:post:13', 'https://www.instagram.com/p/Cd/'], ['ig:post:17', 'https://www.instagram.com/p/Kl/'], ['ig:story:9_5', 'https://www.instagram.com/stories/friend/9/'],
     ]);
-    expect(r.body.coverage).toEqual({ stories: 1, storyBatch: 1, posts: 2, bounded: false });
+    expect(r.body.coverage).toEqual({ stories: 1, storyBatch: 1, posts: 3, bounded: false });
     expect(sent.find((s) => s.url.startsWith('https://ig.test/feed/reels_media/'))!.url).toBe('https://ig.test/feed/reels_media/?reel_ids=5');
     // Instagram refuses a GET of the timeline (405): it goes as the app sends it, a POST with why it asks.
     const tl = sent.find((s) => s.url.startsWith('https://ig.test/feed/timeline/'))!;
