@@ -162,6 +162,15 @@ export async function copyMessage(r: Room, ev: Ev) {
     noteCopy(T('Nepodarilo sa skopírovať'));
   }
 }
+/** Text onto the clipboard, with the note (marked text, an EduPage message). */
+export async function copyPlain(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    noteCopy(T('Skopírované'));
+  } catch {
+    noteCopy(T('Nepodarilo sa skopírovať'));
+  }
+}
 /** A photo onto the clipboard as a picture, another file (the desktop app only) as the file; also the viewer's Ctrl+C. */
 export async function copyFile(kind: 'image' | 'file', blob: () => Promise<Blob>, name: string) {
   try {

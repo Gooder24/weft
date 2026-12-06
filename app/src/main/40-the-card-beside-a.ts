@@ -4,7 +4,7 @@ import type { EmojiOverlay } from './11-emoji.ts';
 import type { LaterOverlay } from './13-send-later.ts';
 import { LOCALE, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { BATCH_MODES, BOXES, LINKS, MONTHS, RING_MODES, S, appOf, appsInUse, archiveFixed, archiveGet, avatar, batchPrefs, batchTarget, bcBeta, bcData, bcKeyOf, bcView, board, callButtonTarget, callWhere, canMerge, canOpenWindow, cancelLink, chatLookView, closeOverlay, cmdInput, dmPartner, emojiView, entryOf, forwardLast, forwardPickView, gal, gifView, h, hiddenApps, highlighted, isDirect, editLast, laterView, listScroll, memberName, memberStart, menuView, mergePickView, msgMenuView, newChatView, nextUnread, nickView, norm, offered, openBroadcast, openBroadcastItem, openCall, openEmoji, openGallery, openGifs, openLater, openMail, openMergePick, openNewChat, openNewGroup, openNick, openOverlay, openProfile, openRelay, openRemind, openSearch, openWindow, personChat, prov, q, relayPickView, remindView, render, replyToLast, resultRow, ringMode, roomAvatar, sameSig, saveBatches, saveRing, searchRedrawSoon, searchSig, searchView, selectedEntry, setBox, setShowAll, stashAskView, switchVia, toggleApp, toggleArchive, toggleBoard, toggleCalendar, togglePanel, toggleRead, toggleRecording, unmergeChats, viewerView, voice, voiceShortcut, windowMinutes } from './all.ts';
+import { BATCH_MODES, BOXES, LINKS, MONTHS, RING_MODES, S, appOf, eduMenuView, appsInUse, archiveFixed, archiveGet, avatar, batchPrefs, batchTarget, bcBeta, bcData, bcKeyOf, bcView, board, callButtonTarget, callWhere, canMerge, canOpenWindow, cancelLink, chatLookView, closeOverlay, cmdInput, dmPartner, emojiView, entryOf, forwardLast, forwardPickView, gal, gifView, h, hiddenApps, highlighted, isDirect, editLast, laterView, listScroll, memberName, memberStart, menuView, mergePickView, msgMenuView, newChatView, nextUnread, nickView, norm, offered, openBroadcast, openBroadcastItem, openCall, openEmoji, openGallery, openGifs, openLater, openMail, openMergePick, openNewChat, openNewGroup, openNick, openOverlay, openProfile, openRelay, openRemind, openSearch, openWindow, personChat, prov, q, relayPickView, remindView, render, replyToLast, resultRow, ringMode, roomAvatar, sameSig, saveBatches, saveRing, searchRedrawSoon, searchSig, searchView, selectedEntry, setBox, setShowAll, stashAskView, switchVia, toggleApp, toggleArchive, toggleBoard, toggleCalendar, togglePanel, toggleRead, toggleRecording, unmergeChats, viewerView, voice, voiceShortcut, windowMinutes } from './all.ts';
 // ------------------------------------------------------------------ the card beside a message's picture
 
 // A click on the picture beside someone's message opens a small card out of it: what Karchi and that person wrote
@@ -289,6 +289,7 @@ export function overlayView(): Element | null {
   if (!o) return null;
   if (o.kind === 'menu') return menuView(o);
   if (o.kind === 'msgmenu') return msgMenuView(o);
+  if (o.kind === 'edumenu') return eduMenuView(o);
   if (o.kind === 'whocard') return personCardView(o as WhoCard);
   const close = () => closeOverlay();
   if (o.kind === 'image') return viewerView(o);

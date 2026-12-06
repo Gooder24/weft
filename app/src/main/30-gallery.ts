@@ -518,7 +518,7 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   const quoted = reply && m.byId.get(reply);
   const reacts = m.reactions.get(ev.event_id);
   const member = r.members.get(ev.sender);
-  const acts = !(gone || ev.pending || ev.archived || (isConnector(r) && r.app !== 'phone'));
+  const acts = !(gone || ev.pending);
   const fail = mine && !gone ? (ev.pending ? (ev.failed ? { reason: ev.failed as string, sure: true } : null) : m.failed?.get(ev.event_id)) : null;
   return h('div', {
     class: `msg${mine ? ' mine' : lookClass(r, ev.sender)}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`,
@@ -841,11 +841,14 @@ document.addEventListener('scroll', (e) => {
 }, true);
 /** The bar over a message: quick reactions, another reaction, reply, and for his own edit or delete. */
 export function msgActs(r: Room, m: RoomModel, ev: Ev, mine: boolean) {
-  // An app's chat from the phone: only an answer to one of its messages goes back (beta).
-  if (isConnector(r)) return h('div', { class: 'macts', 'data-seq': receiptSeq }, mine || contentOf(m, ev).msgtype === 'm.notice' ? null : h('button', {
-    class: 'qreply', title: T('Odpovedať (Ctrl+R)'),
-    onclick: () => { writeIn(r); S.replyTo = { room: r.id, event: ev.event_id }; S.focusComposer = true; render(); },
-  }, icon('undo')));
+  // An older message from the archive, or a chat made from mails or the phone: copying, and in an app's chat from the
+  // phone an answer to one of its messages (beta).
+  if (ev.archived || isConnector(r)) return h('div', { class: 'macts', 'data-seq': receiptSeq },
+    r.app !== 'phone' || ev.archived || mine || contentOf(m, ev).msgtype === 'm.notice' ? null : h('button', {
+      class: 'qreply', title: T('Odpovedať (Ctrl+R)'),
+      onclick: () => { writeIn(r); S.replyTo = { room: r.id, event: ev.event_id }; S.focusComposer = true; render(); },
+    }, icon('undo')),
+    h('button', { class: 'qmenu', title: T('Kopírovať a ďalšie'), onclick: (e: MouseEvent) => openMsgMenu(e, r, ev) }, icon('more-horizontal')));
   const seen = mine ? seenOf(r, ev) : [];
   return h('div', { class: `macts${actsPlace?.id === ev.event_id ? ` ${actsPlace.cls}` : ''}`, 'data-seq': receiptSeq, style: actsPlace?.id === ev.event_id && actsPlace.cls === 'pin' ? { top: `${actsPlace.top}px` } : null },
     seen.length ? h('span', { class: 'mseen' }, seenView(r, seen, dmPartner(r))) : null,
