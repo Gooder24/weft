@@ -4,7 +4,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, Thread, ViewNode } from '../types.ts';
-import { APPS, norm, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
+import { APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
 // ------------------------------------------------------------------ view
 
 // Every view function builds a fresh tree with h(); render() then patches the live DOM to match it, so only what
@@ -477,7 +477,7 @@ export function detailView(t: Thread | null | undefined) {
         bot ? null : h('div', { class: 'sq', style: { background: color, color: textOn(color) } }, initials(r.sender)),
         h('div', { class: 'rt' }, bot ? null : [h('b', {}, nameOf(r.sender)), ': '], linkified(eduParts(r).text, findIn(r)), eduFiles(r), eduActions(r)),
         h('div', { class: 'rd' }, r.pending ? 'odosielam' : `${shortDate(r.origin_server_ts)} ${timeLabel(r.origin_server_ts)}`, r.sender === S.userId ? eduMark(r) : null));
-      })),
+      }), eduLaterRows(t.id)),
       notice ? null : composeView(t.id, root)));
 }
 
@@ -532,11 +532,15 @@ export function composeView(rootId: string, root: Ev | null | undefined) {
       if (send) send.disabled = !(e.target as HTMLTextAreaElement).value.trim() && !(S.attach.get(rootId) || []).length;
     },
     onkeydown: (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply(rootId); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.shiftKey) { e.preventDefault(); openEduLater(rootId); } // send later
+      else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply(rootId); }
     },
   });
-  const send = h('button', { class: 'primary', disabled: !draft.trim() && !files.length, onclick: () => sendReply(rootId) }, T('Odoslať'));
-  return h('div', { class: 'compose' }, eduNote(rootId), root ? eduReplyTo(rootId, root) : null, eduAtts(rootId), area, h('div', {}, eduAttachButton(), send));
+  const send = h('button', { class: 'primary', disabled: !draft.trim() && !files.length, title: T('Odoslať (pravý klik: odoslať neskôr)'), onclick: () => sendReply(rootId),
+    oncontextmenu: (e: MouseEvent) => { e.preventDefault(); openEduLater(rootId); } }, T('Odoslať'));
+  return h('div', { class: 'compose' }, eduNote(rootId), root ? eduReplyTo(rootId, root) : null, eduAtts(rootId),
+    S.scheduling === rootId ? h('div', { class: 'replybar' }, h('span', {}, T('Nahrávam prílohy a plánujem…'))) : null,
+    area, h('div', {}, eduAttachButton(), send));
 }
 
 /** Files waiting to go with an EduPage message, under the key of its thread or new message. */

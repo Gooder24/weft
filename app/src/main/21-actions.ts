@@ -9,13 +9,18 @@ type RegisterError = Error & { status?: number; details: { flows?: { stages?: st
 
 export const echoOf = (txn: string) => [...S.events.values()].find((e) => e.unsigned?.transaction_id === txn);
 
+/** An EduPage reply as the bridge takes it, now or from the send-later service: without text EduPage still gets the
+ *  files (the message then says what they are), and a thread that asks gets the „Len autor / Všetkým“ choice. */
+export function eduReplyContent(rootId: string, text: string, files: File[]) {
+  const content: Content = { msgtype: 'm.text', body: text || files.map((f) => f.name).join(', '), 'm.relates_to': { 'm.in_reply_to': { event_id: rootId } } };
+  if (S.account[EDU_REPLIES]?.[rootId] === 'all') content[REPLY_TO_KEY] = S.eduTo.get(rootId) === 'all' ? 'all' : 'one';
+  return content;
+}
 export async function sendReply(rootId: string) {
   const text = (S.drafts.get(rootId) || '').trim();
   const files = S.attach.get(rootId) || [];
   if (!text && !files.length) return;
-  // Without text EduPage still gets the files; the message then says what they are.
-  const content: Content = { msgtype: 'm.text', body: text || files.map((f) => f.name).join(', '), 'm.relates_to': { 'm.in_reply_to': { event_id: rootId } } };
-  if (S.account[EDU_REPLIES]?.[rootId] === 'all') content[REPLY_TO_KEY] = S.eduTo.get(rootId) === 'all' ? 'all' : 'one';
+  const content = eduReplyContent(rootId, text, files);
   const box = boxNow(rootId); // the box as this reply left it: only that is emptied by its copy
   S.eduTo.delete(rootId); // everyone is chosen again for each reply, never carried over to the next one
   const sig = JSON.stringify(content);

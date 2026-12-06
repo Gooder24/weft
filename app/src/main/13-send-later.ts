@@ -1,5 +1,5 @@
 import { T } from '../i18n.ts';
-import { LATER, S, bcDropPerson, bubbleBody, call, dayInput, dayLabel, deleteDraft, fileContent, h, hmDrafts, hmInput, hmStop, listScroll, offered, openOverlay, pad, q, remindChoices, render, replyNote, replyRel, resultRow, textMessage, timeLabel, txnId } from './all.ts';
+import { EDU_FILES, LATER, S, colorOf, initials, mix, textOn, eduReplyContent, eduUpload, bcDropPerson, bubbleBody, call, dayInput, dayLabel, deleteDraft, fileContent, h, hmDrafts, hmInput, hmStop, listScroll, offered, openOverlay, pad, q, remindChoices, render, replyNote, replyRel, resultRow, textMessage, timeLabel, txnId } from './all.ts';
 import type { Content, Overlay, Room, RoomModel } from '../types.ts';
 // ------------------------------------------------------------------ send later
 
@@ -12,7 +12,7 @@ export type LaterItem = {
 /** saveLater's change: the list as the server has it now, changed (or returned as it is when nothing changes). */
 export type LaterChange = (list: LaterItem[]) => LaterItem[] | Promise<LaterItem[]>;
 /** The send-later overlay (openLater): its chat, the custom time the inputs show, and the actions of its choices. */
-export type LaterOverlay = Overlay & { room: string; custom: string; index: number; flat: (() => void)[] };
+export type LaterOverlay = Overlay & { room: string; edu?: string; custom: string; index: number; flat: (() => void)[] };
 
 export const laterItems = (): LaterItem[] => (S.account[LATER]?.items as LaterItem[] | undefined) || [];
 export let laterChain = Promise.resolve();
@@ -71,6 +71,54 @@ export function openLater(r: Room) {
   if (!text && !files.length) return alert(T('Najprv napíš správu alebo pridaj prílohu, potom vyber, kedy odíde.'));
   hmDrafts.clear();
   openOverlay('later', { room: r.id });
+}
+
+/** „Odoslať neskôr“ in an EduPage thread (Ctrl+Shift+Enter, a right click on Odoslať, Ctrl+J): the reply goes from
+ *  the service at its time, as Karchi's reply through the bridge, like a chat's message. */
+export function openEduLater(rootId: string) {
+  if (!offered.later()) return alert(T('Odoslať neskôr na tomto serveri nie je.'));
+  if (!(S.drafts.get(rootId) || '').trim() && !(S.attach.get(rootId) || []).length) return alert(T('Najprv napíš správu alebo pridaj prílohu, potom vyber, kedy odíde.'));
+  hmDrafts.clear();
+  openOverlay('later', { room: S.roomId as string, edu: rootId });
+}
+/** The reply's files are uploaded now; the service sends the same content sendReply would, with the „Len autor /
+ *  Všetkým“ choice as it stands. */
+export async function scheduleEduReply(rootId: string, at: number) {
+  if (!(at > Date.now() + 30e3)) return alert(T('Vyber čas aspoň o minútu.'));
+  const text = (S.drafts.get(rootId) || '').trim();
+  const files = S.attach.get(rootId) || [];
+  S.overlay = null;
+  S.scheduling = rootId;
+  render();
+  try {
+    const content = eduReplyContent(rootId, text, files);
+    if (files.length) content[EDU_FILES] = await eduUpload(files);
+    const item: LaterItem = { id: txnId(), room: S.roomId as string, at, seq: 0, batch: txnId(), replyTo: rootId, content };
+    await saveLater((list) => [...list, item]);
+    if (laterItems().some((it) => it.id === item.id)) {
+      deleteDraft(rootId);
+      S.attach.delete(rootId);
+      S.eduTo.delete(rootId);
+    }
+  } catch {
+    alert(T('Prílohu sa nepodarilo nahrať, nič sa nenaplánovalo.'));
+  }
+  S.scheduling = null;
+  render();
+}
+/** An EduPage thread's replies still waiting for their time, under its replies: each can go now or be dropped. */
+export function eduLaterRows(rootId: string) {
+  return laterItems().filter((it) => it.replyTo === rootId && it.room === S.roomId && !it.sent).sort((a, b) => a.at - b.at).map((it) => {
+    const late = !it.failed && it.at < Date.now() - 90e3;
+    const label = it.failed ? T`Neodoslalo sa: ${it.error || 'chyba'}` : late ? T('Čaká na server…') : T`Odíde ${dayLabel(it.at)} ${timeLabel(it.at)}`;
+    const color = mix(colorOf(S.userId!), 0.5);
+    return h('div', { class: `reply pending later${it.failed ? ' failed' : ''}`, 'data-key': it.id },
+      h('div', { class: 'sq', style: { background: color, color: textOn(color) } }, initials(S.userId!)),
+      h('div', { class: 'rt' }, h('b', {}, T('Ty')), ': ', String(it.content.body || '')),
+      h('div', { class: 'rd' }, label, ' ',
+        h('button', { class: 'ghost', onclick: () => saveLater((list) => list.map((x) => (x.id === it.id ? { ...x, at: Date.now(), failed: undefined, error: undefined } : x))) }, it.failed ? T('Skúsiť znova') : T('Poslať teraz')),
+        h('button', { class: 'ghost', onclick: () => saveLater((list) => list.filter((x) => x.id !== it.id)) }, T('Zrušiť'))));
+  });
 }
 
 /** Uploads the attachments now and leaves the messages with the service, to go out at `at`. */
@@ -142,11 +190,13 @@ export function whenKeys(o: Overlay, run: () => void, first = 1) {
 export const localInput = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 export function laterView(o: LaterOverlay) {
   const r = S.rooms.get(o.room)!;
-  const text = (S.drafts.get(r.id) || '').trim();
-  const files = (S.attach.get(r.id) || []).length;
+  const key = o.edu || r.id;
+  const text = (S.drafts.get(key) || '').trim();
+  const files = (S.attach.get(key) || []).length;
   const choices = remindChoices();
-  const own = ownTime(o, choices.length + 1, (ts) => scheduleChat(r, ts), T('Naplánovať'));
-  o.flat = [...choices.map(([, ts]) => () => scheduleChat(r, ts)), own.run];
+  const go = (ts: number) => (o.edu ? scheduleEduReply(o.edu, ts) : scheduleChat(r, ts));
+  const own = ownTime(o, choices.length + 1, go, T('Naplánovať'));
+  o.flat = [...choices.map(([, ts]) => () => go(ts)), own.run];
   const what = [files ? `${files} ${files === 1 ? T('príloha') : files < 5 ? T('prílohy') : T('príloh')}` : '', text].filter(Boolean).join(', ');
   return [
     h('div', { class: 'rsec' }, T`Odoslať neskôr: ${what.length > 70 ? `${what.slice(0, 70)}…` : what}`),
