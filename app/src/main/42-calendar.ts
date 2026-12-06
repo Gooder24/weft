@@ -493,7 +493,7 @@ export function calGrid(days: Date[]) {
           style: { top: `${top}%`, height: `calc(${height}% - 1px)`, left: `calc(${(it.col / it.cols!) * 100}% + 1px)`, width: `calc(${100 / it.cols!}% - 3px)`, ...calChipStyle(it.whole) },
           onclick: (e: On<MouseEvent>) => { e.stopPropagation(); calShow(it.whole); },
           ...calDraggable(it.whole, (e: On<DragEvent>) => { const box = e.currentTarget.getBoundingClientRect(); return { ms: it.start - it.whole.start + (e.clientY - box.top) / box.height * (it.end - it.start) }; }),
-        }, h('b', {}, it.whole.event.title, calDetailsOn() ? h('small', { class: 'calinl' }, ` ${[calHm(it.whole.start), change?.room || it.whole.event.location].filter(Boolean).join(' · ')}`) : null),
+        }, h('b', {}, it.whole.event.title, calDetailsOn() ? h('small', { class: 'calinl' }, ` ${[height > 5 ? `${calHm(it.whole.start)}–${calHm(it.whole.end)}` : calHm(it.whole.start), change?.room || it.whole.event.location].filter(Boolean).join(' · ')}`) : null),
         note && height > 3 ? h('small', { class: 'calsub' }, note) : null, height > 5 && !calDetailsOn() ? h('small', {}, calWhen(it.whole)) : null);
       }),
       now >= start && now < end ? h('i', { class: 'calnow', style: { top: `${(now - start) / span * 100}%` } }) : null);

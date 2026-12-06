@@ -4,7 +4,7 @@ import type { LaterItem } from './13-send-later.ts';
 import { STASH, applyStash, stashOf, stashHas, GONE_MS } from '../stash.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { AGENT_DRAFTS, S, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel } from './all.ts';
+import { AGENT_DRAFTS, S, hmDrafts, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ stash („Odložené“, app/stash.js)
 // What Karchi stashes, and what agents draft, lives in account data on asus and shows in every window. This window
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy
@@ -384,7 +384,7 @@ export function stashShortcut() {
   render();
   document.querySelector<HTMLElement>('.stashlist')?.focus();
 }
-export const openStashAsk = (r: Room) => { if (!S.stashing) openOverlay('stashask', { room: r.id }); };
+export const openStashAsk = (r: Room) => { if (!S.stashing) { hmDrafts.clear(); openOverlay('stashask', { room: r.id }); } };
 /** „Odložiť: …“ – only stash, or stash and remind at one of Ctrl+L's times (the same numbers). */
 export function stashAskView(o: Overlay & { custom?: string }) {
   const r = S.rooms.get(o.room as string);
