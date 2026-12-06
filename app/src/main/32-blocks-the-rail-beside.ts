@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, chatStatus, chatTint, chatToNew, closeThread, contentOf, dayLabel, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, igThreadCompose, igThreadOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, seenOf, selKey, sendState, sendWords, setSpotWant, shareLink, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo } from './all.ts';
+import { APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, chatStatus, chatTint, chatToNew, closeThread, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, igThreadCompose, igThreadOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, seenOf, selKey, sendState, sendWords, setSpotWant, shareLink, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo } from './all.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
 // A chat falls into blocks: each day, and within a day whatever comes after an hour of silence. A block starts under
@@ -84,7 +84,7 @@ export function railRest(strip: HTMLElement, k: number, touch: boolean) {
   if (!ev) return;
   const er = t!.roomOf(ev);
   const who = ev.sender === S.userId ? T('Ty') : firstName(memberName(er, ev.sender));
-  railCard(strip.parentNode as HTMLElement, tick, [h('b', {}, `${dayLabel(ev.origin_server_ts)} ${timeLabel(ev.origin_server_ts)}`),
+  railCard(strip.parentNode as HTMLElement, tick, [h('b', {}, `${dayTitle(ev.origin_server_ts)} ${timeLabel(ev.origin_server_ts)}`),
     h('span', {}, `${who}: ${messageSummary(roomModel(er), ev).slice(0, 160)}`)]);
 }
 /** The rail's one card, to the left of `at`, inside the window. */
@@ -369,7 +369,7 @@ export function chatView(r: Room, e: Entry | null = null) {
   const notesUntil = (ts: number) => {
     for (; n < notes.length && notes[n]!.ts <= ts; n++) {
       const note = notes[n]!;
-      if (dayLabel(note.ts) !== day) { day = dayLabel(note.ts); items.push((dayLine = h('div', { class: 'cday' }, day))); }
+      if (dayTitle(note.ts) !== day) { day = dayTitle(note.ts); items.push((dayLine = h('div', { class: 'cday' }, day))); }
       items.push(h('div', { class: 'cnote' }, note.text));
       prev = null;
     }
@@ -384,7 +384,7 @@ export function chatView(r: Room, e: Entry | null = null) {
       prev = null;
       day = '';
     }
-    const label = dayLabel(ev.origin_server_ts);
+    const label = dayTitle(ev.origin_server_ts);
     // A block (blocksOf) starts under its separator: the day, or after an hour of silence its time. railMark finds them.
     const block = startsBlock(msgs, i) ? ev.event_id : null;
     if (label !== day) { items.push(h('div', { class: 'cday', 'data-block': block }, label)); prev = null; }

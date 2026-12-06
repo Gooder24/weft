@@ -77,8 +77,18 @@ export function isUnread(t: Thread) {
   return t.last > (seen[t.id] ?? seen._all ?? 0);
 }
 export const pad = (n: number) => String(n).padStart(2, '0');
-// Another year says which: the archive reaches years back.
-export const dayLabel = (ts: number) => { const d = new Date(ts); return `${DAYS[d.getDay()]} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear()}`; };
+/** A day as said in a sentence: „dnes“, „včera“, „zajtra“, else „streda 2. 12.“ (another year says which: the
+ *  archive reaches years back). dayTitle starts it with a capital, for a line of its own. */
+export const dayLabel = (ts: number) => {
+  const d = new Date(ts), now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 864e5);
+  if (days === 0) return T('dnes');
+  if (days === 1) return T('včera');
+  if (days === -1) return T('zajtra');
+  const name = LANG === 'en' ? DAYS[d.getDay()]! : DAYS[d.getDay()]!.toLowerCase();
+  return `${name} ${d.getDate()}. ${d.getMonth() + 1}.${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+};
+export const dayTitle = (ts: number) => { const s = dayLabel(ts); return s.charAt(0).toUpperCase() + s.slice(1); };
 export const timeLabel = (ts: number) => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 /** When a receipt came, short: "14:32" today, "včera 14:32", then "Po 10.11. 14:32". */
 export const seenLabel = (ts: number) => {
