@@ -106,7 +106,7 @@ export function countUp() {
 /** How long an answer takes, rounded as people say it. */
 export function answerTime(ms: number) {
   const min = Math.round(ms / 60e3);
-  return min < 1 ? '<1 min' : min < 60 ? `${min} min` : `${Math.round(min / 60)} h`;
+  return min < 1 ? T('minúty') : min < 60 ? `${min} min` : `${Math.round(min / 60)} h`;
 }
 export const daysWord = (n: number) => `${n.toLocaleString(LOCALE)} ${n === 1 ? T('deň') : n >= 2 && n <= 4 ? T('dni') : T('dní')}`;
 export const eventsWord = (n: number) => `${n} ${n === 1 ? T('udalosťou') : T('udalosťami')}`;
@@ -139,7 +139,10 @@ export function whoCard(o: WhoCard, r: Room, e: Entry | null | undefined) {
   const place = up ? { left: `${left}px`, bottom: `${Math.max(8, innerHeight - o.at.bottom)}px` } : { left: `${left}px`, top: `${Math.max(8, o.at.top)}px` };
   const n = (v: number) => h('span', { 'data-n': String(v) }, v.toLocaleString(LOCALE));
   const first = st?.first ? new Date(st.first) : null;
-  const top = st ? Math.max(1, ...st.months.map(([, c]) => c)) : 1;
+  // The bars start at the month of the first message, not two years back for someone written to since October.
+  const fromYm = first ? `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}` : '';
+  const months = st ? st.months.filter(([ym]) => ym >= fromYm) : [];
+  const top = Math.max(1, ...months.map(([, c]) => c));
   const monthLabel = ([ym, c]: [string, number]) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}: ${c.toLocaleString(LOCALE)}`;
   const shortMonth = (ym: string) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(2, 4)}`;
   const firstName = String(title).split(/\s+/)[0];
@@ -157,16 +160,17 @@ export function whoCard(o: WhoCard, r: Room, e: Entry | null | undefined) {
           h('div', { class: 'pc-legend' }, h('span', {}, h('em', { class: 'me' }), T('ty'), ' ', n(st.me)), h('span', {}, h('em'), `${firstName} `, n(st.them)))),
         h('dl', { class: 'pc-sec pc-rows' },
           h('dt', {}, T('Od')), h('dd', {}, `${MONTHS[first!.getMonth()]} ${first!.getFullYear()}`),
-          h('dt', {}, T('Séria')), h('dd', {}, T`${daysWord(st.streak)} po sebe`),
-          h('dt', {}, T('Odpovedá')), h('dd', {}, st.reply.them == null ? '–' : T`do ${answerTime(st.reply.them)}`, st.reply.me == null ? null : h('small', {}, T` · ty ${answerTime(st.reply.me)}`))),
+          // One day is no run: the row shows from two days on.
+          st.streak >= 2 ? [h('dt', {}, T('Séria')), h('dd', {}, T`${daysWord(st.streak)} po sebe`)] : null,
+          h('dt', {}, T('Odpovedá')), h('dd', {}, st.reply.them == null ? '–' : T`typicky do ${answerTime(st.reply.them)}`, st.reply.me == null ? null : h('small', {}, T` · ty do ${answerTime(st.reply.me)}`))),
         h('div', { class: 'pc-sec' },
           h('div', {
             class: 'pc-spark',
             // The month under the pointer is named under the bars; nothing covers the card.
             onpointerover: (ev: PointerEvent & { currentTarget: HTMLElement }) => { const b = (ev.target as HTMLElement).closest<HTMLElement>('i[data-m]'); ev.currentTarget.parentElement!.querySelector<HTMLElement>('.pc-mon')!.textContent = b ? b.dataset.m! : ''; },
             onpointerleave: (ev: PointerEvent & { currentTarget: HTMLElement }) => { ev.currentTarget.parentElement!.querySelector<HTMLElement>('.pc-mon')!.textContent = ''; },
-          }, st.months.map((m, i) => h('i', { 'data-m': monthLabel(m), style: { height: `${Math.max(2, Math.round((m[1] / top) * 18))}px`, animationDelay: `${i * 20}ms` } }))),
-          h('div', { class: 'pc-axis' }, h('span', {}, shortMonth(st.months[0]![0])), h('span', { class: 'pc-mon' }), h('span', {}, shortMonth(st.months.at(-1)![0])))),
+          }, months.map((m, i) => h('i', { 'data-m': monthLabel(m), style: { height: `${Math.max(2, Math.round((m[1] / top) * 18))}px`, animationDelay: `${i * 20}ms` } }))),
+          h('div', { class: 'pc-axis' }, h('span', {}, shortMonth(months[0]![0])), h('span', { class: 'pc-mon' }), h('span', {}, shortMonth(months.at(-1)![0])))),
       ] : null));
 }
 
