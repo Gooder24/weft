@@ -684,7 +684,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
       h('div', { class: 'row' },
         h('button', { class: 'primary', disabled: state.busy || offline() || !window.desktop?.collect || state.doc?.instagramPaused, onclick: connectInstagram }, state.busy ? T('Pripájam…') : state.doc?.instagramConnected ? T('Znova prihlásiť feed') : T('Pripojiť Instagram')),
         state.doc?.instagramConnected ? h('button', { class: 'ghost', disabled: state.busy || offline(), onclick: disconnectInstagram }, T('Odpojiť')) : null),
-      !window.desktop?.collect ? h('p', { class: 'hint' }, T('Instagram pripojíš v desktopovej appke Weft. Potom feed uvidíš aj tu.')) : null,
+      !window.desktop?.collect ? h('p', { class: 'hint' }, state.doc?.instagramConnected ? T('Znova prihlásiť sa dá len v desktopovej appke Weft.') : T('Instagram pripojíš v desktopovej appke Weft. Potom feed uvidíš aj tu.')) : null,
       h('h3', {}, T('RSS, YouTube a X')),
       c.sources.length ? c.sources.map((s) => h('div', { class: 'feed-source', 'data-feed-source': s.id }, h('span', {}, s.name || s.url),
         // A draft per row and a data-root keep focus and typing through a re-render (a sync); Enter or leaving saves.

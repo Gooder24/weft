@@ -989,6 +989,7 @@ export default {
   "Pripojiť Instagram": "Connect Instagram",
   "Odpojiť": "Disconnect",
   "Instagram pripojíš v desktopovej appke Weft. Potom feed uvidíš aj tu.": "You connect Instagram in the Weft desktop app. Then you see the feed here too.",
+  "Znova prihlásiť sa dá len v desktopovej appke Weft.": "You can sign in again only in the Weft desktop app.",
   "Odstrániť": "Remove",
   "Zatiaľ žiadny zdroj.": "No source yet.",
   "RSS, kanál YouTube alebo profil na X": "RSS, a YouTube channel or an X profile",
