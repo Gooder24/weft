@@ -350,9 +350,31 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   function videoRow(item: FeedItem) {
     return h('article', { class: `feed-tile feed-row${state.sel === item.id ? ' sel' : ''}`, tabindex: '0', 'data-feed-id': item.id, 'data-key': item.id,
       'aria-label': `YouTube: ${item.title}`, onclick: (e: MouseEvent) => { if (!(e.target as Element).closest('a')) openReader(item.id); }, onfocus: () => { state.sel = item.id; } },
-      logo('youtube'), h('div', {}, h('p', { class: 'feed-text feed-text-title' }, item.title), videoMeta(item)));
+      logo('youtube'), h('div', {}, h('p', { class: 'feed-text feed-text-title' }, item.title), videoMeta(item)), moreChip(item));
   }
+  // `shown` is every item in reading order, a profile's together; `tiles` one item a profile, its newest.
   let shown: FeedItem[] = [];
+  let tiles: FeedItem[] = [];
+  const profileOf = new Map<string, FeedItem[]>();
+  /** Whose an item is: an Instagram account, an X profile or a YouTube channel shows as one tile with all of its
+   *  posts under it (Karchi, 2026-12-06); an article of a news source stays its own tile. */
+  const profileKey = (i: FeedItem) => { const c = cat(i); return c === 'instagram' ? `ig:${i.user || i.author}` : c === 'rss' ? `id:${i.id}` : `${c}:${i.source}`; };
+  /** Groups `items` (newest first) by profile: profiles by their newest item, each profile's items newest first. */
+  function byProfile(items: FeedItem[]) {
+    const groups = new Map<string, FeedItem[]>();
+    for (const i of items) { const k = profileKey(i); const g = groups.get(k); if (g) g.push(i); else groups.set(k, [i]); }
+    profileOf.clear();
+    for (const g of groups.values()) for (const i of g) profileOf.set(i.id, g);
+    return [...groups.values()];
+  }
+  /** How many posts a profile's tile holds, as a word; nothing for one. */
+  function moreChip(item: FeedItem) {
+    const mine = profileOf.get(item.id) || [item];
+    const n = mine.length;
+    if (n < 2) return null;
+    const word = cat(item) === 'youtube' ? (n < 5 ? T`${n} videá` : T`${n} videí`) : mine.every((i) => i.kind === 'story') ? T`${n} stories` : n < 5 ? T`${n} príspevky` : T`${n} príspevkov`;
+    return h('span', { class: 'feed-more-chip' }, word);
+  }
   /** Instagram's problem in one sentence, or '' when it reads fine. */
   function instagramProblem(doc: FeedDoc | null) {
     if (!cfg().instagram) return '';
@@ -408,22 +430,26 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     else body = [h('p', { class: `feed-text feed-text-title${big ? ' feed-text-big' : ''}`, style: { '--lines': '5' } }, item.title || item.url), articleText(item) ? h('p', { class: 'feed-text feed-muted', style: { '--lines': '8' } }, articleText(item)) : null];
     return h('article', { class: `feed-tile feed-tile-${c}${state.sel === item.id ? ' sel' : ''}${!own.length ? ' textual' : ''}`, tabindex: '0', 'data-feed-id': item.id, 'data-key': item.id,
       'aria-label': `${catName(c)}: ${c === 'x' ? item.name || item.author : item.author}`,
-      onclick: (e: MouseEvent) => { if (!(e.target as Element).closest('a')) openReader(item.id); }, onfocus: () => { state.sel = item.id; } }, head(item), body);
+      onclick: (e: MouseEvent) => { if (!(e.target as Element).closest('a')) openReader(item.id); }, onfocus: () => { state.sel = item.id; } }, head(item), body, moreChip(item));
   }
   function openReader(id: string) { state.reader = id; state.sel = id; refresh(); requestAnimationFrame(() => document.querySelector<HTMLElement>('.feed-read')?.focus()); }
   function closeReader() {
     const id = state.reader; state.reader = null;
     // A post read past the drawn tiles gets its page drawn, so the focus has somewhere to land.
-    const at = shown.findIndex((x) => x.id === id);
+    const own = (id && profileOf.get(id)?.[0]?.id) || id;
+    const at = tiles.findIndex((x) => x.id === own);
     if (at >= state.limit) state.limit = (Math.floor(at / PAGE) + 1) * PAGE;
+    if (own) state.sel = own;
     refresh();
-    requestAnimationFrame(() => { const el = document.querySelector<HTMLElement>(`.feed-tile[data-feed-id="${CSS.escape(id || '')}"]`); el?.scrollIntoView({ block: 'nearest' }); el?.focus(); });
+    requestAnimationFrame(() => { const el = document.querySelector<HTMLElement>(`.feed-tile[data-feed-id="${CSS.escape(own || '')}"]`); el?.scrollIntoView({ block: 'nearest' }); el?.focus(); });
   }
   function step(d: number) { const i = shown.findIndex((x) => x.id === state.reader); const next = shown[i + d]; if (next) openReader(next.id); }
   /** One item at a time, whole: full text with links, every picture large, videos played here, counts and actions. */
   function reader(item: FeedItem) {
     const c = cat(item);
     const i = shown.findIndex((x) => x.id === item.id);
+    const mine = profileOf.get(item.id) || [item];
+    const k = mine.indexOf(item);
     for (const [a, n] of (item.media || []).map((a, n) => [a, n] as const)) if (a.type === 'image') want(item, n);
     const big = (role: string) => assets(item, role).map(([a, n]) => {
       const v = media.get(`${item.id}:${n}`);
@@ -437,7 +463,8 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     return h('article', { class: `feed-read feed-read-${c}`, tabindex: '-1', 'aria-label': T`Čítanie: ${item.title || item.author}` },
       h('div', { class: 'feed-read-nav' },
         h('button', { class: 'ghost', disabled: i <= 0, onclick: () => step(-1) }, icon('chevron-left'), T('Novšie')),
-        h('span', { class: 'feed-muted' }, `${i + 1} / ${shown.length}`),
+        // Where in this profile's posts; Novšie/Staršie go on to the next profile past its last.
+        h('span', { class: 'feed-muted' }, `${k + 1} / ${mine.length}`),
         h('button', { class: 'ghost', disabled: i >= shown.length - 1, onclick: () => step(1) }, T('Staršie'), icon('chevron-right')),
         h('button', { class: 'ghost feed-read-close', onclick: closeReader, 'aria-label': T('Späť na feed') }, icon('close'), h('kbd', {}, 'Esc'))),
       head(item, true), via(item),
@@ -486,13 +513,13 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     const cols = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1;
     const d = moves[k] ?? (k === 'ArrowDown' ? cols : k === 'ArrowUp' ? -cols : 0);
     if (!d) return false;
-    const i = shown.findIndex((x) => x.id === state.sel);
-    const next = shown[Math.max(0, Math.min(shown.length - 1, i < 0 ? 0 : i + d))];
+    const i = tiles.findIndex((x) => x.id === state.sel);
+    const next = tiles[Math.max(0, Math.min(tiles.length - 1, i < 0 ? 0 : i + d))];
     if (!next) return true;
     state.sel = next.id;
     const go = () => { const el = document.querySelector<HTMLElement>(`.feed-tile[data-feed-id="${CSS.escape(next.id)}"]`); el?.focus(); el?.scrollIntoView({ block: 'nearest' }); };
     // Past the drawn tiles: draw the next page first.
-    if (shown.indexOf(next) >= state.limit) { state.limit += PAGE; refresh(); requestAnimationFrame(go); } else go();
+    if (tiles.indexOf(next) >= state.limit) { state.limit += PAGE; refresh(); requestAnimationFrame(go); } else go();
     return true;
   }
   function view() {
@@ -506,7 +533,9 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     const f = filter();
     const topicOf = new Map(cfg().sources.filter((s) => s.category).map((s) => [s.id, s.category] as const));
     const tabs = cats();
-    shown = all.filter((i) => inCat(i, f, topicOf));
+    const groups = byProfile(all.filter((i) => inCat(i, f, topicOf)));
+    shown = groups.flat();
+    tiles = groups.map((g) => g[0]!);
     byId.clear(); for (const i of shown) byId.set(i.id, i);
     const count = (c: string) => all.filter((i) => inCat(i, c, topicOf)).length;
     const igProblem = instagramProblem(doc);
@@ -517,7 +546,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     // One grid, newest first: a heading per day would break rows (one video a day left a row each); tiles carry the day.
     // YouTube alone is a list of titles, like its app without thumbnails.
     const list = f === 'youtube';
-    const grid = shown.slice(0, state.limit).map(list ? videoRow : tile);
+    const grid = tiles.slice(0, state.limit).map(list ? videoRow : tile);
     // Many failed sources make one line, not a wall of them.
     const failed = otherErrors.length > 2 ? [{ message: T`${otherErrors.length} zdrojov sa nenačítalo: ${otherErrors.map((e) => e.message.replace(/ sa nenačítal[o]?\.$/, '')).join(', ')}.` }] : otherErrors;
     return h('section', { class: 'daily-feed', 'aria-label': T('Denný feed') },
@@ -541,7 +570,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
           current ? reader(current)
             : !shown.length ? h('div', { class: 'feed-empty' }, state.busy ? T('Načítavam dnešný feed…') : f === 'all' ? T('Zatiaľ žiadne položky. Zdroje pridáš v Zdroje a filtre.') : T`V kategórii ${catName(f)} dnes nič nie je.`)
               : [h('div', { class: list ? 'feed-grid feed-list' : 'feed-grid' }, grid),
-                shown.length > state.limit ? h('button', { class: 'ghost feed-more', onclick: () => { state.limit += PAGE; refresh(); } }, T`Zobraziť ďalšie (${shown.length - state.limit})`) : null],
+                tiles.length > state.limit ? h('button', { class: 'ghost feed-more', onclick: () => { state.limit += PAGE; refresh(); } }, T`Zobraziť ďalšie (${tiles.length - state.limit})`) : null],
         ],
       open ? h('button', { class: 'ghost feed-finish', onclick: finish }, T('Skončiť okno')) : null);
   }
