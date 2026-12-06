@@ -104,7 +104,6 @@ export async function createGroup(o: Overlay) {
       { name: { name }, participants: g.picked.map((p) => p.id) }, waApp().base);
     if (!data.mxid) throw new Error(T('most nevrátil chat skupiny'));
     if (S.overlay === o) S.overlay = null;
-    S.focusComposer = true;
     select(data.mxid);
     render();
     const failed = Object.entries(data.failed_participants || {});
@@ -210,7 +209,6 @@ export async function matrixStart(o: Overlay, mx: MatrixAsk) {
   render();
   try {
     const data = await prov<{ room_id: string }>(LINKS.find((a) => a.id === 'matrix')!, 'POST', '/join', { room: mx.room });
-    S.focusComposer = true;
     select(data.room_id);
     render();
   } catch (err) {
@@ -234,15 +232,13 @@ export async function startChat(x: ChatStart) {
     if (x.contact?.discord && !known) return await openDiscord(x.contact.discord as DiscordOpen, link || ((x.contact.discord as DiscordOpen).chat ? `archive:${(x.contact.discord as DiscordOpen).chat}` : null));
     if (x.contact?.discordProfile && !known) return void window.open(discordProfileUrl(x.contact.discordProfile), '_blank', 'noopener');
     if (known) {
-      select(known);
-      S.focusComposer = true;
-      return render();
+      return select(known);
     }
     render();
     const app = LINKS.find((a) => a.id === x.app)!;
     const data = await call<{ dm_room_mxid?: string }>('POST', `/create_dm/${q(x.contact!.id!)}?user_id=${q(S.userId!)}${x.login ? `&login_id=${q(x.login)}` : ''}`, {}, app.base);
     if (data.dm_room_mxid && link) await linkArchived(link, data.dm_room_mxid);
-    else if (data.dm_room_mxid) { S.focusComposer = true; select(data.dm_room_mxid); }
+    else if (data.dm_room_mxid) select(data.dm_room_mxid);
   } catch (err) {
     alert(T`Chat sa nepodarilo otvoriť: ${(err as CallError).message}`);
   } finally {

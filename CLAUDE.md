@@ -46,7 +46,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   elements by hand are wrapped in `opaque()` and replaced whole. Lists pair children by `data-key`/`data-event`.
   The inbox draws only rows in sight. Every scrolling list and pane carries a `data-scroll` key (overlay lists
   `listScroll(o)`, Settings `settings:<tab>`), so a render keeps its place; the mouse marking a row never scrolls,
-  the keyboard's choice comes into sight, a new query starts at the top. Opening a chat or thread (any way: a shortcut, a click,
+  the keyboard's choice comes into sight, a new query starts at the top. Opening a chat or thread (any way: a shortcut, a click, a link or reload,
   Alt+←) puts the keys in its message box (`focusOpened`; not on touch screens, not under an overlay); Esc in the
   empty box closes the chat. Checks: `tests/rewrite/run.sh` (`behave.ts`,
   `noop-mutations.ts`), `overenie/scroll/run.sh`.

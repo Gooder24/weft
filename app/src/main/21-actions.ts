@@ -85,16 +85,31 @@ export function select(id: string | null) {
   focusOpened();
 }
 
+// The chat whose box takes the keys once drawn; a page loaded on a chat waits for it too.
+let openFocus: string | null = S.selected;
+/** After each render: the chat opened before its box was drawn gets the keys now, unless Karchi went elsewhere
+ * (another chat, a field of his own) meanwhile. */
+export function focusLate() {
+  if (!openFocus) return;
+  if (openFocus !== S.selected) { openFocus = null; return; }
+  const at = document.activeElement;
+  if (at && at !== document.body && at.matches('input, textarea, select, [contenteditable]')) { openFocus = null; return; }
+  if (document.querySelector('.ccompose textarea, .compose textarea, .detail .eduactions a')) focusOpened();
+}
+
 /** A chat or thread just opened: the keys go into its message box, so Karchi starts typing at once (Karchi,
  * 2026-12-06). A school notice's form link takes them instead; an overlay or panel keeps them; a touch screen does
  * not pop its keyboard up; a chat without a box (archive, connector) leaves them where they were. */
 export function focusOpened() {
+  openFocus = null;
   if (!S.selected || S.overlay || S.panel) return;
   const form = document.querySelector<HTMLElement>('.detail .eduactions a');
   if (form) return form.focus();
   if (!matchMedia('(pointer: fine)').matches) return;
   const box = document.querySelector<HTMLTextAreaElement>('.ccompose textarea, .compose textarea');
-  if (!box || box === document.activeElement) return;
+  // Not drawn yet (a chat just made, the page loaded on a chat): the render that draws its box gives it the keys.
+  if (!box) { openFocus = S.selected; return; }
+  if (box === document.activeElement) return;
   box.focus({ preventScroll: true });
   box.setSelectionRange(box.value.length, box.value.length); // a kept draft goes on where it ended
 }

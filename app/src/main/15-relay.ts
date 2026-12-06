@@ -51,6 +51,5 @@ export function forwardTo(link: string, id: string) {
   else if (g) saveMerges({ ...mergeData(), groups: ((mergeData() as { groups?: MergeGroup[] }).groups || []).map((x: MergeGroup) => (x.id === g.id ? { ...x, via: id, viaAt: Date.now() } : x)) });
   const now = S.drafts.get(id) || '';
   if (!now.includes(link)) setDraft(id, now.trim() ? `${now.trimEnd()} ${link}` : link);
-  S.focusComposer = true;
   select(id);
 }
