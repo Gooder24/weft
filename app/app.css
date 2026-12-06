@@ -685,8 +685,8 @@ kbd.num { margin: 0; min-width: 22px; text-align: center; padding: 2px 0; border
 .rsec .more { float: right; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
 .res.mini { padding: 5px 10px; }
 /* Ctrl+N: where to start on each network, one compact row of chips above the people. */
-.netchips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 4px; }
-.res.chip { width: auto; gap: 6px; padding: 4px 10px 4px 6px; border: var(--bw) solid var(--line); }
+.netchips { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px 4px; }
+.res.chip { width: auto; gap: 5px; padding: 3px 8px 3px 5px; border: var(--bw) solid var(--line); }
 .res.chip.on { border-color: var(--accent); }
 .chiplogo { width: 17px; height: 17px; border-radius: var(--radius-s); }
 .chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 4px; }

@@ -333,7 +333,7 @@ export function newChatView(o: Overlay) {
     ...(mailTo ? [] : starts),
     ...(group ? [{ go: () => openGroup(o),
       av: [h('div', { class: 'icon grpicon' }, icon('users')), h('img', { class: 'badge', src: waIcon, alt: '' })],
-      title: T('Nová skupina na WhatsAppe'), note: T('Vyber ľudí a názov · WhatsApp im to hneď oznámi'), chip: T('Skupina na WhatsAppe'), logo: waIcon }] : []),
+      title: T('Nová skupina na WhatsAppe'), note: T('Vyber ľudí a názov · WhatsApp im to hneď oznámi'), chip: T('Skupina'), logo: waIcon }] : []),
     ...(mx && !mx.user && !mx.room ? mxRow : []),
   ];
   // Where to start on each network comes first, as one compact row of chips (Karchi, 2026-12-06: „siete hore“); the

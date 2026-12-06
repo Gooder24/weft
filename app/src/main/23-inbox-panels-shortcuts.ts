@@ -225,12 +225,12 @@ export function closeOverlay(back = false) {
   const o = S.overlay;
   if (o?.kind === 'new' && o.remote) {
     remoteDrop(o);
-    if (back) { o.remote = null; o.index = 0; render(); return; }
+    if (back) { o.remote = null; o.index = 0; o.navigated = false; render(); return; }
   }
-  if (o?.kind === 'new' && o.eduClass && back) { Object.assign(o, { eduClass: null, query: '', index: 0 }); render(); return; }
-  if (o?.kind === 'new' && o.only && !o.eduAdd && back) { Object.assign(o, { only: null, index: 0 }); render(); return; }
+  if (o?.kind === 'new' && o.eduClass && back) { Object.assign(o, { eduClass: null, query: '', index: 0, navigated: false }); render(); return; }
+  if (o?.kind === 'new' && o.only && !o.eduAdd && back) { Object.assign(o, { only: null, index: 0, navigated: false }); render(); return; }
   if (o?.kind === 'new' && o.group && back) {
-    if ((o.group as { state?: string }).state !== 'creating') { Object.assign(o, { group: null, query: '', index: 0 }); render(); }
+    if ((o.group as { state?: string }).state !== 'creating') { Object.assign(o, { group: null, query: '', index: 0, navigated: false }); render(); }
     return; // Esc while the group is being made waits for its answer
   }
   // Ctrl+K's overlay goes as it came, the window under it stays; the cursor returns where it was.
