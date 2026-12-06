@@ -152,6 +152,26 @@ describe('orders', () => {
     expect(orders(m('Objednávka 12345 – otázka k dodaniu', 'x', shop))).toEqual([]);
     expect(orders(m('[Obchodík] Objednávka 2026035175', 'x', shop))[0]?.thread).toBe('order:obchodik.example:2026035175');
   });
+  test('a mail that still carries something to act on stays whole in the inbox', () => {
+    const shop = 'Obchodík <info@obchodik.example>';
+    // A download or a ticket, payment details, a box's code, a courier who missed Karchi.
+    expect(orders(m('Order #76501 confirmed', 'Your album is ready to download. Claim Your Album', shop))).toEqual([]);
+    expect(orders(m('Order #76502 confirmed', 'Your license key: ABCD-1234', shop))).toEqual([]);
+    expect(orders(m('Objednávka 445566 potvrdená', 'Platba prevodom: IBAN SK00 0000, variabilný symbol 445566', shop))).toEqual([]);
+    expect(orders(m('Objednávka 445567 prijatá', 'Platba neprebehla, skúste znova.', shop))).toEqual([]);
+    expect(orders(m('Objednávka 261234567 doručená do AlzaBoxu', 'x', shop))).toEqual([]);
+    expect(orders(m('Objednávka 261234568 doručená', 'Otvorte schránku kódom 482913.', shop))).toEqual([]);
+    expect(orders(m('Objednávka 261234569 – doručenie', 'Kuriér vás nezastihol, zásielku uložil na pobočke.', shop))).toEqual([]);
+    expect(orders(m('Order 12346 confirmed – action required', 'Verify your address', shop))).toEqual([]);
+    expect(orders(m('Potvrdenie zrušenia objednávky 12347', 'x', shop))).toEqual([]);
+    expect(orders(m('Reklamácia objednávky 12348 bola prijatá', 'x', shop))).toEqual([]);
+    expect(orders(m('Order 3000000000000001: delivery update', `Unsuccessful delivery attempt. ${pkg}`))).toEqual([]);
+    expect(orders(m('Package LP1: has an update', `Your parcel is held at customs, customs fee due. ${pkg}`))).toEqual([]);
+    expect(orders(m('Package LP1: has an update', `It was returned to sender. ${pkg}`))).toEqual([]);
+    expect(orders(m('Package LP1 delivered', `Delivered to a pickup station, collect your parcel from the post office. ${pkg}`))).toEqual([]);
+    // AliExpress' own footer names the app's download, which is no download of a purchase.
+    expect(orders(m('Package LP1: out for delivery', `${pkg} Download to get app-only deals`))).toHaveLength(2);
+  });
 });
 
 // ---------------------------------------------------------------- the host
