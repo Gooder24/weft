@@ -432,16 +432,27 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
       'aria-label': `${catName(c)}: ${c === 'x' ? item.name || item.author : item.author}`,
       onclick: (e: MouseEvent) => { if (!(e.target as Element).closest('a')) openReader(item.id); }, onfocus: () => { state.sel = item.id; } }, head(item), body, moreChip(item));
   }
+  // Where the read profile's tile stood, so the keys land on its neighbour when the profile goes (hidden, unfollowed).
+  let readerAt = 0;
+  function focusTile(own: string | null) {
+    // Never out of a box being typed in elsewhere; the calendar under the Feed takes an empty focus on render.
+    const at = document.activeElement;
+    if (at && !at.closest('.daily-feed') && at.matches('input, textarea, select, [contenteditable]')) return;
+    const all = document.querySelectorAll<HTMLElement>('.daily-feed .feed-tile');
+    const el = (own && document.querySelector<HTMLElement>(`.feed-tile[data-feed-id="${CSS.escape(own)}"]`)) || all[Math.min(readerAt, all.length - 1)];
+    el?.scrollIntoView({ block: 'nearest' }); el?.focus();
+  }
   function openReader(id: string) { state.reader = id; state.sel = id; refresh(); requestAnimationFrame(() => document.querySelector<HTMLElement>('.feed-read')?.focus()); }
   function closeReader() {
     const id = state.reader; state.reader = null;
     // A post read past the drawn tiles gets its page drawn, so the focus has somewhere to land.
     const own = (id && profileOf.get(id)?.[0]?.id) || id;
     const at = tiles.findIndex((x) => x.id === own);
+    if (at >= 0) readerAt = at;
     if (at >= state.limit) state.limit = (Math.floor(at / PAGE) + 1) * PAGE;
-    if (own) state.sel = own;
+    if (at >= 0) state.sel = own;
     refresh();
-    requestAnimationFrame(() => { const el = document.querySelector<HTMLElement>(`.feed-tile[data-feed-id="${CSS.escape(own || '')}"]`); el?.scrollIntoView({ block: 'nearest' }); el?.focus(); });
+    requestAnimationFrame(() => focusTile(at >= 0 ? own : null));
   }
   function step(d: number) { const i = shown.findIndex((x) => x.id === state.reader); const next = shown[i + d]; if (next) openReader(next.id); }
   /** One item at a time, whole: full text with links, every picture large, videos played here, counts and actions. */
@@ -541,7 +552,8 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     const igProblem = instagramProblem(doc);
     const otherErrors = (doc?.errors || []).filter((e) => e.source !== 'instagram');
     const current = state.reader && shown.find((i) => i.id === state.reader);
-    if (state.reader && !current) state.reader = null;
+    if (state.reader && !current) { state.reader = null; requestAnimationFrame(() => focusTile(null)); }
+    else if (current) readerAt = Math.max(0, tiles.findIndex((x) => x.id === (profileOf.get(current.id)?.[0]?.id || current.id)));
     if (open && !current) requestAnimationFrame(watchTiles);
     // One grid, newest first: a heading per day would break rows (one video a day left a row each); tiles carry the day.
     // YouTube alone is a list of titles, like its app without thumbnails.

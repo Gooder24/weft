@@ -1207,7 +1207,7 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .feed-handle { min-width: 0; flex-shrink: 100; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
 /* A profile's tile: how many of its posts are under it, on the tile's last line. */
 .feed-more-chip { flex: none; margin-top: auto; align-self: flex-start; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); color: var(--muted); font-size: var(--fs); }
-.feed-row .feed-more-chip { margin-top: 0; align-self: center; }
+.feed-row .feed-more-chip { margin: 0 0 0 auto; align-self: center; }
 .feed-tile-head time { margin-left: auto; padding-left: 6px; flex: none; color: var(--muted); }
 .feed-chip { flex: none; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); color: var(--muted); }
 .feed-avatar { flex: none; display: block; width: 22px; height: 22px; border-radius: var(--radius-s); object-fit: cover; background: var(--soft); }
