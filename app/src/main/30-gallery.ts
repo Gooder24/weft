@@ -608,7 +608,7 @@ export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
 /** How far Karchi's message `ev` got, as far as anything says: 'sending' (not yet on Weft's server), 'server' (on it,
  *  the network has not said it took it), 'sent' (the network took it), 'delivered' (it reached the person's phone),
  *  or null when nothing is known (one sent from Weft before the bridges said, an archived one, a network without a
- *  bridge that tells). Seen comes from the receipts (readAt). */
+ *  bridge that tells). Seen comes from receipts and reactions (readMarks, seenOf). */
 export function sendState(r: Room, ev: Ev): SendState | null {
   if (ev.pending) return 'sending';
   const said = r.sent?.get(ev.event_id);
@@ -650,9 +650,9 @@ export function sendMark(r: Room, ev: Ev, read: Reads | null) {
   return h('span', { class: `mstate ${state}`, title: why, 'aria-label': why }, icon(SEND_ICONS[state], 12)); // ui-ignore: the mark sits in an 11 px text line
 }
 export const markSig = (r: Room, ev: Ev, read: Reads | null) => `${sendState(r, ev)}|${(read?.at.get(ev.event_id) || []).map(([id, ts]) => `${id}@${ts}`).join()}|${(read?.pos.get(ev.event_id) ?? Infinity) <= (read?.far.get(r.id) ?? -1)}`;
-/** Where each person of a chat's rooms stopped reading Karchi's messages: `at` own event id -> [[mxid, ts]] of the
- *  people whose newest read message of his it is (left out when they wrote after it: their answer says they saw it),
- *  `far` room id -> the time of the furthest anyone read. */
+/** Where each person of a chat's rooms stopped reading Karchi's messages (receipts and reactions, readsOf): `at`
+ *  own event id -> [[mxid, ts]] of the people whose newest read message of his it is (left out when they wrote after
+ *  it: their answer says they saw it), `far` room id -> the time of the furthest anyone read. */
 export function readMarks(t: { msgs: Ev[]; roomOf: (ev: Ev) => Room }): Reads {
   const at = new Map<string, [string, number | null][]>(), far = new Map<string, number>(), pos = new Map<string, number>();
   const own = new Map<Room, Ev[]>(), lastBy = new Map<string, number>();
@@ -672,9 +672,12 @@ export function readMarks(t: { msgs: Ev[]; roomOf: (ev: Ev) => Room }): Reads {
     return t.msgs.findLastIndex((ev) => ev.origin_server_ts < ts || (ev.origin_server_ts === ts && order.has(event) && t.roomOf(ev) === x && order.get(ev.event_id)! < order.get(event)!));
   };
   for (const [x, mine] of own) {
+    // How far each person's logged receipts and reactions reach, in one pass (a group may have hundreds of people).
+    const reach = new Map<string, number>();
+    for (const e of readsOf(x)) reach.set(e.user, Math.max(reach.get(e.user) ?? -1, place(x, e.event, e.event_ts ?? x.events.get(e.event)?.origin_server_ts)));
     for (const [id] of joinedPeople(x)) {
       let upTo = x.receipts.has(id) ? place(x, x.receipts.get(id)!, x.events.get(x.receipts.get(id)!)?.origin_server_ts) : -1;
-      for (const e of (x.receiptLog as Receipt[] | undefined) || []) if (e.user === id) upTo = Math.max(upTo, place(x, e.event, e.event_ts ?? x.events.get(e.event)?.origin_server_ts));
+      upTo = Math.max(upTo, reach.get(id) ?? -1);
       if (upTo < 0) continue;
       far.set(x.id, Math.max(far.get(x.id) ?? -1, upTo));
       const last = mine.findLast((ev) => pos.get(ev.event_id)! <= upTo);
@@ -686,8 +689,8 @@ export function readMarks(t: { msgs: Ev[]; roomOf: (ev: Ev) => Room }): Reads {
 }
 
 /** Who saw Karchi's message `ev` and when: [[mxid, ts]], ts null when they saw it but when is not known.
- *  Someone saw it once their receipt reached it, at the time of the receipt that first did. From the archive's log
- *  (receiptLogFor); a base receipt only knows its own message's time. Without the log, the current receipt. */
+ *  Someone saw it once their receipt or reaction reached it, at the time of the first that did. Receipts from the
+ *  archive's log (receiptLogFor), else the current one; a base receipt only knows its own message's time. */
 export function seenOf(r: Room, ev: Ev): [string, number | null][] {
   if (ev.pending) return [];
   const out: [string, number | null][] = [];
@@ -709,11 +712,19 @@ export function seenWhen(r: Room, ev: Ev, id: string): number | null | undefined
     return order.has(event) && order.get(event)! > order.get(ev.event_id)!;
   };
   const first = (r.receiptLog as Receipt[] | undefined)?.find((x) => x.user === id && reaches(x.event, x.event_ts ?? r.events.get(x.event)?.origin_server_ts ?? -1));
-  if (first) return !first.base || first.event === ev.event_id ? first.ts : null;
-  const cur = r.events.get(r.receipts.get(id)!);
-  if (cur && reaches(cur.event_id, cur.origin_server_ts)) return cur.event_id === ev.event_id ? r.receiptAt.get(id) || null : null;
-  return undefined;
+  // Their first reaction to ev or a later message: they saw ev by then (a network may send no receipts at all).
+  const react = (roomModel(r).reactBy.get(id) || []).filter((x) => reaches(x.event, x.event_ts ?? -1)).reduce<number | undefined>((a, x) => Math.min(a ?? x.ts, x.ts), undefined);
+  const cur = first ? undefined : r.events.get(r.receipts.get(id)!);
+  const byReceipt = first ? (!first.base || first.event === ev.event_id ? first.ts : null)
+    : cur && reaches(cur.event_id, cur.origin_server_ts) ? (cur.event_id === ev.event_id ? r.receiptAt.get(id) || null : null) : undefined;
+  if (react === undefined) return byReceipt;
+  // A receipt on a later message (a base one, or one without the log) gives no time of its own, but they had seen ev
+  // by when it came.
+  const later = byReceipt !== null ? undefined : first ? first.ts : cur && cur.event_id !== ev.event_id ? r.receiptAt.get(id) : undefined;
+  return byReceipt == null ? Math.min(react, later ?? react) : Math.min(byReceipt, react);
 }
+/** Everything that says how far each person of a room read: the archive's receipt log and their reactions. */
+const readsOf = (r: Room): Receipt[] => [...(r.receiptLog as Receipt[] | undefined) || [], ...roomModel(r).reactReads];
 /** Each event's place in the room, in the order the chat draws them (by time; arrival order within a millisecond). */
 export function eventOrder(r: Room): Map<string, number> {
   if (r.orderOf?.version !== r.version) {

@@ -413,6 +413,7 @@ export function roomModel(r: Room): RoomModel {
   const editCount = new Map<string, number>(); // event id -> how many times it was edited
   const reactions = new Map<string, Map<string, string[]>>(); // event id -> Map(key -> [sender])
   const ownReacts = new Map<string, string>(); // `${event id}|${key}` -> id of Karchi's own reaction
+  const reactReads: RoomModel['reactReads'] = [];
   const votes = new Map<string, Map<string, string[]>>(); // poll id -> Map(sender -> answer ids of their last vote)
   const votedAt = new Map<string, number>(); // poll id -> when Karchi last voted
   const ended = new Set<string>(); // poll ids
@@ -427,6 +428,10 @@ export function roomModel(r: Room): RoomModel {
     const rel = ev.content?.['m.relates_to'];
     if (ev.type === 'm.reaction') {
       if (rel?.rel_type !== 'm.annotation' || !rel.key) continue;
+      // A reaction says its sender saw that message, also when their network sends no read receipts.
+      // A reaction dated before its message (a clock off) says only that they saw it by the message's own time.
+      const target = r.events.get(rel.event_id!)?.origin_server_ts;
+      if (ev.sender !== S.userId) reactReads.push({ user: ev.sender, event: rel.event_id!, ts: Math.max(ev.origin_server_ts, target ?? 0), event_ts: target });
       const byKey = reactions.get(rel.event_id!) || new Map<string, string[]>();
       if ((byKey.get(rel.key) || []).includes(ev.sender)) continue;
       byKey.set(rel.key, [...(byKey.get(rel.key) || []), ev.sender]);
@@ -503,7 +508,9 @@ export function roomModel(r: Room): RoomModel {
   // Only the sender may edit a message.
   for (const [id, edit] of edits) if (byId.get(id)?.sender !== edit.sender) edits.delete(id);
   const notes = memberNotes(r, memberEvents);
-  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, messages, byId, redacted, edits, editCount, reactions, ownReacts, votes, votedAt, ended, notes, failed };
+  const reactBy = new Map<string, RoomModel['reactReads']>();
+  for (const x of reactReads) (reactBy.get(x.user) || reactBy.set(x.user, []).get(x.user)!).push(x);
+  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, messages, byId, redacted, edits, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, notes, failed };
   return r.model;
 }
 

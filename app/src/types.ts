@@ -88,6 +88,10 @@ export interface RoomModel {
   edits: Map<string, Ev>; editCount: Map<string, number>;
   /** event id -> reaction key -> who reacted; `${event id}|${key}` -> id of Karchi's own reaction */
   reactions: Map<string, Map<string, string[]>>; ownReacts: Map<string, string>;
+  /** Others' reactions as reads: who reacted to which message (and its time), and when. */
+  reactReads: { user: string; event: string; event_ts?: number; ts: number }[];
+  /** The same by who reacted. */
+  reactBy: Map<string, { user: string; event: string; event_ts?: number; ts: number }[]>;
   /** poll id -> sender -> answer ids of their last vote; when Karchi last voted; ended polls */
   votes: Map<string, Map<string, string[]>>; votedAt: Map<string, number>; ended: Set<string>;
   /** Who came into or left a group (memberNotes). */
