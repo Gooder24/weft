@@ -101,6 +101,7 @@ svg { flex: none; }
 .row.seen { color: var(--muted); }
 .row.seen .av { opacity: .6; }
 .row.on.seen { color: var(--accent-text); }
+.top { position: relative; z-index: 11; background: var(--page); }
 .row.on.seen .av { opacity: 1; }
 .hint { color: var(--muted); }
 .mails { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 10px; }
@@ -226,6 +227,7 @@ const fresh = () => ({
 });
 let S = fresh();
 
+const bin = (s) => (s.acc.startsWith('Outlook') ? 'do Odstránených položiek' : 'do koša');
 const od = (s) => (s.since === 'dnes' ? 'odo dneška' : `od ${s.since}`);
 const sender = (id) => S.senders.find((s) => s.id === id);
 const unseen = (s) => s.mails.filter((x) => !x.seen).length;
@@ -283,14 +285,14 @@ function paneHtml() {
 function dlgHtml() {
   const s = sender(S.dlg.sid);
   const ph = S.dlg.phase;
-  const go = s.how === 'web' ? 'Otvoriť ich stránku' : s.how === 'none' ? 'Posielať do koša' : 'Zrušiť odber';
+  const go = s.how === 'web' ? 'Otvoriť ich stránku' : s.how === 'none' ? `Posielať ${bin(s)}` : 'Zrušiť odber';
   return `<div class="cmd small" role="dialog" aria-label="Zrušiť odber">
     <div class="chead">${ic('trash', 24)}<h3>Zrušiť odber</h3><small>${esc(s.name)} · ${esc(s.addr)}</small></div>
     <div class="cbody">
       <p class="how">${ic(s.how === 'none' ? 'close' : s.how === 'web' ? 'link' : 'send')} <span>${esc(HOW[s.how].replace('z tvojho Gmailu', s.acc.startsWith('Outlook') ? 'z tvojho Outlooku' : 'z tvojho Gmailu'))}</span></p>
       <p class="how">${ic('trash')} <span>Čo od nich príde odteraz, Weft presunie ${s.acc.startsWith('Outlook') ? 'v Outlooku do Odstránených položiek' : 'v Gmaile rovno do koša'}. Archív Weftu si kópiu nechá, nájdeš ju vo vyhľadávaní.${s.how === 'none' || s.acc.startsWith('Outlook') ? '' : ' Gmail od hromadných odosielateľov žiada vybaviť odhlásenie do 2 dní; kôš pokryje aj to, čo príde dovtedy.'}</span></p>
       ${s.other ? `<p class="how warn">${ic('mail')} <span>Platí len pre ${esc(s.addr)}. Objednávky chodia z ${esc(s.other)} a tie ostanú, ako sú.</span></p>` : ''}
-      ${ph === 'going' ? `<p class="hint">Posiela sa žiadosť…</p>` : ph === 'done' ? `<p style="color:var(--notice)">${s.how === 'web' ? 'Ich stránka by sa otvorila v prehliadači.' : s.how === 'none' ? 'Odteraz do koša.' : 'Odhlásené.'} Ukážka: nič neodišlo.</p>` : ''}
+      ${ph === 'going' ? `<p class="hint">Posiela sa žiadosť…</p>` : ph === 'done' ? `<p style="color:var(--notice)">${s.how === 'web' ? 'Ich stránka by sa otvorila v prehliadači.' : s.how === 'none' ? `Odteraz ${bin(s)}.` : 'Odhlásené.'} Ukážka: nič neodišlo.</p>` : ''}
     </div>
     <div class="cfoot">${ph === 'done' ? `<button class="act prim go" id="dlgClose">Zavrieť <kbd>Enter</kbd></button>` : `<span><kbd>Esc</kbd> späť</span><button class="act prim go" id="dlgGo"${ph === 'going' ? ' disabled' : ''}>${ic('trash')} ${go} <kbd>Enter</kbd></button>`}</div></div>`;
 }
@@ -359,7 +361,7 @@ function decide(id, kind, from = 'raw') {
   const n = s.mails.filter((x) => !x.seen).length;
   S.flash = kind === 'want' ? `${s.name}: chceš. ${n ? `${plural(n, 'mail je', 'maily sú', 'mailov je')} v inboxe, ďalšie` : 'Ďalšie'} pôjdu rovno tam.`
     : kind === 'hide' ? `${s.name}: nechceš. Ich maily sem ani do inboxu už neprídu, nájdeš ich len vo vyhľadávaní.`
-    : `${s.name}: ${s.how === 'none' ? '' : 'odber zrušený, '}ďalšie maily pôjdu ${s.acc.startsWith('Outlook') ? 'do Odstránených položiek' : 'do koša'}.`;
+    : `${s.name}: ${s.how === 'none' ? '' : 'odber zrušený, '}ďalšie maily pôjdu ${bin(s)}.`;
   if (from === 'raw') { S.sel = next; S.keep = next; }
   render();
 }
@@ -380,10 +382,10 @@ function dlgClose(ok) {
 }
 function go(step) {
   S.dlg = null; S.set.open = false; S.flash = '';
-  if (step === 1) { leave(); S.view = 'inbox'; S.sel = inboxRows()[0]?.id; }
+  if (step === 1) { leave(); S.view = 'inbox'; S.sel = inboxRows()[0]?.id; markRead(S.sel); }
   if (step === 2 || step === 3) { if (S.view !== 'mail') { S.view = 'mail'; S.sel = rawSenders()[0]?.id; S.keep = S.sel; } }
   if (step === 3) { const t = rawSenders().find((s) => s.how === 'click') || rawSenders()[0]; if (t) { S.sel = t.id; S.keep = t.id; S.dlg = { sid: t.id, phase: 'ask' }; } else { S.flash = 'Nie je koho odhlásiť: všetko nové si videl alebo rozhodol. Odbery zrušíš aj v Nastaveniach → Maily.'; hash(2); return render(); } }
-  if (step === 4) { S.set.open = true; S.set.i = 0; if (S.view === 'inbox' && !S.sel) S.sel = inboxRows()[0]?.id; }
+  if (step === 4) { S.set.open = true; S.set.i = 0; if (S.view === 'inbox' && !S.sel) { S.sel = inboxRows()[0]?.id; markRead(S.sel); } }
   hash(step); render();
 }
 function markRead(id) {
@@ -427,7 +429,7 @@ function archive() {
   const r = inboxRows(); const at = r.findIndex((x) => x.id === S.sel); const x = r[at];
   if (!x || x.kind !== 'mail') return;
   x.s.mails.find((y) => y.id === x.id).archived = true;
-  const rest = inboxRows(); S.sel = rest[Math.min(at, rest.length - 1)]?.id; S.flash = ''; render();
+  const rest = inboxRows(); S.sel = rest[Math.min(at, rest.length - 1)]?.id; markRead(S.sel); S.flash = ''; render();
 }
 
 document.addEventListener('keydown', (e) => {
