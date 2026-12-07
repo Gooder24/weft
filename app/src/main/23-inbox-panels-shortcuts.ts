@@ -1,7 +1,7 @@
 import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { EDU_NEW, messagesOpen, FRIENDS, LINKS, MAIL, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn } from './all.ts';
+import { EDU_NEW, messagesOpen, FRIENDS, LINKS, MAIL, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey } from './all.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
 type Point = { x: number; y: number };
@@ -81,14 +81,22 @@ export const BOXES: [string, string, (e: Entry) => unknown][] = [
   ['archive', T('Archív'), (e) => e.done],
   ['reminders', T('Pripomienky'), (e) => e.remind! > 0],
   ['low', T('Nízka priorita'), (e) => e.low && !e.archived],
-  // Every mail thread of Gmail and Outlook (the archive's, read-only), newest first; never in the inbox.
+  // Gmail and Outlook by sender (main/48-mail-senders.ts): its list is senders, not these entries; a mail opened from it
+  // is one of them.
   ['mail', T('Maily'), (e) => MAIL_APPS.includes(e.app as string) && !!e.room?.archiveOnly],
 ];
 export const inBox = (box: string) => BOXES.find(([id]) => id === box)?.[2] || BOXES[0]![2];
 export function setBox(box: string) {
+  if (S.box === 'mail' && box !== 'mail') leaveSender();
+  const into = box === 'mail' && S.box !== 'mail';
   S.box = box;
-  if (box === 'mail') refreshArchiveChats(true);
   S.menu = false;
+  if (box === 'mail') refreshArchiveChats(true);
+  if (into) {
+    enterMail();
+    // The pane is the sender's: an open chat closes (Alt+← opens it again).
+    if (S.selected) return select(null);
+  }
   render();
 }
 
@@ -327,6 +335,8 @@ document.addEventListener('keydown', (e) => {
     const row = [...document.querySelectorAll<HTMLElement>('.menu.ctx .mi')].find((b) => b.querySelector('kbd')?.textContent === 'Ctrl+C');
     if (row) run(() => row.click());
   } else if (S.overlay || S.panel) return;
+  // Maily with no mail open: ↑↓ senders, C Chcem, N Nechcem, Ctrl+E Videné, Esc back to the inbox.
+  else if (mailKey(e, key, typing)) e.preventDefault();
   // Alt+← → (also Ctrl+Alt+← →): back and forward between the chats opened, as a browser's history. Back stops at
   // the first chat Weft opened here, so it never leaves Weft.
   else if (e.altKey && !e.shiftKey && !e.metaKey && (key === 'arrowleft' || key === 'arrowright')) run(() => (key === 'arrowright' ? history.forward() : (history.state?.thread || history.state?.closed) && history.back()));
@@ -420,7 +430,7 @@ export function sideHead() {
     // filters are in Ctrl+J, unread only is Ctrl+Shift+S; another view's name takes him back to the inbox.
     h(S.box === 'inbox' ? 'div' : 'button', { class: 'boxname', ...(S.box === 'inbox' ? {} : { type: 'button', title: T('Späť do Inboxu'), onclick: () => setBox('inbox') }) },
       h('b', {}, BOXES.find(([id]) => id === S.box)![1]),
-      ((sub) => h('small', { title: sub }, sub))((S.box === 'inbox' && !S.showAll ? T('Neprečítané') : T('Všetky')) +
+      ((sub) => h('small', { title: sub }, sub))(S.box === 'mail' ? mailHeadNote() : (S.box === 'inbox' && !S.showAll ? T('Neprečítané') : T('Všetky')) +
         netsNote(hidden) +
         (batchWindow().until && !messagesOpen() ? T` · otvorené do ${timeLabel(batchWindow().until)}` : !batchWindow().until && batchWindow().next ? T` · ďalšie o ${timeLabel(batchWindow().next)}` : ''))),
     // Messages that wait come in with one click, never by themselves; no count, so nothing draws the eye.
@@ -524,6 +534,7 @@ export function mainView() {
   document.title = `${unread ? `(${unread}) ` : ''}${named ? `${named} · ` : ''}Weft`;
   const message = open?.kind === 'room' ? chatView(open.room!, open)
     : S.selected === MAIL ? mailView()
+    : S.box === 'mail' && !S.selected ? senderPane()
     : newEdu ? newEduView()
       : pendingRoom ? h('div', { class: 'detail' }, h('div', { class: 'empty' }, T('Otváram chat…')))
         : open ? detailView(open.thread!) : null;
@@ -570,11 +581,15 @@ export function sideRange(n: number): [number, number] {
   const from = Math.min(Math.max(0, Math.floor((list.scrollTop - y0) / rowH) - 10), Math.max(0, n - span));
   return [from, Math.min(n, from + span)];
 }
+/** How many rows the list has: Maily's senders, else the chats. */
+const sideLen = () => (S.box === 'mail' ? mailRows().length : sideLast.shown.length);
 export function sideItems() {
+  if (S.box === 'mail') return mailSideItems();
   const { shown, pool } = sideLast;
   const [from, to] = sideRange(shown.length);
   const rowH = sideRowH || 56;
-  const items: (HTMLElement | Comment)[] = [...(S.offline ? [offlineBanner()] : disconnectedBanners()), ...newMailDrafts()];
+  // New mail from senders Karchi has not decided on: Maily, with their count, on top of the list.
+  const items: (HTMLElement | Comment)[] = [...(S.offline ? [offlineBanner()] : disconnectedBanners()), ...newMailDrafts(), mailButton()].filter(Boolean) as HTMLElement[];
   if (shown.length > SIDE_ALL) items.push(h('div', { 'data-key': '__top', 'aria-hidden': 'true', style: { height: `${from * rowH}px` } }));
   const today = new Date().toDateString(); // the rows' dates read "today" or "yesterday"
   items.push(...shown.slice(from, to).map((e) => itemRow(e, today)));
@@ -585,6 +600,19 @@ export function sideItems() {
   } else if (!pool.length) {
     items.push(h('div', { class: 'empty' }, S.box === 'inbox' ? T('Zatiaľ žiadne správy.') : T('Nič tu nie je.')));
   }
+  sideDrawn = [from, to];
+  return items;
+}
+/** Maily's list: one row per sender, drawn like the chats (only those in sight). */
+function mailSideItems() {
+  const rows = mailRows();
+  const [from, to] = sideRange(rows.length);
+  const rowH = sideRowH || 56;
+  const items: (HTMLElement | Comment)[] = S.offline ? [offlineBanner()] : [];
+  if (rows.length > SIDE_ALL) items.push(h('div', { 'data-key': '__top', 'aria-hidden': 'true', style: { height: `${from * rowH}px` } }));
+  items.push(...rows.slice(from, to).map(senderRow));
+  if (rows.length > SIDE_ALL) items.push(h('div', { 'data-key': '__end', 'aria-hidden': 'true', style: { height: `${(rows.length - to) * rowH}px` } }));
+  if (!rows.length) items.push(h('div', { class: 'empty' }, S.archiveAt || mailThreads().length ? T('Nič nové.') : T('Sťahujem maily…')));
   sideDrawn = [from, to];
   return items;
 }
@@ -611,7 +639,7 @@ export function sideWatch(root: HTMLElement) {
 /** Scrolling the inbox past the drawn rows draws the ones coming into sight, without a full render. */
 export function sideScrolled(e: { currentTarget: HTMLElement }, always = false) {
   const list = e.currentTarget;
-  if (sideFrame || sideLast.shown.length <= SIDE_ALL) return;
+  if (sideFrame || sideLen() <= SIDE_ALL) return;
   sideFrame = requestAnimationFrame(() => {
     sideFrame = 0;
     if (!list.isConnected) return;
@@ -621,7 +649,7 @@ export function sideScrolled(e: { currentTarget: HTMLElement }, always = false) 
     const first = (list.scrollTop - y0) / rowH;
     const last = first + list.clientHeight / rowH;
     const [from, to] = sideDrawn;
-    if (always || (from > 0 && first < from + 3) || (to < sideLast.shown.length && last > to - 3)) patchChildren(list, sideItems());
+    if (always || (from > 0 && first < from + 3) || (to < sideLen() && last > to - 3)) patchChildren(list, sideItems());
   });
 }
 

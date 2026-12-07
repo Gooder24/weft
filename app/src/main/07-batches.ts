@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { Content, Ev, Member, Obj, Room, RoomModel, Entry, Inbox } from '../types.ts';
-import { BATCHES, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, firstName, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, setChatState, timeLabel, typingMine } from './all.ts';
+import { BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, firstName, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, setChatState, timeLabel, typingMine } from './all.ts';
 // ------------------------------------------------------------------ batches
 
 /** Messages from others come when Karchi wants them: when he asks ('manual': the eye) or at the times he sets
@@ -183,10 +183,12 @@ export const workNets = () => Object.entries(S.account[WORK] || {}).filter(([id]
 export const workMails = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('mail:') && isWork(id));
 export const mailWorkKey = (address: string | null | undefined) => `mail:${String(address || '').toLowerCase()}`;
 /** A mail thread of a work address with a mail since it was marked: in the inbox, unread until opened. */
-export function workMailNew(r: Room) {
+export function workMailKeyed(r: Room) {
   const w = r?.mailKey && (S.account[WORK] as Record<string, WorkEntry | undefined> | undefined)?.[r.mailKey];
   return !!w && !w.until && r.archiveLast! > (w.since || 0);
 }
+/** In the inbox like a chat: a work address's new mail, or new mail from a sender Karchi wants (Maily, Chcem). */
+export const workMailNew = (r: Room) => workMailKeyed(r) || wantMailNew(r);
 export const workMailUnread = (r: Room) => workMailNew(r) && !r.archiveLastMine && r.archiveLast! > (inboxState()[r.id]?.seen || 0);
 /** The whole-account key of a room's network (a Priamo chat is the Matrix account's). */
 export const netKey = (app: string | null) => `net:${app === 'priamo' ? 'matrix' : app}`;

@@ -1,6 +1,6 @@
 # Maily: chcem a nechcem (Inbox Zero vo Wefte)
 
-Návrh z 5. 12. 2026, prerobený 7. 12. podľa Karchiho (Claude Opus 5.5). **Stav: návrh, Karchi ho ešte neschválil.**
+Návrh z 5. 12. 2026, prerobený 7. 12. podľa Karchiho (Claude Opus 5.5). **Stav: 1. fáza (klient) postavená 7. 12. 2026 na Karchiho „full send“.**
 Klikateľná ukážka je [`ukazka.html`](ukazka.html) (`ukazka.html#2` otvorí krok 2). Keď ju Karchi schváli, je to špecifikácia: kód
 preberá jej triedy, texty a klávesy.
 
@@ -102,7 +102,7 @@ stane miestom, kde je všetka nová pošta od odosielateľov, o ktorých Karchi 
 | **O** | Zrušiť odber | okno so spôsobom odhlásenia (nižšie); potom ako Nechcem a navyše kôš |
 | **Ctrl+E** | Videné | nič nerozhodne, len zmizne, kým nepríde niečo nové |
 
-Rozhodnutie platí pre adresu na všetkých zariadeniach a pre `weft`. Mail v inboxe hovorí, prečo tam je („maily
+Rozhodnutie platí pre adresu na všetkých zariadeniach. Mail v inboxe hovorí, prečo tam je („maily
 od … chceš od 2. 12.“). Adresy „Práca: do inboxu“ (`sk.karchi.work`) sú Chcem bez pýtania, ako dnes.
 
 ### 3. Zrušiť odber
@@ -146,7 +146,6 @@ mesiac). Ľudí, s ktorými si písal, Weft sám nerozhodne, len to povie v ich 
    - Mail od „want“ v inboxe ako dnes `workMailNew`, teda neprečítaný, archivovateľný a s Odpovedať.
    - `archiveFixed`, `chatEntries` a `visibleEntries` pustia aj tieto maily.
    - Nastavenia → Maily.
-   - `weft chats` ukáže to isté.
 3. **Mosty** (matrix-gmail, matrix-microsoft)
    - Pri importe uložiť `List-Unsubscribe` a `List-Unsubscribe-Post`. Gmail ich má v stiahnutom `BODY.PEEK[]`, Outlook cez Graph `internetMessageHeaders`.
    - Archív dnes drží len odosielateľa, predmet, čas, text a prílohy, žiadne hlavičky.

@@ -71,6 +71,8 @@ export interface Room {
   /** Set as its state comes in and as Weft learns more of it. */
   statusRoom?: boolean; bridgeName?: string; dcType?: number; server?: string; serverId?: string; serverAvatar?: string;
   mailKey?: string; mailAddress?: string; reaching?: string | null;
+  /** A mail thread's sender (its newest mail of someone else) and their name, for Maily (main/48-mail-senders.ts). */
+  mailFrom?: string; mailName?: string;
   receiptStale?: boolean; receiptAsk?: boolean; receiptSince?: number; receiptRetry?: number; receiptLog?: Obj[];
   archiveOnly?: boolean; archiveTo?: ArchiveTo | null; archiveLast?: number; archiveLastMine?: boolean; archiveRetry?: number;
   historyPage?: unknown; exportGapFloor?: number; exportGapEpoch?: number; epoch?: number;
@@ -228,6 +230,10 @@ export interface State {
   pickScroll: { how: 'top' | 'near'; id: string } | null; focusComposer: boolean;
   // Set later, by the sections that use them.
   mail?: MailDraft | null; offline?: boolean; onLine?: boolean; offlineSince?: number | null; bootedOffline?: boolean;
+  /** Maily (main/48-mail-senders.ts): the open sender, the one kept in the list while open, the one in sight, a note,
+   *  whose whole list of mail shows, and Settings → Maily's filter and open row. */
+  mailSel?: string | null; mailKeep?: string | null; mailShown?: string | null; mailFlash?: string; mailMore?: string | null;
+  mailSet?: { filter: string; addr: string | null; all: boolean; count: number };
   mention?: { room: string; word: string; at: number; index: number; off?: boolean } | null;
   colon?: { room: string; word: string; at: number; index: number; off?: boolean } | null;
   caret?: number | null;

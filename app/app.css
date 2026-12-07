@@ -1742,3 +1742,70 @@ button.prof-status:hover { background: var(--hover); }
 .eduopts { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 6px 16px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .eduopts label { display: inline-flex; align-items: center; gap: 6px; }
 .eduopts select { font: inherit; font-size: var(--fs); color: var(--text); background: var(--soft); border: var(--bw) solid var(--line); border-radius: var(--radius-s); padding: 2px 6px; }
+
+/* Maily by sender (main/48-mail-senders.ts): the list's rows are chat rows; the pane lists one sender's mail and asks
+   Chcem / Nechcem / Videné; Settings → Maily lists every sender. */
+.mailbtn { display: flex; align-items: center; gap: 8px; width: calc(100% - 12px); margin: 2px 6px 4px; padding: 6px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.mailbtn:hover, .mailbtn:focus-visible { background: var(--hover); outline: none; }
+.mailbtn svg { flex: none; width: 16px; height: 16px; }
+.mailbtn small { margin-left: auto; font-size: var(--fs); }
+.mailbtn.has { color: var(--text); }
+.mailbtn.has small { color: var(--link); }
+.item.mailsender .seenmark { flex: none; margin-left: 6px; font-style: normal; color: var(--muted); }
+.item.mailsender.seen .who span { color: var(--muted); }
+.item.mailsender.sel .seenmark, .item.mailsender.sel.seen .who span { color: var(--accent-text); }
+.item.mailsender .prev { display: flex; align-items: center; }
+.item.mailsender .prev > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mailpane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.mailpane .empty h2 { margin: 0 0 8px; font-size: var(--fs-2); line-height: 28px; font-weight: normal; color: var(--text); }
+.mailpane .empty p { margin: 6px auto; max-width: 420px; }
+.mphead { flex: none; padding: 14px 18px 10px; border-bottom: var(--bw) solid var(--line); }
+.mphead h2 { margin: 0 0 6px; font-size: var(--fs-2); line-height: 28px; font-weight: normal; overflow-wrap: anywhere; }
+.mphead .from { color: var(--muted); overflow-wrap: anywhere; }
+.mphead .from b { color: var(--text); font-weight: 600; }
+.mphead .reason { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--link); }
+.mails { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.mrow { display: grid; grid-template-columns: 130px 1fr; gap: 2px 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.mrow:hover, .mrow:focus-visible { background: var(--hover); outline: none; }
+.mrow time { grid-row: span 2; align-self: start; color: var(--muted); }
+.mrow b { font-weight: 600; overflow-wrap: anywhere; }
+.mrow p { margin: 0; color: var(--muted); font: 13px/1.45 var(--font-read); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mrow.old b { color: var(--muted); font-weight: 400; }
+.mmore { align-self: flex-start; padding: 6px 10px; }
+.mailflash { flex: none; padding: 8px 18px; color: var(--notice); border-top: var(--bw) solid var(--line); }
+.mbar { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: var(--bw) solid var(--line); }
+.mbar button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius); font: inherit; cursor: pointer; }
+.mbar button svg { width: 16px; height: 16px; }
+.mbar .act { border: var(--bw) solid var(--line-strong); background: none; color: var(--text); }
+.mbar .act:hover, .mbar .act:focus-visible { background: var(--hover); outline: none; }
+.mbar .primary kbd { color: var(--accent-text); }
+.mailwhy { margin-bottom: 0; }
+.mailset .opts { display: flex; gap: 8px; flex-wrap: wrap; }
+.mailset .opt { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.mailset .opt small { color: var(--muted); }
+.mailset .opt.on { border-color: var(--link); }
+.mailset .opt.on b { color: var(--link); }
+.mailset .chips { padding: 0; }
+.mailset .chip kbd { margin-left: 6px; }
+.mailset .slist { display: flex; flex-direction: column; gap: 2px; }
+.mailset .srowwrap { border-radius: var(--radius); }
+.mailset .srowwrap.on { background: var(--soft); }
+.mailset .srow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius); background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.mailset .srow:hover, .mailset .srow:focus-visible { background: var(--hover); outline: none; }
+.mailset .rmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mailset .rmeta b, .mailset .rmeta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mailset .rmeta small, .mailset .scount { color: var(--muted); }
+.mailset .scount { flex: none; }
+.mailset .tag { flex: none; padding: 1px 7px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius-s); color: var(--muted); }
+.mailset .tag.ok { color: var(--notice); border-color: var(--notice); }
+.mailset .tag.warn { color: var(--warning); border-color: var(--warning); }
+.mailset .sopen { display: flex; flex-direction: column; gap: 4px; padding: 2px 10px 10px 46px; }
+.mailset .smail { display: flex; gap: 10px; }
+.mailset .smail time { flex: none; width: 70px; color: var(--muted); }
+.mailset .smail span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mailset .sopen > small { color: var(--muted); }
+.mailset .sacts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.mailset .sacts button { display: flex; align-items: center; gap: 5px; padding: 4px 9px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); color: var(--text); font: inherit; }
+.mailset .sacts button svg { width: 16px; height: 16px; }
+.mailset .sacts button:disabled { border-color: var(--link); color: var(--link); cursor: default; }
+.mphead .reason svg { width: 16px; height: 16px; }

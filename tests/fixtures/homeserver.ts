@@ -75,12 +75,20 @@ const EDUPAGE: Said[] = [
   [DAY / MIN, 'teacher2', 'Exkurzia do planetária sa presúva na štvrtok, odchod o 8:00 pred školou.'],
   [150, 'teacher', 'Domáca úloha: príklady 4 až 9 na strane 112, do stredy.'],
 ];
-// Gmail and Outlook threads, read-only archive chats: network, id, subject, messages (minutes ago, sender or null, text)
+// Gmail and Outlook threads, read-only archive chats: network, id, subject, messages (minutes ago, sender as the mail
+// names it or null for Karchi's own, text). Maily groups them by the sender's address.
 const MAIL: [string, string, string, [number, string | null, string][]][] = [
-  ['gmail', 'kurz', 'Fotky z kurzu fotografie', [[9 * 60, 'Martin Novotný', 'Ahoj, posielam odkaz na fotky z kurzu. Najlepšie sú tie zo západu slnka.']]],
-  ['gmail', 'kniznica', 'Pripomienka: vrátenie knihy', [[30 * 60, 'Mestská knižnica', 'Dobrý deň, výpožička „Malý princ“ končí o 3 dni.']]],
-  ['outlook', 'rozvrh', 'Zmena rozvrhu na budúci týždeň', [[4 * 60, 'Študijné oddelenie', 'V utorok odpadá 3. hodina, náhradou je konzultácia v piatok.']]],
+  ['gmail', 'kurz', 'Fotky z kurzu fotografie', [[9 * 60, 'Martin Novotný <martin.novotny@example.com>', 'Ahoj, posielam odkaz na fotky z kurzu. Najlepšie sú tie zo západu slnka.']]],
+  ['gmail', 'kniznica', 'Pripomienka: vrátenie knihy', [[30 * 60, 'Mestská knižnica <kniznica@mesto.example>', 'Dobrý deň, výpožička „Malý princ“ končí o 3 dni.']]],
+  ['outlook', 'rozvrh', 'Zmena rozvrhu na budúci týždeň', [[4 * 60, 'Študijné oddelenie <studijne@skola.example>', 'V utorok odpadá 3. hodina, náhradou je konzultácia v piatok.']]],
+  ['gmail', 'kod-412', 'Kód #412: Rust na mikrokontroléroch', [[2 * 60, 'Týždenník Kód <newsletter@kod.example>', 'Tento týždeň: Rust na mikrokontroléroch, nový Bun a prečo sa oplatí čítať zdrojáky.']]],
+  ['gmail', 'kod-411', 'Kód #411: SQLite všade', [[6 * DAY / MIN, 'Týždenník Kód <newsletter@kod.example>', 'SQLite v prehliadači, na serveri aj v telefóne.']]],
+  ['gmail', 'kod-410', 'Kód #410: Malé webové appky', [[13 * DAY / MIN, 'Týždenník Kód <newsletter@kod.example>', 'Ako postaviť appku bez frameworku.']]],
+  ['gmail', 'eshop-zlava', 'Zľava 20 % na všetky zdroje', [[20 * 60, 'E-shop Komponenty <novinky@komponenty.example>', 'Len do nedele: zľava 20 % na zdroje a káble.']]],
+  ['gmail', 'balik', 'Zásielka je pripravená na vyzdvihnutie', [[50, 'Balíkobox <noreply@balikobox.example>', 'Vaša zásielka čaká v boxe Námestie 3, kód 4821, do piatka.']]],
 ];
+const MAIL_ACCOUNT: Record<string, string> = { gmail: 'ty@example.com', outlook: 'ty@skola.example' };
+const addrOf = (sender: string | null) => /<([^<>]+)>/.exec(sender ?? '')?.[1] ?? '';
 const REPLIES = ['Super, ďakujem!', 'Jasné 👍', 'Dobre, dám vedieť.', 'Haha, presne tak', 'Ok, platí.'];
 
 // Generated chats for a long inbox (`extra`): names and lines picked by a fixed sequence, so every run is the same.
@@ -317,7 +325,9 @@ export class World {
   archiveChats() {
     return MAIL.map(([net, cid, subject, msgs]) => {
       const [ago, sender, body] = msgs[msgs.length - 1]!;
-      return { id: `archive:${net}:demo-${cid}`, network: net, title: subject,
+      const from = msgs.findLast(([, who]) => who !== null)?.[1] ?? null;
+      return { id: `archive:${net}:demo-${cid}`, network: net, title: `${MAIL_ACCOUNT[net]} · ${subject}`,
+        to: { app: net, mail: addrOf(from), subject: `Re: ${subject}`, account: MAIL_ACCOUNT[net] },
         last: { id: `arch-${cid}-${msgs.length - 1}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body } };
     });
   }

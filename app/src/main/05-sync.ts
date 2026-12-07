@@ -1,6 +1,7 @@
 import type { CallError, Ev, Inbox, InboxEntry, Obj, Room } from '../types.ts';
 import type { Archived } from './all.ts';
-import { BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, keepSoon, kvDo, linksSoon, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, refresh, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails } from './all.ts';
+import { nameOfSender, normAddr } from '../mail-senders.ts';
+import { BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, refresh, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails } from './all.ts';
 // ------------------------------------------------------------------ sync
 
 export const FILTER = JSON.stringify({
@@ -29,7 +30,7 @@ export interface SyncData {
 }
 /** An old chat the archive has (GET /_archive/chats): its newest message and where its person can be written to. */
 export interface ArchiveChat {
-  id: string; network: string; title?: string; to?: { account?: string; [k: string]: unknown } | null;
+  id: string; network: string; title?: string; to?: { account?: string; mail?: string; [k: string]: unknown } | null;
   last?: { id: string; ts?: number | string; body?: string; me?: boolean; [k: string]: unknown } | null;
 }
 
@@ -203,6 +204,11 @@ export function takeArchiveChats(chats: ArchiveChat[]) {
     r.mailAddress = address;
     r.archiveLast = Number(chat.last?.ts) || 0;
     r.archiveLastMine = !!chat.last?.me;
+    // Maily groups mail by the address it came from: the archive's newest other sender (`to.mail`).
+    if (MAIL_APPS.includes(chat.network)) {
+      r.mailFrom = normAddr(chat.to?.mail);
+      if (chat.last && !chat.last.me) r.mailName = nameOfSender(String(chat.last.sender || ''));
+    }
     r.matrixDone = true;
     r.readAt = Infinity;
     if (chat.last && !r.events.has(chat.last.id)) {
@@ -212,6 +218,7 @@ export function takeArchiveChats(chats: ArchiveChat[]) {
     }
   }
   for (const [id, r] of S.rooms) if (r.archiveOnly && !current.has(id)) { S.rooms.delete(id); S.archiveGen++; }
+  mailChanged();
 }
 
 /** The networks whose mail threads among `rooms` came to more than one account: only there a row names its account
