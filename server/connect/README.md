@@ -6,7 +6,8 @@ a mail into items, and the host posts them into one Matrix room per thread (a Vi
 appservice `appservices/connect.yaml`. So no connector can get an account blocked. Rooms are read-only in Weft
 („Otvoriť Vinted“) and in `weft send`.
 
-Runs on asus as `matrix-spike-connect` (Bun, `~/matrix-spike/connect/`, 127.0.0.1:29335 behind Caddy's
+Runs on asus as `matrix-spike-connect` (Bun, code from weft-api's copy `~/matrix-spike/api/server/connect/` put there by
+`tools/deploy-api`, state in `~/matrix-spike/connect/`, 127.0.0.1:29335 behind Caddy's
 `/_connect/`). State: `state/connect.db` (where each connector is in the archive, rooms, ghosts, what was posted,
 the switches). The first start, and a connector turned on again, looks back 30 days; items older than a day come
 read. Settings → Účty → „Z mailov“ turns each one on or off (`GET`/`PUT /_connect/connectors[/<id>]`, Karchi's token).

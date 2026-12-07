@@ -11,6 +11,10 @@
 # The archive (server/archive, its own unit matrix-spike-archive, data in ~/matrix-spike/archive) runs from the same copy too.
 # Way back to archive.py: cp ~/.config/systemd/user/matrix-spike-archive.service.bak-python ~/.config/systemd/user/matrix-spike-archive.service;
 # systemctl --user daemon-reload; systemctl --user restart matrix-spike-archive
+# The connector host (server/connect, its own unit matrix-spike-connect, state in ~/matrix-spike/connect/state) runs from
+# the same copy since 2026-12-07 (it shares server/lib). Way back to its own copy, kept in ~/matrix-spike/connect/*.ts:
+# cp ~/.config/systemd/user/matrix-spike-connect.service.bak-copy ~/.config/systemd/user/matrix-spike-connect.service;
+# systemctl --user daemon-reload; systemctl --user restart matrix-spike-connect
 # The `weft` CLI (server/cli) runs from the same copy through the launcher ~/matrix-spike/cli/weft written here. Way
 # back to the Python one, kept beside it: printf '#!/bin/sh\nexec python3 "$HOME/matrix-spike/cli/weft.py" "$@"\n' > ~/matrix-spike/cli/weft
 set -euo pipefail
@@ -19,7 +23,7 @@ cd "$(dirname "$0")/.."
 SERVICES=(typing:matrix-spike-typing when:matrix-spike-when sendlater:matrix-spike-sendlater links:matrix-spike-links relay:matrix-spike-relay calendar:matrix-spike-calendar feed:matrix-spike-feed bridgeauth:matrix-spike-setup)
 bun run check
 stamp=$(date +%Y%m%d-%H%M%S)
-dirs=(server/api server/lib server/people server/cli server/archive server/homeserver)
+dirs=(server/api server/lib server/people server/cli server/archive server/homeserver server/connect)
 for s in "${SERVICES[@]}"; do dirs+=("server/${s%%:*}"); done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -37,9 +41,11 @@ ssh asus 'f=~/.config/systemd/user/matrix-spike-people.service; [ -f $f.bak-pyth
 scp -q server/people/matrix-spike-people.service asus:.config/systemd/user/
 ssh asus 'f=~/.config/systemd/user/matrix-spike-archive.service; [ -f $f.bak-python ] || cp $f $f.bak-python'
 scp -q server/archive/matrix-spike-archive.service asus:.config/systemd/user/
+ssh asus 'f=~/.config/systemd/user/matrix-spike-connect.service; [ -f $f.bak-copy ] || cp $f $f.bak-copy'
+scp -q server/connect/matrix-spike-connect.service asus:.config/systemd/user/
 for s in "${SERVICES[@]}"; do
   unit=${s#*:}
   ssh asus "set -e; export XDG_RUNTIME_DIR=/run/user/\$(id -u); f=~/.config/systemd/user/$unit.service
     if [ -f \$f ]; then systemctl --user disable --now $unit; mv \$f \$f.bak-python; echo 'stopped $unit (kept as .bak-python)'; fi"
 done
-ssh asus 'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemctl --user daemon-reload; systemctl --user enable -q matrix-spike-weft-api; systemctl --user restart matrix-spike-weft-api matrix-spike-archive; sleep 3; systemctl --user is-active matrix-spike-weft-api matrix-spike-archive; journalctl --user -u matrix-spike-weft-api -u matrix-spike-archive -n 30 --no-pager -o cat --since "-10s"'
+ssh asus 'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemctl --user daemon-reload; systemctl --user enable -q matrix-spike-weft-api; systemctl --user restart matrix-spike-weft-api matrix-spike-archive matrix-spike-connect; sleep 3; systemctl --user is-active matrix-spike-weft-api matrix-spike-archive matrix-spike-connect; journalctl --user -u matrix-spike-weft-api -u matrix-spike-archive -u matrix-spike-connect -n 30 --no-pager -o cat --since "-10s"'

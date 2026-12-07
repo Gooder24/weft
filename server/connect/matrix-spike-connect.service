@@ -5,7 +5,8 @@ After=matrix-spike-homeserver.service
 [Service]
 WorkingDirectory=%h/matrix-spike/connect
 EnvironmentFile=%h/.config/weft/weft.env
-ExecStart=%h/.local/share/vite-plus/bin/bun run %h/matrix-spike/connect/main.ts
+# The code runs from weft-api's copy (tools/deploy-api); state and files stay in ~/matrix-spike/connect.
+ExecStart=%h/.local/share/vite-plus/bin/bun run %h/matrix-spike/api/server/connect/main.ts
 Restart=always
 RestartSec=10
 MemoryMax=128M
