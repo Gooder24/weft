@@ -452,7 +452,7 @@ export function chatEntries(all: boolean, extra: Set<string> | null = null): Ent
         const lastMsg = m.messages.at(-1);
         // Nobody writes into them and they are never unread, but a work address's new mail (workMailUnread).
         // A mail thread's row is its subject; the account it came to stays in the open thread's head.
-        const title = MAIL_APPS.includes(r.app as string) && r.bridgeName?.includes(' · ') ? r.bridgeName.slice(r.bridgeName.indexOf(' · ') + 3) || roomTitle(r) : roomTitle(r);
+        const title = MAIL_APPS.includes(r.app as string) && r.bridgeName?.includes(' · ') ? r.bridgeName.slice(r.bridgeName.indexOf(' · ') + 3) || T('(bez predmetu)') : roomTitle(r);
         x = { nicks, name: r.bridgeName, e: { key: r.id, kind: 'room', app: r.app, room: r, title, lastMsg, last: lastMsg?.origin_server_ts || 0, count: 0 } };
         archiveEntries.set(m, x);
       }

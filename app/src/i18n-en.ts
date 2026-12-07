@@ -187,6 +187,7 @@ export default {
   "Neprečítané": "Unread",
   "Všetky": "All",
   " · otvorené do {}": " · open until {}",
+  "(bez predmetu)": "(no subject)",
   "Prišlo na účet {}": "Came to the account {}",
   "Feed je otvorený do tohto času, nové správy čakajú na oko. Odchodom sa okno nezavrie.": "The feed is open until this time; new messages wait for the eye. Leaving does not close the window.",
   "Okná na čítanie sú spoločné pre feed aj nové správy{}.{}{}": "Reading windows are shared by the feed and new messages{}.{}{}",

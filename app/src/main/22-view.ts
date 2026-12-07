@@ -248,8 +248,8 @@ export function entryPreview(e: Entry) {
   if (e.kind === 'thread') {
     const t = e.thread!;
     const last = t.newest && t.newest !== t.root ? t.newest : null;
-    const own = !last && noticeParts(t);
-    const text = (last ? `${nameOf(last.sender)}: ${bodyOf(last)}` : own && own.label ? [own.name === own.label ? '' : own.label, own.rest].filter(Boolean).join(' · ') : bodyOf(t.root)).replace(/\s+/g, ' ');
+    const own = !last && t.root.content.msgtype === 'm.notice' && noticeParts(t);
+    const text = (last ? `${nameOf(last.sender)}: ${bodyOf(last)}` : own ? [own.name === own.label ? '' : own.label, own.rest].filter(Boolean).join(' · ') || own.name : bodyOf(t.root)).replace(/\s+/g, ' ');
     return [t.replies.length ? h('em', {}, `${t.replies.length + 1} `) : null, text];
   }
   const rooms = e.rooms || (e.room ? [e.room] : []);
