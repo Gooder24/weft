@@ -285,7 +285,7 @@ function dlgHtml() {
     <div class="chead">${ic('trash', 24)}<h3>Zrušiť odber</h3><small>${esc(s.name)} · ${esc(s.addr)}</small></div>
     <div class="cbody">
       <p class="how">${ic(s.how === 'none' ? 'close' : s.how === 'web' ? 'link' : 'send')} <span>${esc(HOW[s.how].replace('z tvojho Gmailu', s.acc.startsWith('Outlook') ? 'z tvojho Outlooku' : 'z tvojho Gmailu'))}</span></p>
-      <p class="how">${ic('trash')} <span>Čo od nich príde odteraz, Weft presunie ${s.acc.startsWith('Outlook') ? 'v Outlooku do Odstránených položiek' : 'v Gmaile rovno do koša'}. Archív Weftu si kópiu nechá, nájdeš ju vo vyhľadávaní.${s.how === 'none' ? '' : ' Gmail od hromadných odosielateľov žiada vybaviť odhlásenie do 2 dní; kôš pokryje aj to, čo príde dovtedy.'}</span></p>
+      <p class="how">${ic('trash')} <span>Čo od nich príde odteraz, Weft presunie ${s.acc.startsWith('Outlook') ? 'v Outlooku do Odstránených položiek' : 'v Gmaile rovno do koša'}. Archív Weftu si kópiu nechá, nájdeš ju vo vyhľadávaní.${s.how === 'none' || s.acc.startsWith('Outlook') ? '' : ' Gmail od hromadných odosielateľov žiada vybaviť odhlásenie do 2 dní; kôš pokryje aj to, čo príde dovtedy.'}</span></p>
       ${s.other ? `<p class="how warn">${ic('mail')} <span>Platí len pre ${esc(s.addr)}. Objednávky chodia z ${esc(s.other)} a tie ostanú, ako sú.</span></p>` : ''}
       ${ph === 'going' ? `<p class="hint">Posiela sa žiadosť…</p>` : ph === 'done' ? `<p style="color:var(--notice)">${s.how === 'web' ? 'Ich stránka by sa otvorila v prehliadači.' : s.how === 'none' ? 'Odteraz do koša.' : 'Odhlásené.'} Ukážka: nič neodišlo.</p>` : ''}
     </div>
@@ -427,7 +427,8 @@ function archive() {
 document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (S.dlg) {
-    if (e.key === 'Escape') { S.dlg = null; if (!S.set.open) hash(2); render(); return; }
+    // Once the request went out, Esc only closes the window: the unsubscribe stands.
+    if (e.key === 'Escape') { if (S.dlg.phase === 'going') return; if (S.dlg.phase === 'done') return dlgClose(true); S.dlg = null; if (!S.set.open) hash(2); render(); return; }
     if (e.key === 'Enter') { e.preventDefault(); return S.dlg.phase === 'done' ? dlgClose(true) : dlgGo(); }
     return;
   }
