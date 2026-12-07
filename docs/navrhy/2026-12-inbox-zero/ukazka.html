@@ -354,7 +354,7 @@ function nextRaw(id) {
   const rest = r.filter((s) => s.id !== id);
   return (rest.find((s) => r.indexOf(s) > at) || rest.at(-1))?.id || null;
 }
-function decide(id, kind, from = 'raw') {
+function decide(id, kind, from = 'raw', quiet = false) {
   const s = sender(id); if (!s) return;
   const next = from === 'raw' ? nextRaw(id) : null;
   s.kind = kind; s.since = 'dnes';
@@ -365,7 +365,8 @@ function decide(id, kind, from = 'raw') {
     : kind === 'hide' ? `${s.name}: nechceš. Ich maily sem ani do inboxu už neprídu, nájdeš ich len vo vyhľadávaní.`
     : `${s.name}: ${s.how === 'none' ? '' : 'odber zrušený, '}ďalšie maily pôjdu ${bin(s)}.`;
   if (from === 'raw') { S.sel = next; S.keep = next; }
-  render();
+  // quiet: the caller renders once it knows what will be on screen, so the next sender is not „in sight“ for a moment.
+  if (!quiet) render();
 }
 function openDlg(id) { S.dlg = { sid: id, phase: 'ask' }; render(); }
 function dlgGo() {
@@ -386,7 +387,7 @@ function go(step) {
   // A request that went out stays: leaving its window any way keeps the unsubscribe.
   const sent = S.dlg && S.dlg.phase !== 'ask' && S.dlg.sid;
   S.dlg = null; S.flash = '';
-  if (sent) decide(sent, 'unsub', S.set.open ? 'set' : 'raw');
+  if (sent) decide(sent, 'unsub', S.set.open ? 'set' : 'raw', true);
   S.set.open = false;
   if (step === 1) { leave(); S.view = 'inbox'; S.sel = inboxRows()[0]?.id; markRead(S.sel); }
   if (step === 2 || step === 3) { if (S.view !== 'mail') { S.view = 'mail'; S.sel = rawSenders()[0]?.id; S.keep = S.sel; } }
