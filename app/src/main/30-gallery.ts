@@ -716,8 +716,9 @@ export function seenWhen(r: Room, ev: Ev, id: string): number | null | undefined
   const byReceipt = first ? (!first.base || first.event === ev.event_id ? first.ts : null)
     : cur && reaches(cur.event_id, cur.origin_server_ts) ? (cur.event_id === ev.event_id ? r.receiptAt.get(id) || null : null) : undefined;
   if (react === undefined) return byReceipt;
-  // A receipt on a later message gives no time of its own, but they had seen ev by when it came.
-  const later = byReceipt === null && cur && cur.event_id !== ev.event_id ? r.receiptAt.get(id) : undefined;
+  // A receipt on a later message (a base one, or one without the log) gives no time of its own, but they had seen ev
+  // by when it came.
+  const later = byReceipt !== null ? undefined : first ? first.ts : cur && cur.event_id !== ev.event_id ? r.receiptAt.get(id) : undefined;
   return byReceipt == null ? Math.min(react, later ?? react) : Math.min(byReceipt, react);
 }
 /** Everything that says how far each person of a room read: the archive's receipt log and their reactions. */
