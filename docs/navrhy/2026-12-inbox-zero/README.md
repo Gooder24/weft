@@ -9,7 +9,7 @@ preberá jej triedy, texty a klávesy.
 Nie je to pocit, kód to tak robí. Mailové vlákna Gmailu a Outlooku sú vo Wefte len kópie z archívu
 (`archiveOnly`, iba na čítanie) a do inboxu sa dostanú len výnimočne:
 
-- `BOXES` v `app/src/main/23-inbox-panels-shortcuts.ts`: zobrazenie „Maily“ je jediné miesto, kde sú všetky, a je
+- `BOXES` v `app/src/main/23-inbox-panels-shortcuts.ts`: zobrazenie „Maily“ je jediné miesto, kde sú všetky, a
   dostaneš sa doň len cez Ctrl+J → Zobraziť: Maily („never in the inbox“).
 - `visibleEntries` ich do inboxu pustí len v troch prípadoch: čaká v nich koncept (`weft draft`), sú v Odložených,
   alebo je celá adresa označená „Práca: do inboxu“ (`workMailNew`; len takýto mail svieti ako neprečítaný a dá sa
