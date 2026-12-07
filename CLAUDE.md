@@ -155,8 +155,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   password reset) shows the same way with its site: Enter or a click opens it in the browser and closes the window
   everywhere. Outlook's codes and links come through the same bridge: it reads the Outlook rows of archive.db
   read-only (`codes/archive.go`, so within ~35 s of the mail), and Settings → Účty → Outlook sets their mode
-  (`codes-modes.json`). Codes and links stay in the bridge's memory only. Every mail thread of both (the archive's) is listed only in the view „Maily“ (the
-  inbox head's menu, `BOXES`), newest first, its subject as the row; check: `overenie/outlook-odkazy/link.cjs`. „Window and notification“ also reaches a closed Weft: an empty Web Push
+  (`codes-modes.json`). Codes and links stay in the bridge's memory only. Every mail thread of both (the archive's) is listed only in the view „Maily“ (Ctrl+J
+  „Zobraziť: Maily“, `BOXES`; the inbox head has no menu since 2026-12-07, its view's name leads back to Inbox), newest first, its subject as the row; check: `overenie/outlook-odkazy/link.cjs`. „Window and notification“ also reaches a closed Weft: an empty Web Push
   (the bridge's own VAPID key) to each phone or browser that allowed notifications, shown by `app/src/sw.ts`
   without the code; the desktop shell has no push and hears codes only while it is open (closing its window with
   Super+W or ✕ quits it, like Ctrl+Q; Karchi, 2026-11-23). Checks: `overenie/gmail-codes/` (`bridge.sh`, `ui.cjs`,
@@ -315,7 +315,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   bottom button or Ctrl+Shift+F without closing the conversation or discarding its draft.
   Feed and held messages share reading windows (`feed/data/window.json`, mirrored to account data
   `sk.karchi.window`): Karchi sets 1–8 a day himself in Settings → Správy (3 by default), each
-  of 5–30 minutes (`feed/data/policy.json`, `POST /_feed/policy`). The feed server keeps the count. Feed's button,
+  of 5–30 minutes (`feed/data/policy.json`, `POST /_feed/policy`); new ones come at midnight. With „Feed otvorí aj nové
+  správy“ off (`sk.karchi.batches` `feedMessages: false`) Feed opens a window of its own (`feedOnly`, `msgEnd` the end
+  of the last window that showed messages) and messages keep waiting; the eye (with its word „Ukázať“) during it
+  lets them into the same window, no new one counted. The feed server keeps the count. Feed's button,
   the eye, the chat's bar and the palette open the next one through `POST /_feed/window`. Opening again, reloads,
   other devices and restarts get the running one with the same end. Leaving Feed keeps it; „Skončiť okno“ ends it
   (`/window/close`, also offline) and it still counts. Messages that came before its end stay shown. „V časoch“

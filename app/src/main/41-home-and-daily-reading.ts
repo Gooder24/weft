@@ -2,13 +2,13 @@ import { createFeed } from '../feed.ts';
 import type { FeedItem } from '../feed.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { createBoard } from '../board.ts';
-import { LINKS, S, cal, calNew, calendarView, call, dmPartner, fileContent, h, keepAbsent, kvDo, liveChat, notOffered, q, readingWindow, refresh, render, roomTitle, takeWindow, togglePanel, txnId, windowsLeft, workspaceStatus, workspaceUrl } from './all.ts';
+import { LINKS, S, feedOpensMessages, cal, calNew, calendarView, call, dmPartner, fileContent, h, keepAbsent, kvDo, liveChat, notOffered, q, readingWindow, refresh, render, roomTitle, takeWindow, togglePanel, txnId, windowsLeft, workspaceStatus, workspaceUrl } from './all.ts';
 // ------------------------------------------------------------------ home and daily reading
 
 export const feed = createFeed({
   h, kv: kvDo, refresh, offline: () => !!S.offline, user: () => S.userId!, windowsLeft,
   settingsPanel: () => togglePanel('settings', 'feed'), close: () => closeFeed(),
-  isOpen: () => S.surface === 'feed', readingWindow, onWindow: takeWindow,
+  isOpen: () => S.surface === 'feed', readingWindow, onWindow: takeWindow, feedOnly: () => !feedOpensMessages(),
   api: (async (method: string, path: string, body?: unknown) => {
     if (method !== 'MEDIA') {
       // Only GET /doc says whether this account has a feed (a POST may get 404 for other reasons).

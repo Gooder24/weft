@@ -16,7 +16,7 @@ export type FeedItem = {
   counts?: { views?: number; replies?: number; reposts?: number; likes?: number };
 };
 /** A reading window: from `start` to `end` (ms), `minutes` long. */
-export type ReadingWindow = { start: number; end: number; minutes?: number };
+export type ReadingWindow = { start: number; end: number; minutes?: number; feedOnly?: boolean };
 type Settings = { sources: Source[]; hiddenStories: Record<string, string | undefined>; instagram: boolean; daily?: boolean; limitOnce?: boolean };
 type FeedDoc = {
   items?: FeedItem[]; hiddenItems?: FeedItem[]; access?: boolean; window?: ReadingWindow; settings?: Partial<Settings>;
@@ -29,6 +29,8 @@ type Deps = {
   h: H; kv: Kv; refresh: () => void; offline: () => boolean; user: () => string; settingsPanel: () => void;
   schedule: (item: FeedItem) => void; close: () => void; isOpen?: () => boolean; readingWindow: () => ReadingWindow | null;
   onWindow: (w: ReadingWindow) => void; windowsLeft: () => number;
+  /** Feed opens a window for itself only; the waiting messages stay for the eye. */
+  feedOnly: () => boolean;
   /** The feed server's API; 'MEDIA' fetches a picture or video as a Blob. */
   api: { (method: 'MEDIA', path: string): Promise<Blob>; (method: string, path: string, body?: unknown): Promise<FeedDoc> };
 };
@@ -36,7 +38,7 @@ type Deps = {
 const PAGE = 120;
 /** What the feed service answers a refused setting with. */
 type SettingsError = CallError & { status: number; details?: { field?: string; invalidIndices?: number[] } };
-export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, schedule, close, isOpen = () => false, readingWindow, onWindow, windowsLeft }: Deps) {
+export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, schedule, close, isOpen = () => false, readingWindow, onWindow, windowsLeft, feedOnly }: Deps) {
   const state: {
     doc: FeedDoc | null; busy: boolean; error: string; open: string | null; addUrl: string; addName: string; addCat: string;
     catDraft: Record<string, string>; reader: string | null; sel: string | null; limit: number;
@@ -305,10 +307,10 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   }
   /** Asks the feed server for the next of today's windows (the eye, the chat's bar, the palette and Feed's button).
    *  While one runs, a double click or another device get the same one back; the server never makes it longer. */
-  function openWindow(): Promise<void> {
+  function openWindow(only: boolean = feedOnly()): Promise<void> {
     if (opening) return opening;
     if (offline()) { state.error = T('Okno na čítanie sa otvorí, keď budeš online.'); refresh(); return Promise.resolve(); }
-    opening = api('POST', '/window', {})
+    opening = api('POST', '/window', only ? { feedOnly: true } : {})
       .then((doc) => { accept(doc); state.error = ''; if (isOpen()) { generation++; state.busy = false; return load(); } })
       .catch((err) => { state.error = T`Okno sa neotvorilo: ${(err as Error).message}`; if (!isOpen()) alert(state.error); })
       .finally(() => { opening = null; refresh(); });
@@ -571,13 +573,13 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     return h('section', { class: 'daily-feed', 'aria-label': T('Denný feed') },
       h('div', { class: 'feed-head' }, h('h2', {}, 'Feed'),
         h('span', { class: 'feed-date' }, doc?.at ? T`obnovené ${new Date(doc.at).toLocaleString(LOCALE, { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''),
-        open ? h('span', { class: 'feed-window', title: T('Feed a nové správy sú otvorené do tohto času. Odchodom sa okno nezavrie.') }, T`okno do ${hm(w!.end)}`) : null,
+        open ? h('span', { class: 'feed-window', title: w!.feedOnly ? T('Feed je otvorený do tohto času, nové správy čakajú na oko. Odchodom sa okno nezavrie.') : T('Feed a nové správy sú otvorené do tohto času. Odchodom sa okno nezavrie.') }, T`okno do ${hm(w!.end)}`) : null,
         h('button', { class: 'ghost', disabled: state.busy || offline() || !open, onclick: update }, state.busy ? T('Načítavam…') : T('Obnoviť')),
         h('button', { class: 'ghost', onclick: settingsPanel }, T('Zdroje a filtre'))),
       state.error ? h('p', { class: 'err', role: 'status' }, state.error) : null,
-      !open ? h('p', { class: 'feed-note' }, T`Okná na čítanie sú spoločné pre feed aj nové správy${p ? T`: ${p.count}× denne po ${p.minutes} min` : ''}.${windowsLeft() ? T` Dnes ešte ${windowsLeft()}.` : ''}`) : null,
+      !open ? h('p', { class: 'feed-note' }, T`Okná na čítanie sú spoločné pre feed aj nové správy${p ? T`: ${p.count}× denne po ${p.minutes} min` : ''}.${windowsLeft() ? T` Dnes ešte ${windowsLeft()}, nové o polnoci.` : ''}${feedOnly() ? T(' Feed otvorí okno len pre seba, správy ukáže oko.') : ''}`) : null,
       locked ? h('p', { class: 'feed-empty' }, w?.end ? T`Dnešné okná sa minuli, posledné skončilo o ${hm(w.end)}. Ďalšie sa otvorí zajtra.` : T('Dnešné okná sa minuli. Ďalšie sa otvorí zajtra.'))
-        : !open ? h('button', { class: 'primary', disabled: !!opening || offline(), onclick: openWindow }, opening ? T('Otváram…') : T`Otvoriť feed a správy na ${minutes()} min`)
+        : !open ? h('button', { class: 'primary', disabled: !!opening || offline(), onclick: () => openWindow() }, opening ? T('Otváram…') : feedOnly() ? T`Otvoriť feed na ${minutes()} min` : T`Otvoriť feed a správy na ${minutes()} min`)
         : [
           h('div', { class: 'feed-filters', role: 'radiogroup', 'aria-label': T('Kategória') }, tabs.map((c, n) => {
             const warn = c === 'instagram' && igProblem;

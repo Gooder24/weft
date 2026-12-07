@@ -282,4 +282,24 @@ describe('feed', () => {
     expect(r.body.settings.sources).toEqual([]);
     expect(sent.at(-1)!.url).toContain('/user/%40anna%3Aweft.test/');
   });
+
+  test("Feed's own window holds the messages; the eye lets them into it without a new one", async () => {
+    let r = await call('owner', 'GET', 'doc');
+    const before = r.body.window; // the one the policy test opened, still running
+    clock = Math.max(clock, before.end + 60000);
+    r = await call('owner', 'POST', 'window', { feedOnly: true });
+    const own = r.body.window;
+    expect(own).toMatchObject({ used: before.used + 1, feedOnly: true, msgEnd: before.end });
+    expect(r.body.access).toBe(true);
+    clock += 60000;
+    r = await call('owner', 'POST', 'window'); // the eye
+    expect(r.body.window).toEqual({ day: own.day, start: own.start, end: own.end, used: own.used, count: own.count, minutes: own.minutes });
+    r = await call('owner', 'POST', 'window', { feedOnly: true }); // Feed again: the same window, the messages stay in
+    expect(r.body.window.feedOnly).toBeUndefined();
+    clock = own.end + 60000;
+    r = await call('owner', 'POST', 'window', { feedOnly: true });
+    expect(r.body.window).toMatchObject({ used: own.used + 1, feedOnly: true, msgEnd: own.end });
+    r = await call('owner', 'POST', 'window/close', { start: r.body.window.start });
+    expect(r.body.window).toMatchObject({ feedOnly: true, msgEnd: own.end, end: clock });
+  });
 });

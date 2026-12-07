@@ -180,7 +180,11 @@ function loads(bytes: Uint8Array): unknown {
 // ------------------------------------------------------------------ the service
 
 type Ctx = { user: string; folder: string; token: string };
-type Window = { day: string; start: number; end: number; used: number; count?: number; minutes?: number };
+/** `feedOnly`: opened by Feed for itself, the waiting messages stay held; `msgEnd`: the end of the last window that
+ *  showed them, so what it showed stays seen. */
+type Window = { day: string; start: number; end: number; used: number; count?: number; minutes?: number; feedOnly?: boolean; msgEnd?: number };
+/** What window.json keeps of a window (today's policy is added when it is read). */
+const kept = (w: Window) => ({ day: w.day, start: w.start, end: w.end, used: w.used, ...(w.feedOnly ? { feedOnly: true, msgEnd: w.msgEnd || 0 } : {}) });
 
 /** One holder at a time; `locked` while it runs (Python's Lock.locked()). */
 class Mutex {
@@ -323,13 +327,20 @@ export function feedService(opts: FeedOptions): Service {
   const canOpen = (w: Window | null) => !windowActive(w) && (!truthy(w) || w!.day !== today() || w!.used < w!.count!);
   const hasAccess = (ctx: Ctx) => windowActive(readingWindow(ctx));
 
-  /** Opens the next of today's windows; while one runs (also past midnight) or when today's are used, the latest. */
-  function openWindow(ctx: Ctx) {
+  /** Opens the next of today's windows; while one runs (also past midnight) or when today's are used, the latest.
+   *  `feedOnly` (Feed's own, Weft → Nastavenia → Správy): the waiting messages stay held. The eye asking while Feed's
+   *  own window runs lets the messages into it: the same window, no new one counted, never longer. */
+  function openWindow(ctx: Ctx, feedOnly = false) {
     const w = readingWindow(ctx);
+    if (windowActive(w) && w!.feedOnly && !feedOnly) {
+      write(ctx, 'window.json', kept({ ...w!, feedOnly: false }));
+      return readingWindow(ctx);
+    }
     if (!canOpen(w)) return w;
     const start = nowMs();
     const used = w && w.day === today(start) ? w.used + 1 : 1;
-    write(ctx, 'window.json', { day: today(start), start, end: start + policy(ctx).minutes * 60000, used });
+    const msgEnd = !w ? 0 : w.feedOnly ? w.msgEnd || 0 : Math.min(w.end, start);
+    write(ctx, 'window.json', kept({ day: today(start), start, end: start + policy(ctx).minutes * 60000, used, feedOnly, msgEnd }));
     return readingWindow(ctx);
   }
 
@@ -338,7 +349,7 @@ export function feedService(opts: FeedOptions): Service {
     let w = readingWindow(ctx);
     if (windowActive(w) && (start === null || start === undefined || pyEq(start, w!.start))) {
       w = { ...w!, end: nowMs() };
-      write(ctx, 'window.json', { day: w.day, start: w.start, end: w.end, used: w.used });
+      write(ctx, 'window.json', kept(w));
     }
     return w;
   }
@@ -962,7 +973,7 @@ export function feedService(opts: FeedOptions): Service {
           const start = get(body, 'start');
           if (start !== null && !(typeof start === 'boolean' || Number.isInteger(start))) throw new PyValueError('Neplatné okno.');
           closeWindow(ctx, start);
-        } else openWindow(ctx);
+        } else openWindow(ctx, get(body, 'feedOnly') === true);
         await mirrorWindow(ctx);
         return send(200, publicDocument(ctx));
       }

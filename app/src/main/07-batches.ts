@@ -20,9 +20,15 @@ export type BatchChange = { mode: string; times: string[]; edupage?: boolean; fr
 export type BatchPrefs = {
   mode: string; times: string[]; edupage: boolean; since?: number; eduSince?: number; timesFrom?: number; on?: boolean;
   pending?: BatchChange | null;
+  /** false: Feed opens a window for itself only, the waiting messages stay for the eye (Karchi, 2026-12-07). */
+  feedMessages?: boolean;
 };
 /** The reading window the feed server gave (sk.karchi.window). */
-export type ReadingWindow = { day: string; start: number; end: number; used?: number; count?: number; minutes?: number };
+export type ReadingWindow = {
+  day: string; start: number; end: number; used?: number; count?: number; minutes?: number;
+  /** opened by Feed for itself: messages keep waiting; `msgEnd` is the end of the last window that showed them */
+  feedOnly?: boolean; msgEnd?: number;
+};
 /** { cut: messages from others up to it show (Infinity while live), next: the coming batch time (0 when none),
  *  until: the end of the window that runs now (0 when none) }. */
 export type BatchWindow = { cut: number; next: number; until: number };
@@ -72,6 +78,10 @@ export function keepBatchesHeld() {
 export const readingWindow = (): ReadingWindow | null => (S.account[WINDOW] as ReadingWindow | undefined) || null;
 export const windowMinutes = () => readingWindow()?.minutes || 10;
 export const windowOpen = (now: number = Date.now()) => { const w = readingWindow(); return !!w && now >= w.start && now < w.end; };
+/** A window runs that shows the waiting messages too (not Feed's own). */
+export const messagesOpen = (now: number = Date.now()) => windowOpen(now) && !readingWindow()!.feedOnly;
+/** Whether opening Feed opens the waiting messages too (Settings → Správy). */
+export const feedOpensMessages = () => batchPrefs().feedMessages !== false;
 /** Today's windows not used yet (`count` and `used` come from the feed server; one from yesterday leaves all of today's). */
 export function windowsLeft() {
   const w = readingWindow();
@@ -82,22 +92,25 @@ export function windowsLeft() {
 }
 /** "1 okno", "2 okná", "5 okien". */
 export const windowsWord = (n: number) => `${n} ${n === 1 ? T('okno') : n >= 2 && n <= 4 ? T('okná') : T('okien')}`;
-/** The eye can open one of today's windows: some are left and none runs now. The feed server decides in the end. */
-export const canOpenWindow = () => !windowOpen() && windowsLeft() > 0;
+/** The eye can show the messages: Feed's own window runs (it joins it, no new one), or one of today's is left and
+ *  none runs now. The feed server decides in the end. */
+export const canOpenWindow = () => (windowOpen() ? !messagesOpen() : windowsLeft() > 0);
 /** Takes a window the feed server gave. A late answer never brings back an older window or a later end; the same
  *  window may come again with a new day's count and length. */
 export function takeWindow(w: Obj | null | undefined) {
   const old = S.account[WINDOW] as ReadingWindow | undefined;
   if (!w || typeof w.start !== 'number' || typeof w.end !== 'number' || typeof w.day !== 'string') return false;
   if (old && (old.start > w.start || (old.start === w.start && old.end < w.end))) return false;
-  if (old && old.start === w.start && old.end === w.end && old.used === w.used && old.count === w.count && old.minutes === w.minutes) return false;
+  if (old && old.start === w.start && old.end === w.end && old.used === w.used && old.count === w.count && old.minutes === w.minutes
+    && !!old.feedOnly === !!w.feedOnly && old.msgEnd === w.msgEnd) return false;
   S.account[WINDOW] = w;
   return true;
 }
-/** Opens one of today's reading windows for waiting messages and Feed together; Feed's server keeps the count. */
+/** Opens one of today's reading windows for waiting messages and Feed together (or lets the messages into Feed's
+ *  own running window); Feed's server keeps the count. */
 export function openWindow() {
   if (S.offline) return alert(T('Okno na čítanie sa otvorí, keď budeš online.'));
-  feed.openWindow();
+  feed.openWindow(false);
 }
 
 export const LIVE: BatchWindow = { cut: Infinity, next: 0, until: 0 };
@@ -116,10 +129,11 @@ export function batchWindow(now: number = Date.now()): BatchWindow {
 export function batchWindowAt(b: BatchPrefs, now: number, rw: ReadingWindow | null): BatchWindow {
   if (b.mode === 'live') return { cut: Infinity, next: 0, until: 0 };
   const base = scheduledCut(b, now, (rw?.minutes || 10) * 60000);
-  // The eye's window: live while it runs, and what came before its end stays seen afterwards.
-  if (rw && now >= rw.start && now < rw.end) return { cut: Infinity, next: base.next, until: Math.max(rw.end, base.until) };
+  // The eye's window: live while it runs, and what came before its end stays seen afterwards. Feed's own window
+  // shows no messages; what the last window before it showed stays seen.
+  if (rw && !rw.feedOnly && now >= rw.start && now < rw.end) return { cut: Infinity, next: base.next, until: Math.max(rw.end, base.until) };
   if (base.until) return base;
-  return { ...base, cut: Math.max(base.cut, rw && rw.end <= now ? rw.end : 0) };
+  return { ...base, cut: Math.max(base.cut, rw?.feedOnly ? rw.msgEnd || 0 : rw && rw.end <= now ? rw.end : 0) };
 }
 /** The cut of the chosen mode alone; a batch time opens a window of the same few minutes as the eye's. */
 export function scheduledCut(b: BatchPrefs, now: number, dur: number): BatchWindow {
@@ -266,7 +280,7 @@ export let batchFor = 0;
 /** Wakes the page at the next batch time or the end of a window. Called on each render. */
 export function scheduleBatch() {
   const { next: batch, until } = batchWindow();
-  const next = Math.min(batch || Infinity, until || Infinity, windowOpen() ? readingWindow()!.end : Infinity);
+  const next = Math.min(batch || Infinity, until || Infinity, messagesOpen() ? readingWindow()!.end : Infinity);
   if (next === batchFor) return;
   clearTimeout(batchTimer);
   batchFor = next;
@@ -307,7 +321,7 @@ export function heldBar(r: Room, m: RoomModel) {
     h('span', {}, next ? `${one ? T('Nová správa sa ukáže') : T('Nové správy sa ukážu')} o ${timeLabel(next)}.`
       : can ? T`${one ? T('Nová správa čaká.') : T('Nové správy čakajú.')} Dnes ešte ${windowsWord(windowsLeft())} na čítanie.`
       : T`${one ? T('Nová správa počká') : T('Nové správy počkajú')} na zajtrajšie okno.`),
-    can ? h('button', { class: 'ghost', onclick: openWindow }, T`Ukázať na ${windowMinutes()} min`) : null);
+    can ? h('button', { class: 'ghost', onclick: openWindow }, windowOpen() ? T`Ukázať do ${timeLabel(readingWindow()!.end)}` : T`Ukázať na ${windowMinutes()} min`) : null);
 }
 
 /** Who is typing in a chat now, as far as Karchi may see it: someone whose message would wait for a batch is
@@ -337,11 +351,15 @@ export function chatStatus(parts: Room[], partner: ReturnType<typeof dmPartner>,
 
 /** The eye beside the search: opens one of today's windows, shows while it runs, rests once all were used. */
 export function windowButton() {
-  const open = windowOpen();
+  const open = messagesOpen();
   const can = canOpenWindow();
   const title = open ? T`Nové správy a feed sú otvorené do ${timeLabel(readingWindow()!.end)}`
-    : can ? T`Ukázať nové správy a feed na ${windowMinutes()} min (dnes ešte ${windowsWord(windowsLeft())})` : T('Dnešné okná na čítanie sa minuli. Ďalšie zajtra.');
-  return h('button', { class: `filter reveal${open ? ' on' : ''}`, title, 'aria-label': title, 'aria-pressed': String(open), disabled: !can, onclick: openWindow }, icon('eye'));
+    : can ? windowOpen() ? T`Ukázať nové správy aj vo feede otvorenom do ${timeLabel(readingWindow()!.end)}`
+      : T`Ukázať nové správy a feed na ${windowMinutes()} min (dnes ešte ${windowsWord(windowsLeft())})`
+    : T('Dnešné okná na čítanie sa minuli. Nové budú o polnoci.');
+  // With its word (Karchi, 2026-12-07): the eye alone said nothing.
+  return h('button', { class: `filter word reveal${open ? ' on' : ''}`, title, 'aria-label': title, 'aria-pressed': String(open), disabled: !can, onclick: openWindow },
+    icon('eye'), h('span', {}, open ? T`do ${timeLabel(readingWindow()!.end)}` : T('Ukázať')));
 }
 
 /** Unread count of a room: the server's, or for a muted room the messages from others since Karchi read it. */

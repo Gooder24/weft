@@ -1,7 +1,7 @@
 import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
 import { icon } from '../icons.ts';
-import { BATCH_MODES, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, fileSize, groupOf, h, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms } from './all.ts';
+import { BATCH_MODES, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, fileSize, groupOf, h, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages } from './all.ts';
 // ------------------------------------------------------------------ moving over from Beeper Desktop
 // Beeper: the pieces sent (a File's slice or the desktop copy's bytes), the archive's answers and the page's state.
 type BeeperPiece = Blob | ArrayBuffer | Uint8Array | string;
@@ -303,8 +303,12 @@ export function batchSettings() {
       T('denne po'),
       h('select', { 'aria-label': T('Dĺžka okna'), onchange: (e: Event) => setPolicy({ minutes: Number((e.target as HTMLSelectElement).value) }) },
         WINDOW_LENGTHS.map((n) => h('option', { value: n, selected: plan.minutes === n }, `${n} min`)))),
-    h('p', { class: 'hint' }, policy?.next ? T`Platí od zajtra, dnes ešte ${policy.count}× po ${policy.minutes} min (${left}).`
-      : T`Dnes ${left}. Oko otvorí nové správy spolu s feedom; ďalšie kliknutie počas okna čas nepredĺži. Zmena počtu, dĺžky, režimu aj časov platí od zajtra.`),
+    h('p', { class: 'hint' }, policy?.next ? T`Platí od zajtra, dnes ešte ${policy.count}× po ${policy.minutes} min (${left}). Nové okná budú o polnoci.`
+      : T`Dnes ${left}, nové budú o polnoci. Oko otvorí nové správy spolu s feedom; ďalšie kliknutie počas okna čas nepredĺži. Zmena počtu, dĺžky, režimu aj časov platí od zajtra.`),
+    h('label', { class: 'bcheck' },
+      h('input', { type: 'checkbox', checked: feedOpensMessages(), onchange: (e: Event) => saveBatches({ feedMessages: (e.target as HTMLInputElement).checked ? undefined : false }) }),
+      h('span', {}, T('Feed otvorí aj nové správy'),
+        h('small', {}, T('Vypnuté: feed (Ctrl+Shift+F) otvorí okno len pre seba a správy počkajú na oko. Oko počas takého okna ukáže aj správy, nové okno to nezoberie. Každé okno sa počíta do denného počtu.')))),
     h('label', { class: 'bcheck' },
       h('input', { type: 'checkbox', checked: !!b.edupage, onchange: (e: Event) => saveBatches({ edupage: (e.target as HTMLInputElement).checked }) }),
       h('span', {}, T('Aj EduPage počká'), h('small', {}, T('Inak ju vidíš hneď, aj na hodine.'))))],
