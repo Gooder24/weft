@@ -271,7 +271,7 @@ function paneHtml() {
   if (!x) return `<div class="empty"><h2>Nič nečaká.</h2></div>`;
   if (x.kind === 'chat') return `<div class="phead"><h2>${esc(x.name)}</h2><div class="from">${x.net} · chat ako doteraz</div></div><div class="bodytext">${esc(x.prev)}</div>`;
   return `<div class="phead"><h2>${esc(x.subj)}</h2><div class="from"><b>${esc(x.s.name)}</b> · ${esc(x.s.addr)} · ${esc(x.s.acc)} · ${x.time}</div>
-      <div class="reason">${ic('check', 12)} V inboxe: maily od ${esc(x.s.addr)} chceš ${od(x.s)}. Zmeníš v Nastaveniach → Maily.</div></div>
+      <div class="reason">${ic('check', 12)} V inboxe: maily od ${esc(x.s.addr)} chceš (${od(x.s)}). Zmeníš v Nastaveniach → Maily.</div></div>
     <div class="bodytext">${esc(x.prev)}</div>
     ${S.flash ? `<div class="flash">${esc(S.flash)}</div>` : ''}
     <div class="bar"><button class="act prim" id="reply">${ic('send')} Odpovedať mailom <kbd>R</kbd></button><button class="act" id="archive">${ic('check')} Archivovať <kbd>Ctrl+E</kbd></button></div>`;
@@ -285,7 +285,7 @@ function dlgHtml() {
     <div class="chead">${ic('trash', 24)}<h3>Zrušiť odber</h3><small>${esc(s.name)} · ${esc(s.addr)}</small></div>
     <div class="cbody">
       <p class="how">${ic(s.how === 'none' ? 'close' : s.how === 'web' ? 'link' : 'send')} <span>${esc(HOW[s.how])}</span></p>
-      <p class="how">${ic('trash')} <span>Čo od nich príde odteraz, Weft presunie v Gmaile rovno do koša. Archív Weftu si kópiu nechá, nájdeš ju vo vyhľadávaní. Odosielateľ má na odhlásenie 2 dni, kôš ich pokryje.</span></p>
+      <p class="how">${ic('trash')} <span>Čo od nich príde odteraz, Weft presunie ${s.acc.startsWith('Outlook') ? 'v Outlooku do Odstránených položiek' : 'v Gmaile rovno do koša'}. Archív Weftu si kópiu nechá, nájdeš ju vo vyhľadávaní.${s.how === 'none' ? '' : ' Odosielateľ má na odhlásenie 2 dni, kôš ich pokryje.'}</span></p>
       ${s.other ? `<p class="how warn">${ic('mail')} <span>Platí len pre ${esc(s.addr)}. Objednávky chodia z ${esc(s.other)} a tie ostanú, ako sú.</span></p>` : ''}
       ${ph === 'going' ? `<p class="hint">Posiela sa žiadosť…</p>` : ph === 'done' ? `<p style="color:var(--notice)">${s.how === 'web' ? 'Ich stránka by sa otvorila v prehliadači.' : s.how === 'none' ? 'Odteraz do koša.' : 'Odhlásené.'} Ukážka: nič neodišlo.</p>` : ''}
     </div>
@@ -313,13 +313,16 @@ function settingsHtml() {
       return `<div class="srow${open ? ' on' : ''}" data-i="${i}"><span class="av ${s.c}">${s.av}</span>
         <span class="rmeta"><b>${esc(s.name)}</b><small>${esc(s.addr)}</small></span>
         <span class="right">${s.kind === 'unsub' ? `<span>${s.trashed ? `po odhlásení ${plural(s.trashed, 'mail', 'maily', 'mailov')} → kôš` : 'odvtedy nič neprišlo'}</span>` : ''}<span>${plural(s.mails.length, 'mail', 'maily', 'mailov')}</span>${tag}</span>
-        ${open ? `<div class="more">${shown.map((x) => `<div class="ml${s.bin.includes(x.id) ? ' bin' : ''}"><span>${x.time}</span><b>${esc(x.subj)}${s.bin.includes(x.id) ? ' (v koši)' : ''}</b></div>`).join('')}${s.mails.length > 2 ? `<div class="ml"><span></span><span>${S.set.all ? '<kbd>Enter</kbd> len najnovšie' : `<kbd>Enter</kbd> všetkých ${s.mails.length}`}</span></div>` : ''}</div>
+        ${open ? `<div class="more">${shown.map((x) => `<div class="ml${s.bin.includes(x.id) ? ' bin' : ''}"><span>${x.time}</span><b>${esc(x.subj)}${s.bin.includes(x.id) ? ' (v koši)' : ''}</b></div>`).join('')}${s.mails.length > 2 ? `<div class="ml"><span></span><span>${S.set.all ? '<kbd>Enter</kbd> len najnovšie' : `<kbd>Enter</kbd> ${s.mails.length <= 4 ? 'všetky' : 'všetkých'} ${s.mails.length}`}</span></div>` : ''}</div>
         <div class="acts">${s.kind !== 'want' ? `<button class="chip" data-k="want">Chcem <kbd>C</kbd></button>` : ''}${s.kind !== 'hide' ? `<button class="chip" data-k="hide">Nechcem <kbd>N</kbd></button>` : ''}${s.kind !== 'unsub' ? `<button class="chip" data-k="unsub">Zrušiť odber <kbd>O</kbd></button>` : ''}</div>` : ''}</div>`;
     }).join('') || '<div class="hint" style="padding:10px">Nikto.</div>'}</div>
     <div class="cfoot"><span><kbd>↑</kbd><kbd>↓</kbd> odosielateľ</span><span><kbd>1</kbd>–<kbd>5</kbd> filter</span><span><kbd>C</kbd><kbd>N</kbd><kbd>O</kbd> zmeniť</span>${S.flash && S.set.open ? `<span style="color:var(--notice)">${esc(S.flash)}</span>` : ''}<button class="act go" id="setClose">Zavrieť <kbd>Esc</kbd></button></div></div>`;
 }
 
 function render() {
+  // Keys belong to the page, never to the button last clicked (Enter would click it again).
+  if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
+  if (S.view === 'mail' && !sender(S.sel) && rawSenders().length) { S.sel = rawSenders()[0].id; S.keep = S.sel; }
   document.querySelectorAll('.step').forEach((b) => b.classList.toggle('on', +b.dataset.step === S.step));
   document.getElementById('ihead').innerHTML = headHtml();
   const rows = S.view === 'mail' ? rawSenders() : inboxRows();
@@ -350,7 +353,7 @@ function decide(id, kind, from = 'raw') {
   if (kind === 'want') s.mails.forEach((x) => { x.archived = x.seen; });
   if (kind !== 'want') s.mails.forEach((x) => { x.seen = true; });
   const n = s.mails.filter((x) => !x.seen).length;
-  S.flash = kind === 'want' ? `${s.name}: chceš. ${n ? `${plural(n, 'mail je', 'maily sú', 'mailov je')} v inboxe, ` : ''}ďalšie pôjdu rovno tam.`
+  S.flash = kind === 'want' ? `${s.name}: chceš. ${n ? `${plural(n, 'mail je', 'maily sú', 'mailov je')} v inboxe, ďalšie` : 'Ďalšie'} pôjdu rovno tam.`
     : kind === 'hide' ? `${s.name}: nechceš. Ich maily sem ani do inboxu už neprídu, nájdeš ich len vo vyhľadávaní.`
     : `${s.name}: odber zrušený, ďalšie maily pôjdu do koša.`;
   if (from === 'raw') { S.sel = next; S.keep = next; }
@@ -456,6 +459,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.ctrlKey && k === 'j') { e.preventDefault(); return go(2); }
   if (e.ctrlKey && k === 'e') { e.preventDefault(); return archive(); }
+  if (k === 'r' && !e.ctrlKey && inboxRows().find((x) => x.id === S.sel)?.kind === 'mail') { S.flash = 'Ukážka: tu by sa otvorila odpoveď mailom, ako dnes.'; return render(); }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
     const r = inboxRows(); const at = r.findIndex((x) => x.id === S.sel);

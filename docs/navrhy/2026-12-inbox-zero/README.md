@@ -82,7 +82,7 @@ v nastaveniach si pozrie všetky alebo len nové a môže zrušiť odber; čo pr
 
 ### 1. Maily: všetko, čo prišlo
 
-Dnešné zobrazenie „Maily“ (Ctrl+J → Zobraziť: Maily, alebo tlačidlo „Maily · N nových“ v hlavičke inboxu) sa
+Dnešné zobrazenie „Maily“ (Ctrl+J → Zobraziť: Maily, a nové tlačidlo „Maily · N nových“ v hlavičke inboxu) sa
 stane miestom, kde je všetka nová pošta od odosielateľov, o ktorých Karchi ešte nerozhodol:
 
 - jeden riadok je jeden **odosielateľ (adresa)**, nie jeden mail: „typ správ“ je adresa, z ktorej chodí. E-shop
