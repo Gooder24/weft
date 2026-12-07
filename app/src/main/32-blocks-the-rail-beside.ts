@@ -416,7 +416,11 @@ export function chatView(r: Room, e: Entry | null = null) {
   const group = !partner && joinedPeople(r).length > 0;
   const held = t.parts.reduce((sum, x) => sum + roomModel(x).held, 0);
   const done = t.parts.every((x) => x.historyDone);
-  const title = merged && e?.merged ? e.title : roomTitle(r);
+  // A mail thread: its subject, the account it came to beside Gmail's or Outlook's mark, and the sender's picture
+  // (Karchi, 2026-12-07: he has to see which account it is, but not his own address as the thread's name).
+  const mail = r.archiveOnly && MAIL_APPS.includes(r.app as string);
+  const mailFrom = mail ? m.messages.findLast((ev) => ev.sender !== S.userId) : null;
+  const title = merged && e?.merged ? e.title : mail && r.bridgeName?.includes(' · ') ? r.bridgeName.slice(r.bridgeName.indexOf(' · ') + 3) || roomTitle(r) : roomTitle(r);
   const apps: LinkApp[] = merged ? t.parts.map((x) => appOf(x.app)).filter((a, i, all) => a && all.indexOf(a) === i) as LinkApp[] : app ? [app] : [];
   const hint = !r.archiveOnly && mergeHints(r)[0];
   const call = callButtonTarget(r);
@@ -435,7 +439,9 @@ export function chatView(r: Room, e: Entry | null = null) {
           if (ev.target.closest('.av') && personChat(x)) openProfile(x); else openMenu(ev, x);
         },
         ...(group ? membersHover(r, 'head') : {}),
-      }, avatar(roomAvatar(merged ? t.parts.find(roomAvatar) || r : r), title, 36), h('span', { class: 'ctitle' }, h('b', {}, title), apps.map((a) => h('img', { src: a.icon, alt: a.name })),
+      }, mailFrom ? avatar(r.members.get(mailFrom.sender)?.avatar!, memberName(r, mailFrom.sender), 36) : avatar(roomAvatar(merged ? t.parts.find(roomAvatar) || r : r), title, 36),
+      h('span', { class: 'ctitle' }, h('b', {}, title), apps.map((a) => h('img', { src: a.icon, alt: a.name })),
+        mail && r.mailAddress ? h('small', { title: T`Prišlo na účet ${r.mailAddress}` }, r.mailAddress) : null,
         group ? h('small', { title: memberCount(joinedPeople(r).length + 1) }, icon('users'), joinedPeople(r).length + 1) : null,
         isAnnouncements(r) ? h('small', { title: T('Oznamový kanál na Discorde') }, T('oznamy')) : null, '›')),
       // Beeper's prompt under the name: the same person on another network, one click to merge.
