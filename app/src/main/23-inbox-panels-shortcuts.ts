@@ -420,9 +420,9 @@ export function sideHead() {
     // filters are in Ctrl+J, unread only is Ctrl+Shift+S; another view's name takes him back to the inbox.
     h(S.box === 'inbox' ? 'div' : 'button', { class: 'boxname', ...(S.box === 'inbox' ? {} : { type: 'button', title: T('Späť do Inboxu'), onclick: () => setBox('inbox') }) },
       h('b', {}, BOXES.find(([id]) => id === S.box)![1]),
-      h('small', {}, S.box === 'inbox' && !S.showAll ? T('Neprečítané') : T('Všetky'),
-        netsNote(hidden),
-        batchWindow().until && !messagesOpen() ? T` · otvorené do ${timeLabel(batchWindow().until)}` : !batchWindow().until && batchWindow().next ? T` · ďalšie o ${timeLabel(batchWindow().next)}` : '')),
+      ((sub) => h('small', { title: sub }, sub))((S.box === 'inbox' && !S.showAll ? T('Neprečítané') : T('Všetky')) +
+        netsNote(hidden) +
+        (batchWindow().until && !messagesOpen() ? T` · otvorené do ${timeLabel(batchWindow().until)}` : !batchWindow().until && batchWindow().next ? T` · ďalšie o ${timeLabel(batchWindow().next)}` : ''))),
     // Messages that wait come in with one click, never by themselves; no count, so nothing draws the eye.
     batchPrefs().mode !== 'live' && !S.feedAbsent ? windowButton() : null,
     h('button', { class: 'filter', title: T('Hľadať (Ctrl+K)'), onclick: () => openSearch() }, icon('search')),
