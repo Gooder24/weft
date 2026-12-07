@@ -100,6 +100,8 @@ svg { flex: none; }
 .ihead .back:hover { color: var(--link); }
 .row.seen { color: var(--muted); }
 .row.seen .av { opacity: .6; }
+.row.on.seen { color: var(--accent-text); }
+.row.on.seen .av { opacity: 1; }
 .hint { color: var(--muted); }
 .mails { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 10px; }
 .mrow { display: grid; grid-template-columns: 70px 1fr; gap: 4px 12px; padding: 10px 8px; border-radius: var(--radius); }
@@ -324,7 +326,7 @@ function render() {
   // Keys belong to the page, never to the button last clicked (Enter would click it again).
   if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
   if (S.view === 'mail' && !rawSenders().some((x) => x.id === S.sel)) { S.sel = rawSenders()[0]?.id || null; S.keep = S.sel; }
-  if (S.view === 'inbox' && !inboxRows().some((x) => x.id === S.sel)) S.sel = inboxRows()[0]?.id;
+  if (S.view === 'inbox' && !inboxRows().some((x) => x.id === S.sel)) { S.sel = inboxRows()[0]?.id; markRead(S.sel); }
   document.querySelectorAll('.step').forEach((b) => b.classList.toggle('on', +b.dataset.step === S.step));
   document.getElementById('ihead').innerHTML = headHtml();
   const rows = S.view === 'mail' ? rawSenders() : inboxRows();
@@ -357,7 +359,7 @@ function decide(id, kind, from = 'raw') {
   const n = s.mails.filter((x) => !x.seen).length;
   S.flash = kind === 'want' ? `${s.name}: chceš. ${n ? `${plural(n, 'mail je', 'maily sú', 'mailov je')} v inboxe, ďalšie` : 'Ďalšie'} pôjdu rovno tam.`
     : kind === 'hide' ? `${s.name}: nechceš. Ich maily sem ani do inboxu už neprídu, nájdeš ich len vo vyhľadávaní.`
-    : `${s.name}: odber zrušený, ďalšie maily pôjdu do koša.`;
+    : `${s.name}: ${s.how === 'none' ? '' : 'odber zrušený, '}ďalšie maily pôjdu ${s.acc.startsWith('Outlook') ? 'do Odstránených položiek' : 'do koša'}.`;
   if (from === 'raw') { S.sel = next; S.keep = next; }
   render();
 }
@@ -367,12 +369,13 @@ function dlgGo() {
   const how = sender(S.dlg.sid).how;
   if (how === 'web' || how === 'none') { S.dlg.phase = 'done'; return render(); }
   S.dlg.phase = 'going'; render();
-  setTimeout(() => { if (!S.dlg) return; S.dlg.phase = 'done'; render(); }, 700);
+  const d = S.dlg;
+  setTimeout(() => { if (S.dlg !== d) return; d.phase = 'done'; render(); }, 700);
 }
 function dlgClose(ok) {
   const d = S.dlg; S.dlg = null;
   if (!S.set.open) hash(2);
-  if (ok && d.phase === 'done') { decide(d.sid, 'unsub', S.set.open ? 'set' : 'raw'); S.set.i = Math.max(0, Math.min(S.set.i, setList().length - 1)); return render(); }
+  if (ok && d.phase === 'done') { S.set.all = false; decide(d.sid, 'unsub', S.set.open ? 'set' : 'raw'); S.set.i = Math.max(0, Math.min(S.set.i, setList().length - 1)); return render(); }
   render();
 }
 function go(step) {
@@ -383,17 +386,16 @@ function go(step) {
   if (step === 4) { S.set.open = true; S.set.i = 0; if (S.view === 'inbox' && !S.sel) S.sel = inboxRows()[0]?.id; }
   hash(step); render();
 }
-function selectInbox(id) {
-  S.sel = id; S.flash = '';
+function markRead(id) {
   const c = S.chats.find((x) => x.id === id); if (c) c.unread = false;
   for (const s of S.senders) for (const x of s.mails) if (x.id === id) x.seen = true;
-  render();
 }
+function selectInbox(id) { S.sel = id; S.flash = ''; markRead(id); render(); }
 function moveSet(d) { const n = setList().length; S.set.i = Math.max(0, Math.min(n - 1, S.set.i + d)); S.set.all = false; render(); }
 function setDecide(kind) {
   const s = setList()[S.set.i]; if (!s || s.kind === kind) return;
-  S.set.all = false;
   if (kind === 'unsub') return openDlg(s.id);
+  S.set.all = false;
   decide(s.id, kind, 'set');
   S.set.i = Math.max(0, Math.min(S.set.i, setList().length - 1)); render();
 }
@@ -437,6 +439,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (S.set.open) {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Escape') { S.set.open = false; S.flash = ''; hash(S.view === 'mail' ? 2 : 1); return render(); }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); return moveSet(e.key === 'ArrowDown' ? 1 : -1); }
     if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); S.set.all = !S.set.all; return render(); }
@@ -456,7 +459,7 @@ document.addEventListener('keydown', (e) => {
     }
     if (!S.sel) return;
     if (e.ctrlKey && k === 'e') { e.preventDefault(); return seenNext(); }
-    if (e.ctrlKey || e.altKey) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (k === 'c') return decide(S.sel, 'want');
     if (k === 'n') return decide(S.sel, 'hide');
     if (k === 'o') { hash(3); return openDlg(S.sel); }
