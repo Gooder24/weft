@@ -256,7 +256,8 @@ function paneHtml() {
   if (S.view === 'mail') {
     const s = sender(S.sel);
     if (!s) return `<div class="empty"><h2>Nič nové.</h2><span class="hint">Všetko, čo prišlo, si už videl alebo rozhodol. Videné aj tak nájdeš: Nastavenia → Maily → Všetky.</span><span class="hint">Mail od odosielateľov „Chcem“ je v inboxe, od „Nechcem“ len vo vyhľadávaní.</span></div>${S.flash ? `<div class="flash">${esc(S.flash)}</div>` : ''}`;
-    const list = S.mode === 'all' ? s.mails : s.mails.filter((x) => !x.seen || s.id === S.keep);
+    const news = s.mails.filter((x) => !x.seen);
+    const list = S.mode === 'all' || !news.length ? s.mails : news;
     return `<div class="phead"><h2>${esc(s.name)}</h2><div class="from"><b>${esc(s.addr)}</b> · ${esc(s.acc)}</div><div class="reason">${ic('eye', 12)} ${esc(s.hint)}</div></div>
       <div class="mails">${list.map((x) => `<div class="mrow${x.seen ? ' old' : ''}"><time>${x.time}</time><b>${esc(x.subj)}</b><p>${esc(x.prev)}</p></div>`).join('')}</div>
       ${S.flash ? `<div class="flash">${esc(S.flash)}</div>` : ''}
@@ -322,7 +323,7 @@ function settingsHtml() {
 function render() {
   // Keys belong to the page, never to the button last clicked (Enter would click it again).
   if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
-  if (S.view === 'mail' && !sender(S.sel) && rawSenders().length) { S.sel = rawSenders()[0].id; S.keep = S.sel; }
+  if (S.view === 'mail' && !rawSenders().some((x) => x.id === S.sel)) { S.sel = rawSenders()[0]?.id || null; S.keep = S.sel; }
   document.querySelectorAll('.step').forEach((b) => b.classList.toggle('on', +b.dataset.step === S.step));
   document.getElementById('ihead').innerHTML = headHtml();
   const rows = S.view === 'mail' ? rawSenders() : inboxRows();
@@ -369,6 +370,7 @@ function dlgGo() {
 }
 function dlgClose(ok) {
   const d = S.dlg; S.dlg = null;
+  if (!S.set.open) hash(2);
   if (ok && d.phase === 'done') { decide(d.sid, 'unsub', S.set.open ? 'set' : 'raw'); S.set.i = Math.max(0, Math.min(S.set.i, setList().length - 1)); return render(); }
   render();
 }
