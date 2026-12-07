@@ -180,11 +180,21 @@ export function noticeLook(ev: Ev) {
   return { color, mark: EDU_ICONS[rule.icon] || EDU_KINDS[kind]?.[1] };
 }
 export const kindOf = (t: Thread) => (t.root.content.msgtype === 'm.notice' ? ((t.root.content['sk.karchi.edupage.kind'] || '') as string) : '');
+/** A notice's own name and the rest of its text: „Udalosť: Mikuláš v DSS…“ is named „Mikuláš v DSS…“ (its type is
+ *  its mark), and a line that is only an address to EduPage is left out (Karchi, 2026-12-07). A notice whose text does
+ *  not start with its type keeps the type as its name. */
+export function noticeParts(t: Thread) {
+  const label = EDU_KINDS[kindOf(t)]?.[0] || '';
+  const lines = bodyOf(t.root).split('\n').map((l) => l.trim()).filter((l) => l && !/^https?:\/\/\S+$/.test(l));
+  const first = lines[0] || '';
+  const named = !!label && first.toLowerCase().startsWith(`${label.toLowerCase()}: `) && first.length > label.length + 2;
+  return { label, name: named ? first.slice(label.length + 2) : label, rest: (named ? lines.slice(1) : lines).join(' ') };
+}
 export const titleOf = (t: Thread) => {
   const { root } = t;
   const to = root.content[TO_KEY] as string | undefined;
-  const label = EDU_KINDS[kindOf(t)]?.[0];
-  if (label) return nameOf(root.sender) === 'EduPage' ? label : `${label} · ${nameOf(root.sender)}`;
+  const { label, name } = noticeParts(t);
+  if (label) return nameOf(root.sender) === 'EduPage' ? name : `${name} · ${nameOf(root.sender)}`;
   return root.content.msgtype === 'm.notice' || !to || eduToMe(to) ? nameOf(root.sender) : `${nameOf(root.sender)} → ${to}`;
 };
 /** Whether EduPage's „to“ is Karchi himself (his EduPage name, as the bridge's login has it): a message that came to
@@ -238,7 +248,8 @@ export function entryPreview(e: Entry) {
   if (e.kind === 'thread') {
     const t = e.thread!;
     const last = t.newest && t.newest !== t.root ? t.newest : null;
-    const text = (last ? `${nameOf(last.sender)}: ${bodyOf(last)}` : bodyOf(t.root)).replace(/\s+/g, ' ');
+    const own = !last && noticeParts(t);
+    const text = (last ? `${nameOf(last.sender)}: ${bodyOf(last)}` : own && own.label ? [own.name === own.label ? '' : own.label, own.rest].filter(Boolean).join(' · ') : bodyOf(t.root)).replace(/\s+/g, ' ');
     return [t.replies.length ? h('em', {}, `${t.replies.length + 1} `) : null, text];
   }
   const rooms = e.rooms || (e.room ? [e.room] : []);
