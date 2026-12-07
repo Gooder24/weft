@@ -337,6 +337,8 @@ function render() {
   list.innerHTML = rows.map(rowHtml).join('') || `<div class="sec">${S.view === 'mail' ? 'Nič nové' : 'Inbox je prázdny'}</div>`;
   list.scrollTop = top;
   document.getElementById('pane').innerHTML = paneHtml();
+  // Only a sender whose mails were in sight, with no window over them, counts as seen when left.
+  if (S.view === 'mail' && S.sel && !S.dlg && !S.set.open) S.shown = S.sel;
   const veil = document.getElementById('veil');
   veil.hidden = !S.dlg && !S.set.open;
   veil.innerHTML = S.dlg ? dlgHtml() : S.set.open ? settingsHtml() : '';
@@ -345,7 +347,7 @@ function render() {
 
 function hash(n) { S.step = n; history.replaceState(null, '', `#${n}`); }
 // Leaving a sender in Maily counts its mails as seen; in „Len nové“ it then leaves the list.
-function leave() { const s = S.view === 'mail' && sender(S.sel); if (s) s.mails.forEach((x) => { x.seen = true; }); S.keep = null; }
+function leave() { const s = S.view === 'mail' && S.shown === S.sel && sender(S.sel); if (s) s.mails.forEach((x) => { x.seen = true; }); S.keep = null; }
 function pickRaw(id) { if (id !== S.sel) leave(); S.sel = id; S.keep = id; S.flash = ''; render(); }
 function nextRaw(id) {
   const r = rawSenders(); const at = r.findIndex((s) => s.id === id);
@@ -381,7 +383,11 @@ function dlgClose(ok) {
   render();
 }
 function go(step) {
-  S.dlg = null; S.set.open = false; S.flash = '';
+  // A request that went out stays: leaving its window any way keeps the unsubscribe.
+  const sent = S.dlg && S.dlg.phase !== 'ask' && S.dlg.sid;
+  S.dlg = null; S.flash = '';
+  if (sent) decide(sent, 'unsub', S.set.open ? 'set' : 'raw');
+  S.set.open = false;
   if (step === 1) { leave(); S.view = 'inbox'; S.sel = inboxRows()[0]?.id; markRead(S.sel); }
   if (step === 2 || step === 3) { if (S.view !== 'mail') { S.view = 'mail'; S.sel = rawSenders()[0]?.id; S.keep = S.sel; } }
   if (step === 3) { const t = rawSenders().find((s) => s.how === 'click') || rawSenders()[0]; if (t) { S.sel = t.id; S.keep = t.id; S.dlg = { sid: t.id, phase: 'ask' }; } else { S.flash = 'Nie je koho odhlásiť: všetko nové si videl alebo rozhodol. Odbery zrušíš aj v Nastaveniach → Maily.'; hash(2); return render(); } }
@@ -424,7 +430,7 @@ document.addEventListener('click', (e) => {
   if (t.id === 'reply') { S.flash = 'Ukážka: tu by sa otvorila odpoveď mailom, ako dnes.'; return render(); }
   if (t.id === 'archive') return archive();
 });
-function seenNext() { const s = sender(S.sel); if (!s) return; const next = nextRaw(s.id); leave(); S.sel = next; S.keep = next; S.flash = `${s.name}: videné. Keď od nich príde niečo nové, ukáže sa to tu znova.`; render(); }
+function seenNext() { const s = sender(S.sel); if (!s) return; const next = nextRaw(s.id); s.mails.forEach((x) => { x.seen = true; }); S.keep = null; S.sel = next; S.keep = next; S.flash = `${s.name}: videné. Keď od nich príde niečo nové, ukáže sa to tu znova.`; render(); }
 function archive() {
   const r = inboxRows(); const at = r.findIndex((x) => x.id === S.sel); const x = r[at];
   if (!x || x.kind !== 'mail') return;
