@@ -834,7 +834,8 @@ a.rnote.rlink { color: var(--link); text-decoration: none; }
 }
 
 /* List header: view name and filter on the left, filter, search and new chat on the right, as in Beeper. */
-.boxname { margin-right: auto; display: flex; flex-direction: column; align-items: flex-start; border: 0; background: none; padding: 0 4px; color: var(--text); cursor: pointer; line-height: 1.15; }
+.boxname { margin-right: auto; display: flex; flex-direction: column; align-items: flex-start; border: 0; background: none; padding: 0 4px; color: var(--text); line-height: 1.15; }
+button.boxname { cursor: pointer; }
 .boxname b { font-size: var(--fs); }
 .boxname small { font-size: var(--fs); color: var(--muted); }
 .banner { display: flex; align-items: center; gap: 8px; margin: 4px 6px 6px; padding: 8px 10px; border-radius: var(--radius); background: var(--warn); font-size: var(--fs); cursor: pointer; }

@@ -416,8 +416,9 @@ function netsNote(hidden: Set<string>) {
 export function sideHead() {
   const hidden = hiddenApps();
   return h('div', { class: 'sidehead' },
-    // The open view and its filter on the left, as Beeper's "Inbox / Unread"; a click opens the menu.
-    h('button', { class: 'boxname', title: T('Zobrazenie'), onclick: (e: MouseEvent) => { e.stopPropagation(); S.menu = !S.menu; render(); } },
+    // The open view and its filter on the left, as Beeper's "Inbox / Unread". No menu (Karchi, 2026-12-07): views and
+    // filters are in Ctrl+J, unread only is Ctrl+Shift+S; another view's name takes him back to the inbox.
+    h(S.box === 'inbox' ? 'div' : 'button', { class: 'boxname', ...(S.box === 'inbox' ? {} : { type: 'button', title: T('Späť do Inboxu'), onclick: () => setBox('inbox') }) },
       h('b', {}, BOXES.find(([id]) => id === S.box)![1]),
       h('small', {}, S.box === 'inbox' && !S.showAll ? T('Neprečítané') : T('Všetky'),
         netsNote(hidden),
@@ -427,18 +428,8 @@ export function sideHead() {
     h('button', { class: 'filter', title: T('Hľadať (Ctrl+K)'), onclick: () => openSearch() }, icon('search')),
     // A new chat on any network (also Ctrl+N), with its word: the pencil alone said nothing.
     h('button', { class: 'filter word', title: T('Nová správa (Ctrl+N)'), onclick: openNewChat }, icon('pencil'), h('span', {}, T('Nová'))),
-    h('button', { class: 'filter', title: T('Nastavenia (Ctrl+,)'), 'aria-label': T('Nastavenia'), onclick: () => togglePanel('settings') }, icon('sliders')),
-    S.menu ? h('div', { class: 'menu', onclick: (e: MouseEvent) => e.stopPropagation() },
-      BOXES.map(([id, label]) => h('button', { class: 'mi', onclick: () => setBox(id) }, h('span', { class: 'check' }, S.box === id ? '✓' : ''), label)),
-      h('hr'),
-      appsInUse(hidden).map((app) => h('button', { class: 'mi', onclick: () => toggleApp(app.id) },
-        h('span', { class: 'check' }, hidden.has(app.id) ? '' : '✓'),
-        h('img', { src: app.icon, alt: '' }), app.name)),
-      h('hr'),
-      // Only views and filters: Známky, Kalendár, Nastavenia and the rest have their keys, buttons and Ctrl+J.
-      h('button', { class: 'mi', onclick: () => setShowAll(!S.showAll) }, h('span', { class: 'check' }, S.showAll ? '' : '✓'), T('Len neprečítané'), h('kbd', {}, 'Ctrl+Shift+S'))) : null);
+    h('button', { class: 'filter', title: T('Nastavenia (Ctrl+,)'), 'aria-label': T('Nastavenia'), onclick: () => togglePanel('settings') }, icon('sliders')));
 }
-document.addEventListener('click', () => { if (S.menu) { S.menu = false; render(); } });
 
 /** EduPage's saved login lost its connection (a refused login, the bridge's own outage); importing its history after a
  *  sign-in (BACKFILLING) is connected, as on the other networks. */
