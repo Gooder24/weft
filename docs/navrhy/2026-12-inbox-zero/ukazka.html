@@ -284,8 +284,8 @@ function dlgHtml() {
   return `<div class="cmd small" role="dialog" aria-label="Zrušiť odber">
     <div class="chead">${ic('trash', 24)}<h3>Zrušiť odber</h3><small>${esc(s.name)} · ${esc(s.addr)}</small></div>
     <div class="cbody">
-      <p class="how">${ic(s.how === 'none' ? 'close' : s.how === 'web' ? 'link' : 'send')} <span>${esc(HOW[s.how])}</span></p>
-      <p class="how">${ic('trash')} <span>Čo od nich príde odteraz, Weft presunie ${s.acc.startsWith('Outlook') ? 'v Outlooku do Odstránených položiek' : 'v Gmaile rovno do koša'}. Archív Weftu si kópiu nechá, nájdeš ju vo vyhľadávaní.${s.how === 'none' ? '' : ' Odosielateľ má na odhlásenie 2 dni, kôš ich pokryje.'}</span></p>
+      <p class="how">${ic(s.how === 'none' ? 'close' : s.how === 'web' ? 'link' : 'send')} <span>${esc(HOW[s.how].replace('z tvojho Gmailu', s.acc.startsWith('Outlook') ? 'z tvojho Outlooku' : 'z tvojho Gmailu'))}</span></p>
+      <p class="how">${ic('trash')} <span>Čo od nich príde odteraz, Weft presunie ${s.acc.startsWith('Outlook') ? 'v Outlooku do Odstránených položiek' : 'v Gmaile rovno do koša'}. Archív Weftu si kópiu nechá, nájdeš ju vo vyhľadávaní.${s.how === 'none' ? '' : ' Gmail od hromadných odosielateľov žiada vybaviť odhlásenie do 2 dní; kôš pokryje aj to, čo príde dovtedy.'}</span></p>
       ${s.other ? `<p class="how warn">${ic('mail')} <span>Platí len pre ${esc(s.addr)}. Objednávky chodia z ${esc(s.other)} a tie ostanú, ako sú.</span></p>` : ''}
       ${ph === 'going' ? `<p class="hint">Posiela sa žiadosť…</p>` : ph === 'done' ? `<p style="color:var(--notice)">${s.how === 'web' ? 'Ich stránka by sa otvorila v prehliadači.' : s.how === 'none' ? 'Odteraz do koša.' : 'Odhlásené.'} Ukážka: nič neodišlo.</p>` : ''}
     </div>
@@ -377,7 +377,7 @@ function go(step) {
   if (step === 1) { leave(); S.view = 'inbox'; S.sel = inboxRows()[0]?.id; }
   if (step === 2 || step === 3) { if (S.view !== 'mail') { S.view = 'mail'; S.sel = rawSenders()[0]?.id; S.keep = S.sel; } }
   if (step === 3) { const t = rawSenders().find((s) => s.how === 'click') || rawSenders()[0]; if (t) { S.sel = t.id; S.keep = t.id; S.dlg = { sid: t.id, phase: 'ask' }; } }
-  if (step === 4) { S.set.open = true; S.set.i = 0; }
+  if (step === 4) { S.set.open = true; S.set.i = 0; if (S.view === 'inbox' && !S.sel) S.sel = inboxRows()[0]?.id; }
   hash(step); render();
 }
 function selectInbox(id) {
@@ -391,7 +391,7 @@ function setDecide(kind) {
   const s = setList()[S.set.i]; if (!s || s.kind === kind) return;
   if (kind === 'unsub') return openDlg(s.id);
   decide(s.id, kind, 'set');
-  S.set.i = Math.min(S.set.i, setList().length - 1); render();
+  S.set.i = Math.max(0, Math.min(S.set.i, setList().length - 1)); render();
 }
 
 document.addEventListener('click', (e) => {
@@ -402,7 +402,7 @@ document.addEventListener('click', (e) => {
   if (t.id === 'dlgGo') return dlgGo();
   if (t.id === 'dlgClose') return dlgClose(true);
   if (t.id === 'setClose') { S.set.open = false; S.flash = ''; hash(S.view === 'mail' ? 2 : 1); return render(); }
-  if (t.dataset.mode) { S.mode = t.dataset.mode; S.flash = S.mode === 'all' ? 'Maily ukážu aj videné.' : 'Maily ukážu len nové.'; return render(); }
+  if (t.dataset.mode) { S.mode = t.dataset.mode; S.keep = null; if (S.view === 'mail' && !rawSenders().some((x) => x.id === S.sel)) S.sel = null; S.flash = S.mode === 'all' ? 'Maily ukážu aj videné.' : 'Maily ukážu len nové.'; return render(); }
   if (t.dataset.f) { S.set.filter = t.dataset.f; S.set.i = 0; S.set.all = false; return render(); }
   if (t.dataset.k) return setDecide(t.dataset.k);
   if (t.classList.contains('srow')) { const i = +t.dataset.i; if (i === S.set.i) S.set.all = !S.set.all; else { S.set.i = i; S.set.all = false; } return render(); }
@@ -435,7 +435,7 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { S.set.open = false; S.flash = ''; hash(S.view === 'mail' ? 2 : 1); return render(); }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); return moveSet(e.key === 'ArrowDown' ? 1 : -1); }
     if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); S.set.all = !S.set.all; return render(); }
-    if ('12345'.includes(e.key) && e.key.length === 1) { S.set.filter = FILTERS[+e.key - 1][0]; S.set.i = 0; return render(); }
+    if ('12345'.includes(e.key) && e.key.length === 1) { S.set.filter = FILTERS[+e.key - 1][0]; S.set.i = 0; S.set.all = false; return render(); }
     if (k === 'c') return setDecide('want');
     if (k === 'n') return setDecide('hide');
     if (k === 'o') return setDecide('unsub');
@@ -469,6 +469,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 go(+(location.hash.slice(1)) || 1);
+window.addEventListener('hashchange', () => { const n = +(location.hash.slice(1)); if (n && n !== S.step) go(n); });
 </script>
 </body>
 </html>

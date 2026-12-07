@@ -149,7 +149,7 @@ mesiac). Ľudí, s ktorými si písal, Weft sám nerozhodne, len to povie v ich 
    - `weft chats` ukáže to isté.
 3. **Mosty** (matrix-gmail, matrix-microsoft)
    - Pri importe uložiť `List-Unsubscribe` a `List-Unsubscribe-Post`. Gmail ich má v stiahnutom `BODY.PEEK[]`, Outlook cez Graph `internetMessageHeaders`.
-   - Archív dnes drží len odosielateľa, predmet, čas a text.
+   - Archív dnes drží len odosielateľa, predmet, čas, text a prílohy, žiadne hlavičky.
    - `POST /unsubscribe/<login>`: odošle jedným klikom (cez `public-net`, len verejné adresy) alebo `mailto:` cez SMTP/Graph. Pre stránku vráti adresu pre prehliadač.
    - **Kôš**: pravidlo „adresa → kôš“ v dnešnom čistení (`matrix-gmail cleanup` každých 5 minút, s auditom). Pre Outlook to isté cez Graph do Odstránených položiek. Nikdy vyprázdniť kôš.
    - Počet presunutých mailov pre Nastavenia.
