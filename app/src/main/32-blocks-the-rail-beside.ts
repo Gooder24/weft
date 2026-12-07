@@ -420,7 +420,7 @@ export function chatView(r: Room, e: Entry | null = null) {
   // (Karchi, 2026-12-07: he has to see which account it is, but not his own address as the thread's name).
   const mail = r.archiveOnly && MAIL_APPS.includes(r.app as string);
   const mailFrom = mail ? m.messages.findLast((ev) => ev.sender !== S.userId) : null;
-  const title = merged && e?.merged ? e.title : mail && r.bridgeName?.includes(' · ') ? r.bridgeName.slice(r.bridgeName.indexOf(' · ') + 3) || T('(bez predmetu)') : roomTitle(r);
+  const title = merged && e?.merged ? e.title : mail ? (r.bridgeName?.includes(' · ') ? r.bridgeName.slice(r.bridgeName.indexOf(' · ') + 3) : '') || T('(bez predmetu)') : roomTitle(r);
   const apps: LinkApp[] = merged ? t.parts.map((x) => appOf(x.app)).filter((a, i, all) => a && all.indexOf(a) === i) as LinkApp[] : app ? [app] : [];
   const hint = !r.archiveOnly && mergeHints(r)[0];
   const call = callButtonTarget(r);

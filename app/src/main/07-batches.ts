@@ -101,6 +101,8 @@ export function takeWindow(w: Obj | null | undefined) {
   const old = S.account[WINDOW] as ReadingWindow | undefined;
   if (!w || typeof w.start !== 'number' || typeof w.end !== 'number' || typeof w.day !== 'string') return false;
   if (old && (old.start > w.start || (old.start === w.start && old.end < w.end))) return false;
+  // Letting the messages into Feed's own window is one way: a late answer from before it never holds them again.
+  if (old && old.start === w.start && !old.feedOnly && w.feedOnly) return false;
   if (old && old.start === w.start && old.end === w.end && old.used === w.used && old.count === w.count && old.minutes === w.minutes
     && !!old.feedOnly === !!w.feedOnly && old.msgEnd === w.msgEnd) return false;
   S.account[WINDOW] = w;
@@ -280,7 +282,7 @@ export let batchFor = 0;
 /** Wakes the page at the next batch time or the end of a window. Called on each render. */
 export function scheduleBatch() {
   const { next: batch, until } = batchWindow();
-  const next = Math.min(batch || Infinity, until || Infinity, messagesOpen() ? readingWindow()!.end : Infinity);
+  const next = Math.min(batch || Infinity, until || Infinity, windowOpen() ? readingWindow()!.end : Infinity);
   if (next === batchFor) return;
   clearTimeout(batchTimer);
   batchFor = next;
@@ -319,6 +321,7 @@ export function heldBar(r: Room, m: RoomModel) {
   const can = canOpenWindow();
   return h('div', { class: 'held' },
     h('span', {}, next ? `${one ? T('Nová správa sa ukáže') : T('Nové správy sa ukážu')} o ${timeLabel(next)}.`
+      : can && windowOpen() ? (one ? T('Nová správa čaká.') : T('Nové správy čakajú.'))
       : can ? T`${one ? T('Nová správa čaká.') : T('Nové správy čakajú.')} Dnes ešte ${windowsWord(windowsLeft())} na čítanie.`
       : T`${one ? T('Nová správa počká') : T('Nové správy počkajú')} na zajtrajšie okno.`),
     can ? h('button', { class: 'ghost', onclick: openWindow }, windowOpen() ? T`Ukázať do ${timeLabel(readingWindow()!.end)}` : T`Ukázať na ${windowMinutes()} min`) : null);
