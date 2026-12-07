@@ -1,0 +1,31 @@
+name: features
+# Karchi's list of Weft features (features/README.md): the guard refuses a commit that weakens the list without his
+# yes, then every feature is checked against the pretend server. A feature marked `Stav: chýba` never fails the run.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  features:
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'dvor' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - if: runner.environment == 'github-hosted'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: bun install --frozen-lockfile
+      - name: The list keeps every feature unless Karchi said otherwise
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then BEFORE=HEAD~1; fi
+          bun features/strazca.ts "$BEFORE..$GITHUB_SHA"
+      - name: Every feature, checked the way Karchi uses it
+        run: bun features/run.ts

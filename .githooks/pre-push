@@ -1,0 +1,19 @@
+#!/bin/sh
+# Before a push: first the machine's own pre-push (on Karchi's machines the guard that keeps private history and names
+# out of the public repo, ~/weft-private; core.hooksPath would skip it otherwise), then the guard of the features list
+# and the features/ checks of the area the pushed commits touch (features/README.md).
+# `bun install` points git here (package.json prepare). Skipping it (--no-verify) needs Karchi's yes.
+refs=$(mktemp) || exit 1
+trap 'rm -f "$refs"' EXIT
+cat > "$refs"
+own="$(git rev-parse --git-common-dir)/hooks/pre-push"
+if [ -x "$own" ]; then "$own" "$@" < "$refs" || exit 1
+elif [ -f "$HOME/weft-private/pre-push" ]; then sh "$HOME/weft-private/pre-push" "$@" < "$refs" || exit 1
+fi
+zero=0000000000000000000000000000000000000000
+while read -r _local sha _remote remote_sha; do
+  [ "$sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then range="origin/main..$sha"; else range="$remote_sha..$sha"; fi
+  bun features/strazca.ts "$range" || exit 1
+  tools/browser-slot bun features/run.ts --zmenene "$range" || exit 1
+done < "$refs"

@@ -515,6 +515,11 @@ aside; there is no `build.json` then, so `--check` says so. Checks:
 
 ## Testing
 
+What Karchi uses is listed in `features/` (one file per feature, each with a browser check against the pretend
+server): `tools/browser-slot bun features/run.ts` runs them, `git push` runs the ones your change touches, and a
+feature is deleted or weakened only with his `Súhlas-Karchi:` trailer. How to prove a Weft change the way he will
+see it (plan, launch, doctor, drive, evidence): `.claude/skills/verify-weft/SKILL.md`.
+
 Real data through a tunnel, every write faked:
 
     ssh -N -L 18080:127.0.0.1:8080 asus &   # remember the PID and kill only it

@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "check": "tsc -p . && bun test --timeout 30000 ./server ./tests/when ./tests/broadcast ./tests/mail && bun tools/build-app.ts --flat",
-    "build": "bun tools/build-app.ts --flat"
+    "build": "bun tools/build-app.ts --flat",
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
+    "features": "bun features/run.ts"
   },
   "devDependencies": {
     "@types/bun": "1.3.3",

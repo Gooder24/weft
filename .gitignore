@@ -10,3 +10,4 @@ tests/demo/out/
 tests/bench/out/
 desktop/server.json
 tests/mail/out/
+features/out/
