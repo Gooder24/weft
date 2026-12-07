@@ -269,13 +269,14 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - How far Karchi's message got (`sendState`/`sendMark` in app.js), left of the time in each of his bubbles (12 px): paper plane = on its way
   to Weft's server, plane in a circle = on it but the network has not taken it, ✓ = the network took it, ✓ in a circle
   = delivered to the person's device, then the face of whoever read up to it (Messenger-like: only at the newest message
-  each person read; its title says when), and one word for the newest in the status line between the messages and
+  each person read; its title says when; a person's reaction counts as reading the message it is on, as
+  people who turned read receipts off send none), and one word for the newest in the status line between the messages and
   the message box (`chatStatus`: who is typing left, his own typing or that word right, none for seen; a line of fixed
   height outside the scrolled list, so nothing there moves a message). Only what something says: the bridges' `com.beeper.message_send_status`
   from the room's own bridge bot (mautrix `message_status_events: true` on asus since 2026-11-27, also the guests'
   bridges; Teams, Matrix and EduPage send SUCCESS themselves), `delivered_to_users` only from WhatsApp and Messenger's
   encrypted chats and only one-to-one, read receipts. Weft's messages from before `SEND_STATUS_SINCE` have no mark.
-  Checks: `overenie/stav-spravy/ui.cjs` (and `merged.cjs`, a merged chat), `tests/edupage/go_ui.ts`,
+  Checks: `overenie/stav-spravy/ui.cjs` (and `merged.cjs`, a merged chat), `overenie/videli/faces.cjs` (reactions), `tests/edupage/go_ui.ts`,
   `tests/matrix/go_ui.ts`, `overenie/microsoft/check.py`.
 - Mentions (like Beeper): „@“ in a Messenger, Instagram, WhatsApp or Discord chat lists its people; a picked or fully
   typed „@Name“ goes out as a Matrix mention (`formatted_body` matrix.to link + `m.mentions`), which the mautrix

@@ -650,9 +650,9 @@ export function sendMark(r: Room, ev: Ev, read: Reads | null) {
   return h('span', { class: `mstate ${state}`, title: why, 'aria-label': why }, icon(SEND_ICONS[state], 12)); // ui-ignore: the mark sits in an 11 px text line
 }
 export const markSig = (r: Room, ev: Ev, read: Reads | null) => `${sendState(r, ev)}|${(read?.at.get(ev.event_id) || []).map(([id, ts]) => `${id}@${ts}`).join()}|${(read?.pos.get(ev.event_id) ?? Infinity) <= (read?.far.get(r.id) ?? -1)}`;
-/** Where each person of a chat's rooms stopped reading Karchi's messages: `at` own event id -> [[mxid, ts]] of the
- *  people whose newest read message of his it is (left out when they wrote after it: their answer says they saw it),
- *  `far` room id -> the time of the furthest anyone read. */
+/** Where each person of a chat's rooms stopped reading Karchi's messages (receipts and reactions, readsOf): `at`
+ *  own event id -> [[mxid, ts]] of the people whose newest read message of his it is (left out when they wrote after
+ *  it: their answer says they saw it), `far` room id -> the time of the furthest anyone read. */
 export function readMarks(t: { msgs: Ev[]; roomOf: (ev: Ev) => Room }): Reads {
   const at = new Map<string, [string, number | null][]>(), far = new Map<string, number>(), pos = new Map<string, number>();
   const own = new Map<Room, Ev[]>(), lastBy = new Map<string, number>();
@@ -672,9 +672,10 @@ export function readMarks(t: { msgs: Ev[]; roomOf: (ev: Ev) => Room }): Reads {
     return t.msgs.findLastIndex((ev) => ev.origin_server_ts < ts || (ev.origin_server_ts === ts && order.has(event) && t.roomOf(ev) === x && order.get(ev.event_id)! < order.get(event)!));
   };
   for (const [x, mine] of own) {
+    const reads = readsOf(x);
     for (const [id] of joinedPeople(x)) {
       let upTo = x.receipts.has(id) ? place(x, x.receipts.get(id)!, x.events.get(x.receipts.get(id)!)?.origin_server_ts) : -1;
-      for (const e of (x.receiptLog as Receipt[] | undefined) || []) if (e.user === id) upTo = Math.max(upTo, place(x, e.event, e.event_ts ?? x.events.get(e.event)?.origin_server_ts));
+      for (const e of reads) if (e.user === id) upTo = Math.max(upTo, place(x, e.event, e.event_ts ?? x.events.get(e.event)?.origin_server_ts));
       if (upTo < 0) continue;
       far.set(x.id, Math.max(far.get(x.id) ?? -1, upTo));
       const last = mine.findLast((ev) => pos.get(ev.event_id)! <= upTo);
@@ -709,11 +710,16 @@ export function seenWhen(r: Room, ev: Ev, id: string): number | null | undefined
     return order.has(event) && order.get(event)! > order.get(ev.event_id)!;
   };
   const first = (r.receiptLog as Receipt[] | undefined)?.find((x) => x.user === id && reaches(x.event, x.event_ts ?? r.events.get(x.event)?.origin_server_ts ?? -1));
-  if (first) return !first.base || first.event === ev.event_id ? first.ts : null;
-  const cur = r.events.get(r.receipts.get(id)!);
-  if (cur && reaches(cur.event_id, cur.origin_server_ts)) return cur.event_id === ev.event_id ? r.receiptAt.get(id) || null : null;
-  return undefined;
+  // Their first reaction to ev or a later message: they saw ev by then (a network may send no receipts at all).
+  const react = roomModel(r).reactReads.filter((x) => x.user === id && reaches(x.event, x.event_ts ?? -1)).reduce<number | undefined>((a, x) => Math.min(a ?? x.ts, x.ts), undefined);
+  const cur = first ? undefined : r.events.get(r.receipts.get(id)!);
+  const byReceipt = first ? (!first.base || first.event === ev.event_id ? first.ts : null)
+    : cur && reaches(cur.event_id, cur.origin_server_ts) ? (cur.event_id === ev.event_id ? r.receiptAt.get(id) || null : null) : undefined;
+  if (react === undefined) return byReceipt;
+  return byReceipt == null ? react : Math.min(byReceipt, react);
 }
+/** Everything that says how far each person of a room read: the archive's receipt log and their reactions. */
+const readsOf = (r: Room): Receipt[] => [...(r.receiptLog as Receipt[] | undefined) || [], ...roomModel(r).reactReads];
 /** Each event's place in the room, in the order the chat draws them (by time; arrival order within a millisecond). */
 export function eventOrder(r: Room): Map<string, number> {
   if (r.orderOf?.version !== r.version) {
