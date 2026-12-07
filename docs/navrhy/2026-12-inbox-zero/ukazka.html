@@ -324,6 +324,7 @@ function render() {
   // Keys belong to the page, never to the button last clicked (Enter would click it again).
   if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
   if (S.view === 'mail' && !rawSenders().some((x) => x.id === S.sel)) { S.sel = rawSenders()[0]?.id || null; S.keep = S.sel; }
+  if (S.view === 'inbox' && !inboxRows().some((x) => x.id === S.sel)) S.sel = inboxRows()[0]?.id;
   document.querySelectorAll('.step').forEach((b) => b.classList.toggle('on', +b.dataset.step === S.step));
   document.getElementById('ihead').innerHTML = headHtml();
   const rows = S.view === 'mail' ? rawSenders() : inboxRows();
@@ -378,7 +379,7 @@ function go(step) {
   S.dlg = null; S.set.open = false; S.flash = '';
   if (step === 1) { leave(); S.view = 'inbox'; S.sel = inboxRows()[0]?.id; }
   if (step === 2 || step === 3) { if (S.view !== 'mail') { S.view = 'mail'; S.sel = rawSenders()[0]?.id; S.keep = S.sel; } }
-  if (step === 3) { const t = rawSenders().find((s) => s.how === 'click') || rawSenders()[0]; if (t) { S.sel = t.id; S.keep = t.id; S.dlg = { sid: t.id, phase: 'ask' }; } }
+  if (step === 3) { const t = rawSenders().find((s) => s.how === 'click') || rawSenders()[0]; if (t) { S.sel = t.id; S.keep = t.id; S.dlg = { sid: t.id, phase: 'ask' }; } else { S.flash = 'Nie je koho odhlásiť: všetko nové si videl alebo rozhodol. Odbery zrušíš aj v Nastaveniach → Maily.'; hash(2); return render(); } }
   if (step === 4) { S.set.open = true; S.set.i = 0; if (S.view === 'inbox' && !S.sel) S.sel = inboxRows()[0]?.id; }
   hash(step); render();
 }
@@ -391,6 +392,7 @@ function selectInbox(id) {
 function moveSet(d) { const n = setList().length; S.set.i = Math.max(0, Math.min(n - 1, S.set.i + d)); S.set.all = false; render(); }
 function setDecide(kind) {
   const s = setList()[S.set.i]; if (!s || s.kind === kind) return;
+  S.set.all = false;
   if (kind === 'unsub') return openDlg(s.id);
   decide(s.id, kind, 'set');
   S.set.i = Math.max(0, Math.min(S.set.i, setList().length - 1)); render();
