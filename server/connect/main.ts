@@ -6,6 +6,11 @@
 //   /_matrix/app/v1/…           the homeserver's appservice calls (hs_token): Karchi's messages in the phone's chats
 //   GET /_connect/connectors     Karchi's token: each connector, whether it is on, its chats and items
 //   PUT /_connect/connectors/<id> {"on": bool} or {"trash": bool} (its mails to Trash once in its chats)
+//   POST /_connect/unsubscribe/offer {"addr"}  Karchi's token: how that sender offers unsubscribing (unsubscribe.ts),
+//                                 read from its newest mail's headers: {"how", "site"}; nothing is sent
+//   POST /_connect/unsubscribe {"addr"}  unsubscribes that way: {"how", "sent", "url"?, "error"?}; Weft then writes
+//                                 the address's rule „unsub“, and what it sends from then on goes to Trash
+//   GET  /_connect/unsubscribe     {"trashed": {address: how many of its mails went to Trash since}}
 //   POST /_connect/phones/code      Karchi's token: a pairing code for a phone (10 minutes, once)
 //   GET /_connect/phones, DELETE /_connect/phones/<id>
 //   POST /_connect/phone/claim {code, name}   the phone: its id and token for a valid code
@@ -89,8 +94,9 @@ Bun.serve({
       return json({ errcode: 'M_NOT_FOUND' }, 404); // ghosts and rooms exist only when the host makes them
     }
     if (url.pathname.startsWith('/_connect/phone/')) return phone(req, url);
-    if (!/^\/_connect\/(connectors|phones)(\/|$)/.test(url.pathname)) return json({ errcode: 'M_NOT_FOUND' }, 404);
+    if (!/^\/_connect\/(connectors|phones|unsubscribe)(\/|$)/.test(url.pathname)) return json({ errcode: 'M_NOT_FOUND' }, 404);
     if (!(await isOwner(req))) return json({ errcode: 'M_FORBIDDEN' }, 403);
+    if (url.pathname.startsWith('/_connect/unsubscribe')) return unsubscribe(req, url);
     if (req.method === 'GET' && url.pathname === '/_connect/phones') return json({ phones: phones.list() });
     // The address the phone types: Weft on the Tailscale address (PHONE_URL), whatever origin this Weft window has.
     if (req.method === 'POST' && url.pathname === '/_connect/phones/code') return json({ ...phones.code(), address: process.env.PHONE_URL || null });
@@ -165,8 +171,30 @@ async function phone(req: Request, url: URL) {
   return json({ errcode: 'M_NOT_FOUND' }, 404);
 }
 
+async function unsubscribe(req: Request, url: URL) {
+  if (req.method === 'GET' && url.pathname === '/_connect/unsubscribe') return json({ trashed: host.unsubStatus() });
+  if (req.method !== 'POST') return json({ errcode: 'M_NOT_FOUND' }, 404);
+  const { addr } = (await req.json().catch(() => ({}))) as { addr?: unknown };
+  if (typeof addr !== 'string' || !addr.includes('@') || addr.length > 320) return json({ errcode: 'M_BAD_JSON' }, 400);
+  if (url.pathname === '/_connect/unsubscribe/offer') {
+    const got = await host.unsubOffer(addr);
+    if ('error' in got) return json({ how: 'none', error: got.error });
+    const o = got.offer;
+    const site = o.how === 'click' || o.how === 'web' ? new URL(o.url).hostname : o.how === 'mail' ? o.to.slice(o.to.lastIndexOf('@') + 1) : '';
+    return json({ how: o.how, site, net: got.net });
+  }
+  if (url.pathname === '/_connect/unsubscribe') {
+    const done = await host.unsubscribe(addr);
+    console.log(`unsubscribe: ${done.how}, ${done.sent ? 'sent' : 'not sent'}`);
+    return json(done);
+  }
+  return json({ errcode: 'M_NOT_FOUND' }, 404);
+}
+
 async function trash() {
   try {
+    const added = await host.unsubRound().catch((err: unknown) => { console.log(`unsubscribed: ${err instanceof Error ? err.message : err}`); return 0; });
+    if (added) console.log(`trash: ${added} mails of unsubscribed senders wait`);
     const n = await host.emptyTrash();
     if (n) console.log(`trash: ${n} mails moved`);
   } catch (err) {

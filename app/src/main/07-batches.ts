@@ -182,10 +182,15 @@ export const workRooms = () => Object.entries(S.account[WORK] || {}).filter(([id
 export const workNets = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('net:') && isWork(id));
 export const workMails = () => Object.entries(S.account[WORK] || {}).filter(([id]) => id.startsWith('mail:') && isWork(id));
 export const mailWorkKey = (address: string | null | undefined) => `mail:${String(address || '').toLowerCase()}`;
+/** A mail thread of an account marked „Práca: do inboxu“ (Maily leaves its mail alone). */
+export function workMailAccount(r: Room) {
+  const w = r?.mailKey && (S.account[WORK] as Record<string, WorkEntry | undefined> | undefined)?.[r.mailKey];
+  return w && !w.until ? w : null;
+}
 /** A mail thread of a work address with a mail since it was marked: in the inbox, unread until opened. */
 export function workMailKeyed(r: Room) {
-  const w = r?.mailKey && (S.account[WORK] as Record<string, WorkEntry | undefined> | undefined)?.[r.mailKey];
-  return !!w && !w.until && r.archiveLast! > (w.since || 0);
+  const w = workMailAccount(r);
+  return !!w && r.archiveLast! > (w.since || 0);
 }
 /** In the inbox like a chat: a work address's new mail, or new mail from a sender Karchi wants (Maily, Chcem). */
 export const workMailNew = (r: Room) => workMailKeyed(r) || wantMailNew(r);

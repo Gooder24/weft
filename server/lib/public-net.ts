@@ -104,15 +104,22 @@ export async function publicGet(
   }
 }
 
-/** One GET of a public address, not following a redirect (every connection checked like publicGet's). */
-export function publicOnce(url: URL, headers: Record<string, string>, timeoutMs: number, maxBytes: number) {
+/** One POST to a public address, never following a redirect (RFC 8058's one-click unsubscribe wants none). */
+export function publicPost(url: string, body: string, opts: { headers?: Record<string, string>; timeoutMs?: number; maxBytes?: number } = {}) {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return Promise.reject(new Error(`not http: ${u.protocol}`));
+  return publicOnce(u, { ...opts.headers, 'Content-Length': String(Buffer.byteLength(body)) }, opts.timeoutMs ?? 20_000, opts.maxBytes ?? 1024 * 1024, { method: 'POST', body });
+}
+
+/** One GET (or `send`'s method and body) of a public address, not following a redirect (every connection checked like publicGet's). */
+export function publicOnce(url: URL, headers: Record<string, string>, timeoutMs: number, maxBytes: number, send: { method: string; body: string } = { method: 'GET', body: '' }) {
   return new Promise<Omit<PublicResponse, 'url'>>((resolve, reject) => {
     // An address written as an IP never goes through `lookup`, so it is checked here.
     const literal = url.hostname.replace(/^\[|\]$/g, '');
     if (isIP(literal) && !isGlobal(literal)) return reject(new Error('that address is not on the internet'));
     const lib = url.protocol === 'https:' ? https : http;
     // No proxy: the agent is per request, so nothing from the environment routes it elsewhere.
-    const req = lib.request(url, { method: 'GET', headers, lookup: publicLookup, timeout: timeoutMs, agent: false }, (res) => {
+    const req = lib.request(url, { method: send.method, headers, lookup: publicLookup, timeout: timeoutMs, agent: false }, (res) => {
       const chunks: Buffer[] = [];
       let size = 0;
       res.on('data', (chunk: Buffer) => {
@@ -128,6 +135,6 @@ export function publicOnce(url: URL, headers: Record<string, string>, timeoutMs:
     });
     req.on('timeout', () => req.destroy(new Error('timed out')));
     req.on('error', reject);
-    req.end();
+    req.end(send.body || undefined);
   });
 }

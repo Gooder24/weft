@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bearer, body, fail, json } from './http.ts';
 import { Matrix, MatrixError } from './matrix.ts';
-import { isGlobal, publicGet, publicOnce } from './public-net.ts';
+import { isGlobal, publicGet, publicOnce, publicPost } from './public-net.ts';
 import { home, Limit, localpart, namespaces, pythonRegex, UnreadablePattern, Users } from './users.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'weft-lib-'));
@@ -157,6 +157,9 @@ describe('public-net', () => {
     for (const host of [`127.0.0.1:${hs.port}`, `[::1]:${hs.port}`, `[::ffff:127.0.0.1]:${hs.port}`]) {
       await expect(publicOnce(new URL(`http://${host}/`), {}, 2_000, 1_000)).rejects.toThrow('not on the internet');
     }
+    await expect(publicPost(`http://localhost:${hs.port}/u`, 'List-Unsubscribe=One-Click')).rejects.toThrow('not on the internet');
+    await expect(publicPost(`http://127.0.0.1:${hs.port}/u`, 'List-Unsubscribe=One-Click')).rejects.toThrow('not on the internet');
+    await expect(publicPost('mailto:x@example.org', '')).rejects.toThrow('not http');
   });
 });
 

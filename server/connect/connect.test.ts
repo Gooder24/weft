@@ -15,6 +15,7 @@ import { Host } from './host.ts';
 import { items, Phones } from './phone.ts';
 import { flatten } from './mail.ts';
 import { Matrix } from './matrix.ts';
+import { addrOf, offer, unsubscribed } from './unsubscribe.ts';
 
 const CSS = `\n @media screen and (max-width: 600px) {\n .email-container {\n width: 100% !important;\n }\n }\n .x { color: red }\n`;
 const mail = (subject: string, text: string, from = 'Vinted <no-reply@vinted.sk>', id = 'm1', ts = 1_800_000_000_000) =>
@@ -691,5 +692,117 @@ describe('outbox', () => {
     host.db.exec('DELETE FROM phones');
     await say(smsRoom, '$k1', { msgtype: 'm.text', body: 'Ahoj' });
     expect(notices(hs.calls)).toEqual(['Nemáš spárovaný telefón (Nastavenia → Účty → Telefón).']);
+  });
+});
+
+describe('unsubscribe', () => {
+  test('the way a sender offers, from its headers', () => {
+    expect(offer('<https://news.example/u?a=1>, <mailto:u@news.example?subject=stop>', 'List-Unsubscribe=One-Click')).toEqual({ how: 'click', url: 'https://news.example/u?a=1' });
+    // No one-click: a mailto comes before a page, its subject and body kept, empty ones filled.
+    expect(offer('<https://news.example/u?a=1>, <mailto:u@news.example?subject=stop>', '')).toEqual({ how: 'mail', to: 'u@news.example', subject: 'stop', text: 'unsubscribe' });
+    expect(offer('<mailto:u@news.example>', '')).toEqual({ how: 'mail', to: 'u@news.example', subject: 'unsubscribe', text: 'unsubscribe' });
+    expect(offer('<https://news.example/\r\n u?a=1>', '')).toEqual({ how: 'web', url: 'https://news.example/u?a=1' }); // folded header
+    // One-click needs https; plain http is only a page.
+    expect(offer('<http://news.example/u>', 'List-Unsubscribe=One-Click')).toEqual({ how: 'web', url: 'http://news.example/u' });
+    expect(offer('', '')).toEqual({ how: 'none' });
+    expect(offer('<mailto:not an address>', '')).toEqual({ how: 'none' });
+    expect(addrOf('Týždenník <News@Kod.example>')).toBe('news@kod.example');
+    expect([...unsubscribed({ 'a@x.example': { kind: 'unsub', since: 5, unsubAt: 3 }, 'b@x.example': { kind: 'want', since: 1, unsubAt: 1 }, 'c@x.example': { kind: 'unsub', since: 7 }, bad: { kind: 'unsub', since: 1 } })])
+      .toEqual([['a@x.example', 3], ['c@x.example', 7]]);
+  });
+
+  /** A bridge with /unsubscribe/headers (`heads` by archive id), /send/<login> and /trash; every call remembered. */
+  function unsubBridge(heads: Record<string, { unsubscribe: string; post: string }>) {
+    const calls: { path: string; body: Record<string, unknown> }[] = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname.replace('/_matrix/provision/v3', '');
+        const body = (await req.json()) as Record<string, unknown>;
+        calls.push({ path, body });
+        if (path === '/unsubscribe/headers') {
+          const h = heads[String(body.id)];
+          return h ? Response.json({ login: 'ty@example.com', ...h }) : Response.json({ errcode: 'SK.KARCHI.NOT_FOUND', error: 'Gmail tento mail už nemá.' }, { status: 404 });
+        }
+        if (path.startsWith('/send/')) return Response.json({});
+        const ids = (body.ids ?? []) as string[];
+        return Response.json({ trashed: ids, missing: [] });
+      },
+    });
+    servers.push(server);
+    return { calls, url: `http://127.0.0.1:${server.port}/_matrix/provision/v3` };
+  }
+  const NEWS = 'Týždenník Kód <news@kod.example>';
+
+  test('one click POSTs the header\'s address with RFC 8058\'s body; a refused one leaves the page for the browser', async () => {
+    const { add, host } = setup();
+    add(G(1), NEWS, 'Kód #410\n x', NOW - 9 * 86_400_000);
+    add(G(2), NEWS, 'Kód #411\n x', NOW - 86_400_000);
+    const bridge = unsubBridge({ [G(2)]: { unsubscribe: '<mailto:u@kod.example>, <https://kod.example/u?t=1>', post: 'List-Unsubscribe=One-Click' } });
+    const posts: { url: string; body: string; headers?: Record<string, string> }[] = [];
+    let status = 200;
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url }, post: async (url, body, o) => { posts.push({ url, body, headers: o?.headers }); return { status, headers: {}, body: Buffer.from('') }; } });
+    expect(await h.unsubOffer('news@kod.example')).toEqual({ offer: { how: 'click', url: 'https://kod.example/u?t=1' }, net: 'gmail', login: 'ty@example.com' });
+    expect(bridge.calls).toEqual([{ path: '/unsubscribe/headers', body: { id: G(2) } }]); // the newest mail
+    expect(posts).toHaveLength(0); // asking sends nothing
+    expect(await h.unsubscribe('news@kod.example')).toEqual({ how: 'click', sent: true });
+    expect(posts).toEqual([{ url: 'https://kod.example/u?t=1', body: 'List-Unsubscribe=One-Click', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Weft' } }]);
+    status = 302;
+    expect(await h.unsubscribe('news@kod.example')).toMatchObject({ how: 'web', sent: false, url: 'https://kod.example/u?t=1' });
+    expect(bridge.calls.some((c) => c.path.startsWith('/send/') || c.path === '/trash')).toBe(false);
+  });
+
+  test('the real POST never reaches this machine', async () => {
+    const { add, host } = setup();
+    add(G(1), NEWS, 'Kód #411\n x');
+    const bridge = unsubBridge({ [G(1)]: { unsubscribe: '<https://127.0.0.1:9/u>', post: 'List-Unsubscribe=One-Click' } });
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+    expect(await h.unsubscribe('news@kod.example')).toMatchObject({ how: 'web', sent: false });
+  });
+
+  test('a mailto goes as a mail from the same account through the bridge; a page only comes back; none sends nothing', async () => {
+    const { add, host } = setup();
+    add(G(1), NEWS, 'Kód #411\n x');
+    add(G(2), 'Kino <program@kino.example>', 'Program\n x');
+    add(G(3), 'Ján <jan@example.com>', 'Ahoj\n x');
+    const bridge = unsubBridge({
+      [G(1)]: { unsubscribe: '<mailto:u@kod.example?subject=Odhl%C3%A1si%C5%A5>', post: '' },
+      [G(2)]: { unsubscribe: '<https://kino.example/odber>', post: '' },
+      [G(3)]: { unsubscribe: '', post: '' },
+    });
+    const posts: string[] = [];
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url }, post: async (url) => { posts.push(url); return { status: 200, headers: {}, body: Buffer.from('') }; } });
+    expect(await h.unsubscribe('news@kod.example')).toEqual({ how: 'mail', sent: true });
+    expect(bridge.calls.at(-1)).toEqual({ path: '/send/ty%40example.com', body: { to: 'u@kod.example', subject: 'Odhlásiť', text: 'unsubscribe' } });
+    expect(await h.unsubscribe('program@kino.example')).toEqual({ how: 'web', sent: false, url: 'https://kino.example/odber' });
+    expect(await h.unsubscribe('jan@example.com')).toEqual({ how: 'none', sent: false });
+    expect(await h.unsubscribe('nikto@example.com')).toMatchObject({ how: 'none', sent: false, error: expect.any(String) });
+    expect(posts).toHaveLength(0);
+    expect(bridge.calls.filter((c) => c.path.startsWith('/send/'))).toHaveLength(1);
+  });
+
+  test('what an unsubscribed sender sends after it goes to Trash whole; before it, others\' and Chcem\'s stay', async () => {
+    const at = NOW - 3 * 86_400_000;
+    const rules: Record<string, unknown> = { 'news@kod.example': { kind: 'unsub', since: at, unsubAt: at, how: 'click' }, 'program@kino.example': { kind: 'want', since: NOW, unsubAt: at } };
+    const { add, host, archive } = setup(rules);
+    add(G(1), NEWS, 'Kód #410\n x', at - 1000); // before
+    add(G(2), NEWS, 'Kód #411\n x', at + 1000);
+    add(G(3), NEWS, 'Kód #412\n x', at + 2000);
+    add(G(4), 'Kino <program@kino.example>', 'Program\n x', at + 1000); // wanted again: stays
+    add(G(5), 'Iný <news@kod.example.other>', 'x\n x', at + 1000); // another address that contains it
+    archive.query("INSERT INTO message_media VALUES (?, 0, 'image')").run(G(3)); // a newsletter's picture goes along
+    const bridge = unsubBridge({});
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+    expect(await h.unsubRound()).toBe(2);
+    expect(await h.unsubRound()).toBe(0); // each once
+    expect(await h.emptyTrash()).toBe(2);
+    expect(bridge.calls.filter((c) => c.path === '/trash').map((c) => c.body.ids)).toEqual([[G(2), G(3)]]);
+    expect(h.unsubStatus()).toEqual({ 'news@kod.example': 2 });
+    // Chcem over it: what has not gone yet stays.
+    add(G(6), NEWS, 'Kód #413\n x', NOW);
+    await h.unsubRound();
+    rules['news@kod.example'] = { kind: 'want', since: NOW, unsubAt: at };
+    await h.unsubRound();
+    expect(await h.emptyTrash()).toBe(0);
   });
 });

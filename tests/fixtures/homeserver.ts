@@ -89,6 +89,12 @@ const MAIL: [string, string, string, [number, string | null, string][]][] = [
 ];
 const MAIL_ACCOUNT: Record<string, string> = { gmail: 'ty@example.com', outlook: 'ty@skola.example' };
 const addrOf = (sender: string | null) => /<([^<>]+)>/.exec(sender ?? '')?.[1] ?? '';
+// Zrušiť odber: how the made-up senders offer it (server/connect/unsubscribe.ts answers so); nothing leaves.
+const UNSUB: Record<string, { how: string; site: string; url?: string }> = {
+  'newsletter@kod.example': { how: 'click', site: 'kod.example' },
+  'novinky@komponenty.example': { how: 'mail', site: 'komponenty.example' },
+  'kniznica@mesto.example': { how: 'web', site: 'mesto.example', url: 'https://mesto.example/odber' },
+};
 const REPLIES = ['Super, ďakujem!', 'Jasné 👍', 'Dobre, dám vedieť.', 'Haha, presne tak', 'Ok, platí.'];
 
 // Generated chats for a long inbox (`extra`): names and lines picked by a fixed sequence, so every run is the same.
@@ -188,6 +194,7 @@ export class World {
   media = new Map<string, [ArrayBuffer, string]>();
   calendar = { version: 1, doc: calendarDoc() };
   writes = 0;
+  unsubscribed: string[] = []; // addresses the connector host was asked to unsubscribe from (/_connect/unsubscribe)
   private n = 0;
   private waiting = new Set<() => void>();
 
@@ -459,6 +466,20 @@ location.replace('/');
     return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ errcode: 'M_NOT_FOUND' }, 404);
   }
 
+  /** The connector host's /_connect/unsubscribe: what each was asked is in world.unsubscribed. */
+  async function connect(req: Request, path: string) {
+    if (req.method === 'GET' && path === '/_connect/unsubscribe') return json({ trashed: Object.fromEntries(world.unsubscribed.map((a) => [a, 2])) });
+    const { addr } = (await req.json().catch(() => ({}))) as { addr?: string };
+    const net = MAIL.find((m) => m[3].some(([, from]) => addrOf(from) === addr))?.[0] ?? 'gmail';
+    const o = UNSUB[addr ?? ''] ?? { how: 'none', site: '' };
+    if (path === '/_connect/unsubscribe/offer') return json({ ...o, net });
+    if (path === '/_connect/unsubscribe') {
+      world.unsubscribed.push(addr ?? '');
+      return json({ how: o.how, sent: o.how === 'click' || o.how === 'mail', ...(o.how === 'web' ? { url: o.url } : {}) });
+    }
+    return json({ errcode: 'M_UNRECOGNIZED' }, 404);
+  }
+
   async function bridge(req: Request, path: string) {
     const net = path.split('/')[2] ?? '';
     if (net === 'discord' && path.endsWith('/ping')) return json({ Discord: { logged_in: true, connected: true, id: '900000000000000000' } });
@@ -513,6 +534,7 @@ location.replace('/');
       if (path.startsWith('/_matrix/client/')) return matrix(req, path, u.searchParams);
       if (path.startsWith('/_matrix/media/') || path.startsWith('/_matrix/client/v1/media/')) return media(req, path);
       if (path.startsWith('/_bridges/')) return bridge(req, path);
+      if (path.startsWith('/_connect/unsubscribe')) return connect(req, path);
       if (path === '/_archive/chats') return json({ chats: world.archiveChats() });
       const msgs = path.match(/^\/_archive\/rooms\/([^/]+)\/messages$/);
       if (msgs?.[1]) {

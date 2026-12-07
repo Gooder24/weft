@@ -1,6 +1,6 @@
 # Maily: chcem a nechcem (Inbox Zero vo Wefte)
 
-Návrh z 5. 12. 2026, prerobený 7. 12. podľa Karchiho (Claude Opus 5.5). **Stav: 1. fáza (klient) postavená 7. 12. 2026 na Karchiho „full send“.**
+Návrh z 5. 12. 2026, prerobený 7. 12. podľa Karchiho (Claude Opus 5.5). **Stav: obe fázy postavené 7. 12. 2026 na Karchiho „full send“.** Hlavičky odhlásenia mosty nečítajú pri importe, ale až na O (`unsubscribe/headers`), takže archív sa nemení; kôš robí služba konektorov svojím frontom, nie čistenie v moste.
 Klikateľná ukážka je [`ukazka.html`](ukazka.html) (`ukazka.html#2` otvorí krok 2). Keď ju Karchi schváli, je to špecifikácia: kód
 preberá jej triedy, texty a klávesy.
 

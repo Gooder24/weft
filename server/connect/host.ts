@@ -9,6 +9,8 @@ import { Matrix, MatrixError } from './matrix.ts';
 import { key as phoneKey, parse as phoneItem } from './connectors/phone.ts';
 import { MARK, Outbox } from './outbox.ts';
 import type { Connector, Item, Mail, PhoneItem } from './types.ts';
+import { publicPost } from '../lib/public-net.ts';
+import { addrOf, offer, SENDERS, unsubscribed, type Offer } from './unsubscribe.ts';
 
 const DAY = 86_400_000;
 export const BACK = 30 * DAY; // how far back a connector looks the first time (and after being off)
@@ -27,6 +29,7 @@ export class Host {
   constructor(readonly opts: {
     archive: string; state: string; matrix: Matrix; connectors: Connector[]; now?: () => number;
     bridges?: { gmail: string; outlook: string }; // the provisioning roots that take `POST …/trash {ids}`
+    post?: typeof publicPost; // the one-click unsubscribe's POST (tests give a fake)
   }) {
     this.db = new Database(opts.state, { create: true, strict: true });
     this.db.exec(`PRAGMA journal_mode = WAL;
@@ -105,10 +108,12 @@ export class Host {
     if (!bridges) return 0;
     let moved = 0;
     const hasFile = this.archive.query('SELECT 1 FROM message_media WHERE message = ? LIMIT 1');
+    // A connector's mail with a file stays; an unsubscribed sender's goes whole (`unsub:<address>`).
+    const unsub = this.db.query<{ one: number }, [string]>("SELECT 1 AS one FROM trash WHERE mail = ? AND connector LIKE 'unsub:%'");
     const keep = this.db.query('UPDATE trash SET done = 2 WHERE mail = ?');
     for (const [net, root] of Object.entries(bridges)) {
       const ids = this.db.query<{ mail: string }, [string]>('SELECT mail FROM trash WHERE done = 0 AND mail LIKE ? ORDER BY ts LIMIT 100').all(`${net}:%`)
-        .map((r) => r.mail).filter((id) => !(hasFile.get(id) && keep.run(id)));
+        .map((r) => r.mail).filter((id) => unsub.get(id) || !(hasFile.get(id) && keep.run(id)));
       if (!ids.length) continue;
       const res = await this.ownerFetch(`${root}/trash`, { ids });
       if (!res) continue;
@@ -122,17 +127,102 @@ export class Host {
   /** A POST to a bridge's provisioning API as Karchi, which is the only one they serve: with a token of his own device
    *  „Weft: konektory“ (an appservice login through the double puppet), kept in `kv` and made again when refused. */
   private async ownerFetch(url: string, body: unknown): Promise<{ trashed?: unknown[]; missing?: unknown[] } | null> {
+    const res = await this.ownerPost(url, body);
+    if (res && res.status !== 200) console.log(`trash: ${url}: ${res.status}`);
+    return res?.status === 200 ? res.data : null;
+  }
+
+  /** ownerFetch's call with the bridge's answer whatever its status; null when the bridge is away. */
+  private async ownerPost(url: string, body: unknown): Promise<{ status: number; data: Record<string, unknown> } | null> {
     for (const fresh of [false, true]) {
       const token = await this.ownerToken(fresh);
       const res = await fetch(url, {
         method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000),
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      }).catch((err) => { console.log(`trash: ${url}: ${err instanceof Error ? err.name : err}`); return null; });
+      }).catch((err) => { console.log(`bridge: ${url}: ${err instanceof Error ? err.name : err}`); return null; });
       if (!res) return null;
-      if (res.ok) return await res.json().catch(() => null);
-      if (res.status !== 401 && res.status !== 403) { console.log(`trash: ${url}: ${res.status}`); return null; }
+      if ((res.status === 401 || res.status === 403) && !fresh) continue;
+      const data: Record<string, unknown> = await res.json().catch(() => ({}));
+      return { status: res.status, data };
     }
     return null;
+  }
+
+  /** How the sender `addr` offers unsubscribing, read from the headers of its newest mail a bridge can name (nothing
+   *  is sent). An error is a sentence for Karchi. */
+  async unsubOffer(addr: string): Promise<{ offer: Offer; net: string; login: string } | { error: string }> {
+    const bridges = this.opts.bridges;
+    const want = addr.trim().toLowerCase();
+    const rows = this.archive.query<{ id: string; sender: string; network: string }, [string]>(`SELECT m.id AS id, m.sender AS sender, c.network AS network
+      FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0
+      ORDER BY m.ts DESC LIMIT 50`).all(want);
+    const mail = rows.find((r) => addrOf(r.sender) === want && TRASHABLE.test(r.id));
+    if (!mail) return { error: 'Od tejto adresy tu nie je mail, z ktorého by sa dalo zistiť, ako sa odhlásiť.' };
+    const root = bridges?.[mail.network as keyof typeof bridges];
+    if (!root) return { error: 'Most tohto účtu tu nie je.' };
+    const res = await this.ownerPost(`${root}/unsubscribe/headers`, { id: mail.id });
+    if (!res) return { error: 'Most teraz neodpovedá, skús to o chvíľu.' };
+    if (res.status !== 200) return { error: typeof res.data.error === 'string' && res.data.error ? res.data.error : 'Most hlavičku mailu neprečítal.' };
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    return { offer: offer(str(res.data.unsubscribe), str(res.data.post)), net: mail.network, login: str(res.data.login) };
+  }
+
+  /** Unsubscribes from `addr` the way it offers: a one-click POST (public addresses only, no redirect), a mail from the
+   *  same account through the bridge, or the page's address for the browser. `sent` says a request went out. */
+  async unsubscribe(addr: string): Promise<{ how: Offer['how']; sent: boolean; url?: string; error?: string }> {
+    const got = await this.unsubOffer(addr);
+    if ('error' in got) return { how: 'none', sent: false, error: got.error };
+    const o = got.offer;
+    if (o.how === 'click') {
+      const res = await (this.opts.post ?? publicPost)(o.url, 'List-Unsubscribe=One-Click', { headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Weft' }, timeoutMs: 20_000 })
+        .catch((err: unknown) => ({ status: 0, error: err instanceof Error ? err.message : String(err) }));
+      console.log(`unsubscribe: one click answered ${res.status}`);
+      // RFC 8058: any 2xx is done. A redirect or an error leaves the page for the browser.
+      if (res.status >= 200 && res.status < 300) return { how: 'click', sent: true };
+      return { how: 'web', sent: false, url: o.url, error: 'Odhlásenie jedným klikom neprešlo, dokonči ho na ich stránke.' };
+    }
+    if (o.how === 'mail') {
+      const root = this.opts.bridges?.[got.net as 'gmail' | 'outlook'];
+      const res = root && got.login ? await this.ownerPost(`${root}/send/${q(got.login)}`, { to: o.to, subject: o.subject, text: o.text }) : null;
+      console.log(`unsubscribe: mail ${res?.status ?? 'not sent'}`);
+      if (res?.status === 200) return { how: 'mail', sent: true };
+      return { how: 'mail', sent: false, error: typeof res?.data.error === 'string' && res.data.error ? res.data.error : 'Mail s odhlásením neodišiel.' };
+    }
+    if (o.how === 'web') return { how: 'web', sent: false, url: o.url };
+    return { how: 'none', sent: false };
+  }
+
+  /** Every unsubscribed sender's mail that came after Karchi's „unsub“ waits for Trash (`unsub:<address>`); a sender he
+   *  wants again stops it, what has not gone yet stays. Account data is read as Karchi; returns how many were added. */
+  async unsubRound() {
+    const m = this.opts.matrix;
+    const rules = await m.call('GET', `/user/${q(m.admin)}/account_data/${SENDERS}`, undefined, { user: m.admin }).catch((err) => {
+      if (err instanceof MatrixError && err.status === 404) return {};
+      throw err;
+    });
+    const subs = unsubscribed(rules);
+    for (const { connector } of this.db.query<{ connector: string }, []>("SELECT DISTINCT connector FROM trash WHERE connector LIKE 'unsub:%' AND done = 0").all()) {
+      if (!subs.has(connector.slice('unsub:'.length))) this.db.query('DELETE FROM trash WHERE connector = ? AND done = 0').run(connector);
+    }
+    const rows = this.archive.query<{ id: string; sender: string; ts: number }, [string, number]>(`SELECT m.id AS id, m.sender AS sender, m.ts AS ts
+      FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 AND m.ts > ?`);
+    const add = this.db.query('INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, ?, ?)');
+    let added = 0;
+    for (const [addr, at] of subs) {
+      for (const r of rows.all(addr, at)) {
+        if (addrOf(r.sender) === addr && TRASHABLE.test(r.id)) added += add.run(r.id, `unsub:${addr}`, r.ts).changes;
+      }
+    }
+    return added;
+  }
+
+  /** How many mails of each unsubscribed sender went to Trash (Settings → Maily: „po odhlásení N mailov → kôš“). */
+  unsubStatus() {
+    const out: Record<string, number> = {};
+    for (const r of this.db.query<{ connector: string; n: number }, []>("SELECT connector, COUNT(*) AS n FROM trash WHERE connector LIKE 'unsub:%' AND done = 1 GROUP BY connector").all()) {
+      out[r.connector.slice('unsub:'.length)] = r.n;
+    }
+    return out;
   }
 
   private async ownerToken(fresh: boolean) {

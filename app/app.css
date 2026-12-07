@@ -1808,4 +1808,17 @@ button.prof-status:hover { background: var(--hover); }
 .mailset .sacts button { display: flex; align-items: center; gap: 5px; padding: 4px 9px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); color: var(--text); font: inherit; }
 .mailset .sacts button svg { width: 16px; height: 16px; }
 .mailset .sacts button:disabled { border-color: var(--link); color: var(--link); cursor: default; }
+.mailunsub { flex: none; display: flex; flex-direction: column; gap: 8px; margin: 10px 14px; padding: 12px 14px; border: var(--bw) solid var(--warning); border-radius: var(--radius); background: var(--panel); }
+.mailset .mailunsub { margin: 8px 0 0; }
+.mailunsub .muhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mailunsub .muhead h3 { margin: 0; font-size: inherit; font-weight: normal; color: var(--text); }
+.mailunsub .muhead small { color: var(--muted); overflow-wrap: anywhere; }
+.mailunsub .muhow { display: flex; gap: 8px; margin: 0; color: var(--text); }
+.mailunsub svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+.mailunsub .muerr { margin: 0; color: var(--error); }
+.mailunsub .mufoot { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.mailunsub .mufoot button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius); font: inherit; cursor: pointer; }
+.mailunsub .mufoot .ghost { border: var(--bw) solid var(--line-strong); background: none; color: var(--text); }
+.mailunsub .mufoot .primary kbd { color: var(--accent-text); }
+.mailunsub .mufoot button:disabled { opacity: .6; cursor: default; }
 .mphead .reason svg { width: 16px; height: 16px; }

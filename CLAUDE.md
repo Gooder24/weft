@@ -160,10 +160,17 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`BOXES`; the inbox head has no menu since 2026-12-07, its view's name leads back to Inbox) lists one row per address
   with new mail Karchi has not decided on; C „Chcem“ brings that address's new mail into the inbox (unread, archivable,
   like a work address's, `workMailNew`), N „Nechcem“ never shows it again, Ctrl+E „Videné“ and leaving a sender whose
-  mail was in sight make it seen. Settings → Maily lists every sender (filters 1–5, C/N) and „Len nové / Všetky“.
-  Account data `sk.karchi.mail.senders`, `sk.karchi.mail.seen`, `sk.karchi.mail` (`app/src/mail-senders.ts`,
-  `main/48-mail-senders.ts`); the first count takes only the week before it as new. Checks: `tests/mail/` (`bun test
-  tests/mail`, `bun tests/mail/ui.ts` against the made-up archive), `overenie/outlook-odkazy/link.cjs`. „Window and notification“ also reaches a closed Weft: an empty Web Push
+  mail was in sight make it seen; an account marked „Práca: do inboxu“ stays out of it. O „Zrušiť odber“ asks the
+  connector host (`server/connect/unsubscribe.ts`, `POST /_connect/unsubscribe/offer` then `/_connect/unsubscribe`)
+  how the sender offers it, read from its newest mail's List-Unsubscribe through the bridges' read-only
+  `POST …/unsubscribe/headers`: one click (RFC 8058, the host POSTs it, public addresses only, no redirect), a mail from
+  the same account (the bridge's `/send/<login>`), their page (opened in the browser) or nothing; whichever, the host
+  moves what that address sends after it to Trash (Outlook: Deleted Items) with the connectors' queue (`unsub:<address>`,
+  files too), until Chcem. Settings → Maily lists every sender (filters 1–5, C/N/O, „po odhlásení N mailov → kôš“)
+  and „Len nové / Všetky“. Account data `sk.karchi.mail.senders`, `sk.karchi.mail.seen`, `sk.karchi.mail`
+  (`app/src/mail-senders.ts`, `main/48-mail-senders.ts`); the first count takes only the week before it as new. Checks:
+  `tests/mail/` (`bun test tests/mail`, `bun tests/mail/ui.ts` against the made-up archive), `bun test server/connect`
+  (`unsubscribe`), the bridges' `go test` (`TestHeaders`, `TestUnsubscribeHeaders`), `overenie/outlook-odkazy/link.cjs`. „Window and notification“ also reaches a closed Weft: an empty Web Push
   (the bridge's own VAPID key) to each phone or browser that allowed notifications, shown by `app/src/sw.ts`
   without the code; the desktop shell has no push and hears codes only while it is open (closing its window with
   Super+W or ✕ quits it, like Ctrl+Q; Karchi, 2026-11-23). Checks: `overenie/gmail-codes/` (`bridge.sh`, `ui.cjs`,
