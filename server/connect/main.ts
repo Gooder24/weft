@@ -24,6 +24,7 @@ import { Host } from './host.ts';
 import { Matrix, registrationToken } from './matrix.ts';
 import { reports } from './outbox.ts';
 import { items, Phones } from './phone.ts';
+import { offerAnswer } from './unsubscribe.ts';
 
 const env = (key: string, fallback?: string) => {
   const v = process.env[key] ?? fallback;
@@ -179,9 +180,7 @@ async function unsubscribe(req: Request, url: URL) {
   if (url.pathname === '/_connect/unsubscribe/offer') {
     const got = await host.unsubOffer(addr);
     if ('error' in got) return json({ how: 'none', error: got.error });
-    const o = got.offer;
-    const site = o.how === 'click' || o.how === 'web' ? new URL(o.url).hostname : o.how === 'mail' ? o.to.slice(o.to.lastIndexOf('@') + 1) : '';
-    return json({ how: o.how, site, net: got.net });
+    return json(offerAnswer(got.offer, got.net));
   }
   if (url.pathname === '/_connect/unsubscribe') {
     const done = await host.unsubscribe(addr);

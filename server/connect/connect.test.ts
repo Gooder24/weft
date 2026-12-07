@@ -15,7 +15,7 @@ import { Host } from './host.ts';
 import { items, Phones } from './phone.ts';
 import { flatten } from './mail.ts';
 import { Matrix } from './matrix.ts';
-import { addrOf, offer, unsubscribed } from './unsubscribe.ts';
+import { addrOf, offer, offerAnswer, unsubscribed } from './unsubscribe.ts';
 
 const CSS = `\n @media screen and (max-width: 600px) {\n .email-container {\n width: 100% !important;\n }\n }\n .x { color: red }\n`;
 const mail = (subject: string, text: string, from = 'Vinted <no-reply@vinted.sk>', id = 'm1', ts = 1_800_000_000_000) =>
@@ -706,6 +706,13 @@ describe('unsubscribe', () => {
     expect(offer('<http://news.example/u>', 'List-Unsubscribe=One-Click')).toEqual({ how: 'web', url: 'http://news.example/u' });
     expect(offer('', '')).toEqual({ how: 'none' });
     expect(offer('<mailto:not an address>', '')).toEqual({ how: 'none' });
+    // A URI that does not parse is skipped, never an error.
+    expect(offer('<https://[bad>', 'List-Unsubscribe=One-Click')).toEqual({ how: 'none' });
+    expect(offer('<https://[bad>, <mailto:u@news.example>', 'List-Unsubscribe=One-Click')).toEqual({ how: 'mail', to: 'u@news.example', subject: 'unsubscribe', text: 'unsubscribe' });
+    // Weft opens a page only with its address, so the answer carries it; a one-click address stays on the host.
+    expect(offerAnswer({ how: 'web', url: 'https://mesto.example/odber' }, 'gmail')).toEqual({ how: 'web', site: 'mesto.example', net: 'gmail', url: 'https://mesto.example/odber' });
+    expect(offerAnswer({ how: 'click', url: 'https://news.example/u' }, 'outlook')).toEqual({ how: 'click', site: 'news.example', net: 'outlook' });
+    expect(offerAnswer({ how: 'mail', to: 'u@news.example', subject: 's', text: 't' }, 'gmail')).toEqual({ how: 'mail', site: 'news.example', net: 'gmail' });
     expect(addrOf('Týždenník <News@Kod.example>')).toBe('news@kod.example');
     expect([...unsubscribed({ 'a@x.example': { kind: 'unsub', since: 5, unsubAt: 3 }, 'b@x.example': { kind: 'want', since: 1, unsubAt: 1 }, 'c@x.example': { kind: 'unsub', since: 7 }, bad: { kind: 'unsub', since: 1 } })])
       .toEqual([['a@x.example', 3], ['c@x.example', 7]]);

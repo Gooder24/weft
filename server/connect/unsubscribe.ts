@@ -20,7 +20,8 @@ export const addrOf = (sender: string) => (sender.match(/<([^<>]+)>\s*$/)?.[1] ?
 
 /** The way a sender offers, from its raw headers (RFC 2369: a list of <uri>, comma separated). */
 export function offer(list: string, post: string): Offer {
-  const uris = [...list.matchAll(/<\s*([^<>]+?)\s*>/g)].map((m) => m[1]!.replace(/\s+/g, ''));
+  // A URI that does not parse is left out, as if the sender had not written it.
+  const uris = [...list.matchAll(/<\s*([^<>]+?)\s*>/g)].map((m) => m[1]!.replace(/\s+/g, '')).filter((u) => URL.canParse(u));
   const https = uris.find((u) => /^https:\/\//i.test(u));
   if (https && /(^|[\s,;])List-Unsubscribe=One-Click([\s,;]|$)/i.test(post)) return { how: 'click', url: https };
   const mailto = uris.find((u) => /^mailto:/i.test(u));
@@ -50,4 +51,10 @@ export function unsubscribed(rules: unknown) {
     if (at > 0 && addr.includes('@')) out.set(addr.trim().toLowerCase(), at);
   }
   return out;
+}
+
+/** What Weft gets from POST /_connect/unsubscribe/offer: the way, the site it names and, for a page, its address. */
+export function offerAnswer(o: Offer, net: string) {
+  const site = o.how === 'click' || o.how === 'web' ? new URL(o.url).hostname : o.how === 'mail' ? o.to.slice(o.to.lastIndexOf('@') + 1) : '';
+  return { how: o.how, site, net, ...(o.how === 'web' ? { url: o.url } : {}) };
 }

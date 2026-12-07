@@ -59,7 +59,7 @@ async function main() {
     let list = await senders(p);
     ok('Maily lists one row per sender, newest first', list.join(' | ') === 'Balíkobox | Týždenník Kód | Študijné oddelenie | Martin Novotný | E-shop Komponenty | Mestská knižnica', list);
     ok('the newest sender opens with its mail', (await sel(p)) === 'Balíkobox' && (await text(p, '.mailpane .mrow b')).join() === 'Zásielka je pripravená na vyzdvihnutie');
-    ok('the head names the view and its count', (await text(p, '.boxname small'))[0] === '6 odosielateľov', await text(p, '.boxname small'));
+    ok('the head names the view and its count', (await text(p, '.boxname small'))[0] === '6 adries', await text(p, '.boxname small'));
     ok('a sender with two new mails shows 2', (await p.$eval('[data-key="sender:newsletter@kod.example"] .count', (e) => e.textContent)) === '2');
     await shot('02-maily');
 
@@ -175,8 +175,14 @@ async function main() {
     await key(p, 'o');
     await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
     ok('none offered: the button only sends to Trash', (await text(p, '.mailunsub .mufoot .primary span'))[0] === 'Posielať do koša' && !!(await text(p, '.mailunsub .muhow'))[0]?.startsWith('Odhlásenie neponúkajú'));
+    // The window's keys stay in it: ↓ and Ctrl+E neither pick another sender nor mark this one seen.
+    await key(p, 'ArrowDown');
+    await key(p, 'e', 'Control');
+    ok('↓ and Ctrl+E inside the window stay in it', !!(await p.$('.mailunsub')) && (await text(p, '.mailsender.sel .who span'))[0] === 'Balíkobox', await text(p, '.mailsender.sel .who span'));
+    // Esc with the keys outside the window (a click on the pane's head) closes the window, not Maily.
+    await p.click('.mphead');
     await key(p, 'Escape');
-    ok('Esc closes the window and decides nothing', !(await p.$('.mailunsub')) && (await senders(p)).includes('Balíkobox'));
+    ok('Esc closes the window and decides nothing', !(await p.$('.mailunsub')) && (await senders(p)).includes('Balíkobox') && (await text(p, '.boxname b'))[0] === 'Maily', await text(p, '.boxname b'));
     await key(p, 'o');
     await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
     await key(p, 'Enter');
@@ -191,7 +197,23 @@ async function main() {
     ok('three unsubscribed', (await chipText(p))[3] === 'Odber zrušený 3', await chipText(p));
     await p.click('.mailset .chip[data-f="unsub"]');
     await sleep(300);
-    ok('an unsubscribed sender says how many mails went to Trash', (await text(p, '.mailset .srow .scount')).includes('po odhlásení 2 maily → kôš'), await text(p, '.mailset .srow .scount'));
+    ok('an unsubscribed sender says how many mails went to Trash', (await text(p, '.mailset .srow .strash')).includes('po odhlásení 2 maily → kôš'), await text(p, '.mailset .srow .strash'));
+    ok('its name and address keep their room beside the tag', (await p.$$eval('.mailset .srow .rmeta', (els) => els.map((e) => e.getBoundingClientRect().width))).every((w) => w > 200));
+    await shot('07a-settings-trashed');
+    // Esc outside the window closes only it; another sender takes it away for good.
+    await p.click('.mailset .chip[data-f="all"]');
+    await p.click('.mailset .srow[data-addr="newsletter@kod.example"]');
+    await key(p, 'o');
+    await p.waitForSelector('.mailset .mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
+    await p.click('.mailset h2');
+    await key(p, 'Escape');
+    ok('Esc outside the window in Settings closes the window, not Settings', !(await p.$('.mailunsub')) && !!(await p.$('.mailset')));
+    await key(p, 'o');
+    await p.waitForSelector('.mailset .mailunsub', { timeout: 5000 });
+    const other = await p.$eval('.mailset .srow:not([data-addr="newsletter@kod.example"])', (b) => b.getAttribute('data-addr'));
+    await p.click(`.mailset .srow[data-addr="${other}"]`);
+    await p.click('.mailset .srow[data-addr="newsletter@kod.example"]');
+    ok('another sender closes the window for good', !(await p.$('.mailunsub')) && demo.world.unsubscribed.length === 1);
     await p.click('.mailset .chip[data-f="want"]');
     await key(p, 'ArrowDown');
     await key(p, 'o');

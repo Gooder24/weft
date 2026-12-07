@@ -146,7 +146,7 @@ export function mailButton() {
     icon('mail'), h('span', {}, T('Maily')), h('small', {}, n ? pl(n, T('nový'), T('nové'), T('nových')) : T('nič nové')));
 }
 /** Short, for the narrow list head: how many senders, and „všetky“ when Settings shows the seen ones too. */
-export const mailHeadNote = () => mailPrefs().show === 'all' ? T`všetky · ${mailRows().length}` : pl(mailRows().length, T('odosielateľ'), T('odosielatelia'), T('odosielateľov'));
+export const mailHeadNote = () => mailPrefs().show === 'all' ? T`všetky · ${mailRows().length}` : pl(mailRows().length, T('adresa'), T('adresy'), T('adries'));
 
 /** One sender's row in Maily's list: same size as a chat's, so the list draws only what is in sight. */
 export function senderRow(s: Sender) {
@@ -274,7 +274,8 @@ export async function openUnsub(addr: string, from: Unsub['from']) {
   d.phase = 'ask';
   if (S.mailUnsub === d) { render(); focusUnsub(); }
 }
-function closeUnsub() {
+/** Esc anywhere while the window is open closes it first (Maily's and Settings' own Esc come after it). */
+export function closeUnsub() {
   const d = S.mailUnsub;
   if (!d || d.phase === 'going') return; // a request on its way finishes; its answer closes the window
   S.mailUnsub = null;
@@ -301,6 +302,8 @@ async function unsubGo() {
   d.phase = 'ask';
   if (S.mailUnsub === d) { render(); focusUnsub(); }
 }
+/** Another sender or filter took the place: a window not yet sending goes with its sender. */
+const dropUnsub = () => { if (S.mailUnsub && S.mailUnsub.phase !== 'going') S.mailUnsub = null; };
 function unsubDone(d: Unsub, how: string) {
   if (S.mailUnsub === d) S.mailUnsub = null;
   if (d.from === 'set') { setDecide(senderBy(d.addr) || { addr: d.addr } as Sender, 'unsub', { how, unsubAt: Date.now() }); return; }
@@ -324,7 +327,7 @@ export function unsubView() {
     onkeydown: (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeUnsub(); }
       else if (e.key === 'Enter' && !(e.target as Element).matches('[data-focus="mu:back"]')) { e.preventDefault(); e.stopPropagation(); void unsubGo(); }
-      else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) e.stopPropagation(); // C, N, O, 1–5 mean nothing here
+      else if (e.key !== 'Tab') e.stopPropagation(); // C, N, O, 1–5, ↑↓, Ctrl+E mean nothing here
     } },
   h('div', { class: 'muhead' }, icon('trash'), h('h3', {}, T('Zrušiť odber')), h('small', {}, `${s?.name || d.addr} · ${d.addr}`)),
   d.phase === 'load' ? h('p', { class: 'muhow' }, T('Zisťujem, ako sa od nich odhlásiť…')) : [
@@ -363,6 +366,7 @@ function setShow(show: 'new' | 'all') {
   render();
 }
 function setFilter(f: string) {
+  dropUnsub();
   Object.assign(setState(), { filter: f, addr: null, all: false, count: PAGE });
   render();
   focusSet(`mf:${f}`);
@@ -372,6 +376,7 @@ const focusSet = (id: string) => document.querySelector<HTMLElement>(`.setpane [
 const focusSender = (addr: string) => focusSet(`ms:${addr}`);
 function setPick(addr: string) {
   const st = setState();
+  if (st.addr !== addr) dropUnsub();
   st.all = st.addr === addr ? !st.all : false;
   st.addr = addr;
   render();
@@ -406,7 +411,7 @@ export function setKeys(e: KeyboardEvent) {
   if (key === 'arrowdown' || key === 'arrowup') {
     e.preventDefault();
     const next = list[Math.max(0, Math.min(list.length - 1, (at < 0 ? -1 : at) + (key === 'arrowdown' ? 1 : -1)))];
-    if (next) { st.addr = next.addr; st.all = false; render(); focusSender(next.addr); }
+    if (next) { if (next.addr !== st.addr) dropUnsub(); st.addr = next.addr; st.all = false; render(); focusSender(next.addr); }
     return;
   }
   const s = list[at];
@@ -445,10 +450,11 @@ export function mailSettings() {
       return h('div', { class: `srowwrap${open ? ' on' : ''}`, 'data-key': s.addr },
         h('button', { type: 'button', class: 'srow', 'data-addr': s.addr, 'data-focus': `ms:${s.addr}`, 'aria-expanded': String(open), onclick: () => setPick(s.addr) },
           avatar(null, s.name, 28),
-          h('span', { class: 'rmeta' }, h('b', {}, s.name), h('small', {}, s.addr)),
+          // The Trash line goes under the address: beside the tag it would squeeze the name to nothing.
+          h('span', { class: 'rmeta' }, h('b', {}, s.name), h('small', {}, s.addr),
+            rule?.kind === 'unsub' ? h('small', { class: 'strash' }, S.mailTrashed?.[s.addr] ? T`po odhlásení ${mailsWord(S.mailTrashed[s.addr]!)} → ${s.app === 'outlook' ? T('Odstránené položky') : T('kôš')}` : T('odvtedy nič neprišlo')) : null),
           h('span', { class: `tag ${rule?.kind === 'want' ? 'ok' : rule?.kind === 'unsub' ? 'warn' : 'off'}` },
             rule ? `${KINDS[rule.kind]} ${T`od ${dayLabel(rule.since)}`}` : T('nerozhodnutý')),
-          rule?.kind === 'unsub' ? h('small', { class: 'scount' }, S.mailTrashed?.[s.addr] ? T`po odhlásení ${mailsWord(S.mailTrashed[s.addr]!)} → ${s.app === 'outlook' ? T('Odstránené položky') : T('kôš')}` : T('odvtedy nič neprišlo')) : null,
           h('small', { class: 'scount' }, mailsWord(s.threads.length))),
         open ? h('div', { class: 'sopen' },
           shown.map((t) => h('div', { class: 'smail' }, h('time', {}, listDate(t.ts)), h('span', {}, t.subject || T('(bez predmetu)')))),
