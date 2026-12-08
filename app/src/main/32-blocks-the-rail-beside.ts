@@ -257,7 +257,7 @@ export function pickScroll(box: HTMLElement) {
   const el = box.querySelector<HTMLElement>(`.msg[data-event="${CSS.escape(id)}"]`);
   if (!el) return;
   const a = el.getBoundingClientRect(), b = box.getBoundingClientRect();
-  const top = b.top + parseFloat(getComputedStyle(box).paddingTop) + 34; // its bar shows above it
+  const top = b.top + parseFloat(getComputedStyle(box).paddingTop) + 8;
   const bottom = b.bottom - 8;
   if (how === 'top' || a.top < top || a.height > bottom - top) box.scrollTop -= top - a.top;
   else if (a.bottom > bottom) box.scrollTop += a.bottom - bottom;

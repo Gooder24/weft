@@ -594,11 +594,11 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 .npbtn { flex: none; display: grid; place-items: center; padding: 2px; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); cursor: pointer; }
 .npbtn:hover { background: var(--hover); color: var(--text); }
 /* Hover bar beside a message, as in Messenger: right of someone's bubble, left of Karchi's, so it never covers a
-   message's text. It sits in the free quarter beside the bubble (.mrow is at most 78 %), showing it moves nothing,
-   and a narrow chat shows fewer quick reactions (the smile still opens all of them). */
+   message's text. It sits in the free room beside the bubble, showing it moves nothing, and a narrow chat shows fewer
+   quick reactions (the smile still opens all of them). */
 .msgs { container: chat / inline-size; }
 .mrow { position: relative; }
-.macts { position: absolute; top: 50%; left: 100%; transform: translateY(-50%); margin-left: 6px; z-index: 2; display: flex; gap: 1px; padding: 2px; white-space: nowrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); visibility: hidden; }
+.macts { position: absolute; top: 50%; left: 100%; transform: translateY(-50%); margin-left: 6px; z-index: 3; display: flex; gap: 1px; padding: 2px; white-space: nowrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); visibility: hidden; }
 .msg.mine .macts { left: auto; right: 100%; margin: 0 6px 0 0; }
 /* The gap between the bubble and the bar still counts as the message, so the bar stays while the mouse crosses it. */
 .macts::before { content: ''; position: absolute; top: 0; bottom: 0; left: -8px; width: 8px; }
@@ -608,15 +608,16 @@ button.mfwdfrom:hover span { text-decoration: underline; }
    leaves the message, however tall it is. 100cqi is the chat's width (.msgs is the container). */
 .msgs .mrow::after { content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: calc(100cqi - 100%); }
 .msgs .msg.mine .mrow::after { left: auto; right: 100%; }
-.macts.over { top: auto; bottom: 100%; left: 0; right: auto; transform: none; margin: 0 0 2px; }
-.msg.mine .macts.over { left: auto; right: 0; margin: 0 0 2px; }
-.macts.over::before, .msg.mine .macts.over::before { top: 100%; bottom: auto; left: 0; right: 0; width: auto; height: 8px; }
-.macts.under { top: 100%; bottom: auto; left: 0; right: auto; transform: none; margin: 2px 0 0; }
-.msg.mine .macts.under { left: auto; right: 0; margin: 2px 0 0; }
-.macts.under::before, .msg.mine .macts.under::before { top: auto; bottom: 100%; left: 0; right: 0; width: auto; height: 8px; }
-.macts.pin { bottom: auto; left: 0; right: auto; transform: none; margin: 0; z-index: 3; } /* over ↓ (z-index 2): only a tiny chat has no other place */
-.msg.mine .macts.pin { left: auto; right: 0; }
-.macts.pin::before { display: none; }
+/* The bar is always beside its bubble, never over or under it (Karchi, 2026-12-08). Each bubble leaves room for the
+   bar beside it (--acts-room, the widest bar with the chat's quick reactions); a bar that still would not fit drops its
+   „Videné…“ (.tight, the faces under his bubble keep saying it). Beside a bubble taller than the chat it sits by the
+   part in sight (.at, top set by fitActs), above ↓ so ↓ never covers it. */
+.msgs .mrow { --acts-room: 340px; }
+@container chat (max-width: 1350px) { .msgs .mrow { --acts-room: 252px; } }
+@container chat (max-width: 800px) { .msgs .mrow { --acts-room: 164px; } }
+@media (min-width: 701px) { .msgs .mrow { max-width: min(78%, calc(100% - var(--acts-room))); } } /* a phone keeps 88 % */
+.macts.tight .mseen { display: none; }
+.macts.at { transform: none; }
 @container chat (max-width: 1350px) { .macts .qr ~ .qr ~ .qr ~ .qr { display: none; } }
 @container chat (max-width: 800px) { .macts .qr { display: none; } }
 /* It shows at once and goes at once: one bar at a time. The keyboard's picked message keeps its bar until the mouse
