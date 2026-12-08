@@ -1,12 +1,15 @@
 // What a feature check gets: Weft open in Chromium against the pretend server of tests/fixtures (run.ts starts both),
-// signed in through /demo, with the inbox on screen. A check drives it the way Karchi does (keyboard first) and throws
-// an Error that says what he would see instead, when the feature does not work.
+// signed in through /demo, with the inbox on screen (with --naozaj: Karchi's real data on asus, as him). A check drives
+// it the way Karchi does (keyboard first) and throws an Error that says what he would see instead, when the feature does
+// not work.
 import type { Page } from 'puppeteer-core';
 
 export type Weft = {
   page: Page;
-  /** http://127.0.0.1:<port> of the pretend server. */
+  /** http://127.0.0.1:<port> of the pretend server, or the real Weft with --naozaj. */
   base: string;
+  /** Karchi's real Weft (run.ts --naozaj): his chats, not the pretend ones; only GET requests leave the page. */
+  naozaj: boolean;
   /** Presses a combination like 'Control+Shift+F', the way the keyboard does. */
   key: (combo: string) => Promise<void>;
   /** Clicks the inbox row whose text contains `name` and waits for its messages. */
@@ -24,7 +27,7 @@ export async function until(page: Page, fn: () => boolean, what: string, ms = 80
   await page.waitForFunction(fn, { timeout: ms }).catch(() => fail(what));
 }
 
-export function weft(page: Page, base: string, cut: { api: boolean }): Weft {
+export function weft(page: Page, base: string, cut: { api: boolean }, naozaj = false): Weft {
   const key = async (combo: string) => {
     const keys = combo.split('+');
     for (const k of keys.slice(0, -1)) await page.keyboard.down(k as 'Control');
@@ -41,5 +44,5 @@ export function weft(page: Page, base: string, cut: { api: boolean }): Weft {
     await page.waitForSelector('[data-scroll=chat] [data-event]', { timeout: 10000 }).catch(() => fail(`chat ${name} sa neotvoril so správami`));
   };
   const offline = async (on: boolean) => { cut.api = on; };
-  return { page, base, key, openChat, texts, offline };
+  return { page, base, naozaj, key, openChat, texts, offline };
 }

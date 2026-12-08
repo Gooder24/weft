@@ -20,9 +20,15 @@ Kontrola je `features/<id>.check.ts`: dostane Weft otvorený v Chromiu proti fal
     tools/browser-slot bun features/run.ts              všetky
     tools/browser-slot bun features/run.ts <id>...      vybrané
     bun features/run.ts --zmenene origin/main..HEAD     tie, ktorých Oblasti sa zmena dotkla (pre-push)
+    tools/browser-slot bun features/run.ts --naozaj     tie s `Naozaj: áno` na Karchiho skutočných dátach
 
 `ok` funguje, `FAIL` pokazená fungujúca funkcia (beh skončí 1), `chýba` známa diera, `FUNGUJE` diera, ktorá už
 funguje: zmeň jej Stav. Screenshoty sú v `features/out/` (mimo gitu). Žiadna požiadavka neodíde mimo 127.0.0.1.
+
+`--naozaj` spustí klienta z tohto checkoutu na skutočnom Wefte na asuse ako Karchi (vlastné zariadenie „Weft:
+overenie“, na konci odhlásené). Von pustí len GET, každú inú požiadavku Chromium odpovie samo, takže sa nič neodošle,
+neprečíta ani nezmení. Riadok `Naozaj: áno` dostane len kontrola, ktorá funguje aj na jeho chatoch, nie len na
+vymyslených.
 
 ## Pravidlá
 
