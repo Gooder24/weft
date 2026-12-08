@@ -112,6 +112,15 @@ export default async function ({ page, openChat }: Weft) {
   const picked = await page.evaluate(() => document.querySelector<HTMLElement>('[data-scroll=chat] .msg.picked')!.dataset.event!);
   const s4 = await shown();
   if (s4.length !== 1 || s4[0] !== picked) fail(`pri správe vybranej klávesnicou je ukázaných líšt ${s4.length}, nie len jej`);
+  // Esc gives the keys back without the mouse moving: the bar is the resting mouse's message's again.
+  await page.keyboard.press('Escape');
+  await until(page, () => !document.querySelector('[data-scroll=chat] .msg.picked'), 'Esc nezruší výber správy');
+  await frame();
+  const s4b = await shown();
+  if (s4b.length !== 1 || s4b[0] !== a.id) fail(`po Esc bez pohnutia myšou nie je ukázaná lišta správy pod myšou (ukázaných líšt: ${s4b.length})`);
+  await page.focus('.ccompose textarea');
+  await page.keyboard.press('ArrowUp');
+  await until(page, () => !!document.querySelector('[data-scroll=chat] .msg.picked'), '↑ v prázdnom poli správy nevyberie správu');
   // The mouse moves on a line: the bar is that message's again, one.
   const rowNow = (await box(sel(a.id, '> .mrow')))!;
   await page.mouse.move(side.x, mid(rowNow).y + 1);
@@ -130,6 +139,24 @@ export default async function ({ page, openChat }: Weft) {
   await settle();
   await walkAll();
   await page.screenshot({ path: 'features/out/lista-reakcii-uzke.png' });
+  // ↑ picks a long message the mouse never came to: its bar is placed too, whole inside the chat.
+  await page.mouse.move(5, 5);
+  await page.focus('.ccompose textarea');
+  await page.keyboard.type('A ešte jedna dlhá: kto zoberie plynový varič, kartušu, hrnček, čaj, cukor a zápalky, nech si to rozdelíme rovnomerne medzi všetkých, čo idú hore na chatu.');
+  await page.keyboard.press('Enter');
+  await until(page, () => [...document.querySelectorAll('[data-scroll=chat] .msg.mine:not(.pending)')].some((e) => (e as HTMLElement).innerText.includes('plynový varič')), 'druhá dlhá správa sa neodoslala');
+  await settle();
+  await page.focus('.ccompose textarea');
+  await page.keyboard.press('ArrowUp');
+  await until(page, () => !!document.querySelector('[data-scroll=chat] .msg.picked'), '↑ v prázdnom poli správy nevyberie správu');
+  await frame();
+  const inside = await page.evaluate(() => {
+    const c = document.querySelector('[data-scroll=chat]')!.getBoundingClientRect();
+    const b = document.querySelector('[data-scroll=chat] .msg.picked .macts')!.getBoundingClientRect();
+    return { ok: b.left >= c.left && b.right <= c.right && b.top >= c.top && b.bottom <= c.bottom };
+  });
+  if (!inside.ok) fail(`lišta dlhej správy vybranej klávesnicou presahuje okraj chatu`);
+  await page.keyboard.press('Escape');
   await page.setViewport(vp);
   if (![...places].some((p) => p !== 'vedľa')) fail(`dlhá správa v užšom okne nemá lištu nad ani pod sebou (${[...places].join(', ')}), kontrola to neoverila`);
   console.error(`lista-reakcii: lišty ${[...places].join(', ')}`);
