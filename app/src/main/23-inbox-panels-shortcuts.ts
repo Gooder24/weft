@@ -16,6 +16,7 @@ export const CONNECTORS = [
   { id: 'vinted', name: 'Vinted', icon: '/vinted.png', link: 'https://www.vinted.sk/inbox', about: T('Nákupy, ponuky a nové správy, chat ku každej veci.') },
   { id: 'packeta', name: 'Packeta', icon: '/packeta.png', link: 'https://tracking.packeta.com/', about: T('Zásielky: kde sú, do kedy a kód na Z-BOX.') },
   { id: 'orders', name: T('Objednávky'), icon: '/orders.svg', about: T('Objednávky z e-shopov (AliExpress a ďalšie): chat ku každej veci či objednávke, ako ide.'), note: T('Z mailov e-shopov · iba na čítanie') },
+  { id: 'cofounder', name: 'Co-Founder Matching', icon: '/cofounder.svg', link: 'https://www.startupschool.org/cofounder-matching/inbox', about: T('YC Co-Founder Matching: chat ku každému človeku, jeho správy, zhoda, pozvánka a profil.'), note: T('Z mailov YC · tvoje odpovede prídu, keď ti ten človek znova napíše · odpisuješ na stránke ') },
   { id: 'sms', name: 'SMS', icon: '/sms.svg', phone: true, about: T('SMS z telefónu, chat ku každému číslu.') },
   { id: 'phone', name: T('Telefón'), icon: '/phone.svg', phone: true, about: T('Notifikácie appiek, ktoré si v telefóne vybral, chat ku každej appke.') },
 ];

@@ -15,6 +15,7 @@ export type Connector = {
   name: string;
   link?: string; // the platform's own page, for „Otvoriť vo …“
   mail?: { from: (sender: string) => boolean; parse: (mail: Mail) => Item[] };
+  back?: number; // ms its first start (and on again) reads back, BACK when left out
   trash?: boolean; // its mails go to Trash once in its chats unless Karchi turns it off (others: until he turns it on)
 };
 

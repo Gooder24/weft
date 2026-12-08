@@ -38,10 +38,12 @@ const PEOPLE: Record<string, [string, string]> = {
   hermes: [`@hermes:${HS}`, 'Hermes'],
   teacher: [`@edupage_ucitel_1001:${HS}`, 'Mgr. Eva Šimková'],
   teacher2: [`@edupage_ucitel_1002:${HS}`, 'Mgr. Juraj Kollár'],
+  nina: [`@cx_cofounder_nina:${HS}`, 'Nina Horváthová'],
 };
 const BRIDGES: Record<string, [string, string]> = {
   messenger: ['facebookgo', 'Messenger'], instagram: ['instagramgo', 'Instagram'], whatsapp: ['whatsapp', 'WhatsApp'],
   discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'],
+  cofounder: ['cofounder', 'Co-Founder Matching'], // a connector's chat (server/connect): read-only, made from mails
 };
 const CHATS: Chat[] = [
   { id: 'tomas-m', net: 'messenger', people: ['tomas_m'], messages: [
@@ -73,6 +75,9 @@ const CHATS: Chat[] = [
   { id: 'ema', net: 'matrix', people: ['ema'], messages: [
     [9 * 60, 'ema', 'Skúšam ten tvoj most na Matrix, ide to aj šifrovane?'], [8 * 60, null, 'Áno, Weft má vlastné zariadenie s kľúčmi'],
     [50, 'ema', 'Paráda, tak píšem sem']] },
+  { id: 'cofounder-nina', net: 'cofounder', people: ['nina'], messages: [
+    [5 * DAY / MIN, 'nina', 'Ahoj, videla som tvoj profil. Máš čas na krátky hovor?'], [5 * DAY / MIN - 90, null, 'Ahoj, jasné, zajtra večer?'],
+    [4 * DAY / MIN, 'nina', 'Zajtra o 19:00 mi vyhovuje.']] },
   { id: 'hermes', net: 'hermes', people: ['hermes'], messages: [
     [30, 'hermes', 'Ranný prehľad: 3 nové správy, zajtra test z matematiky, v piatok výlet.']] },
 ];
@@ -487,6 +492,13 @@ location.replace('/');
     return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ errcode: 'M_NOT_FOUND' }, 404);
   }
 
+  /** The connector host's switches (Settings → Účty → Z mailov): every connector on, with what it made. */
+  const CONNECTORS = [['vinted', 'Vinted', 0, 0], ['packeta', 'Packeta', 0, 0], ['orders', 'Objednávky', 0, 0], ['cofounder', 'Co-Founder Matching', 1, 3]] as const;
+  const connectors = () => json({ connectors: [
+    ...CONNECTORS.map(([id, name, chats, items]) => ({ id, name, on: true, chats, items, last: items ? Date.now() - 4 * DAY : null, trash: false, trashed: 0 })),
+    ...[['sms', 'SMS'], ['phone', 'Telefón']].map(([id, name]) => ({ id, name, on: true, chats: 0, items: 0, last: null })),
+  ] });
+
   /** The connector host's /_connect/unsubscribe: what each was asked is in world.unsubscribed. */
   async function connect(req: Request, path: string) {
     if (req.method === 'GET' && path === '/_connect/unsubscribe') return json({ trashed: Object.fromEntries(world.unsubscribed.map((a) => [a, 2])) });
@@ -556,6 +568,7 @@ location.replace('/');
       if (path.startsWith('/_matrix/media/') || path.startsWith('/_matrix/client/v1/media/')) return media(req, path);
       if (path.startsWith('/_bridges/')) return bridge(req, path);
       if (path.startsWith('/_connect/unsubscribe')) return connect(req, path);
+      if (path === '/_connect/connectors' && req.method === 'GET') return connectors();
       if (path === '/_archive/chats') return json({ chats: world.archiveChats() });
       const msgs = path.match(/^\/_archive\/rooms\/([^/]+)\/messages$/);
       if (msgs?.[1]) {

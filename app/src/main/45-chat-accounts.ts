@@ -606,8 +606,12 @@ export function connectorRow(c: Connector) {
   const state = S.connectors;
   if (state === false) return null; // no connectors on this server for this account
   const st = state?.find((x) => x.id === c.id);
+  // Whether it works: when its newest mail came, and a mailbox that lost its login (then no new mail reaches it).
+  const down = c.phone ? '' : downAccounts().filter((d) => d.id === 'gmail' || d.id === 'outlook').map((d) => d.name).join(', ');
+  const last = c.phone || !st ? '' : down ? T`${down}: treba sa znova prihlásiť, nové maily neprídu.`
+    : st.last ? T`Posledný mail: ${seenLabel(st.last as number)}.` : T('Zatiaľ žiadny mail.');
   const what = state === undefined ? T('zisťujem…') : !st ? T('služba neodpovedá')
-    : st.on ? T`${c.about} Chatov: ${st.chats}, správ: ${st.items}.` : c.phone ? T('Vypnuté: čo telefón pošle, zahodí, chaty ostávajú.') : T('Vypnuté: nové maily nečíta, chaty ostávajú.');
+    : st.on ? `${T`${c.about} Chatov: ${st.chats}, správ: ${st.items}.`}${last ? ` ${last}` : ''}` : c.phone ? T('Vypnuté: čo telefón pošle, zahodí, chaty ostávajú.') : T('Vypnuté: nové maily nečíta, chaty ostávajú.');
   const row = h('label', { class: 'toggle', 'data-key': `connector:${c.id}` },
     h('img', { class: 'appicon', src: c.icon, alt: '' }),
     h('span', {}, c.name, h('small', {}, what)),

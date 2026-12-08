@@ -22,7 +22,7 @@ for (const c of CONNECTORS) {
       if (!item.text || (item.once && once.has(item.once))) continue; // the host posts neither
       if (item.once) once.add(item.once);
       const key = [...chats.keys()].find((k) => k.endsWith(` (${item.thread})`)) ?? `${item.title} (${item.thread})`;
-      chats.set(key, [...(chats.get(key) ?? []), `${new Date(row.ts).toISOString().slice(5, 16)} ${item.from ?? c.name}: ${item.text}`]);
+      chats.set(key, [...(chats.get(key) ?? []), `${new Date(row.ts).toISOString().slice(5, 16)} ${item.mine ? '(ty)' : item.from ?? c.name}: ${item.text}`]);
     }
   }
   console.log(`\n== ${c.name}: ${[...chats.values()].flat().length} items in ${chats.size} chats from ${taken} mails`);

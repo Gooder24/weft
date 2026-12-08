@@ -13,7 +13,7 @@ import { publicPost } from '../lib/public-net.ts';
 import { addrOf, offer, SENDERS, unsubscribed, type Offer } from './unsubscribe.ts';
 
 const DAY = 86_400_000;
-export const BACK = 30 * DAY; // how far back a connector looks the first time (and after being off)
+export const BACK = 30 * DAY; // how far back a connector looks the first time (and after being off), unless it says `back`
 const SEEN = DAY; // an item older than this when it comes is posted read: it is history, not news
 const WEFT_SEEN = 'sk.karchi.edupage.seen'; // „seen up to“ per room that `weft chats` reads; Weft's inbox counts by receipt
 
@@ -316,7 +316,7 @@ export class Host {
     const cursor = this.db.query<{ rowid: number }, [string]>('SELECT rowid FROM cursors WHERE connector = ?').get(c.id)?.rowid ?? 0;
     const rows = this.archive.query<Row, [number, number]>(`SELECT m.rowid AS rowid, m.id AS id, m.ts AS ts, m.sender AS sender, m.body AS body
       FROM messages m JOIN chats c ON c.id = m.chat
-      WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND m.rowid > ? AND m.ts > ? ORDER BY m.rowid LIMIT 2000`).all(cursor, this.now() - BACK);
+      WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND m.rowid > ? AND m.ts > ? ORDER BY m.rowid LIMIT 2000`).all(cursor, this.now() - (c.back ?? BACK));
     // The archive takes old mail newest first: a batch goes in by time, so a chat reads in order. The cursor moves
     // only past a whole batch; a failure retries it, and what was posted is not posted again.
     const trash = this.trashes(c.id) ? this.db.query('INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, ?, ?)') : null;

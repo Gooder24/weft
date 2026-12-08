@@ -58,7 +58,7 @@ export const BATCHES = 'sk.karchi.batches';
 // every feed answer.
 export const WINDOW = 'sk.karchi.window';
 /** m.bridge protocol id -> app. */
-export const NETWORKS: Record<string, string> = { facebookgo: 'messenger', facebook: 'messenger', instagramgo: 'instagram', instagram: 'instagram', discordgo: 'discord', discord: 'discord', whatsapp: 'whatsapp', teams: 'teams', matrix: 'matrix', 'github.com/Gooder24/matrix-matrix': 'matrix', vinted: 'vinted', packeta: 'packeta', sms: 'sms', phone: 'phone' };
+export const NETWORKS: Record<string, string> = { facebookgo: 'messenger', facebook: 'messenger', instagramgo: 'instagram', instagram: 'instagram', discordgo: 'discord', discord: 'discord', whatsapp: 'whatsapp', teams: 'teams', matrix: 'matrix', 'github.com/Gooder24/matrix-matrix': 'matrix', vinted: 'vinted', packeta: 'packeta', orders: 'orders', cofounder: 'cofounder', sms: 'sms', phone: 'phone' };
 /** Matrix localpart of an agent bot -> app; its plain (unbridged) chat with Karchi shows in the inbox. */
 export const AGENTS: Record<string, string> = { '@hermes': 'hermes' };
 export const isBot = (id: string) => /^@(messenger|instagram|discord|edupage|whatsapp|teams|matrix)(guest)?bot:/.test(id);

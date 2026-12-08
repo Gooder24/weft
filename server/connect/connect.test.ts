@@ -10,6 +10,7 @@ import { parse as vinted, vinted as vintedConnector } from './connectors/vinted.
 import { packeta as packetaConnector } from './connectors/packeta.ts';
 import { number } from './connectors/phone.ts';
 import { parse as orders, things } from './connectors/orders.ts';
+import { cofounder, parse as cofounderParse } from './connectors/cofounder.ts';
 import { CONNECTORS } from './connectors/index.ts';
 import { Host } from './host.ts';
 import { items, Phones } from './phone.ts';
@@ -24,6 +25,45 @@ const mail = (subject: string, text: string, from = 'Vinted <no-reply@vinted.sk>
 describe('mail', () => {
   test('flatten drops <style> rules and folds whitespace', () => {
     expect(flatten(`Hello there\n${CSS}\n  one \n\n two `)).toEqual({ subject: 'Hello there', text: 'one two' });
+  });
+});
+
+describe('cofounder', () => {
+  const YC = 'YC Co-Founder Matching <no-reply@ycombinator.com>';
+  const yc = (subject: string, text: string, ts = 1_800_000_000_000) => ({ id: 'y1', from: YC, ts, ...flatten(`${subject}\n${text}`) });
+  const FOOTER = 'P.S. For your convenience, we\'ve made the links in this email automatically log you into your account. Y Combinator Logo ( https://www.startupschool.org/cofounder-matching )';
+  test('takes only the matching service, not the rest of YC', () => {
+    expect(cofounder.mail!.from(YC)).toBe(true);
+    expect(cofounder.mail!.from('This Week at YC <info@ycombinator.com>')).toBe(false);
+    expect(cofounder.mail!.from('YC Co-Founder Matching <no-reply@ycombinator.com.evil.example>')).toBe(false);
+  });
+  test('each message of a mail is its own, said by the person, once', () => {
+    const items = cofounderParse(yc('3 new messages from Jana Nováková!', `Hi Adam, You have a new message from Jana Nováková! Jana says, ahoj 12:18 PM on October 27, 2026 napíš mi na +421900111222 12:19 PM on October 27, 2026 ${FOOTER}`));
+    expect(items.map((i) => [i.thread, i.title, i.from, i.text])).toEqual([
+      ['person:jana nováková', 'Jana Nováková', 'Jana Nováková', 'ahoj'],
+      ['person:jana nováková', 'Jana Nováková', 'Jana Nováková', 'napíš mi na +421900111222'],
+    ]);
+    const again = cofounderParse(yc('New message from Jana Nováková!', `Hi Adam, You have a new message from Jana Nováková! Jana says, ahoj 12:18 PM on October 27, 2026 ${FOOTER}`));
+    expect(again[0]!.once).toBe(items[0]!.once); // the same message in a later mail posts once
+  });
+  test('Karchi\'s own replies come from „Past messages“ as his, oldest first, before the new message', () => {
+    const items = cofounderParse(yc('New message from Peter Malý!', 'Hi Adam, You have a new message from Peter Malý! Peter says, Super, kedy? 3:53 PM on October 1, 2026 Spam, a sales pitch, or something else off?Report this message ( https://startupschool.org/cofounder-matching/inbox?conversation=abc&sus_t=SECRET )Past messagesPoďme na to.- You, September 30, 2026Mám nápad. - You, September 29, 2026Ahoj - Peter, September 28, 2026lets talk P.S. For your convenience'));
+    expect(items.map((i) => [i.mine ?? false, i.from, i.text])).toEqual([
+      [true, undefined, 'Mám nápad.'], [true, undefined, 'Poďme na to.'], [false, 'Peter Malý', 'Super, kedy?'],
+    ]);
+  });
+  test('a match carries the profile, an invitation its words, and no link that logs in', () => {
+    const [match] = cofounderParse(yc('You matched with Peter Malý!', '-- Reply above this line --Hi Adam, Peter accepted your match request on co-founder matching! As a reminder, Peter\'s profile ( https://startupschool.org/cofounder-matching/inbox?conversation=abc&sus_t=SECRET ) is shown below: Peter MalýKošice, SlovakiaStavám appky. Y Combinator Logo'));
+    expect(match!.text).toBe('Ste spojení, žiadosť o spojenie je prijatá. Profil: Košice, SlovakiaStavám appky.');
+    const invite = cofounderParse(yc('Eva Veselá wants to match with you on co-founder matching!', 'Hi Adam, You have received a new co-founder matching invitation ( https://startupschool.org/cofounder-matching/inbox?conversation=x&sus_t=SECRET ) from Eva Veselá. Eva says, Ahoj, poďme spolu! Eva VeseláNitra, SlovakiaDizajnérka. Y Combinator Logo'));
+    expect(invite.map((i) => [i.from, i.text])).toEqual([
+      [undefined, 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke. Profil: Nitra, SlovakiaDizajnérka.'], ['Eva Veselá', 'Ahoj, poďme spolu!'],
+    ]);
+    expect(JSON.stringify([match, invite])).not.toContain('sus_t');
+  });
+  test('the rest goes to one chat of the service', () => {
+    expect(cofounderParse(yc('Top co-founder profile picks for the week', 'Hi Adam, Check out')).map((i) => [i.thread, i.text]))
+      .toEqual([['cofounder', 'Nové odporúčané profily na tento týždeň.']]);
   });
 });
 
