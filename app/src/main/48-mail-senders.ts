@@ -281,7 +281,7 @@ export function unsubShown() {
   const d = S.mailUnsub;
   if (!d) return null;
   return d.from === 'maily' ? (S.box === 'mail' && !S.panel && !S.selected && S.mailSel === d.addr ? d : null)
-    : (S.panel === 'settings' && setState().addr === d.addr ? d : null);
+    : (S.panel === 'settings' && S.setTab === 'mail' && setState().addr === d.addr ? d : null);
 }
 /** Esc anywhere while the window is open closes it first (Maily's and Settings' own Esc come after it). */
 export function closeUnsub() {
@@ -393,6 +393,7 @@ function setPick(addr: string) {
 }
 function setDecide(s: Pick<Sender, 'addr'>, kind: Kind, extra: Partial<Rule> = {}) {
   if (mailRules()[s.addr]?.kind === kind) return;
+  if (kind !== 'unsub') dropUnsub(); // Chcem or Nechcem by mouse under an open window: the window goes
   decideSender(s.addr, kind, false, extra);
   const st = setState();
   st.all = false;

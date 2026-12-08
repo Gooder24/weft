@@ -244,6 +244,27 @@ async function main() {
     await key(p, 'Enter');
     await sleep(300);
     ok('Chcem by mouse takes the window away with its sender', !(await p.$('.mailunsub')) && demo.world.unsubscribed.length === 2, [last, demo.world.unsubscribed]);
+    // Settings → Maily: Nechcem by mouse under the window takes it away; another tab hides it and Esc then closes Settings.
+    await key(p, ',', 'Control');
+    await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
+    await p.click('.setnav [data-tab="mail"]');
+    await p.waitForSelector('.mailset', { timeout: 5000 });
+    await p.click('.mailset .chip[data-f="want"]');
+    const wantAddr = await p.$eval('.mailset .srow', (b) => b.getAttribute('data-addr'));
+    await p.click('.mailset .chip[data-f="all"]'); // under Všetci the decided sender stays in the list
+    await p.click(`.mailset .srow[data-addr="${wantAddr}"]`);
+    await key(p, 'o');
+    await p.waitForSelector('.mailset .mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
+    await p.click('.mailset .srowwrap.on .sacts button[data-focus^="mh:"]');
+    await sleep(300);
+    ok('Nechcem in Settings under the window takes it away', !(await p.$('.mailunsub')) && demo.world.unsubscribed.length === 2, demo.world.unsubscribed);
+    await p.click('.mailset .chip[data-f="hide"]');
+    await key(p, 'ArrowDown');
+    await key(p, 'o');
+    await p.waitForSelector('.mailset .mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
+    await p.click('.setnav [data-tab="messages"]');
+    await key(p, 'Escape');
+    ok('on another Settings tab one Esc closes Settings', !(await p.$('.setnav')), await text(p, '.setnav button'));
     ok('nothing left 127.0.0.1', outside.length === 0, outside.slice(0, 3));
     ok('no page errors', errors.length === 0, errors.slice(0, 3));
   } finally {

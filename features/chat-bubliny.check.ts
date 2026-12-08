@@ -8,8 +8,8 @@ export default async function ({ page, openChat }: Weft) {
     return { chat: { left: chat.left, right: chat.right, width: chat.width }, mine: boxes('.msg.mine'), theirs: boxes('.msg:not(.mine)') };
   });
   if (!got.mine.length || !got.theirs.length) fail('v chate chýbajú moje alebo ich správy');
-  const mid = got.chat.left + got.chat.width / 2;
-  // A short message's bubble stays narrow: a bubble as wide as the chat means its row lost its layout.
-  if (got.mine.some((r) => r.left < mid || got.chat.right - r.right > 60)) fail('moje správy nie sú pri pravom okraji chatu');
-  if (got.theirs.some((r) => r.right > mid + got.chat.width * 0.3 || r.left - got.chat.left > 120)) fail('ich správy nie sú bubliny pri ľavom okraji chatu');
+  // Mine end at the right edge and theirs start at the left one (beside a picture); neither spans the whole chat,
+  // also on a phone's width.
+  if (got.mine.some((r) => got.chat.right - r.right > 60 || r.left - got.chat.left < 40)) fail('moje správy nie sú pri pravom okraji chatu');
+  if (got.theirs.some((r) => r.left - got.chat.left > 120 || got.chat.right - r.right < 40)) fail('ich správy nie sú bubliny pri ľavom okraji chatu');
 }
