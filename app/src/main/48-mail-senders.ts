@@ -198,13 +198,13 @@ export function senderPane() {
   const more = S.mailMore === s.addr ? list.length : SHOWN;
   const app = appOf(s.app);
   return h('div', { class: 'detail mailpane' },
-    h('div', { class: 'mphead' },
+    h('div', { class: 'mailhead' },
       h('h2', {}, s.name),
       h('div', { class: 'from' }, h('b', {}, s.addr), ` · ${app?.name || s.app}${s.account ? ` ${s.account}` : ''}`),
       h('div', { class: 'reason' }, icon('eye'), h('span', {}, hintOf(s)))),
     h('div', { class: 'mails', 'data-scroll': `mail:${s.addr}` },
       list.slice(0, more).map((t) => h('button', {
-        class: `mrow${fresh.includes(t) ? '' : ' old'}`, 'data-key': t.id, title: T('Otvoriť mail'),
+        class: `mailrow${fresh.includes(t) ? '' : ' old'}`, 'data-key': t.id, title: T('Otvoriť mail'),
         onclick: () => select(t.id),
       }, h('time', {}, `${dayLabel(t.ts)} ${listDate(t.ts).includes(':') ? listDate(t.ts) : ''}`.trim()), h('b', {}, t.subject || T('(bez predmetu)')), h('p', {}, previewOf(t.id)))),
       list.length > more ? h('button', { class: 'ghost mmore', onclick: () => { S.mailMore = s.addr; render(); } }, T`Ďalšie: ${list.length - more}`) : null),

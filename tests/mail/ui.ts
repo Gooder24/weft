@@ -58,7 +58,7 @@ async function main() {
     await p.waitForSelector('.side .item.mailsender', { timeout: 5000 });
     let list = await senders(p);
     ok('Maily lists one row per sender, newest first', list.join(' | ') === 'Balíkobox | Týždenník Kód | Študijné oddelenie | Martin Novotný | E-shop Komponenty | Mestská knižnica', list);
-    ok('the newest sender opens with its mail', (await sel(p)) === 'Balíkobox' && (await text(p, '.mailpane .mrow b')).join() === 'Zásielka je pripravená na vyzdvihnutie');
+    ok('the newest sender opens with its mail', (await sel(p)) === 'Balíkobox' && (await text(p, '.mailpane .mailrow b')).join() === 'Zásielka je pripravená na vyzdvihnutie');
     ok('the head names the view and its count', (await text(p, '.boxname small'))[0] === '6 adries', await text(p, '.boxname small'));
     ok('a sender with two new mails shows 2', (await p.$eval('[data-key="sender:newsletter@kod.example"] .count', (e) => e.textContent)) === '2');
     await shot('02-maily');
@@ -67,7 +67,7 @@ async function main() {
     await key(p, 'ArrowDown');
     list = await senders(p);
     ok('leaving a sender makes it seen; it leaves the list', (await sel(p)) === 'Týždenník Kód' && !list.includes('Balíkobox'), list);
-    ok('the pane shows only the new mail', (await text(p, '.mailpane .mrow b')).join(' | ') === 'Kód #412: Rust na mikrokontroléroch | Kód #411: SQLite všade', await text(p, '.mailpane .mrow b'));
+    ok('the pane shows only the new mail', (await text(p, '.mailpane .mailrow b')).join(' | ') === 'Kód #412: Rust na mikrokontroléroch | Kód #411: SQLite všade', await text(p, '.mailpane .mailrow b'));
 
     // C: Chcem. Both new mails go to the inbox; the next sender opens.
     await key(p, 'c');
@@ -83,12 +83,12 @@ async function main() {
     await shot('03-decided');
 
     // A click on a mail opens it; Esc goes back to the sender, Esc again to the inbox.
-    await p.click('.mailpane .mrow');
+    await p.click('.mailpane .mailrow');
     await p.waitForSelector('[data-scroll=chat]', { timeout: 5000 });
     ok('a mail opens from the sender', (await text(p, '.chead .ctitle b'))[0] === 'Zľava 20 % na všetky zdroje', await text(p, '.chead .ctitle b'));
     await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await key(p, 'Escape');
-    ok('Esc goes back to the sender', (await text(p, '.mphead h2'))[0] === 'E-shop Komponenty');
+    ok('Esc goes back to the sender', (await text(p, '.mailhead h2'))[0] === 'E-shop Komponenty');
     await key(p, 'Escape');
     await p.waitForSelector('.mailbtn', { timeout: 3000 });
     // E-shop Komponenty was in sight when Maily closed: seen. Left: Mestská knižnica (1 new).
@@ -180,7 +180,7 @@ async function main() {
     await key(p, 'e', 'Control');
     ok('↓ and Ctrl+E inside the window stay in it', !!(await p.$('.mailunsub')) && (await text(p, '.mailsender.sel .who span'))[0] === 'Balíkobox', await text(p, '.mailsender.sel .who span'));
     // Esc with the keys outside the window (a click on the pane's head) closes the window, not Maily.
-    await p.click('.mphead');
+    await p.click('.mailhead');
     await key(p, 'Escape');
     ok('Esc closes the window and decides nothing', !(await p.$('.mailunsub')) && (await senders(p)).includes('Balíkobox') && (await text(p, '.boxname b'))[0] === 'Maily', await text(p, '.boxname b'));
     await key(p, 'o');

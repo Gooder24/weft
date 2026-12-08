@@ -1759,18 +1759,18 @@ button.prof-status:hover { background: var(--hover); }
 .mailpane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .mailpane .empty h2 { margin: 0 0 8px; font-size: var(--fs-2); line-height: 28px; font-weight: normal; color: var(--text); }
 .mailpane .empty p { margin: 6px auto; max-width: 420px; }
-.mphead { flex: none; padding: 14px 18px 10px; border-bottom: var(--bw) solid var(--line); }
-.mphead h2 { margin: 0 0 6px; font-size: var(--fs-2); line-height: 28px; font-weight: normal; overflow-wrap: anywhere; }
-.mphead .from { color: var(--muted); overflow-wrap: anywhere; }
-.mphead .from b { color: var(--text); font-weight: 600; }
-.mphead .reason { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--link); }
+.mailhead { flex: none; padding: 14px 18px 10px; border-bottom: var(--bw) solid var(--line); }
+.mailhead h2 { margin: 0 0 6px; font-size: var(--fs-2); line-height: 28px; font-weight: normal; overflow-wrap: anywhere; }
+.mailhead .from { color: var(--muted); overflow-wrap: anywhere; }
+.mailhead .from b { color: var(--text); font-weight: 600; }
+.mailhead .reason { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--link); }
 .mails { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
-.mrow { display: grid; grid-template-columns: 130px 1fr; gap: 2px 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
-.mrow:hover, .mrow:focus-visible { background: var(--hover); outline: none; }
-.mrow time { grid-row: span 2; align-self: start; color: var(--muted); }
-.mrow b { font-weight: 600; overflow-wrap: anywhere; }
-.mrow p { margin: 0; color: var(--muted); font: 13px/1.45 var(--font-read); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.mrow.old b { color: var(--muted); font-weight: 400; }
+.mailrow { display: grid; grid-template-columns: 130px 1fr; gap: 2px 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.mailrow:hover, .mailrow:focus-visible { background: var(--hover); outline: none; }
+.mailrow time { grid-row: span 2; align-self: start; color: var(--muted); }
+.mailrow b { font-weight: 600; overflow-wrap: anywhere; }
+.mailrow p { margin: 0; color: var(--muted); font: 13px/1.45 var(--font-read); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mailrow.old b { color: var(--muted); font-weight: 400; }
 .mmore { align-self: flex-start; padding: 6px 10px; }
 .mailflash { flex: none; padding: 8px 18px; color: var(--notice); border-top: var(--bw) solid var(--line); }
 .mbar { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: var(--bw) solid var(--line); }
@@ -1821,4 +1821,4 @@ button.prof-status:hover { background: var(--hover); }
 .mailunsub .mufoot .ghost { border: var(--bw) solid var(--line-strong); background: none; color: var(--text); }
 .mailunsub .mufoot .primary kbd { color: var(--accent-text); }
 .mailunsub .mufoot button:disabled { opacity: .6; cursor: default; }
-.mphead .reason svg { width: 16px; height: 16px; }
+.mailhead .reason svg { width: 16px; height: 16px; }
