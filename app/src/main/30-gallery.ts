@@ -587,7 +587,7 @@ export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   // old bubbles and the history their handlers hold.
   if (bubbleMemoRoom !== r.id || bubbleMemoSeq !== seq) { bubbleMemo.clear(); bubbleMemoRoom = r.id; bubbleMemoSeq = seq; }
   const id = ev.event_id;
-  const sig = `${seq}|${lookClass(r, ev.sender)}|${grouped}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace.has(id) ? `${actsPlace.get(id)!.cls}${actsPlace.get(id)!.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
+  const sig = `${seq}|${lookClass(r, ev.sender)}|${grouped}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace.has(id) ? `${actsPlace.get(id)!.tight ?? ''}${actsPlace.get(id)!.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
   const hit = bubbleMemo.get(id);
   if (hit?.sig === sig && hit.el.isConnected) return ref(hit.el);
   setMediaAwaited(false);
@@ -794,39 +794,32 @@ export function receiptLogFor(r: Room, oldest: number) {
 }
 
 export let hoverMsg: string | null = null; // the message whose bar the mouse last opened: a render keeps that one bar
-/** The bar sits beside its bubble. Where it would leave the chat or sit under the ↓ button, it goes over the bubble
- *  (`.macts.over`), else under it (`.macts.under`), else (a bubble taller than the chat) inside the bubble's top that
- *  is in sight (`.macts.pin`). Measured when the mouse comes, kept by the message's id so a render draws it the same. */
-/** Each message's bar placed elsewhere than beside its bubble, by the message's id: the hovered one's and the keyboard's
- *  picked one's can differ at once. */
-export const actsPlace = new Map<string, { cls: 'over' | 'under' | 'pin'; top?: number }>();
+/** The bar sits beside its bubble, always (never over or under it). One that would leave the chat sideways drops its
+ *  „Videné…“ (`.macts.tight`); beside a bubble taller than the chat it moves to the part in sight (`.macts.at`).
+ *  Measured when the mouse comes (or the keyboard picks), kept by the message's id so a render draws it the same. */
+export const actsPlace = new Map<string, { tight?: boolean; top?: number }>();
 export function fitActs(row: HTMLElement, id: string) {
   const bar = row.querySelector<HTMLElement>(':scope > .macts');
   const pane = row.closest('.msgs')?.getBoundingClientRect();
   if (!bar || !pane) return;
-  const jump = row.closest('.detail')?.querySelector<HTMLElement>('.tonew button:not([hidden])')?.getBoundingClientRect();
-  // ↓ must stay clear of the bar and of the 8 px the mouse crosses to reach it.
-  const fits = (b: DOMRect) => b.left >= pane.left && b.right <= pane.right && b.top >= pane.top && b.bottom <= pane.bottom &&
-    !(jump && b.left - 8 < jump.right && b.right + 8 > jump.left && b.top - 8 < jump.bottom && b.bottom + 8 > jump.top);
-  bar.classList.remove('over', 'under', 'pin');
+  bar.classList.remove('tight', 'at');
   bar.style.top = '';
-  let place: { cls: 'over' | 'under' | 'pin'; top?: number } | null = null;
-  if (!fits(bar.getBoundingClientRect())) {
-    for (const cls of ['over', 'under'] as const) {
-      bar.classList.add(cls);
-      if (fits(bar.getBoundingClientRect())) { place = { cls }; break; }
-      bar.classList.remove(cls);
-    }
-    if (!place) {
-      const r = row.getBoundingClientRect();
-      // 4 px under the chat's top, or over its bottom when only the bubble's start is in sight (then above the row).
-      const top = Math.min(Math.max(0, pane.top + 4 - r.top), pane.bottom - 4 - bar.offsetHeight - r.top);
-      place = { cls: 'pin', top };
-      bar.classList.add('pin');
-      bar.style.top = `${top}px`;
-    }
+  const place: { tight?: boolean; top?: number } = {};
+  let b = bar.getBoundingClientRect();
+  if (b.left < pane.left || b.right > pane.right) {
+    bar.classList.add('tight');
+    place.tight = true;
+    b = bar.getBoundingClientRect();
   }
-  if (place) actsPlace.set(id, place);
+  const r = row.getBoundingClientRect(), tall = bar.offsetHeight;
+  if ((b.top < pane.top + 4 || b.bottom > pane.bottom - 4) && r.height > tall) {
+    // Its middle, moved into the chat's sight, never past its own row (the mouse's way to it stays on the message).
+    const want = Math.min(Math.max(r.height / 2 - tall / 2, pane.top + 4 - r.top), pane.bottom - 4 - tall - r.top);
+    place.top = Math.min(Math.max(want, 0), r.height - tall);
+    bar.classList.add('at');
+    bar.style.top = `${place.top}px`;
+  }
+  if (place.tight || place.top !== undefined) actsPlace.set(id, place);
   else actsPlace.delete(id);
 }
 /** The keyboard picked a message (pickAt): its bar is the one shown, also over the mouse's message, until the mouse
@@ -861,7 +854,7 @@ export function msgActs(r: Room, m: RoomModel, ev: Ev, mine: boolean) {
     h('button', { class: 'qmenu', title: T('Kopírovať a ďalšie'), onclick: (e: MouseEvent) => openMsgMenu(e, r, ev) }, icon('more-horizontal')));
   const seen = mine ? seenOf(r, ev) : [];
   const place = actsPlace.get(ev.event_id);
-  return h('div', { class: `macts${place ? ` ${place.cls}` : ''}`, 'data-seq': receiptSeq, style: place?.cls === 'pin' ? { top: `${place.top}px` } : null },
+  return h('div', { class: `macts${place?.tight ? ' tight' : ''}${place?.top !== undefined ? ' at' : ''}`, 'data-seq': receiptSeq, style: place?.top !== undefined ? { top: `${place.top}px` } : null },
     seen.length ? h('span', { class: 'mseen' }, seenView(r, seen, dmPartner(r))) : null,
     quickReacts().map((key) => h('button', { class: `qr${m.ownReacts.has(`${ev.event_id}|${key}`) ? ' me' : ''}`, onclick: () => toggleReact(r, ev, key) }, key)),
     h('button', { class: 'qmore', title: T('Iná reakcia'), onclick: () => openEmoji(r, ev.event_id) }, icon('smile')),

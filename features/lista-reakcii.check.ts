@@ -12,7 +12,7 @@ export default async function ({ page, openChat }: Weft) {
     const box = document.querySelector('[data-scroll=chat]')!;
     let last = '', same = 0;
     const tick = () => {
-      const now = `${box.scrollTop}|${box.scrollHeight}|${box.clientWidth}|${box.querySelectorAll('[data-event]').length}`;
+      const now = `${box.scrollTop}|${box.scrollHeight}|${box.clientWidth}|${box.querySelectorAll('[data-event]').length}|${document.querySelector('.msgs .mrow:hover')?.getBoundingClientRect().top}`;
       same = now === last ? same + 1 : 0;
       last = now;
       if (same >= 10) ok(); else requestAnimationFrame(tick);
@@ -72,8 +72,8 @@ export default async function ({ page, openChat }: Weft) {
   const hit = await page.evaluate((x, y) => !!document.elementFromPoint(x, y)?.closest('.macts'), to.x, to.y);
   if (!hit) fail('tlačidlo v lište sa nedá trafiť myšou');
 
-  // 3b. The same way to the bar's ⋯ (its far end) for every message in sight, wherever its bar sits: beside the
-  // bubble, or over or under it when the side has no room (a long message in a narrower window).
+  // 3b. For every message in sight its bar is beside its bubble (never over, under or in it: Karchi, 2026-12-08), whole
+  // inside the chat, and the same way reaches its ⋯ (its far end), also for long messages in narrower windows.
   const places = new Set<string>();
   const walkAll = async () => {
     await frame();
@@ -85,12 +85,28 @@ export default async function ({ page, openChat }: Weft) {
       }).map((m) => m.dataset.event!);
     });
     for (const id of ids) {
+      const near = (await box(sel(id, '> .mrow .bubble')))!;
+      await page.mouse.move(mid(near).x, mid(near).y, { steps: 3 });
+      // Measured again once it stands still: hovering may ask who saw it and the chat, kept at its end, moves up.
+      await settle();
       const bub = (await box(sel(id, '> .mrow .bubble')))!;
-      await page.mouse.move(mid(bub).x, mid(bub).y, { steps: 3 });
-      await frame();
+      if (!(await shown()).includes(id)) {
+        await page.mouse.move(mid(bub).x, mid(bub).y);
+        await frame();
+        if (!(await shown()).includes(id)) fail('myš na bubline správy neukáže jej lištu');
+      }
       const end = await box(sel(id, '> .mrow > .macts > button:last-child'));
       if (!end) return fail('správa pod myšou nemá lištu');
-      const place = await page.evaluate((s) => document.querySelector(s)!.className.replace('macts', '').trim() || 'vedľa', sel(id, '> .mrow > .macts'));
+      const place = await page.evaluate((s, b) => {
+        const bar = document.querySelector(s)!, a = bar.getBoundingClientRect();
+        const c = document.querySelector('[data-scroll=chat]')!.getBoundingClientRect();
+        const mine = !!bar.closest('.msg.mine');
+        const beside = mine ? a.right <= b.x + 1 : a.left >= b.x + b.w - 1;
+        const level = a.top < b.y + b.h && a.bottom > b.y;
+        const inside = a.left >= c.left && a.right <= c.right && a.top >= c.top && a.bottom <= c.bottom;
+        return !beside || !level ? 'mimo boku' : !inside ? 'mimo chatu' : bar.classList.contains('tight') ? 'vedľa bez „Videné“' : 'vedľa';
+      }, sel(id, '> .mrow > .macts'), bub);
+      if (!place.startsWith('vedľa')) fail(`lišta správy nie je na boku bubliny celá v chate (${place})`);
       places.add(place);
       const f = mid(bub), t = mid(end);
       for (let i = 1; i <= 10; i++) {
@@ -166,6 +182,31 @@ export default async function ({ page, openChat }: Weft) {
   if (!(await pickedInside())) fail('po prechode myšou cez inú dlhú správu lišta vybranej správy presahuje okraj chatu');
   await page.keyboard.press('Escape');
   await page.setViewport(vp);
-  if (![...places].some((p) => p !== 'vedľa')) fail(`dlhá správa v užšom okne nemá lištu nad ani pod sebou (${[...places].join(', ')}), kontrola to neoverila`);
+  // And a chat narrower than 800 px (no quick reactions in the bar).
+  await page.setViewport({ ...vp, width: 1000 });
+  await settle();
+  await walkAll();
+  await page.setViewport(vp);
+  // 6. A message taller than the chat: the bar is beside the part in sight.
+  await page.focus('.ccompose textarea');
+  for (let i = 1; i <= 60; i++) {
+    await page.keyboard.type(`Riadok ${i} zoznamu vecí`);
+    if (i < 60) { await page.keyboard.down('Shift'); await page.keyboard.press('Enter'); await page.keyboard.up('Shift'); }
+  }
+  await page.keyboard.press('Enter');
+  await until(page, () => [...document.querySelectorAll('[data-scroll=chat] .msg.mine:not(.pending)')].some((e) => (e as HTMLElement).innerText.includes('Riadok 60')), 'vysoká správa sa neodoslala');
+  await settle();
+  const tallId = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-scroll=chat] .msg.mine')].find((e) => e.innerText.includes('Riadok 60'))!.dataset.event!);
+  const tb = (await box(sel(tallId, '> .mrow .bubble')))!;
+  if (tb.h < pair.chat.h) fail(`vysoká správa nie je vyššia ako chat (${tb.h} < ${pair.chat.h}), kontrola to neoverila`);
+  await page.mouse.move(tb.x + tb.w / 2, pair.chat.y + pair.chat.h - 60, { steps: 3 });
+  await frame();
+  const tall = await page.evaluate((s) => {
+    const bar = document.querySelector(s)!, a = bar.getBoundingClientRect();
+    const b = bar.closest('.mrow')!.querySelector('.bubble')!.getBoundingClientRect();
+    const c = document.querySelector('[data-scroll=chat]')!.getBoundingClientRect();
+    return getComputedStyle(bar).visibility === 'visible' && a.right <= b.left + 1 && a.top >= c.top && a.bottom <= c.bottom;
+  }, sel(tallId, '> .mrow > .macts'));
+  if (!tall) fail('pri správe vyššej ako chat lišta nie je na boku jej viditeľnej časti');
   console.error(`lista-reakcii: lišty ${[...places].join(', ')}`);
 }
