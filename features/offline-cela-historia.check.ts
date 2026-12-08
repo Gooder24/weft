@@ -20,20 +20,21 @@ export default async function ({ page, openChat, offline }: Weft) {
   await openChat(CHAT);
   const online = await scrollToTop(page);
   if (online < 150) fail(`ani so spojením sa v dlhom chate nenačíta história (${online} správ z 200)`);
-  // Weft writes its kept copy at most every 15 s after new data: wait until the copy holds this chat's messages
-  // (the x270 has had its copy for long when it goes offline).
-  const kept = () => new Promise<number>((done) => {
+  // Weft writes its kept copy at most every 15 s after new data: wait until it holds as many messages of one chat as
+  // were scrolled to (the x270 has had its copy for long when it goes offline). Where in the copy they are is Weft's.
+  const kept = (need: number) => new Promise<boolean>((done) => {
     const req = indexedDB.open('weft-offline', 1);
-    req.onerror = () => done(0);
+    req.onerror = () => done(false);
     req.onsuccess = () => {
       try {
-        const get = req.result.transaction('kv').objectStore('kv').get('snapshot');
-        get.onsuccess = () => done(Math.max(0, ...((get.result?.rooms ?? []) as { events: unknown[] }[]).map((r) => r.events.length)));
-        get.onerror = () => done(0);
-      } catch { done(0); }
+        const all = req.result.transaction('kv').objectStore('kv').getAll();
+        all.onsuccess = () => done((all.result as unknown[]).some((v) => Array.isArray(v) ? v.length >= need
+          : ((v as { rooms?: { events: unknown[] }[] } | undefined)?.rooms ?? []).some((r) => r.events.length >= need)));
+        all.onerror = () => done(false);
+      } catch { done(false); }
     };
   });
-  await page.waitForFunction(kept, { timeout: 40000, polling: 1000 }).catch(() => fail('Weft si do 40 s neuložil offline kópiu'));
+  await page.waitForFunction(kept, { timeout: 40000, polling: 1000 }, Math.floor(online * 0.95)).catch(() => fail('Weft si do 40 s neuložil offline kópiu histórie, ktorú som videl'));
   await offline(true);
   await page.reload();
   await page.waitForSelector('.side .item', { timeout: 20000 }).catch(() => fail('bez spojenia sa Weft neotvorí'));

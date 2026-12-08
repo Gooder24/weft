@@ -5,11 +5,13 @@ import { S, accountOut, bridgeChannel, call, failLocal, feed, flushCal, forgetAv
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
 // wait in ep_outbox and account changes (archive, read, settings) in ep_account_out; both go out as soon as
-// sync answers again.
+// sync answers again. Every message of a chat Weft ever loaded (scrolled up to) is kept too, in hist:<room id>:
+// offline, scrolling up in the chat reads them back (readKeptHistory) instead of asking asus.
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
-/** The copy of a room that keepNow() writes and hydrate() reads back: the chat's state and its newest 80 messages. */
+/** The copy of a room that keepNow() writes and hydrate() reads back: the chat's state and its newest 80 messages
+ *  (the older ones are in hist:<id>, read when the chat is scrolled up offline). */
 export interface SnapRoom {
   id: string; app: string | null; created: number; bridgeName?: string; server?: string; serverId?: string; archiveOnly: boolean;
   readAt: number; unread: number; state: Map<string, Content>; members: Map<string, Member>; receipts: Map<string, string>;
@@ -107,8 +109,9 @@ export async function keepNow() {
   for (const r of S.rooms.values()) {
     // Old chats only in the archive (thousands) come back from asus; reading them needs asus anyway.
     if (!r.app || r.space || r.archiveOnly || r.statusRoom) continue;
-    const events = [...r.events.values()].filter((ev) => !ev.pending)
-      .sort((a, b) => a.origin_server_ts - b.origin_server_ts).slice(-80);
+    const all = [...r.events.values()].filter((ev) => !ev.pending).sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+    if (all.length > 80 && histKept.get(r.id) !== all.length) keepHistory(r.id, all);
+    const events = all.slice(-80);
     const kept = new Set(events.map((ev) => ev.event_id));
     rooms.push({ id: r.id, app: r.app, created: r.created, bridgeName: r.bridgeName, server: r.server, serverId: r.serverId, archiveOnly: !!r.archiveOnly,
       readAt: r.readAt, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events,
@@ -118,6 +121,35 @@ export async function keepNow() {
   const snap: Snapshot = { user: S.userId, at: Date.now(), account: S.account, logins: S.logins, links: S.links,
     roomId: S.roomId, edu, eduSent: [...S.eduSent].filter((id) => eduIds.has(id)), names: S.names, rooms };
   kvDo('readwrite', (st) => st.put(snap, 'snapshot')).catch(() => {});
+}
+
+/** How many messages of a room hist:<id> was last merged with: it is written again only when more came. */
+const histKept = new Map<string, number>();
+const byTime = (a: Ev, b: Ev) => a.origin_server_ts - b.origin_server_ts;
+/** Adds a room's loaded messages to hist:<id>. Never shrinks it: a session that loaded less (a limited sync emptied the
+ *  room, Weft was just opened) keeps what an earlier one scrolled to; the same message is kept as it is now (edited, removed). */
+function keepHistory(id: string, events: Ev[]) {
+  histKept.set(id, events.length);
+  kvDo('readwrite', (st) => {
+    const get = st.get(`hist:${id}`);
+    get.onsuccess = () => {
+      const all = new Map(((get.result || []) as Ev[]).map((ev) => [ev.event_id, ev]));
+      for (const ev of events) all.set(ev.event_id, ev);
+      st.put([...all.values()].sort(byTime), `hist:${id}`);
+    };
+    return get;
+  }).catch(() => histKept.delete(id));
+}
+/** Offline: the room's kept older messages come back into it, once (main/09-ringing.ts historyPage). */
+export async function readKeptHistory(r: Room) {
+  r.histRead = true;
+  r.loading = true;
+  const kept = await kvDo<Ev[] | undefined>('readonly', (st) => st.get(`hist:${r.id}`)).catch(() => undefined);
+  let added = 0;
+  for (const ev of kept || []) if (!r.events.has(ev.event_id)) { r.events.set(ev.event_id, ev); added++; }
+  r.loading = false;
+  if (added) r.version++;
+  refresh();
 }
 
 /** Fills Weft from the kept copy, before the first sync (offline, or online while asus answers). */

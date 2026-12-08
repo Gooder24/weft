@@ -2,7 +2,7 @@ import type { Content, Ev, MediaInfo, Obj, Room, RoomModel } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
-import { ApiError, DISCORD_POLL, EDU_MAX_FILE, EDU_NEW, MAIL, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveEduNew, saveOutbox, select, sendLocal, setDraft, settleChat, talkOf, textMessage, threads, timeLabel, timelineOf } from './all.ts';
+import { ApiError, DISCORD_POLL, EDU_MAX_FILE, EDU_NEW, MAIL, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveEduNew, saveOutbox, select, sendLocal, setDraft, settleChat, talkOf, textMessage, threads, timeLabel, timelineOf, readKeptHistory } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -271,7 +271,10 @@ export function loadRoomHistory(r: Room) {
   return r.historyPage;
 }
 export async function historyPage(r: Room) {
-  if (r.loading || r.historyDone || S.offline || Date.now() < (r.archiveRetry || 0)) return;
+  if (r.loading || r.historyDone) return;
+  // Offline the older messages come from the kept copy, as far as Weft ever loaded them.
+  if (S.offline) return r.histRead ? undefined : readKeptHistory(r);
+  if (Date.now() < (r.archiveRetry || 0)) return;
   r.loading = true;
   const epoch = r.epoch; // a limited sync empties the room meanwhile: an answer from before it is dropped
   try {
