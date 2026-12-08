@@ -21,6 +21,7 @@ type Row = { rowid: number; id: string; ts: number; sender: string; body: string
 
 /** How many of a sender's newest mails unsubOffer asks a bridge about before it gives up. */
 const UNSUB_TRIES = 5;
+const GONE = 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.';
 
 export class Host {
   readonly db: Database;
@@ -157,12 +158,13 @@ export class Host {
   async unsubOffer(addr: string): Promise<{ offer: Offer; net: string; login: string } | { error: string }> {
     const bridges = this.opts.bridges;
     const want = addr.trim().toLowerCase();
-    const gone = this.archive.query("SELECT 1 FROM sqlite_master WHERE name = 'mail_gone'").get() ? 'AND m.id NOT IN (SELECT id FROM mail_gone)' : '';
-    const rows = this.archive.query<{ id: string; sender: string; network: string }, [string]>(`SELECT m.id AS id, m.sender AS sender, c.network AS network
-      FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 ${gone}
+    const gone = this.archive.query("SELECT 1 FROM sqlite_master WHERE name = 'mail_gone'").get() ? '(m.id IN (SELECT id FROM mail_gone))' : '0';
+    const rows = this.archive.query<{ id: string; sender: string; network: string; gone: number }, [string]>(`SELECT m.id AS id, m.sender AS sender, c.network AS network,
+      ${gone} AS gone FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0
       ORDER BY m.ts DESC LIMIT 50`).all(want);
-    const mails = rows.filter((r) => addrOf(r.sender) === want && TRASHABLE.test(r.id)).slice(0, UNSUB_TRIES);
-    if (!mails.length) return { error: 'Od tejto adresy tu nie je mail, z ktorého by sa dalo zistiť, ako sa odhlásiť.' };
+    const theirs = rows.filter((r) => addrOf(r.sender) === want && TRASHABLE.test(r.id));
+    const mails = theirs.filter((r) => !r.gone).slice(0, UNSUB_TRIES);
+    if (!mails.length) return { error: theirs.length ? GONE : 'Od tejto adresy tu nie je mail, z ktorého by sa dalo zistiť, ako sa odhlásiť.' };
     const str = (v: unknown) => (typeof v === 'string' ? v : '');
     let none: { offer: Offer; net: string; login: string } | null = null;
     let error = '';
@@ -171,7 +173,7 @@ export class Host {
       if (!root) { error ||= 'Most tohto účtu tu nie je.'; continue; }
       const res = await this.ownerPost(`${root}/unsubscribe/headers`, { id: mail.id });
       if (!res) return none ?? { error: 'Most teraz neodpovedá, skús to o chvíľu.' };
-      if (res.status === 404) { error ||= 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.'; continue; }
+      if (res.status === 404) { error ||= GONE; continue; }
       if (res.status !== 200) return none ?? { error: typeof res.data.error === 'string' && res.data.error ? res.data.error : 'Most hlavičku mailu neprečítal.' };
       const got = { offer: offer(str(res.data.unsubscribe), str(res.data.post)), net: mail.network, login: str(res.data.login) };
       if (got.offer.how !== 'none') return got;

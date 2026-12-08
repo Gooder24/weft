@@ -778,6 +778,11 @@ describe('unsubscribe', () => {
     bridge.calls.length = 0;
     expect(await h.unsubOffer('news@kod.example')).toMatchObject({ offer: { how: 'web' } });
     expect(bridge.calls.map((c) => c.body.id)).toEqual([G(5)]);
+    // Every mail of theirs gone: said so without asking the bridge.
+    archive.exec(`INSERT OR IGNORE INTO mail_gone SELECT id, 1 FROM messages WHERE id LIKE 'gmail:%'`);
+    bridge.calls.length = 0;
+    expect(await h.unsubOffer('news@kod.example')).toEqual({ error: 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.' });
+    expect(bridge.calls).toHaveLength(0);
   });
 
   test('the real POST never reaches this machine', async () => {
