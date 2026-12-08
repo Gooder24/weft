@@ -79,6 +79,8 @@ export interface Room {
   talk?: { version: number; list: number[] }; talkKept?: number[];
   /** The offline copy's older messages (hist:<id>, main/03-offline.ts) were read into this room. */
   histRead?: boolean;
+  /** offline, all of the kept copy was read (readKeptHistory): historyDone stands in until the network is back */
+  keptDone?: boolean;
   orderOf?: { version: number; map: Map<string, number> };
   /** main/18-model.ts roomModel(): what the inbox and the chat show of it, kept per version. */
   model?: RoomModel | null;

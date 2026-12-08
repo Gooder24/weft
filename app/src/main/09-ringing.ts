@@ -270,17 +270,26 @@ export function loadRoomHistory(r: Room) {
   }
   return r.historyPage;
 }
-export async function historyPage(r: Room) {
+/** One page further back. `stored` (the offline copy's paging, keepAllHistory): bigger pages, only what asus has (no
+ *  bridge is asked), and a failure is only returned, never tried again by itself. */
+export async function historyPage(r: Room, stored = false): Promise<boolean | void> {
   if (r.loading || r.historyDone) return;
-  // Offline the older messages come from the kept copy, as far as Weft ever loaded them.
-  if (S.offline) return r.histRead ? undefined : readKeptHistory(r);
+  // Offline the older messages come from the kept copy, as far as Weft ever loaded them; read once, nothing more comes
+  // (the old chats' list may have marked the chat unfinished again since).
+  if (S.offline) {
+    if (!r.histRead) return readKeptHistory(r);
+    r.historyDone = r.keptDone = true;
+    r.version++;
+    return void refresh();
+  }
   if (Date.now() < (r.archiveRetry || 0)) return;
   r.loading = true;
   const epoch = r.epoch; // a limited sync empties the room meanwhile: an answer from before it is dropped
+  let ok = true;
   try {
     if (r.prevBatch && !r.matrixDone) {
       const filter = q(JSON.stringify({ types: TIMELINE_TYPES }));
-      const data = await call<{ chunk?: Ev[]; end?: string }>('GET', `/rooms/${q(r.id)}/messages?dir=b&limit=50&from=${q(r.prevBatch)}&filter=${filter}`);
+      const data = await call<{ chunk?: Ev[]; end?: string }>('GET', `/rooms/${q(r.id)}/messages?dir=b&limit=${stored ? 500 : 50}&from=${q(r.prevBatch)}&filter=${filter}`);
       if (epoch === r.epoch) {
         for (const ev of data.chunk || []) roomEvent(r, ev, true);
         r.prevBatch = data.end && data.chunk?.length ? data.end : null;
@@ -290,16 +299,18 @@ export async function historyPage(r: Room) {
     } else {
       r.matrixDone = true;
       await loadExportGaps(r, epoch);
-      const more = await loadArchive(r, epoch);
-      if (more === null) retryHistory(r);
+      const more = await loadArchive(r, epoch, stored);
+      if (more === null) ok = false;
       else if (!more && epoch === r.epoch) r.historyDone = true;
     }
     r.version++;
   } catch {
-    retryHistory(r);
+    ok = false;
   }
+  if (!ok && !stored) retryHistory(r);
   r.loading = false;
   refresh();
+  return ok;
 }
 
 /** Fill holes inside the loaded native timeline; older exports still page through loadArchive. */
@@ -334,7 +345,7 @@ export function retryHistory(r: Room) {
 
 /** true: more came; false: nothing older; null: the archive did not answer. */
 /** Older messages than a bridge brought over, from the networks' own exports. Text only, read-only. */
-export async function loadArchive(r: Room, epoch: number | undefined) {
+export async function loadArchive(r: Room, epoch: number | undefined, stored = false) {
   if (!isChat(r)) return false;
   let oldest: Ev | null = null;
   for (const ev of r.events.values()) {
@@ -346,7 +357,7 @@ export async function loadArchive(r: Room, epoch: number | undefined) {
   if (previews.length) oldest = previews.reduce((a, b) => a.origin_server_ts > b.origin_server_ts ? a : b);
   // Within the archive, page by (time, id): several messages can share a millisecond.
   const from = oldest?.archivePreview ? `before=${oldest.origin_server_ts + 1}` : oldest ? `before=${oldest.origin_server_ts}${oldest.archived ? `&id=${q(oldest.event_id)}` : ''}` : `before=${Date.now()}`;
-  const res = await fetch(`/_archive/rooms/${q(r.id)}/messages?${from}&limit=200`, { headers: { Authorization: `Bearer ${S.token}` } }).catch(() => null);
+  const res = await fetch(`/_archive/rooms/${q(r.id)}/messages?${from}&limit=${stored ? '500&stored=1' : 200}`, { headers: { Authorization: `Bearer ${S.token}` } }).catch(() => null);
   if (!res?.ok) return null;
   const { messages = [], until = 0 } = await res.json() as { messages?: Archived[]; until?: number };
   if (epoch !== r.epoch) return true; // emptied meanwhile: page again from the new start
