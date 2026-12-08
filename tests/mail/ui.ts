@@ -102,7 +102,7 @@ async function main() {
     // The open mail says why it is there; Ctrl+E archives it.
     const kod = await p.evaluateHandle(() => [...document.querySelectorAll('.side .item')].find((e) => (e as HTMLElement).innerText.includes('Kód #412')));
     await (kod as unknown as { click(): Promise<void> }).click();
-    await p.waitForSelector('.mailwhy', { timeout: 5000 });
+    await p.waitForFunction(() => (document.querySelector('.mailwhy') as HTMLElement | null)?.innerText.startsWith('V inboxe'), { timeout: 5000 }).catch(() => {});
     ok('an open wanted mail says why it is in the inbox', !!(await text(p, '.mailwhy'))[0]?.startsWith('V inboxe: maily od newsletter@kod.example chceš'), await text(p, '.mailwhy'));
     await shot('04-inbox-mail');
     await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -265,6 +265,12 @@ async function main() {
     await p.click('.setnav [data-tab="messages"]');
     await key(p, 'Escape');
     ok('on another Settings tab one Esc closes Settings', !(await p.$('.setnav')), await text(p, '.setnav button'));
+    await key(p, ',', 'Control');
+    await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
+    await p.click('.setnav [data-tab="mail"]');
+    await p.waitForSelector('.mailset', { timeout: 5000 });
+    await sleep(300);
+    ok('a window left behind on closing Settings does not come back', !(await p.$('.mailunsub')));
     ok('nothing left 127.0.0.1', outside.length === 0, outside.slice(0, 3));
     ok('no page errors', errors.length === 0, errors.slice(0, 3));
   } finally {

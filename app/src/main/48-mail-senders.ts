@@ -255,12 +255,14 @@ async function connect(path: string, body?: unknown) {
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 type Unsub = NonNullable<typeof S.mailUnsub>;
 const HOWS = ['click', 'mail', 'web', 'none'] as const;
-// Its buttons carry data-focus: in Settings, drawn whole, that keeps the keys in the window through a render.
-const focusUnsub = () => requestAnimationFrame(() => (document.querySelector<HTMLElement>('.mailunsub [data-focus="mu:go"]:not([disabled])')
-  || document.querySelector<HTMLElement>('.mailunsub [data-focus="mu:back"]'))?.focus({ preventScroll: true }));
+// Its parts carry data-focus: in Settings, drawn whole, that keeps the keys in the window through a render. While it
+// loads the keys sit on the window itself, never on Späť, so an Enter pressed as it gets ready unsubscribes.
+const focusUnsubNow = () => (document.querySelector<HTMLElement>('.mailunsub [data-focus="mu:go"]:not([disabled])')
+  || document.querySelector<HTMLElement>('.mailunsub'))?.focus({ preventScroll: true });
+const focusUnsub = () => { focusUnsubNow(); requestAnimationFrame(focusUnsubNow); };
 /** O: the window asks the host how the sender offers unsubscribing (read from its newest mail; nothing is sent). */
 export async function openUnsub(addr: string, from: Unsub['from']) {
-  if (S.mailUnsub?.addr === addr) return;
+  if (unsubShown()?.addr === addr) return;
   const d: Unsub = { addr, from, phase: 'load' };
   S.mailUnsub = d;
   render();
@@ -332,7 +334,7 @@ export function unsubView() {
   const s = senderBy(d.addr);
   const bin = binOf(d.net || s?.app);
   const go = d.how === 'web' ? T('Otvoriť ich stránku') : d.how === 'none' ? T`Posielať ${bin}` : T('Zrušiť odber');
-  return h('div', { class: 'mailunsub', role: 'dialog', 'aria-label': T('Zrušiť odber'), 'data-key': '__unsub',
+  return h('div', { class: 'mailunsub', role: 'dialog', 'aria-label': T('Zrušiť odber'), 'data-key': '__unsub', 'data-focus': 'mu:box', tabindex: -1,
     onkeydown: (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeUnsub(); }
       else if (e.key === 'Enter' && !(e.target as Element).matches('[data-focus="mu:back"]')) { e.preventDefault(); e.stopPropagation(); void unsubGo(); }

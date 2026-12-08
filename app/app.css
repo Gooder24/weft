@@ -1816,6 +1816,7 @@ button.prof-status:hover { background: var(--hover); }
 .mailset .sacts button:disabled { border-color: var(--link); color: var(--link); cursor: default; }
 .mailunsub { flex: none; display: flex; flex-direction: column; gap: 8px; margin: 10px 14px; padding: 12px 14px; border: var(--bw) solid var(--warning); border-radius: var(--radius); background: var(--panel); }
 .mailset .mailunsub { margin: 8px 0 0; }
+.mailunsub:focus-visible { outline: none; } /* it holds the keys while it loads; its warning border marks it */
 .mailunsub .muhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mailunsub .muhead h3 { margin: 0; font-size: inherit; font-weight: normal; color: var(--text); }
 .mailunsub .muhead small { color: var(--muted); overflow-wrap: anywhere; }
