@@ -623,7 +623,7 @@ button.mfwdfrom:hover span { text-decoration: underline; }
    moves (html[data-msgkeys], pickAt); then the bar is the mouse's message's again. */
 .mrow:hover .macts, .msg.acts .macts { visibility: visible; }
 html:not([data-msgkeys]) .msgs:has(.mrow:hover) .msg.picked:not(:has(> .mrow:hover)) .macts { visibility: hidden; }
-html[data-msgkeys] .msgs .msg:not(.picked) > .mrow:hover > .macts { visibility: hidden; }
+html[data-msgkeys] .msgs:has(.msg.picked) .msg:not(.picked) > .mrow:hover > .macts { visibility: hidden; }
 .macts button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; font-size: 16px; cursor: pointer; }
 .macts button:hover { background: var(--hover); }
 .macts .mseen { align-self: center; padding: 0 8px; color: var(--muted); }

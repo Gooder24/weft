@@ -798,7 +798,7 @@ export let hoverMsg: string | null = null; // the message whose bar the mouse la
  *  (`.macts.over`), else under it (`.macts.under`), else (a bubble taller than the chat) inside the bubble's top that
  *  is in sight (`.macts.pin`). Measured when the mouse comes, kept by the message's id so a render draws it the same. */
 export let actsPlace: { id: string; cls: 'over' | 'under' | 'pin'; top?: number } | null = null;
-function fitActs(row: HTMLElement, id: string) {
+export function fitActs(row: HTMLElement, id: string) {
   const bar = row.querySelector<HTMLElement>(':scope > .macts');
   const pane = row.closest('.msgs')?.getBoundingClientRect();
   if (!bar || !pane) return;
