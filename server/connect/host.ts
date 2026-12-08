@@ -19,6 +19,9 @@ const WEFT_SEEN = 'sk.karchi.edupage.seen'; // „seen up to“ per room that `w
 
 type Row = { rowid: number; id: string; ts: number; sender: string; body: string };
 
+/** How many of a sender's newest mails unsubOffer asks a bridge about before it gives up. */
+const UNSUB_TRIES = 5;
+
 export class Host {
   readonly db: Database;
   readonly archive: Database;
@@ -148,23 +151,33 @@ export class Host {
     return null;
   }
 
-  /** How the sender `addr` offers unsubscribing, read from the headers of its newest mail a bridge can name (nothing
-   *  is sent). An error is a sentence for Karchi. */
+  /** How the sender `addr` offers unsubscribing, read from the headers of its newest mails a bridge still has (nothing
+   *  is sent): a mail gone from the mailbox (deleted there, so the bridge answers 404) or one without the header gives
+   *  way to the next older, up to UNSUB_TRIES. An error is a sentence for Karchi. */
   async unsubOffer(addr: string): Promise<{ offer: Offer; net: string; login: string } | { error: string }> {
     const bridges = this.opts.bridges;
     const want = addr.trim().toLowerCase();
+    const gone = this.archive.query("SELECT 1 FROM sqlite_master WHERE name = 'mail_gone'").get() ? 'AND m.id NOT IN (SELECT id FROM mail_gone)' : '';
     const rows = this.archive.query<{ id: string; sender: string; network: string }, [string]>(`SELECT m.id AS id, m.sender AS sender, c.network AS network
-      FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0
+      FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 ${gone}
       ORDER BY m.ts DESC LIMIT 50`).all(want);
-    const mail = rows.find((r) => addrOf(r.sender) === want && TRASHABLE.test(r.id));
-    if (!mail) return { error: 'Od tejto adresy tu nie je mail, z ktorého by sa dalo zistiť, ako sa odhlásiť.' };
-    const root = bridges?.[mail.network as keyof typeof bridges];
-    if (!root) return { error: 'Most tohto účtu tu nie je.' };
-    const res = await this.ownerPost(`${root}/unsubscribe/headers`, { id: mail.id });
-    if (!res) return { error: 'Most teraz neodpovedá, skús to o chvíľu.' };
-    if (res.status !== 200) return { error: typeof res.data.error === 'string' && res.data.error ? res.data.error : 'Most hlavičku mailu neprečítal.' };
+    const mails = rows.filter((r) => addrOf(r.sender) === want && TRASHABLE.test(r.id)).slice(0, UNSUB_TRIES);
+    if (!mails.length) return { error: 'Od tejto adresy tu nie je mail, z ktorého by sa dalo zistiť, ako sa odhlásiť.' };
     const str = (v: unknown) => (typeof v === 'string' ? v : '');
-    return { offer: offer(str(res.data.unsubscribe), str(res.data.post)), net: mail.network, login: str(res.data.login) };
+    let none: { offer: Offer; net: string; login: string } | null = null;
+    let error = '';
+    for (const mail of mails) {
+      const root = bridges?.[mail.network as keyof typeof bridges];
+      if (!root) { error ||= 'Most tohto účtu tu nie je.'; continue; }
+      const res = await this.ownerPost(`${root}/unsubscribe/headers`, { id: mail.id });
+      if (!res) return none ?? { error: 'Most teraz neodpovedá, skús to o chvíľu.' };
+      if (res.status === 404) { error ||= 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.'; continue; }
+      if (res.status !== 200) return none ?? { error: typeof res.data.error === 'string' && res.data.error ? res.data.error : 'Most hlavičku mailu neprečítal.' };
+      const got = { offer: offer(str(res.data.unsubscribe), str(res.data.post)), net: mail.network, login: str(res.data.login) };
+      if (got.offer.how !== 'none') return got;
+      none ??= got;
+    }
+    return none ?? { error };
   }
 
   /** Unsubscribes from `addr` the way it offers: a one-click POST (public addresses only, no redirect), a mail from the

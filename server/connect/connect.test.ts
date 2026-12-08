@@ -760,6 +760,26 @@ describe('unsubscribe', () => {
     expect(bridge.calls.some((c) => c.path.startsWith('/send/') || c.path === '/trash')).toBe(false);
   });
 
+  test('a newest mail the mailbox no longer has (404) or one without the header gives way to an older one', async () => {
+    const { add, host, archive } = setup();
+    for (let i = 1; i <= 7; i++) add(G(i), NEWS, `Kód #${i}\n x`, NOW - (10 - i) * 86_400_000);
+    // G(7) deleted in Gmail, G(6) without the header, G(5) has it; G(4) is gone in the archive's eyes too.
+    const bridge = unsubBridge({ [G(6)]: { unsubscribe: '', post: '' }, [G(5)]: { unsubscribe: '<https://kod.example/u>', post: '' } });
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+    expect(await h.unsubOffer('news@kod.example')).toEqual({ offer: { how: 'web', url: 'https://kod.example/u' }, net: 'gmail', login: 'ty@example.com' });
+    expect(bridge.calls.map((c) => c.body.id)).toEqual([G(7), G(6), G(5)]);
+    // Every one of the newest five gone from the mailbox: said so, never „they offer none“.
+    const empty = unsubBridge({});
+    const e = new Host({ ...host.opts, bridges: { gmail: empty.url, outlook: empty.url } });
+    expect(await e.unsubOffer('news@kod.example')).toEqual({ error: 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.' });
+    expect(empty.calls).toHaveLength(5);
+    // What the bridges found gone is not asked about at all.
+    archive.exec(`CREATE TABLE mail_gone (id TEXT PRIMARY KEY, at INTEGER NOT NULL); INSERT INTO mail_gone VALUES ('${G(7)}', 1), ('${G(6)}', 1)`);
+    bridge.calls.length = 0;
+    expect(await h.unsubOffer('news@kod.example')).toMatchObject({ offer: { how: 'web' } });
+    expect(bridge.calls.map((c) => c.body.id)).toEqual([G(5)]);
+  });
+
   test('the real POST never reaches this machine', async () => {
     const { add, host } = setup();
     add(G(1), NEWS, 'Kód #411\n x');

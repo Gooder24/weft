@@ -90,7 +90,9 @@ const MAIL: [string, string, string, [number, string | null, string][]][] = [
 const MAIL_ACCOUNT: Record<string, string> = { gmail: 'ty@example.com', outlook: 'ty@skola.example' };
 const addrOf = (sender: string | null) => /<([^<>]+)>/.exec(sender ?? '')?.[1] ?? '';
 // Zrušiť odber: how the made-up senders offer it (server/connect/unsubscribe.ts answers so); nothing leaves.
-const UNSUB: Record<string, { how: string; site: string; url?: string }> = {
+const UNSUB: Record<string, { how: string; site: string; url?: string; error?: string }> = {
+  // every mail of theirs deleted in Gmail meanwhile: the host cannot read how they offer it
+  'noreply@balikobox.example': { how: 'none', site: '', error: 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.' },
   'newsletter@kod.example': { how: 'click', site: 'kod.example' },
   'novinky@komponenty.example': { how: 'mail', site: 'komponenty.example' },
   'kniznica@mesto.example': { how: 'web', site: 'mesto.example', url: 'https://mesto.example/odber' },

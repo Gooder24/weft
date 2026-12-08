@@ -1,5 +1,5 @@
 import type { Room } from '../types.ts';
-import { T } from '../i18n.ts';
+import { LANG, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
 import { MAIL_PREFS, SEEN_MAIL, SENDERS, decideRule, forgetSeen, groupSenders, isFresh, markSeen, newSince, rawCount, rawSenders, wanted } from '../mail-senders.ts';
@@ -259,6 +259,9 @@ const HOWS = ['click', 'mail', 'web', 'none'] as const;
 // loads the keys sit on the window itself, never on Späť, so an Enter pressed as it gets ready unsubscribes.
 const focusUnsubNow = () => (document.querySelector<HTMLElement>('.mailunsub [data-focus="mu:go"]:not([disabled])')
   || document.querySelector<HTMLElement>('.mailunsub'))?.focus({ preventScroll: true });
+/** A sentence of the connector host or a bridge (they speak Slovak) in Weft's language: its English when there is
+ *  one, else in English Weft's own `fallback`, never Slovak in an English Weft. */
+const said = (error: string, fallback: string) => !error ? '' : LANG === 'sk' || T(error) !== error ? T(error) : fallback;
 const focusUnsub = () => { focusUnsubNow(); requestAnimationFrame(focusUnsubNow); };
 /** O: the window asks the host how the sender offers unsubscribing (read from its newest mail; nothing is sent). */
 export async function openUnsub(addr: string, from: Unsub['from']) {
@@ -270,10 +273,10 @@ export async function openUnsub(addr: string, from: Unsub['from']) {
   try {
     const o = await connect('unsubscribe/offer', { addr });
     d.how = HOWS.find((x) => x === o.how) || 'none';
-    d.site = str(o.site); d.url = str(o.url); d.net = str(o.net); d.error = str(o.error);
+    d.site = str(o.site); d.url = str(o.url); d.net = str(o.net); d.unknown = said(str(o.error), T('Weft sa teraz nedozvedel, ako sa od nich odhlásiť.'));
   } catch {
     d.how = 'none';
-    d.error = T('Weft sa teraz nedozvedel, ako sa od nich odhlásiť.');
+    d.unknown = T('Weft sa teraz nedozvedel, ako sa od nich odhlásiť.');
   }
   d.phase = 'ask';
   if (S.mailUnsub === d) { render(); focusUnsub(); }
@@ -305,7 +308,7 @@ async function unsubGo() {
   try {
     const r = await connect('unsubscribe', { addr: d.addr });
     if (r.sent === true) return unsubDone(d, d.how);
-    d.error = str(r.error) || T('Žiadosť neodišla.');
+    d.error = said(str(r.error), T('Žiadosť neodišla.')) || T('Žiadosť neodišla.');
     if (str(r.url)) { d.how = 'web'; d.url = str(r.url); }
   } catch {
     d.error = T('Služba teraz neodpovedá, skús to o chvíľu.');
@@ -325,7 +328,7 @@ const HOW_TEXT = (d: Unsub) => {
   return d.how === 'click' ? T`Odhlásenie jedným klikom: Weft pošle žiadosť na ${d.site || T('adresu z hlavičky ich mailu')}. Nič neotváraš.`
     : d.how === 'mail' ? T`Odhlásenie mailom: Weft im ${acc} pošle krátky mail na ${d.site ? T`adresu na ${d.site}` : T('adresu, ktorú na to uviedli')}.`
     : d.how === 'web' ? T`Odhlásenie na ich stránke (${d.site || ''}): otvorí sa v prehliadači a dokončíš ho tam.`
-    : T('Odhlásenie neponúkajú, Weft im nič nepošle.');
+    : d.unknown ? T`${d.unknown} Weft im nič nepošle.` : T('Odhlásenie neponúkajú, Weft im nič nepošle.');
 };
 /** The window, over Maily's pane or Settings → Maily; its own keys (Enter, Esc) never reach the views under it. */
 export function unsubView() {

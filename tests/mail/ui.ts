@@ -174,7 +174,8 @@ async function main() {
     await p.click('[data-key="sender:noreply@balikobox.example"]');
     await key(p, 'o');
     await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    ok('none offered: the button only sends to Trash', (await text(p, '.mailunsub .mufoot .primary span'))[0] === 'Posielať do koša' && !!(await text(p, '.mailunsub .muhow'))[0]?.startsWith('Odhlásenie neponúkajú'));
+    ok('none offered: the button only sends to Trash', (await text(p, '.mailunsub .mufoot .primary span'))[0] === 'Posielať do koša');
+    ok('the host\'s reason says why it could not tell, instead of „they offer none“', (await text(p, '.mailunsub .muhow'))[0] === 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť. Weft im nič nepošle.' && !(await p.$('.mailunsub .muerr')), await text(p, '.mailunsub .muhow'));
     // The window's keys stay in it: ↓ and Ctrl+E neither pick another sender nor mark this one seen.
     await key(p, 'ArrowDown');
     await key(p, 'e', 'Control');
@@ -271,6 +272,26 @@ async function main() {
     await p.waitForSelector('.mailset', { timeout: 5000 });
     await sleep(300);
     ok('a window left behind on closing Settings does not come back', !(await p.$('.mailunsub')));
+    // In English the host's Slovak reason comes in English.
+    await p.evaluate(() => localStorage.setItem('ep_lang', 'en'));
+    await p.reload();
+    await p.waitForSelector('.side .item', { timeout: 20000 });
+    await key(p, ',', 'Control');
+    await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
+    await p.click('.setnav [data-tab="mail"]');
+    await p.waitForSelector('.mailset', { timeout: 5000 });
+    await p.click('.mailset .chip[data-f="all"]');
+    await sleep(300);
+    await p.waitForSelector('[data-focus="ms:noreply@balikobox.example"]', { timeout: 5000 });
+    await p.$eval('[data-focus="ms:noreply@balikobox.example"]', (e) => (e as HTMLElement).click());
+    await sleep(300);
+    await key(p, 'c'); // unsubscribed above: Chcem first, then O asks again
+    await key(p, 'o');
+    await p.waitForSelector('.mailset .mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
+    ok('in English the reason is English', (await text(p, '.mailunsub .muhow'))[0] === 'Their mails are no longer in the mailbox, so there is no way to tell how to unsubscribe. Weft sends them nothing.', await text(p, '.mailunsub .muhow'));
+    await shot('09-en-unsub-reason');
+    await key(p, 'Escape');
+    await p.evaluate(() => localStorage.removeItem('ep_lang'));
     ok('nothing left 127.0.0.1', outside.length === 0, outside.slice(0, 3));
     ok('no page errors', errors.length === 0, errors.slice(0, 3));
   } finally {

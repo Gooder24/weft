@@ -237,7 +237,9 @@ export interface State {
   mailSel?: string | null; mailKeep?: string | null; mailShown?: string | null; mailFlash?: string; mailMore?: string | null;
   mailSet?: { filter: string; addr: string | null; all: boolean; count: number };
   /** Zrušiť odber's window (Maily or Settings → Maily): how the sender offers it, then the request going out. */
-  mailUnsub?: { addr: string; from: 'maily' | 'set'; phase: 'load' | 'ask' | 'going'; how?: 'click' | 'mail' | 'web' | 'none'; site?: string; url?: string; net?: string; error?: string } | null;
+  mailUnsub?: { addr: string; from: 'maily' | 'set'; phase: 'load' | 'ask' | 'going'; how?: 'click' | 'mail' | 'web' | 'none'; site?: string; url?: string; net?: string; error?: string;
+    /** why the host could not tell how they offer it (how 'none'): said instead of „they offer none“ */
+    unknown?: string } | null;
   mailTrashed?: Record<string, number>;
   mention?: { room: string; word: string; at: number; index: number; off?: boolean } | null;
   colon?: { room: string; word: string; at: number; index: number; off?: boolean } | null;
