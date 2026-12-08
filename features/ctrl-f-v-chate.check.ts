@@ -15,4 +15,11 @@ export default async function ({ page, key, openChat }: Weft) {
   await key('Escape');
   await until(page, () => !document.querySelector('.chatfind') && !!document.activeElement?.matches('.ccompose textarea'),
     'Esc nezavrie hľadanie v chate a nevráti kurzor do poľa správy');
+  // Esc after a click on the bar's arrow (the keys are no longer in its field) still closes only the search.
+  await key('Control+f');
+  await page.keyboard.type('čelovku');
+  await page.click('.chatfind button[aria-label]');
+  await key('Escape');
+  await until(page, () => !document.querySelector('.chatfind') && !!document.querySelector('[data-scroll=chat] [data-event]'),
+    'Esc po kliknutí na šípku hľadania zavrie celý chat namiesto hľadania');
 }

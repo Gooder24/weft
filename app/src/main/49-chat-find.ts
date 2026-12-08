@@ -38,6 +38,9 @@ function show() {
   render();
 }
 
+/** Esc closes the bar wherever the keys are (its arrows, the messages), before it would close the chat. */
+export const chatFindOpen = () => !!chatFind.room && chatFind.room === S.selected && !S.panel;
+
 /** Ctrl+F: only while a chat is open and nothing covers it. */
 export const chatFindable = () => !!S.selected && S.rooms.has(S.selected) && !S.overlay && !S.panel;
 
@@ -69,15 +72,19 @@ async function step(r: Room, dir: 1 | -1) {
   render();
   const had = new Set(chatFind.hits);
   const query = chatFind.query;
+  // What a history page can change: more messages, or the room moving on (Matrix done, then the archive, then done).
+  const where = () => parts.map((x) => `${x.events.size}/${x.prevBatch}/${x.matrixDone}/${x.historyDone}`).join();
   try {
     while (chatFind.room === r.id && chatFind.query === query) {
-      const before = parts.map((x) => x.events.size).join();
+      const before = where();
       await Promise.all(parts.filter((x) => !x.historyDone).map((x) => loadRoomHistory(x)));
       chatFind.hits = hitsIn(r);
-      const older = chatFind.hits.findIndex((id) => !had.has(id) && chatFind.hits.indexOf(id) > chatFind.at);
+      // Matches from older history come after every one already found (hits are newest first); a message that
+      // arrived meanwhile would come before them.
+      const older = chatFind.hits.findIndex((id, i) => !had.has(id) && i >= had.size);
       if (older >= 0) { chatFind.at = older; break; }
-      // Nothing more came (the start, offline, a bridge that does not answer): stop at the oldest found.
-      if (parts.every((x) => x.historyDone) || parts.map((x) => x.events.size).join() === before) break;
+      // Nothing moved (the start, offline, a bridge that does not answer): stop at the oldest found.
+      if (parts.every((x) => x.historyDone) || where() === before) break;
     }
   } finally {
     chatFind.seeking = false;

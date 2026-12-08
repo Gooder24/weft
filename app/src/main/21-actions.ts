@@ -1,6 +1,6 @@
 import type { CallError, Content, Ev, Login, Obj, Thread } from '../types.ts';
 import { T } from '../i18n.ts';
-import { EDU_FILES, EDU_REPLIES, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduUpload, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl } from './all.ts';
+import { EDU_FILES, EDU_REPLIES, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduUpload, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl, chatFind } from './all.ts';
 // ------------------------------------------------------------------ actions
 /** The sign-in steps of the EduPage bridge: its step id, instructions and the fields Karchi types. */
 type EduStep = { step_id?: string; type?: string; login_id?: string; instructions?: string; user_input?: { fields?: { id: string; [k: string]: unknown }[]; [k: string]: unknown }; [k: string]: unknown };
@@ -81,6 +81,7 @@ export function select(id: string | null) {
   S.replyTo = null;
   S.focusEvent = null;
   S.findQuery = '';
+  chatFind.room = null; // Ctrl+F belongs to the chat it was opened in
   S.eduNote = null;
   // Closing (Esc) is a step of its own like Ctrl+D's, so Alt+← opens the chat again.
   if (id) history.pushState({ thread: id }, '', workspaceUrl(id, false));
@@ -135,7 +136,7 @@ window.addEventListener('popstate', () => {
   S.surface = feedFromLocation() ? 'feed' : 'calendar';
   S.selected = selectedFromHash();
   if (S.surface === 'feed') feed.enter();
-  if (S.selected !== S.shownThread) S.focusEvent = null; // a search hit belongs to the chat it opened
+  if (S.selected !== S.shownThread) { S.focusEvent = null; chatFind.room = null; } // a search hit belongs to the chat it opened
   noteOpened(S.selected);
   const was = S.shownThread;
   render();
