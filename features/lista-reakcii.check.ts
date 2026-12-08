@@ -150,12 +150,20 @@ export default async function ({ page, openChat }: Weft) {
   await page.keyboard.press('ArrowUp');
   await until(page, () => !!document.querySelector('[data-scroll=chat] .msg.picked'), '↑ v prázdnom poli správy nevyberie správu');
   await frame();
-  const inside = await page.evaluate(() => {
+  const pickedInside = () => page.evaluate(() => {
     const c = document.querySelector('[data-scroll=chat]')!.getBoundingClientRect();
     const b = document.querySelector('[data-scroll=chat] .msg.picked .macts')!.getBoundingClientRect();
-    return { ok: b.left >= c.left && b.right <= c.right && b.top >= c.top && b.bottom <= c.bottom };
+    return b.left >= c.left && b.right <= c.right && b.top >= c.top && b.bottom <= c.bottom;
   });
-  if (!inside.ok) fail(`lišta dlhej správy vybranej klávesnicou presahuje okraj chatu`);
+  if (!(await pickedInside())) fail('lišta dlhej správy vybranej klávesnicou presahuje okraj chatu');
+  // The mouse comes to the other long message (its bar placed over it) and leaves the chat: the picked one keeps its place.
+  const firstLong = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-scroll=chat] .msg.mine')].find((e) => e.innerText.includes('niečo sladké'))!.dataset.event!);
+  const fl = (await box(sel(firstLong, '> .mrow .bubble')))!;
+  await page.mouse.move(mid(fl).x, mid(fl).y, { steps: 3 });
+  await frame();
+  await page.mouse.move(5, 5, { steps: 3 });
+  await frame();
+  if (!(await pickedInside())) fail('po prechode myšou cez inú dlhú správu lišta vybranej správy presahuje okraj chatu');
   await page.keyboard.press('Escape');
   await page.setViewport(vp);
   if (![...places].some((p) => p !== 'vedľa')) fail(`dlhá správa v užšom okne nemá lištu nad ani pod sebou (${[...places].join(', ')}), kontrola to neoverila`);
