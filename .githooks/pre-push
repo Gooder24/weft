@@ -13,7 +13,10 @@ fi
 zero=0000000000000000000000000000000000000000
 while read -r _local sha _remote remote_sha; do
   [ "$sha" = "$zero" ] && continue
-  if [ "$remote_sha" = "$zero" ]; then range="origin/main..$sha"; else range="$remote_sha..$sha"; fi
+  # A commit this clone does not have (someone force-pushed) cannot be a range end: then only the newest commit.
+  if [ "$remote_sha" != "$zero" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then range="$remote_sha..$sha"
+  elif [ "$remote_sha" = "$zero" ] && git rev-parse -q --verify origin/main >/dev/null; then range="origin/main..$sha"
+  else range="$sha~1..$sha"; fi
   bun features/strazca.ts "$range" || exit 1
   tools/browser-slot bun features/run.ts --zmenene "$range" || exit 1
 done < "$refs"

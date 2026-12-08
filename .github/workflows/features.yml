@@ -25,7 +25,8 @@ jobs:
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then BEFORE=HEAD~1; fi
+          # A new branch has no before, and after a force push the before is not in history any more.
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then BEFORE=HEAD~1; fi
           bun features/strazca.ts "$BEFORE..$GITHUB_SHA"
       - name: Every feature, checked the way Karchi uses it
         run: bun features/run.ts
