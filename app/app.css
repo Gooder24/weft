@@ -104,7 +104,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .side { flex: none; width: 240px; display: flex; flex-direction: column; background: var(--panel); border-right: var(--bw) solid var(--line); }
 .sidelist { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .sidelist > * { flex-shrink: 0; }
-.sidehead { position: relative; flex: none; display: flex; justify-content: flex-end; padding: 8px 10px 0; }
+.sidehead { position: relative; flex: none; display: flex; justify-content: flex-end; padding: 8px 6px 0 10px; }
 .filter { width: 32px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: var(--radius); background: none; cursor: pointer; }
 .filter svg { color: var(--muted); }
 .filter:hover { background: var(--hover); }
@@ -841,7 +841,7 @@ a.rnote.rlink { color: var(--link); text-decoration: none; }
 }
 
 /* List header: view name and filter on the left, filter, search and new chat on the right, as in Beeper. */
-.boxname { margin-right: auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; border: 0; background: none; padding: 0 2px; text-align: left; color: var(--text); line-height: 1.15; }
+.boxname { margin-right: auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; border: 0; background: none; padding: 0; text-align: left; color: var(--text); line-height: 1.15; }
 button.boxname { cursor: pointer; }
 .boxname b { max-width: 100%; font-size: var(--fs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .boxname small { max-width: 100%; font-size: var(--fs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
