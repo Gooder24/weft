@@ -2,7 +2,8 @@
 
 Funkcie Weftu, ktoré vidíš a používaš, vytiahnuté 7. 12. 2026 z celej histórie gitu (aj `weft-archive`), cieľov
 `GOAL-*.md`, starých kontrol v `overenie/` na troch strojoch a z tvojich správ vo Weft vlákňach (222 funkcií; „žiadal“
-je približný počet zmienok). Pri každej zaškrtni **používam** alebo **netreba**. Z každej „používam“ agent spraví
+je približný počet zmienok). Odškrtáva sa klikaním v https://github.com/Gooder24/weft/issues/11 (nezaškrtnuté = netreba);
+výsledok sa prepíše sem. Pri každej je **používam** alebo **netreba**. Z každej „používam“ agent spraví
 súbor v `features/` s kontrolou a spustí ju; ktorá nefunguje, ostane so `Stav: chýba`, kým ju niekto neopraví.
 „netreba“ do zoznamu nepôjde. Začni sekciou Možno stratené: tie podľa kódu už vo Wefte asi nie sú.
 
