@@ -146,6 +146,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   The import (unit `matrix-spike-gmail-import`) takes All Mail read-only into the archive, newest first,
   in resumable batches per account; it polls for new mail every five minutes. Attachments are content-addressed in `archive/media/gmail/` and served by the archive media API;
   `gmail_media_import` tracks read-only backfill of already archived mail.
+  Mail no longer in the mailbox (deleted in Gmail: Trash, Spam, gone from All Mail; in Outlook Deleted Items or Junk)
+  goes into archive.db's `mail_gone` (Gmail each pass, `gmail_uid` mapping UIDs to mail; Outlook every 10 minutes),
+  which the archive's chat list, so Maily and the inbox, leaves out; search and history keep it.
   New mail (Ctrl+N → Nový mail, with files up to 25 MB) goes out through Gmail's SMTP with the same login
   (`POST /send/<login>`); Gmail keeps it in Sent. Checks: `overenie/gmail-send/run.sh`.
   One-time codes: the bridge watches each account's INBOX with IMAP IDLE (read-only) and
@@ -162,7 +165,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   like a work address's, `workMailNew`), N „Nechcem“ never shows it again, Ctrl+E „Videné“ and leaving a sender whose
   mail was in sight make it seen; an account marked „Práca: do inboxu“ stays out of it. O „Zrušiť odber“ asks the
   connector host (`server/connect/unsubscribe.ts`, `POST /_connect/unsubscribe/offer` then `/_connect/unsubscribe`)
-  how the sender offers it, read from its newest mail's List-Unsubscribe through the bridges' read-only
+  how the sender offers it, read from the List-Unsubscribe of its newest mail still in the mailbox (up to five tried) through the bridges' read-only
   `POST …/unsubscribe/headers`: one click (RFC 8058, the host POSTs it, public addresses only, no redirect), a mail from
   the same account (the bridge's `/send/<login>`), their page (opened in the browser) or nothing; whichever, the host
   moves what that address sends after it to Trash (Outlook: Deleted Items) with the connectors' queue (`unsub:<address>`,

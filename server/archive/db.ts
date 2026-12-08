@@ -38,7 +38,10 @@ export function open(path: string) {
     -- moves of that person's receipt are unknown. event_ts: the read message's time.
     CREATE TABLE IF NOT EXISTS receipts (room TEXT NOT NULL, user TEXT NOT NULL, event TEXT NOT NULL,
         ts INTEGER NOT NULL, event_ts INTEGER, base INTEGER NOT NULL, PRIMARY KEY (room, user, event));
-    CREATE INDEX IF NOT EXISTS receipts_room_event_ts ON receipts (room, event_ts);`);
+    CREATE INDEX IF NOT EXISTS receipts_room_event_ts ON receipts (room, event_ts);
+    -- Mails the Gmail and Outlook bridges found gone from the mailbox (deleted, in Trash or Spam, Deleted Items or
+    -- Junk): the chat list leaves them out, search and history keep them. at: when it was found gone (ms).
+    CREATE TABLE IF NOT EXISTS mail_gone (id TEXT PRIMARY KEY, at INTEGER NOT NULL);`);
   const have = columns(c, 'message_media');
   for (const col of ['w INTEGER', 'h INTEGER', 'duration INTEGER', 'thumb TEXT']) {
     if (!have.includes(col.split(' ')[0]!)) c.exec(`ALTER TABLE message_media ADD COLUMN ${col}`);

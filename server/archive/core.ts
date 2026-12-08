@@ -306,13 +306,15 @@ export function unlinkChat(c: Database, chat: string) {
   })();
 }
 
-/** Unlinked exports remain real conversations, with an explicitly read-only archive identity. */
+/** Every old chat with its newest message. Unlinked exports remain real conversations, with an explicitly read-only
+ *  archive identity. A mail thread whose every mail is gone from the mailbox (mail_gone) is left out, one with some
+ *  still there shows its newest of those. */
 export function conversations(c: Database) {
   const to = reach(c);
   const rows = c.query(`SELECT c.id,c.network,c.title,COALESCE(c.room,'archive:'||c.id),m.id,m.ts,m.sender,m.me,substr(m.body,1,500)
       FROM chats c JOIN messages m ON m.chat=c.id
       WHERE (c.room IS NULL OR c.room LIKE 'archive:%') AND m.id=(
-          SELECT x.id FROM messages x WHERE x.chat=c.id ORDER BY x.ts DESC,x.id DESC LIMIT 1)
+          SELECT x.id FROM messages x WHERE x.chat=c.id AND x.id NOT IN (SELECT id FROM mail_gone) ORDER BY x.ts DESC,x.id DESC LIMIT 1)
       ORDER BY m.ts DESC,c.id`).values();
   // Joined old chats are one conversation, under its newest chat's name; Meta's export may spell a name decomposed.
   const seen = new Set<string>();

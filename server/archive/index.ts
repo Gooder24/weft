@@ -88,8 +88,8 @@ export class Archive {
   /** (json bytes, gzip bytes, hash for the ETags) of {"chats": conversations}, kept while the archive is unchanged and
    *  at most a minute (edits and other processes' changes). Built in its own worker; requests meanwhile share the build. */
   async chatsBody(): Promise<ChatsBody> {
-    const [maxRow, count] = this.c.query('SELECT (SELECT max(rowid) FROM messages), (SELECT count(*) FROM chats)').values()[0]!;
-    const key = `${this.chats.gen}|${maxRow}|${count}`;
+    const [maxRow, count, gone] = this.c.query('SELECT (SELECT max(rowid) FROM messages), (SELECT count(*) FROM chats), (SELECT count(*) || \'/\' || coalesce(max(at), 0) FROM mail_gone)').values()[0]!;
+    const key = `${this.chats.gen}|${maxRow}|${count}|${gone}`;
     if (this.chats.key === key && performance.now() - this.chats.at <= 60_000) return this.chats;
     if (this.building?.key !== key) {
       const at = performance.now();

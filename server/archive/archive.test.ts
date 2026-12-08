@@ -65,6 +65,25 @@ describe('old chats', () => {
   });
 });
 
+describe('mail gone from the mailbox', () => {
+  test('a thread shows its newest mail still there, one with every mail gone leaves the list, search keeps them', () => {
+    const c = archive('gone');
+    c.run("INSERT INTO chats VALUES ('gmail:a:t1', 'gmail', 'me@x.example · Dražba', 'archive:gmail:a:t1', 'gmail')");
+    c.run("INSERT INTO chats VALUES ('gmail:a:t2', 'gmail', 'me@x.example · Zľava', 'archive:gmail:a:t2', 'gmail')");
+    c.run("INSERT INTO messages VALUES ('gmail:a:1', 'gmail:a:t1', 1710000000000, 'Shop <news@shop.example>', 0, 'prvá dražba')");
+    c.run("INSERT INTO messages VALUES ('gmail:a:2', 'gmail:a:t1', 1710000060000, 'Shop <news@shop.example>', 0, 'druhá dražba')");
+    c.run("INSERT INTO messages VALUES ('gmail:a:3', 'gmail:a:t2', 1710000120000, 'Shop <news@shop.example>', 0, 'zľava týždňa')");
+    const last = () => Object.fromEntries(conversations(c).map((x) => [x.id, (x.last as { id: string }).id]));
+    expect(last()).toMatchObject({ 'archive:gmail:a:t1': 'gmail:a:2', 'archive:gmail:a:t2': 'gmail:a:3' });
+    c.run("INSERT INTO mail_gone VALUES ('gmail:a:2', 1), ('gmail:a:3', 1)");
+    expect(last()['archive:gmail:a:t1']).toBe('gmail:a:1');
+    expect(last()['archive:gmail:a:t2']).toBeUndefined();
+    expect(search(c, 'zľava', 10).map((h) => h.id)).toEqual(['gmail:a:3']);
+    c.run("DELETE FROM mail_gone WHERE id = 'gmail:a:3'"); // back in the mailbox
+    expect(last()['archive:gmail:a:t2']).toBe('gmail:a:3');
+  });
+});
+
 describe('export', () => {
   test('one file per conversation, a dot and slash in the name made safe, an unchanged file linked from the last copy', () => {
     const c = archive('export');
@@ -109,6 +128,22 @@ describe('HTTP', async () => {
     expect(zipped.headers.get('content-encoding')).toBe('gzip');
     expect((await get('/_archive/chats', { 'If-None-Match': `"x", ${tag}` })).status).toBe(304);
     expect((await get('/_archive/chats', { 'If-None-Match': 'W/"x"' })).status).toBe(200);
+  });
+
+  test('a mail found gone changes the list and its ETag at once', async () => {
+    const c = open(join(dir, 'http.db'));
+    c.run("INSERT INTO chats VALUES ('gmail:h:t', 'gmail', 'me@x.example · Pozvánka', 'archive:gmail:h:t', 'gmail')");
+    c.run("INSERT INTO messages VALUES ('gmail:h:1', 'gmail:h:t', 1710000000000, 'news@shop.example', 0, 'pozvánka')");
+    const ids = async () => ((await (await get('/_archive/chats')).json()) as { chats: { id: string }[] }).chats.map((x) => x.id);
+    expect(await ids()).toContain('archive:gmail:h:t');
+    const tag = (await get('/_archive/chats')).headers.get('etag')!;
+    c.run("INSERT INTO mail_gone VALUES ('gmail:h:1', 1710000001000)");
+    expect((await get('/_archive/chats', { 'If-None-Match': tag })).status).toBe(200);
+    expect(await ids()).not.toContain('archive:gmail:h:t');
+    c.run("DELETE FROM mail_gone WHERE id = 'gmail:h:1'");
+    c.run("DELETE FROM messages WHERE id = 'gmail:h:1'");
+    c.run("DELETE FROM chats WHERE id = 'gmail:h:t'");
+    c.close();
   });
 
   test('a room\'s older messages page by time and id; the export below a live room', async () => {
