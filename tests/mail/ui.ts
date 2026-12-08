@@ -183,6 +183,13 @@ async function main() {
     await p.click('.mailhead');
     await key(p, 'Escape');
     ok('Esc closes the window and decides nothing', !(await p.$('.mailunsub')) && (await senders(p)).includes('Balíkobox') && (await text(p, '.boxname b'))[0] === 'Maily', await text(p, '.boxname b'));
+    // Opening a mail with the window open: Esc then closes the mail, no hidden window eats it.
+    await key(p, 'o');
+    await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
+    await p.click('.mailpane .mailrow');
+    await p.waitForSelector('[data-scroll=chat]', { timeout: 5000 });
+    await key(p, 'Escape');
+    ok('a mail opened over the window closes with one Esc, without the window', !(await p.$('[data-scroll=chat]')) && !(await p.$('.mailunsub')) && (await sel(p)) === 'Balíkobox', await sel(p));
     await key(p, 'o');
     await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
     await key(p, 'Enter');
@@ -225,6 +232,18 @@ async function main() {
     ok('Enter in Settings unsubscribes', demo.world.unsubscribed.join() === 'novinky@komponenty.example,newsletter@kod.example' && (await chipText(p))[3] === 'Odber zrušený 4', [demo.world.unsubscribed, await chipText(p)]);
     ok('the keys stay in Settings → Maily', !!(await p.evaluate(() => document.activeElement?.closest('.mailset, .setnav'))));
     await shot('08-settings-after');
+    // Chcem clicked with the window open: the window goes with its sender, Enter then unsubscribes nobody.
+    await key(p, 'Escape');
+    await p.click('.mailbtn');
+    await p.waitForSelector('.side .item.mailsender', { timeout: 5000 });
+    const last = await sel(p);
+    await key(p, 'o');
+    await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
+    await p.click('.mbar .primary');
+    await sleep(300);
+    await key(p, 'Enter');
+    await sleep(300);
+    ok('Chcem by mouse takes the window away with its sender', !(await p.$('.mailunsub')) && demo.world.unsubscribed.length === 2, [last, demo.world.unsubscribed]);
     ok('nothing left 127.0.0.1', outside.length === 0, outside.slice(0, 3));
     ok('no page errors', errors.length === 0, errors.slice(0, 3));
   } finally {

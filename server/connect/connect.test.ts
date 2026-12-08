@@ -709,6 +709,7 @@ describe('unsubscribe', () => {
     // A URI that does not parse is skipped, never an error.
     expect(offer('<https://[bad>', 'List-Unsubscribe=One-Click')).toEqual({ how: 'none' });
     expect(offer('<https://[bad>, <mailto:u@news.example>', 'List-Unsubscribe=One-Click')).toEqual({ how: 'mail', to: 'u@news.example', subject: 'unsubscribe', text: 'unsubscribe' });
+    expect(offer('<mailto:%E0%A4%A@news.example>, <https://news.example/p>', '')).toEqual({ how: 'web', url: 'https://news.example/p' });
     // Weft opens a page only with its address, so the answer carries it; a one-click address stays on the host.
     expect(offerAnswer({ how: 'web', url: 'https://mesto.example/odber' }, 'gmail')).toEqual({ how: 'web', site: 'mesto.example', net: 'gmail', url: 'https://mesto.example/odber' });
     expect(offerAnswer({ how: 'click', url: 'https://news.example/u' }, 'outlook')).toEqual({ how: 'click', site: 'news.example', net: 'outlook' });

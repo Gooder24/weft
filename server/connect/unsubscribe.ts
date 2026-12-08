@@ -30,7 +30,10 @@ export function offer(list: string, post: string): Offer {
     try {
       url = new URL(mailto);
     } catch {}
-    const to = url ? decodeURIComponent(url.pathname) : '';
+    let to = '';
+    try {
+      to = url ? decodeURIComponent(url.pathname) : '';
+    } catch {} // broken %-escapes: no address
     if (/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(to)) {
       const subject = url?.searchParams.get('subject')?.trim() || 'unsubscribe';
       const text = url?.searchParams.get('body')?.trim() || 'unsubscribe';

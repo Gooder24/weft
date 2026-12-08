@@ -108,6 +108,7 @@ export function seenSender() {
   leaveSender();
   S.mailSel = next?.addr || null;
   S.mailKeep = S.mailSel;
+  dropUnsub();
   S.mailFlash = T`${s.name}: videné. Keď od nich príde niečo nové, ukáže sa to tu znova.`;
   render();
 }
@@ -131,6 +132,7 @@ export function decideSender(addr: string, kind: Kind, fromMaily = true, extra: 
     : extra.how === 'none' ? T`${name}: ďalšie maily pôjdu ${binOf(s?.app)}.`
     : T`${name}: odber zrušený, ďalšie maily pôjdu ${binOf(s?.app)}.`;
   if (moving) {
+    dropUnsub(); // a window over the sender that just left must not stay over the next one
     S.mailShown = null;
     S.mailSel = next?.addr || null;
     S.mailKeep = S.mailSel;
@@ -205,11 +207,11 @@ export function senderPane() {
     h('div', { class: 'mails', 'data-scroll': `mail:${s.addr}` },
       list.slice(0, more).map((t) => h('button', {
         class: `mailrow${fresh.includes(t) ? '' : ' old'}`, 'data-key': t.id, title: T('Otvoriť mail'),
-        onclick: () => select(t.id),
+        onclick: () => { dropUnsub(); select(t.id); },
       }, h('time', {}, `${dayLabel(t.ts)} ${listDate(t.ts).includes(':') ? listDate(t.ts) : ''}`.trim()), h('b', {}, t.subject || T('(bez predmetu)')), h('p', {}, previewOf(t.id)))),
       list.length > more ? h('button', { class: 'ghost mmore', onclick: () => { S.mailMore = s.addr; render(); } }, T`Ďalšie: ${list.length - more}`) : null),
     flash,
-    S.mailUnsub?.from === 'maily' ? unsubView() : null,
+    S.mailUnsub?.from === 'maily' && S.mailUnsub.addr === s.addr ? unsubView() : null,
     h('div', { class: 'mbar' },
       h('button', { class: 'primary', title: T('Ich maily pôjdu do inboxu medzi chaty'), onclick: () => decideSender(s.addr, 'want') }, icon('check'), h('span', {}, T('Chcem v inboxe')), h('kbd', {}, 'C')),
       h('button', { class: 'act', title: T('Ich maily sa už neukážu, ostanú vo vyhľadávaní'), onclick: () => decideSender(s.addr, 'hide') }, icon('bell-off'), h('span', {}, T('Nechcem')), h('kbd', {}, 'N')),
@@ -273,6 +275,13 @@ export async function openUnsub(addr: string, from: Unsub['from']) {
   }
   d.phase = 'ask';
   if (S.mailUnsub === d) { render(); focusUnsub(); }
+}
+/** The window when it is on screen: over its own sender in Maily, or under its row in Settings → Maily. */
+export function unsubShown() {
+  const d = S.mailUnsub;
+  if (!d) return null;
+  return d.from === 'maily' ? (S.box === 'mail' && !S.panel && !S.selected && S.mailSel === d.addr ? d : null)
+    : (S.panel === 'settings' && setState().addr === d.addr ? d : null);
 }
 /** Esc anywhere while the window is open closes it first (Maily's and Settings' own Esc come after it). */
 export function closeUnsub() {
