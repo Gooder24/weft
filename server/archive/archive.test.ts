@@ -212,6 +212,27 @@ describe('older pages through a bridge', () => {
       bridge.stop(true);
     }
   });
+
+  test('stored=1 never asks the bridge: what archive.db has, the export below the room included', async () => {
+    archive('stored').close();
+    writeFileSync(join(dir, 'bridge-token'), 'secret\n');
+    let asked = 0;
+    const bridge = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => { asked++; return Response.json({ messages: [], has_more: false }); } });
+    BRIDGES.messenger = `http://127.0.0.1:${bridge.port}`;
+    const hs = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ user_id: ME }) });
+    const a = new Archive({ ...config({}), home: dir, db: join(dir, 'stored.db'), hs: `http://127.0.0.1:${hs.port}`, ownerFile: join(dir, 'stored-owner'),
+      media: join(dir, 'media'), thumbs: join(dir, 'thumbs') });
+    const older = async (q: string) => ((await (await a.fetch(new Request(`http://archive/_archive/rooms/!room%3Atest/messages?${q}`, { headers: { Authorization: 'Bearer good' } }))).json()) as { messages: { body: string }[] }).messages.map((m) => m.body);
+    try {
+      expect(await older('stored=1')).toEqual(['stará správa']);
+      expect(asked).toBe(0);
+      await older('');
+      expect(asked).toBeGreaterThan(0); // without it the bridge is asked first, as when Karchi scrolls
+    } finally {
+      bridge.stop(true);
+      hs.stop(true);
+    }
+  });
 });
 
 describe('HTTP helpers', () => {

@@ -2,7 +2,8 @@
 // ARCHIVE_OWNER_FILE the server's first account that calls it), and its background work: every hour a copy of the
 // homeserver (mirror), its photos, thumbnails and ./local; every read receipt of others as it comes.
 //
-//   GET  /_archive/rooms/{room}/messages?before=&id=&limit=[&local=1]   older messages Weft's room does not have
+//   GET  /_archive/rooms/{room}/messages?before=&id=&limit=[&local=1][&stored=1]   older messages Weft's room does not have
+//        (stored=1: only what archive.db has, a bridge is never asked for more: Weft's offline copy pages with it)
 //   GET  /_archive/rooms/{room}/media?kind=&before=&id=&limit=          the gallery, newest first
 //   GET  /_archive/rooms/{room}/receipts?since=                         every receipt of others the archive saw
 //   GET  /_archive/rooms/{room}/people                                  Meta ghosts' names and usernames
@@ -254,7 +255,7 @@ export class Archive {
       // Exported messages missing inside a loaded Matrix history page. Only reads SQLite: never asks a bridge.
       return answer(page(`(c.source='history' OR (c.source='messenger-export' AND NOT ${NATIVE_DUPLICATE})) AND m.ts >= ?`, after), undefined);
     }
-    return this.olderMessages(room, afterId, page).then(([rows, until]) => answer(rows, until), (e) => {
+    return this.olderMessages(room, afterId, page, args.get('stored') === '1').then(([rows, until]) => answer(rows, until), (e) => {
       if (!(e instanceof BridgeDown || e instanceof StillEmpty)) throw e;
       log('archive:', room, errText(e));
       return fail(503, 'the bridge cannot fetch now');
@@ -262,7 +263,7 @@ export class Archive {
   }
 
   /** Only what came from elsewhere: the room's own messages are on the homeserver already. */
-  private async olderMessages(room: string, afterId: string, page: (where: string, ...a: (string | number)[]) => unknown[][]): Promise<[unknown[][], number | null]> {
+  private async olderMessages(room: string, afterId: string, page: (where: string, ...a: (string | number)[]) => unknown[][], stored = false): Promise<[unknown[][], number | null]> {
     const c = this.c;
     let state = bridgeState(c, this.bridges, room);
     let until: number | null = null;
@@ -277,12 +278,13 @@ export class Archive {
     const lowest = low(), expEnd = roomExportEnd(c, room);
     if (lowest !== null && expEnd !== null && lowest <= expEnd) state = [state[0], true, true];
     let rows = inExports ? [] : page("c.source = 'bridge'");
-    if (!rows.length && !state[1] && !inExports) {
+    if (!rows.length && !state[1] && !inExports && !stored) {
       await fetchMore(c, this.bridges, state[0], room, this.owner!, () => page("c.source = 'bridge'").length > 0);
       rows = page("c.source = 'bridge'");
       state = bridgeState(c, this.bridges, room)!;
     }
-    if (!rows.length && (state[1] || inExports)) {
+    // stored: what the bridge has not brought yet stays out; the exports below it are there already
+    if (!rows.length && (state[1] || inExports || stored)) {
       // below both the bridge's oldest page and the room's first message on the homeserver
       const floor = low();
       rows = page("c.source NOT IN ('matrix', 'bridge') AND m.ts < ?", floor ?? 2 ** 62);
