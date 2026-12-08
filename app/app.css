@@ -416,6 +416,12 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
    goes under its edge, never under the buttons or the name. */
 .chead.float { position: relative; z-index: 2; min-height: 76px; align-items: flex-start; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--card); }
 .detail.chat.hinted .chead.float { min-height: 104px; }
+/* Ctrl+F in an open chat (49-chat-find.ts): a bar under the header, above the messages. */
+.chatfind { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--card); color: var(--muted); }
+.chatfind input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: transparent; color: var(--text); font: inherit; }
+.chatfind-n { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chatfind .ghost { padding: 2px 6px; font-size: 15px; }
+.chatfind .ghost:disabled { opacity: .4; cursor: default; }
 .chead.float .more { margin-left: auto; padding: 4px 8px; border-radius: var(--radius); background: var(--card); }
 .chead.float .back { padding: 0 10px 4px; border-radius: var(--radius); background: var(--card); }
 .chead.float .callbtn { margin-left: auto; display: flex; padding: 2px 6px; border: 0; border-radius: var(--radius); background: var(--card); color: var(--text); cursor: pointer; }

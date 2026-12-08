@@ -12,4 +12,7 @@ export default async function ({ page, key, openChat }: Weft) {
   await page.keyboard.type('čelovku');
   await until(page, () => [...document.querySelectorAll('[data-scroll=chat] mark')].some((m) => (m as HTMLElement).innerText.toLowerCase().includes('čelovku')),
     'slovo „čelovku“ nie je v chate zvýraznené');
+  await key('Escape');
+  await until(page, () => !document.querySelector('.chatfind') && !!document.activeElement?.matches('.ccompose textarea'),
+    'Esc nezavrie hľadanie v chate a nevráti kurzor do poľa správy');
 }

@@ -175,7 +175,7 @@ export function whoCard(o: WhoCard, r: Room, e: Entry | null | undefined) {
 }
 
 export const SHORTCUTS = [
-  ['Ctrl+J', T('Nájsť nástroj podľa mena (bez skratky)')], ['Ctrl+K', T('Hľadať chaty, ľudí a správy')], ['Ctrl+N', T('Nová správa (aj Ctrl+Shift+K)')], ['Ctrl+Shift+F', T('Denný feed (otvorí okno na čítanie)')], ['Ctrl+U', T('Ďalší neprečítaný chat')],
+  ['Ctrl+J', T('Nájsť nástroj podľa mena (bez skratky)')], ['Ctrl+K', T('Hľadať chaty, ľudí a správy')], ['Ctrl+F', T('Hľadať v otvorenom chate (Enter staršie, Shift+Enter novšie)')], ['Ctrl+N', T('Nová správa (aj Ctrl+Shift+K)')], ['Ctrl+Shift+F', T('Denný feed (otvorí okno na čítanie)')], ['Ctrl+U', T('Ďalší neprečítaný chat')],
   // avoid-ai-design-ignore: CP3 — literal arrow keys in the shortcut reference.
   ['Ctrl+1 … 9', T('Prvých 9 chatov')], ['Ctrl+Tab', T('Ďalší chat (so Shift predošlý)')], ['Alt+← →', T('Späť a dopredu medzi chatmi')], ['Ctrl+↓', T('Na najnovšie správy v chate')],
   ['Ctrl+E', T('Archivovať / vrátiť')], ['Ctrl+Shift+U', T('Prečítané / neprečítané')],
