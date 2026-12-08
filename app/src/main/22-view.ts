@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
-import type { CallError, Child, Entry, Ev, Thread, ViewNode } from '../types.ts';
+import type { CallError, Child, Entry, Ev, RoomModel, Thread, ViewNode } from '../types.ts';
 import { APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
 // ------------------------------------------------------------------ view
 
@@ -260,7 +260,17 @@ export function entryPreview(e: Entry) {
   const m = roomModel(r);
   if (ev.sender === S.userId && (ev.failed || m.failed.has(ev.event_id))) return [h('em', { class: 'failmark' }, T('Neodoslané: ')), messageSummary(m, ev)];
   const who = ev.sender === S.userId ? T('Ty: ') : dmPartner(r) ? '' : `${firstName(memberName(r, ev.sender))}: `;
+  if (ev.type === 'm.reaction') return who + reactionSummary(m, ev);
   return who + messageSummary(m, ev);
+}
+/** A reaction as an inbox row says it (Settings → Správy → reactions in the inbox): its emoji and what it is on. */
+export function reactionSummary(m: RoomModel, ev: Ev) {
+  const rel = ev.content['m.relates_to'];
+  const target = m.byId.get(rel?.event_id!);
+  const key = String(rel?.key || '');
+  if (!target) return T`reakcia ${key}`;
+  const text = messageSummary(m, target);
+  return T`reakcia ${key} na „${text.length > 60 ? `${text.slice(0, 60)}…` : text}“`;
 }
 
 /** A long press on a touch screen opens the same menu as a right click. `e` is the entry, or a function giving

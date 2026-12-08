@@ -88,6 +88,10 @@ export interface RoomModel {
   version: number; pending: number; cut: number; work: Map<string, number>;
   /** Messages waiting for a reading window: all of them, and those the server counts as unread. */
   held: number; heldCounted: number;
+  /** Others' deleted messages since Karchi read the chat, which the server still counts as unread. */
+  goneCounted: number;
+  /** The newest reaction of anyone (not waiting for a reading window), for the inbox row. */
+  lastReaction: Ev | undefined;
   messages: Ev[]; byId: Map<string, Ev>; redacted: Set<string | undefined>;
   edits: Map<string, Ev>; editCount: Map<string, number>;
   /** event id -> reaction key -> who reacted; `${event id}|${key}` -> id of Karchi's own reaction */

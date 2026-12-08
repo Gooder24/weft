@@ -373,15 +373,27 @@ export function windowButton() {
     icon('eye'), h('span', {}, open ? timeLabel(readingWindow()!.end) : T('Ukázať')));
 }
 
+/** Settings → Správy: the inbox shows reactions and deleted messages too (account data, off by default). Off, a row
+ *  shows its newest message that is still there, and a deletion neither moves the chat up nor makes it unread. */
+export const INBOX_EXTRAS = 'sk.karchi.inbox.extras';
+export const inboxExtras = () => S.account[INBOX_EXTRAS]?.show === true;
+/** The message an inbox row shows: the newest one, or with inboxExtras the newest reaction when it came later. */
+export function inboxLast(m: RoomModel) {
+  if (!inboxExtras()) return m.messages.findLast((ev) => !isRedacted(m, ev));
+  const last = m.messages.at(-1);
+  return m.lastReaction && (!last || m.lastReaction.origin_server_ts > last.origin_server_ts) ? m.lastReaction : last;
+}
 /** Unread count of a room: the server's, or for a muted room the messages from others since Karchi read it. */
 export function roomUnread(r: Room, m: RoomModel, muted: Set<string>) {
   // The server counts held messages too; they are not unread until their batch comes.
-  if (r.unread || !muted.has(r.id)) return Math.max(0, r.unread - m.heldCounted);
+  // A deleted message counts only when Karchi wants deleted messages in the inbox (Settings → Správy).
+  const extras = inboxExtras();
+  if (r.unread || !muted.has(r.id)) return Math.max(0, r.unread - m.heldCounted - (extras ? 0 : m.goneCounted));
   // With batches the receipt's own message says how far he read: a receipt sent at 16:00 stops before a held 15:00
   // message, so the time it was sent (readAt) must not count that message as read.
   const at = r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts;
   const read = m.cut !== Infinity && at ? at : Math.max(r.readAt, at || 0);
-  return m.messages.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > read).length;
+  return m.messages.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > read && (extras || !isRedacted(m, ev))).length;
 }
 
 /** Where a chat's unread messages start: others' first message after Karchi's read receipt and his own last one.
@@ -426,6 +438,7 @@ export function roomModel(r: Room): RoomModel {
   const votedAt = new Map<string, number>(); // poll id -> when Karchi last voted
   const ended = new Set<string>(); // poll ids
   const memberEvents: Ev[] = [];
+  let lastReaction: Ev | undefined; // the newest reaction anyone gave, for the inbox row when Karchi wants reactions there
   let messages: Ev[] = [];
   for (const ev of all) {
     const isMessage = ev.type === 'm.room.message' || POLL_START.includes(ev.type);
@@ -444,6 +457,7 @@ export function roomModel(r: Room): RoomModel {
       if ((byKey.get(rel.key) || []).includes(ev.sender)) continue;
       byKey.set(rel.key, [...(byKey.get(rel.key) || []), ev.sender]);
       reactions.set(rel.event_id!, byKey);
+      lastReaction = ev;
       if (ev.sender === S.userId) ownReacts.set(`${rel.event_id}|${rel.key}`, ev.event_id);
     } else if (POLL_RESPONSE.includes(ev.type)) {
       // A vote replaces the sender's earlier one; votes after the end do not count.
@@ -503,14 +517,20 @@ export function roomModel(r: Room): RoomModel {
     if (said.fail && !said.ok && own.has(id) && !failed.has(id)) failed.set(id, { reason: failReason(said.fail.reason) || T('sieť ju neprijala'), sure: said.fail.sure });
   }
   if (failed.size || resent.size) messages = messages.filter((ev) => !resent.has(ev.event_id) && !(failed.has(ev.event_id) && redacted.has(ev.event_id)));
-  // Messages waiting for their batch are left out here, so the list, previews and the chat agree.
-  const waiting = messages.filter((ev) => isHeld(ev, cut, talk) && !redacted.has(ev.event_id));
-  const held = waiting.length;
+  // Messages waiting for their batch are left out here, so the list, previews and the chat agree. A deleted one waits
+  // too (its deletion is news of its own), but is no message to count as waiting.
+  const gone = (ev: Ev) => redacted.has(ev.event_id) || !!ev.unsigned?.redacted_because || !Object.keys(ev.content || {}).length;
+  const heldAll = messages.filter((ev) => isHeld(ev, cut, talk));
+  const held = heldAll.filter((ev) => !gone(ev)).length;
   // The server counts only what came after Karchi's own last message and his receipt (also one from another
-  // device): held ones before them are not in its count.
+  // device): held ones before them are not in its count. A message deleted later stays in its count (Tuwunel counted
+  // it when it came), so a deleted one that waits is taken off too: else the chat stayed unread for good, as no
+  // receipt passes a held message.
   const counted = Math.max(talk!.at(-1) || 0, r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts || 0);
-  const heldCounted = waiting.filter((ev) => ev.origin_server_ts > counted).length;
-  if (held) messages = messages.filter((ev) => !isHeld(ev, cut, talk));
+  const heldCounted = heldAll.filter((ev) => ev.origin_server_ts > counted).length;
+  if (heldAll.length) messages = messages.filter((ev) => !isHeld(ev, cut, talk));
+  // Others' deleted messages the server still counts, taken off the count unless Karchi wants them in the inbox.
+  const goneCounted = messages.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > counted && gone(ev)).length;
   for (const p of r.pending.values()) messages.push(p);
   const byId = new Map(messages.map((m): [string, Ev] => [m.event_id, m]));
   // Only the sender may edit a message.
@@ -518,7 +538,7 @@ export function roomModel(r: Room): RoomModel {
   const notes = memberNotes(r, memberEvents);
   const reactBy = new Map<string, RoomModel['reactReads']>();
   for (const x of reactReads) (reactBy.get(x.user) || reactBy.set(x.user, []).get(x.user)!).push(x);
-  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, messages, byId, redacted, edits, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, notes, failed };
+  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, goneCounted, lastReaction, messages, byId, redacted, edits, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, notes, failed };
   return r.model;
 }
 

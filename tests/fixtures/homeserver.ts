@@ -27,6 +27,8 @@ const PEOPLE: Record<string, [string, string]> = {
   zuzka: [`@facebook_100003:${HS}`, 'Zuzana Poláková'],
   peter: [`@facebook_100004:${HS}`, 'Peter Malý'],
   marek: [`@whatsapp_421900333444:${HS}`, 'Marek Bielik'],
+  jana: [`@whatsapp_421900888999:${HS}`, 'Jana Kováčová'],
+  dano: [`@whatsapp_421900222333:${HS}`, 'Daniel Holý'],
   mama: [`@whatsapp_421900555666:${HS}`, 'Mama'],
   oco: [`@whatsapp_421900777888:${HS}`, 'Oco'],
   nova: [`@discord_900000000000000001:${HS}`, 'nova_byte'],
@@ -58,6 +60,10 @@ const CHATS: Chat[] = [
     [6 * 60, 'marek', 'Ďakujem!']] },
   { id: 'rodina', net: 'whatsapp', name: 'Rodina', people: ['mama', 'oco'], messages: [
     [5 * 60, 'mama', 'Kto príde v nedeľu na obed?'], [4 * 60, 'oco', 'Ja určite'], [61, 'mama', 'Upečiem koláč 🍰']] },
+  // After his receipt: a message Dano deleted (30 min ago) and then Jana's 👍 on Karchi's message (20 min ago).
+  // Karchi wrote there days ago, so a closed reading window holds both (what answers him today would not wait).
+  { id: 'kurz', net: 'whatsapp', name: 'Kurz kreslenia', people: ['jana', 'dano'], messages: [
+    [3 * DAY / MIN, 'jana', 'Prinesiete si vlastné uhle?'], [3 * DAY / MIN - 4, null, 'Ja hej, mám dva'], [50, 'dano', 'Ja nie, požičiam si']] },
   { id: 'nova', net: 'discord', people: ['nova'], messages: [
     [2 * DAY / MIN, 'nova', 'gg, zajtra ďalšie kolo?'], [2 * DAY / MIN - 10, null, 'jasne, o ôsmej']] },
   { id: 'pixel', net: 'discord', name: '#general', server: ['800000000000000001', 'Pixel Club'], people: ['nova', 'kubo'], messages: [
@@ -252,6 +258,18 @@ export class World {
       // What you wrote last, and everything before it, counts as read; what came after waits for you.
       const mine = r.timeline.findLast((e) => e.sender === ME);
       if (mine) r.receipts.set(ME, mine.event_id);
+      if (c.id === 'kurz') {
+        // He read Dano's message; then Dano sent one and deleted it (the server still counts it, as Tuwunel does), and
+        // Jana reacted to his message: neither is a message for the inbox unless he wants them there.
+        const [, , dano] = r.timeline as [MEvent, MEvent, MEvent];
+        r.receipts.set(ME, dano.event_id);
+        const gone = this.event(rid, person('dano')[0], this.now - 30 * MIN, 'm.room.message', {});
+        const redaction = this.event(rid, person('dano')[0], this.now - 30 * MIN + 4000, 'm.room.redaction', { redacts: gone.event_id });
+        gone.unsigned = { redacted_because: redaction };
+        const mineMsg = r.timeline[1]!;
+        const like = this.event(rid, person('jana')[0], this.now - 20 * MIN, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: mineMsg.event_id, key: '👍' } });
+        r.timeline.push(gone, redaction, like);
+      }
     }
   }
 
@@ -287,7 +305,8 @@ export class World {
   private unread(r: Room) {
     const read = r.receipts.get(ME);
     const at = r.timeline.findIndex((e) => e.event_id === read);
-    return r.timeline.slice(at + 1).filter((e) => e.sender !== ME).length;
+    // Messages notify (a deleted one too: it was counted when it came); reactions and redactions do not.
+    return r.timeline.slice(at + 1).filter((e) => e.sender !== ME && e.type === 'm.room.message').length;
   }
 
   private joined(r: Room, events: MEvent[]) {

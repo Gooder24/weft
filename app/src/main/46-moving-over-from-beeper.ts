@@ -1,7 +1,7 @@
 import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
 import { icon } from '../icons.ts';
-import { BATCH_MODES, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, fileSize, groupOf, h, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages } from './all.ts';
+import { BATCH_MODES, INBOX_EXTRAS, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages } from './all.ts';
 // ------------------------------------------------------------------ moving over from Beeper Desktop
 // Beeper: the pieces sent (a File's slice or the desktop copy's bytes), the archive's answers and the page's state.
 type BeeperPiece = Blob | ArrayBuffer | Uint8Array | string;
@@ -316,6 +316,11 @@ export function batchSettings() {
     h('label', { class: 'bcheck' },
       h('input', { type: 'checkbox', checked: typingOn(), onchange: (e: Event) => { if (!(e.target as HTMLInputElement).checked) typingStop(); putAccount(TYPING, { send: (e.target as HTMLInputElement).checked }).catch(() => alert(T('Nastavenie sa neuložilo.'))); render(); } }),
       h('span', {}, T('Ukázať ľuďom, že píšem'), h('small', {}, T('Messenger, Instagram, WhatsApp a Discord uvidia „píše…“, kým píšeš správu.')))),
+    h('h3', {}, T('Inbox')),
+    h('label', { class: 'bcheck' },
+      h('input', { type: 'checkbox', checked: inboxExtras(), onchange: (e: Event) => { putAccount(INBOX_EXTRAS, { show: (e.target as HTMLInputElement).checked }).catch(() => alert(T('Nastavenie sa neuložilo.'))); render(); } }),
+      h('span', {}, T('Ukázať v inboxe aj reakcie a odstránené správy'),
+        h('small', {}, T('Riadok chatu ukáže aj „Meno: reakcia 👍 na …“ a „Správa bola odstránená“, keď sú najnovšie, a chat sa posunie hore. Vypnuté: riadok ukazuje poslednú správu, ktorá ostala, a odstránená správa chat nespraví neprečítaným.')))),
     S.feedAbsent ? null : workSettings(),
     ringSettings(),
     lookSettings(),
