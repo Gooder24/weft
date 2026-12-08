@@ -37,7 +37,8 @@ function fresh(r: Room) {
   chatFind.msgs = msgs;
   const cur = chatFind.hits[chatFind.at];
   chatFind.hits = hitsIn(r);
-  chatFind.at = Math.max(0, cur ? chatFind.hits.indexOf(cur) : 0);
+  // No match was shown (none found yet): the new ones wait for Enter, which goes to the first („0 z N“).
+  chatFind.at = cur ? Math.max(0, chatFind.hits.indexOf(cur)) : -1;
 }
 
 function show() {
@@ -74,7 +75,7 @@ export function closeChatFind() {
 async function step(r: Room, dir: 1 | -1) {
   fresh(r);
   if (dir < 0 || chatFind.at + 1 < chatFind.hits.length) {
-    chatFind.at = Math.max(0, Math.min(chatFind.hits.length - 1, chatFind.at + dir));
+    chatFind.at = Math.max(0, Math.min(chatFind.hits.length - 1, chatFind.at + dir)); // from „0 z N“ both go to the first
     return show();
   }
   const parts = timelineOf(r).parts;
@@ -111,7 +112,7 @@ export function chatFindBar(r: Room) {
   const done = timelineOf(r).parts.every((x) => x.historyDone);
   const state = chatFind.seeking ? T('Hľadám v starších…')
     : !chatFind.query.trim() ? ''
-    : n ? T`${chatFind.at + 1} z ${n}${done ? '' : '+'}`
+    : n ? T`${Math.max(0, chatFind.at + 1)} z ${n}${done ? '' : '+'}`
     : done ? T('Nič sa nenašlo') : T('Nič · Enter hľadá v starších');
   return h('div', { class: 'chatfind', role: 'search', 'aria-label': T('Hľadať v tomto chate') },
     icon('search'),
