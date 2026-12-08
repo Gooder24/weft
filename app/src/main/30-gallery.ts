@@ -537,14 +537,8 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   !mine && group && !grouped ? h('div', { class: 'mname' }, memberName(r, ev.sender)) : null,
   h('div', {
     class: 'mrow',
-    // The bar of reactions and actions is built when the mouse first comes to the message, not for every one.
+    // The bar of reactions and actions is built when the mouse first comes to the message's line, not for every one.
     // A bar from before the receipts came is built again: it says who saw the message.
-    // Once its bar is gone (0.3 s), bars it hid show again, unless the message now under the mouse covers them still.
-    onmouseleave: acts ? () => { clearTimeout(ungone); ungone = setTimeout(() => {
-      for (const bar of document.querySelectorAll('.macts.gone')) bar.classList.remove('gone');
-      const row = document.querySelector<HTMLElement>('.msgs .mrow:hover');
-      if (row && hoverMsg && row.closest<HTMLElement>('[data-event]')?.dataset.event === hoverMsg) fitActs(row, hoverMsg);
-    }, 320); } : null,
     onmouseenter: acts ? (e: MouseEvent & { currentTarget: HTMLElement }) => {
       hoverMsg = ev.event_id;
       const row = e.currentTarget;
@@ -803,7 +797,6 @@ export let hoverMsg: string | null = null; // the message whose bar the mouse la
 /** The bar sits beside its bubble. Where it would leave the chat or sit under the ↓ button, it goes over the bubble
  *  (`.macts.over`), else under it (`.macts.under`), else (a bubble taller than the chat) inside the bubble's top that
  *  is in sight (`.macts.pin`). Measured when the mouse comes, kept by the message's id so a render draws it the same. */
-let ungone: ReturnType<typeof setTimeout> | undefined; // only the last message left brings hidden bars back
 export let actsPlace: { id: string; cls: 'over' | 'under' | 'pin'; top?: number } | null = null;
 function fitActs(row: HTMLElement, id: string) {
   const bar = row.querySelector<HTMLElement>(':scope > .macts');
@@ -813,7 +806,7 @@ function fitActs(row: HTMLElement, id: string) {
   // ↓ must stay clear of the bar and of the 8 px the mouse crosses to reach it.
   const fits = (b: DOMRect) => b.left >= pane.left && b.right <= pane.right && b.top >= pane.top && b.bottom <= pane.bottom &&
     !(jump && b.left - 8 < jump.right && b.right + 8 > jump.left && b.top - 8 < jump.bottom && b.bottom + 8 > jump.top);
-  bar.classList.remove('over', 'under', 'pin', 'gone');
+  bar.classList.remove('over', 'under', 'pin');
   bar.style.top = '';
   let place: typeof actsPlace = null;
   if (!fits(bar.getBoundingClientRect())) {
@@ -832,14 +825,17 @@ function fitActs(row: HTMLElement, id: string) {
     }
   }
   actsPlace = place ?? (actsPlace?.id === id ? null : actsPlace);
-  // Another message's bar still showing (its 0.3 s after the mouse left) under this one goes now.
-  const b = bar.getBoundingClientRect();
-  for (const other of row.closest('.msgs')!.querySelectorAll<HTMLElement>('.macts')) {
-    if (other === bar || getComputedStyle(other).visibility !== 'visible') continue;
-    const o = other.getBoundingClientRect();
-    if (o.left < b.right && o.right > b.left && o.top < b.bottom && o.bottom > b.top) other.classList.add('gone');
-  }
 }
+/** The keyboard picked a message (pickAt): its bar is the one shown, also over the mouse's message, until the mouse
+ *  really moves (a scroll under a still mouse is no move). app.css reads html[data-msgkeys]. */
+export function keysTakeBar() { document.documentElement.dataset.msgkeys = ''; }
+let mouseAt = '';
+document.addEventListener('mousemove', (e) => {
+  const at = `${e.screenX},${e.screenY}`;
+  if (at === mouseAt) return;
+  mouseAt = at;
+  if ('msgkeys' in document.documentElement.dataset) delete document.documentElement.dataset.msgkeys;
+}, { capture: true, passive: true });
 // Scrolling under a still mouse moves the bar with its message: placed again once a frame.
 let refit = 0;
 document.addEventListener('scroll', (e) => {
