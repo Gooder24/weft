@@ -146,8 +146,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   The import (unit `matrix-spike-gmail-import`) takes All Mail read-only into the archive, newest first,
   in resumable batches per account; it polls for new mail every five minutes. Attachments are content-addressed in `archive/media/gmail/` and served by the archive media API;
   `gmail_media_import` tracks read-only backfill of already archived mail.
-  Mail no longer in the mailbox (deleted in Gmail: Trash, Spam, gone from All Mail; in Outlook Deleted Items or Junk)
-  goes into archive.db's `mail_gone` (Gmail each pass, `gmail_uid` mapping UIDs to mail; Outlook every 10 minutes),
+  Mail no longer in the mailbox (deleted in Gmail: Trash, Spam, gone from All Mail; in Outlook Deleted Items, Junk or
+  Recoverable Items) goes into archive.db's `mail_gone` (Gmail each pass, `gmail_uid` mapping UIDs to mail; Outlook
+  every 10 minutes, `outlook_gone` what it marked, taken back once it is in the mailbox again),
   which the archive's chat list, so Maily and the inbox, leaves out; search and history keep it.
   New mail (Ctrl+N → Nový mail, with files up to 25 MB) goes out through Gmail's SMTP with the same login
   (`POST /send/<login>`); Gmail keeps it in Sent. Checks: `overenie/gmail-send/run.sh`.
