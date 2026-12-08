@@ -225,7 +225,7 @@ describe('orders', () => {
 
 // ---------------------------------------------------------------- the host
 
-type Call = { method: string; path: string; user: string | null; body: Record<string, unknown> };
+type Call = { method: string; path: string; user: string | null; ts?: string | null; body: Record<string, unknown> };
 const dirs: string[] = [];
 const servers: { stop: () => void }[] = [];
 afterEach(() => {
@@ -244,7 +244,7 @@ function fakeHomeserver(seen: Record<string, unknown> | null = { keep: 5 }) {
       const url = new URL(req.url);
       const path = decodeURIComponent(url.pathname.replace('/_matrix/client/v3', ''));
       const body: Record<string, unknown> = req.method === 'GET' ? {} : await req.json().catch(() => ({}));
-      calls.push({ method: req.method, path, user: url.searchParams.get('user_id'), body });
+      calls.push({ method: req.method, path, user: url.searchParams.get('user_id'), ts: url.searchParams.get('ts'), body });
       if (path.includes('/receipt/') && fail.receipts > 0 && fail.receipts--) return Response.json({ errcode: 'M_UNKNOWN' }, { status: fail.status });
       if (path.includes('/send/') && fail.sends > 0 && fail.sends--) return Response.json({ errcode: 'M_UNKNOWN' }, { status: fail.status });
       if (path === '/createRoom') return Response.json({ room_id: `!r${++n}:test` });
@@ -314,6 +314,16 @@ describe('host', () => {
     add('g1', V, 'New message about Lampa retro\n predajca77 just sent you a message about Lampa retro.'); // the archive wrote it again: new rowid
     expect(await host.round()).toBe(0);
     expect(host.status().find((s) => s.id === 'vinted')).toMatchObject({ on: true, chats: 1, items: 2 });
+  });
+
+  test('a co-founder mail: a year back, his replies as him, and one mail\'s messages in order a millisecond apart', async () => {
+    const { add, hs, host } = setup();
+    const at = NOW - 200 * 86_400_000; // past the usual 30 days: this connector reads a year back
+    add('c1', 'YC Co-Founder Matching <no-reply@ycombinator.com>', 'New message from Peter Malý!\n Hi Adam, You have a new message from Peter Malý! Peter says, Super, kedy? 3:53 PM on October 1, 2026 Report this message Past messagesPoďme na to.- You, September 30, 2026 P.S. For your convenience', at);
+    expect(await host.round()).toBe(2);
+    const [mine, theirs] = sends(hs.calls);
+    expect([mine?.user, mine?.body.body, mine?.ts]).toEqual(['@karchi:test', 'Poďme na to.', String(at - 1)]);
+    expect([theirs?.user?.startsWith('@cx_cofounder_'), theirs?.body.body, theirs?.ts]).toEqual([true, 'Super, kedy?', String(at)]);
   });
 
   test('history older than a day comes read; older than 30 days not at all', async () => {

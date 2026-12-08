@@ -326,7 +326,8 @@ export class Host {
       const items = rules.parse(mail);
       for (const [i, item] of items.entries()) {
         const key = item.once ? `${c.id}:once:${item.once}` : `${c.id}:${mail.id}:${i}`;
-        if (item.text && await this.post(c, key, mail.ts, item, { mail: mail.id })) posted++;
+        // One mail's items a millisecond apart, ending at the mail's time: every reader keeps their order.
+        if (item.text && await this.post(c, key, mail.ts - (items.length - 1 - i), item, { mail: mail.id })) posted++;
       }
       if (items.length && TRASHABLE.test(mail.id)) trash?.run(mail.id, c.id, mail.ts); // only once it is in its chats
     }

@@ -9,7 +9,7 @@ import { between } from '../mail.ts';
 const DAY = 86_400_000;
 const LINK = 'https://www.startupschool.org/cofounder-matching/inbox';
 /** Where the mail's own text ends: its footer, or the profile it shows below a message. */
-const FOOT = /\s*(?:P\.S\. For your convenience|Y Combinator Logo|Email Preferences|Spam, a sales pitch|View conversation|For your convenience)|$/;
+const FOOT = /\s*(?:P\.S\. For your convenience|Y Combinator Logo|Email Preferences|Spam, a sales pitch|View conversation|For your convenience|Report this message|Past messages)|$/;
 /** A message's time as the mail prints it after the message: „4:18 PM on December 7, 2026“. */
 const TIME = /(\d{1,2}:\d{2}\s?[AP]M on [A-Z][a-z]+ \d{1,2}, \d{4})/;
 const LINKS = /\s*\(\s*https?:\/\/[^)\s]*\s*\)/g; // „Nicolas's profile ( https://…?sus_t=… )“
