@@ -369,7 +369,8 @@ export function windowButton() {
     : T('Dnešné okná na čítanie sa minuli. Nové budú o polnoci.');
   // With its word (Karchi, 2026-12-07): the eye alone said nothing.
   return h('button', { class: `filter word reveal${open ? ' on' : ''}`, title, 'aria-label': title, 'aria-pressed': String(open), disabled: !can, onclick: openWindow },
-    icon('eye'), h('span', {}, open ? T`do ${timeLabel(readingWindow()!.end)}` : T('Ukázať')));
+    // Open, its word is the end alone („19:01“, the rest in its title), so „Nízka priorita“ fits beside it whole.
+    icon('eye'), h('span', {}, open ? timeLabel(readingWindow()!.end) : T('Ukázať')));
 }
 
 /** Unread count of a room: the server's, or for a muted room the messages from others since Karchi read it. */
