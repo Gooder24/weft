@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, chatStatus, chatTint, chatToNew, closeThread, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, igThreadCompose, igThreadOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, seenOf, selKey, sendState, sendWords, setSpotWant, shareLink, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
+import { keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, chatStatus, chatTint, chatToNew, closeThread, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, igThreadCompose, igThreadOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, seenOf, selKey, sendState, sendWords, setSpotWant, shareLink, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
 // A chat falls into blocks: each day, and within a day whatever comes after an hour of silence. A block starts under
@@ -244,6 +244,7 @@ export function pickAt(r: Room, t: ChatTimeline, i: number, where: 'top' | 'near
   if (!ev) return;
   S.pick = { chat: selKey(), event: ev.event_id };
   S.pickScroll = { how: where, id: ev.event_id };
+  keysTakeBar();
   showMsg(t, i);
   const box = document.querySelector<HTMLElement>('[data-scroll=chat]');
   if (box && document.activeElement !== box) box.focus({ preventScroll: true }); // the keys leave the message box

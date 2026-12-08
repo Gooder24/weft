@@ -603,10 +603,11 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 /* The gap between the bubble and the bar still counts as the message, so the bar stays while the mouse crosses it. */
 .macts::before { content: ''; position: absolute; top: 0; bottom: 0; left: -8px; width: 8px; }
 .msg.mine .macts::before { left: auto; right: -8px; }
-/* While a message is under the mouse, the free band beside its whole row belongs to it, so the way to the bar (in the
-   band's middle) never leaves the message, however tall it is. 100cqi is the chat's width (.msgs is the container). */
-.mrow:hover::after { content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: calc(100cqi - 100%); }
-.msg.mine .mrow:hover::after { left: auto; right: 100%; }
+/* The bar is the message's on whose line the mouse is: the free band beside its row, across the whole chat, is that
+   message too. So the bar comes as soon as the mouse reaches the line (not only the bubble), and the way to it never
+   leaves the message, however tall it is. 100cqi is the chat's width (.msgs is the container). */
+.msgs .mrow::after { content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: calc(100cqi - 100%); }
+.msgs .msg.mine .mrow::after { left: auto; right: 100%; }
 .macts.over { top: auto; bottom: 100%; left: 0; right: auto; transform: none; margin: 0 0 2px; }
 .msg.mine .macts.over { left: auto; right: 0; margin: 0 0 2px; }
 .macts.over::before, .msg.mine .macts.over::before { top: 100%; bottom: auto; left: 0; right: 0; width: auto; height: 8px; }
@@ -618,11 +619,11 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 .macts.pin::before { display: none; }
 @container chat (max-width: 1350px) { .macts .qr ~ .qr ~ .qr ~ .qr { display: none; } }
 @container chat (max-width: 800px) { .macts .qr { display: none; } }
-/* The bar stays 0.3 s after the mouse left its message, so a way to it across ↓ or a neighbour still reaches it. */
-.macts { transition: visibility 0s 0.3s; }
-.mrow:hover .macts, .msg.acts .macts { visibility: visible; transition-delay: 0s; }
-/* A bar that would lie under the next message's bar goes at once (fitActs), so one click never lands on two. */
-.msg .mrow > .macts.gone { visibility: hidden; transition: none; } /* beats a picked or tapped message's bar too */
+/* It shows at once and goes at once: one bar at a time. The keyboard's picked message keeps its bar until the mouse
+   moves (html[data-msgkeys], pickAt); then the bar is the mouse's message's again. */
+.mrow:hover .macts, .msg.acts .macts { visibility: visible; }
+html:not([data-msgkeys]) .msgs:has(.mrow:hover) .msg.picked:not(:has(> .mrow:hover)) .macts { visibility: hidden; }
+html[data-msgkeys] .msgs .msg:not(.picked) > .mrow:hover > .macts { visibility: hidden; }
 .macts button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; font-size: 16px; cursor: pointer; }
 .macts button:hover { background: var(--hover); }
 .macts .mseen { align-self: center; padding: 0 8px; color: var(--muted); }
@@ -1577,7 +1578,7 @@ button.prof-status:hover { background: var(--hover); }
 /* The keyboard's message (↑ from an empty message box): ringed, with its bar of reactions and actions shown. */
 .msgs:focus { outline: none; }
 .msg.picked .bubble { outline: var(--bw) solid var(--link); outline-offset: 2px; }
-.msg.picked .macts { visibility: visible; transition-delay: 0s; }
+.msg.picked .macts { visibility: visible; }
 .macts button:focus-visible { outline: var(--bw) solid var(--link); outline-offset: -2px; }
 /* The rail at the chat's right edge: a tick per day (longer) and per block after an hour of silence. */
 .detail.chat.railed .msgs { padding-right: 34px; }
