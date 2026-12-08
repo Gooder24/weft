@@ -587,7 +587,7 @@ export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   // old bubbles and the history their handlers hold.
   if (bubbleMemoRoom !== r.id || bubbleMemoSeq !== seq) { bubbleMemo.clear(); bubbleMemoRoom = r.id; bubbleMemoSeq = seq; }
   const id = ev.event_id;
-  const sig = `${seq}|${lookClass(r, ev.sender)}|${grouped}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace?.id === id ? `${actsPlace.cls}${actsPlace.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
+  const sig = `${seq}|${lookClass(r, ev.sender)}|${grouped}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace.has(id) ? `${actsPlace.get(id)!.cls}${actsPlace.get(id)!.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
   const hit = bubbleMemo.get(id);
   if (hit?.sig === sig && hit.el.isConnected) return ref(hit.el);
   setMediaAwaited(false);
@@ -797,7 +797,9 @@ export let hoverMsg: string | null = null; // the message whose bar the mouse la
 /** The bar sits beside its bubble. Where it would leave the chat or sit under the ↓ button, it goes over the bubble
  *  (`.macts.over`), else under it (`.macts.under`), else (a bubble taller than the chat) inside the bubble's top that
  *  is in sight (`.macts.pin`). Measured when the mouse comes, kept by the message's id so a render draws it the same. */
-export let actsPlace: { id: string; cls: 'over' | 'under' | 'pin'; top?: number } | null = null;
+/** Each message's bar placed elsewhere than beside its bubble, by the message's id: the hovered one's and the keyboard's
+ *  picked one's can differ at once. */
+export const actsPlace = new Map<string, { cls: 'over' | 'under' | 'pin'; top?: number }>();
 export function fitActs(row: HTMLElement, id: string) {
   const bar = row.querySelector<HTMLElement>(':scope > .macts');
   const pane = row.closest('.msgs')?.getBoundingClientRect();
@@ -808,23 +810,24 @@ export function fitActs(row: HTMLElement, id: string) {
     !(jump && b.left - 8 < jump.right && b.right + 8 > jump.left && b.top - 8 < jump.bottom && b.bottom + 8 > jump.top);
   bar.classList.remove('over', 'under', 'pin');
   bar.style.top = '';
-  let place: typeof actsPlace = null;
+  let place: { cls: 'over' | 'under' | 'pin'; top?: number } | null = null;
   if (!fits(bar.getBoundingClientRect())) {
     for (const cls of ['over', 'under'] as const) {
       bar.classList.add(cls);
-      if (fits(bar.getBoundingClientRect())) { place = { id, cls }; break; }
+      if (fits(bar.getBoundingClientRect())) { place = { cls }; break; }
       bar.classList.remove(cls);
     }
     if (!place) {
       const r = row.getBoundingClientRect();
       // 4 px under the chat's top, or over its bottom when only the bubble's start is in sight (then above the row).
       const top = Math.min(Math.max(0, pane.top + 4 - r.top), pane.bottom - 4 - bar.offsetHeight - r.top);
-      place = { id, cls: 'pin', top };
+      place = { cls: 'pin', top };
       bar.classList.add('pin');
       bar.style.top = `${top}px`;
     }
   }
-  actsPlace = place ?? (actsPlace?.id === id ? null : actsPlace);
+  if (place) actsPlace.set(id, place);
+  else actsPlace.delete(id);
 }
 /** The keyboard picked a message (pickAt): its bar is the one shown, also over the mouse's message, until the mouse
  *  really moves (a scroll under a still mouse is no move). app.css reads html[data-msgkeys]. */
@@ -857,7 +860,8 @@ export function msgActs(r: Room, m: RoomModel, ev: Ev, mine: boolean) {
     }, icon('undo')),
     h('button', { class: 'qmenu', title: T('Kopírovať a ďalšie'), onclick: (e: MouseEvent) => openMsgMenu(e, r, ev) }, icon('more-horizontal')));
   const seen = mine ? seenOf(r, ev) : [];
-  return h('div', { class: `macts${actsPlace?.id === ev.event_id ? ` ${actsPlace.cls}` : ''}`, 'data-seq': receiptSeq, style: actsPlace?.id === ev.event_id && actsPlace.cls === 'pin' ? { top: `${actsPlace.top}px` } : null },
+  const place = actsPlace.get(ev.event_id);
+  return h('div', { class: `macts${place ? ` ${place.cls}` : ''}`, 'data-seq': receiptSeq, style: place?.cls === 'pin' ? { top: `${place.top}px` } : null },
     seen.length ? h('span', { class: 'mseen' }, seenView(r, seen, dmPartner(r))) : null,
     quickReacts().map((key) => h('button', { class: `qr${m.ownReacts.has(`${ev.event_id}|${key}`) ? ' me' : ''}`, onclick: () => toggleReact(r, ev, key) }, key)),
     h('button', { class: 'qmore', title: T('Iná reakcia'), onclick: () => openEmoji(r, ev.event_id) }, icon('smile')),
