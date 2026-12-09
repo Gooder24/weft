@@ -228,8 +228,10 @@ const BARE_MAIL = new RegExp(`^${S}*([^<>@${PY_SPACE}]+@[^<>${PY_SPACE}]+)${S}*$
  *  username, WhatsApp by the history's JID, Gmail and Outlook by mail to the newest sender. */
 export function reach(c: Database) {
   const out = new Map<string, Json>();
-  const others = new Map(c.query(`SELECT m.chat, count(DISTINCT m.sender) FROM messages m JOIN chats c ON c.id = m.chat
-      WHERE ${UNLINKED} AND c.network = 'instagram' AND m.me = 0 GROUP BY m.chat`).values().map((r) => [String(r[0]), Number(r[1])]));
+  // These start from the few chats of one network and read only their messages through (chat, ts); CROSS JOIN keeps
+  // SQLite from walking every message of the archive in that index's order instead (5x slower on 300k messages).
+  const others = new Map(c.query(`SELECT c.id, count(DISTINCT m.sender) FROM chats c CROSS JOIN messages m ON m.chat = c.id
+      WHERE ${UNLINKED} AND c.network = 'instagram' AND m.me = 0 GROUP BY c.id`).values().map((r) => [String(r[0]), Number(r[1])]));
   for (const [chat] of c.query(`SELECT id FROM chats c WHERE ${UNLINKED} AND network = 'instagram'`).values()) {
     const m = IG_CHAT.exec(String(chat));
     if (m && m[1] !== 'instagramuser' && (others.get(String(chat)) ?? 0) <= 1) out.set(String(chat), { app: 'instagram', query: m[1] });
@@ -245,8 +247,9 @@ export function reach(c: Database) {
     }
   }
   // SQLite takes the other columns from the row with max(ts): the newest mail someone else sent.
-  for (const [chat, network, title, sender] of c.query(`SELECT m.chat, c.network, c.title, m.sender, max(m.ts) FROM messages m
-      JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND c.room LIKE 'archive:%' AND m.me = 0 GROUP BY m.chat`).values()) {
+  for (const [chat, network, title, sender] of c.query(`SELECT c.id, c.network, c.title, m.sender, max(m.ts) FROM chats c
+      CROSS JOIN messages m ON m.chat = c.id WHERE c.network IN ('gmail', 'outlook') AND c.room LIKE 'archive:%' AND m.me = 0
+      GROUP BY c.id`).values()) {
     const addr = ANGLE_MAIL.exec(String(sender)) ?? BARE_MAIL.exec(String(sender));
     if (!addr) continue;
     const t = String(title ?? '');
