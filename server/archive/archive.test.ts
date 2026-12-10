@@ -56,6 +56,36 @@ describe('search', () => {
     for (const id of ['ig1:t-b', 'ig1:t-c', 'ig1:t-a']) c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', [id, 'ig1', 1_800_000_000_000, 'Janka', 0, 'rovnako naraz']);
     expect(search(c, 'rovnako', 2).map((h) => h.id)).toEqual(['ig1:t-c', 'ig1:t-b']);
   });
+
+  test('a common word, walked newest first, gives what sorting its matches gives', () => {
+    const c = archive('search-walk');
+    const T = 1_700_000_000_000;
+    const add = (id: string, chat: string, ts: number, body = 'ahoj znova') => c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', [id, chat, ts, 'Fero', 0, body]);
+    c.run("INSERT INTO chats VALUES ('br', 'messenger', 'Fero', '!room:test', 'bridge')");
+    c.run("INSERT INTO chats VALUES ('ige', 'instagram', 'Fero', '!room:test', 'instagram-export')");
+    c.run("INSERT INTO chats VALUES ('hist', 'whatsapp', 'Fero', '!room:test', 'history')");
+    add('bridge:1', 'br', T - 500_000);          // the bridge's page: the room's floor
+    add('ige:below', 'ige', T - 900_000);        // an export below the floor: shown
+    add('ige:above', 'ige', T - 100_000);        // above it: the homeserver or the bridge has it
+    add('fb1:dup', 'fb1', T - 500_000);          // Messenger's export of the bridge's message: once
+    add('fb1:own', 'fb1', T - 700_000);
+    add('hist:1', 'hist', T + 50_000);           // the history store's copy of a message Matrix has: hidden
+    add('hist:2', 'hist', T + 70_000);
+    add('$native', '!room:test', T + 50_000, 'ahoj na serveri');
+    c.run("INSERT INTO history_native VALUES ('hist:1', '$native')");
+    for (const id of ['ig1:x', 'ig1:z', 'ig1:y']) add(id, 'ig1', T + 60_000); // the millisecond of ig1:1
+    const sorted = search(c, 'ahoj', 500, Infinity).map((h) => h.id);
+    expect(sorted).toHaveLength(37);
+    expect(sorted.slice(0, 3)).toEqual(['ig1:29', 'ig1:28', 'ig1:27']);
+    expect(sorted.filter((id) => !/^ig1:\d+$/.test(String(id)))).toEqual(['hist:2', 'ig1:z', 'ig1:y', 'ig1:x', 'bridge:1', 'fb1:own', 'ige:below']);
+    const matches = 41; // every message with „ahoj“, shown or not: where the two ways switch
+    for (const from of [1, matches - 1, matches, matches + 1]) {
+      for (const limit of [1, 5, 37, 100, 500]) expect(search(c, 'ahoj', limit, from).map((h) => h.id)).toEqual(sorted.slice(0, limit));
+    }
+    expect(search(c, 'ahoj znova', 500, 1)).toEqual(search(c, 'ahoj znova', 500, Infinity));
+    c.run('DROP INDEX messages_ts'); // an archive.db from before the index still answers
+    expect(search(c, 'ahoj', 500, 1).map((h) => h.id)).toEqual(sorted);
+  });
 });
 
 describe("the card's stats", () => {

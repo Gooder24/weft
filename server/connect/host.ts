@@ -165,8 +165,10 @@ export class Host {
     const bridges = this.opts.bridges;
     const want = addr.trim().toLowerCase();
     const gone = this.archive.query("SELECT 1 FROM sqlite_master WHERE name = 'mail_gone'").get() ? '(m.id IN (SELECT id FROM mail_gone))' : '0';
+    // NOT INDEXED: one pass over the table. Through messages_ts SQLite would walk every message by time for a
+    // sender with fewer than 50 mails, which most have (twice as slow).
     const rows = this.archive.query<{ id: string; sender: string; network: string; gone: number }, [string]>(`SELECT m.id AS id, m.sender AS sender, c.network AS network,
-      ${gone} AS gone FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0
+      ${gone} AS gone FROM messages m NOT INDEXED JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0
       ORDER BY m.ts DESC LIMIT 50`).all(want);
     const theirs = rows.filter((r) => addrOf(r.sender) === want && TRASHABLE.test(r.id));
     const mails = theirs.filter((r) => !r.gone).slice(0, UNSUB_TRIES);

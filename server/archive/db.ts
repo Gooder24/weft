@@ -15,6 +15,7 @@ export function open(path: string) {
     CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, chat TEXT NOT NULL, ts INTEGER NOT NULL,
         sender TEXT NOT NULL, me INTEGER NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS messages_chat_ts ON messages (chat, ts);
+    CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts);
     CREATE INDEX IF NOT EXISTS chats_room ON chats (room);
     CREATE INDEX IF NOT EXISTS chats_archive_room ON chats (COALESCE(room,'archive:'||id));
     -- How far back a bridge has fetched a room: the oldest message so far and the network's cursor past it.
