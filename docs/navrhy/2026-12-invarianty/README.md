@@ -2,7 +2,7 @@
 
 Plán z 10. 12. 2026 (Claude Opus 5.5) na review. **Stav: A1 je postavené a nasadené (commit `020abb0`), A2 až A4 čakajú
 na review.** Každé číslo tu sa dá zmerať znova: `meranie.ts` v tomto priečinku (návod na jeho prvých riadkoch) na kópii
-archive.db z asusu. Merané 10. 12. 2026 na asuse (Bun, kópia s 295 963 správami a 11 609 chatmi, najlepší z troch
+archive.db z asusu; pokus k A4 `pokus-a4.ts`. Merané 10. 12. 2026 na asuse (Bun, kópia s 295 963 správami a 11 609 chatmi, najlepší z troch
 behov po jednom zahriatí).
 
 ## Odkiaľ to je
@@ -37,7 +37,7 @@ Pre Weft z toho berieme postup, nie Lean:
 | A1 | otvorí Weft, zoznam starých chatov (`/_archive/chats`, najviac raz za minútu) | 290 → **125 ms** | `reach()` prechádzal všetkých 296 tisíc správ | hotové, `020abb0` |
 | A2 | posúva sa v dlhej histórii nahor (strana 200 správ) | 55 ms (Discord, 39 503 správ) | číta celú miestnosť a triedi ju (`TEMP B-TREE FOR ORDER BY`) | A2 nižšie |
 | A3 | klikne na fotku človeka, karta so štatistikou (`/_archive/stats`) | **251 ms** (miestnosť s exportom z Instagramu, 14 606 správ); 44 ms bez exportu | `min(ts)` mosta sa počíta znova pre každú z 14 tisíc správ | A3 nižšie |
-| A4 | Ctrl+K, napíše dve písmená (`/_archive/search`, limit 100) | 60–255 ms („ja“, „to“, „je“, „na“); 6 ms pri zriedkavom slove | vyhodnotí všetkých ~27 tisíc zhôd a až potom ich triedi | A4 nižšie |
+| A4 | Ctrl+K, napíše dve písmená (`/_archive/search`, limit 100) | 60–125 ms („ja“, „to“, „je“, „na“); 6 ms pri zriedkavom slove | vyhodnotí všetkých ~27 tisíc zhôd a až potom ich triedi | A4 nižšie |
 | A5 | galéria miestnosti | 17 ms | triedi v JS | nerobiť |
 
 Ďalšie, ktoré nestoja za zmenu: `exportEnds` 112 ms raz za 10 minút; vyhľadanie mailov odhláseného odosielateľa
@@ -103,15 +103,16 @@ Pravidlo: výsledok je „100 najnovších zhôd, ktoré prejdú filtrami“. Ke
 zhoda sa len overí (`m.rowid IN (SELECT rowid FROM messages_fts WHERE … MATCH ?)`, SQLite si množinu rowid postaví
 raz s Bloom filtrom), filtre sa počítajú len po stotú zhodu. Je to *prepis*, potrebuje index `messages (ts)`.
 
-Pokus na kópii (index `messages_ts (ts)`, +4,4 MB, dotaz s `INDEXED BY messages_ts`):
+Pokus na kópii (`pokus-a4.ts`: index `messages_ts (ts)`, +4,4 MB, dotaz s `INDEXED BY messages_ts`; ako `meranie.ts`, najlepší z troch
+zahriatych behov):
 
 | ⚪ Slovo | 🔵 Teraz | 🟣 Pokus | 🟤 Výsledok |
 |---|---:|---:|---|
-| ja | 255 ms | 15 ms | rovnaký |
-| to | 143 ms | 24 ms | rovnaký |
-| je | 68 ms | 16 ms | rovnaká množina, iné poradie dvoch mailov s rovnakým `ts` |
-| na | 114 ms | 22 ms | rovnaký |
-| zriedkavé (0 zhôd) | 7 ms | **18 ms** | rovnaký, ale pomalší: prejde celý index |
+| ja | 60 ms | 14 ms | rovnaký |
+| to | 125 ms | 22 ms | rovnaký |
+| je | 67 ms | 14 ms | rovnaká množina, iné poradie dvoch mailov s rovnakým `ts` |
+| na | 103 ms | 21 ms | rovnaký |
+| zriedkavé (0 zhôd) | 6 ms | **18 ms** | rovnaký, ale pomalší: prejde celý index |
 
 Zmena: (1) najprv jednoznačné poradie v starom kóde (`ORDER BY m.ts DESC, m.id DESC`), aby sa dalo porovnávať;
 dnes je poradie rovnakých časov náhodné aj v starom dotaze („je“). (2) Index `messages (ts)` v `db.ts` (`CREATE INDEX
