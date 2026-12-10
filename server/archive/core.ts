@@ -426,13 +426,17 @@ const median = (xs: number[]) => {
  *  day) and STATS_MONTHS months of counts, oldest first. An exported message also native counts once. */
 export function roomStats(c: Database, rooms: string[], today = new Date()) {
   const marks = rooms.map(() => '?').join(',');
-  const rows = c.query(`SELECT m.ts, m.me FROM messages m JOIN chats c ON c.id = m.chat
+  // floor: per room, the first message the bridge or the homeserver has; an export counts only below it. Found once
+  // per room, not for every exported message, and compared in SQL (a time past 2^53 is not a JS number). It goes by
+  // the chat's own room: an old chat without one has no floor.
+  const rows = c.query(`WITH floor AS (SELECT nc.room AS room, min(n.ts) AS ts FROM chats nc JOIN messages n ON n.chat = nc.id
+        WHERE nc.room IN (${marks}) AND nc.source IN ('matrix', 'bridge') GROUP BY nc.room)
+      SELECT m.ts, m.me FROM messages m JOIN chats c ON c.id = m.chat LEFT JOIN floor ON floor.room = c.room
       WHERE COALESCE(c.room, 'archive:' || c.id) IN (${marks}) AND ${HISTORY_VISIBLE}
         AND (c.source IN ('matrix', 'bridge', 'history')
              OR (c.source = 'messenger-export' AND NOT ${NATIVE_DUPLICATE})
-             OR (c.source != 'messenger-export' AND m.ts < COALESCE((SELECT min(n.ts) FROM messages n JOIN chats nc ON nc.id = n.chat
-                                 WHERE nc.room = c.room AND nc.source IN ('matrix', 'bridge')), 1e18)))
-      ORDER BY m.ts, m.id`).values(...rooms).map((r) => [Number(r[0]), Number(r[1])] as const);
+             OR (c.source != 'messenger-export' AND m.ts < COALESCE(floor.ts, 1e18)))
+      ORDER BY m.ts, m.id`).values(...rooms, ...rooms).map((r) => [Number(r[0]), Number(r[1])] as const);
   const mine = rows.reduce((n, [, me]) => n + me, 0);
   const days = new Set<number>();
   const gaps: Record<number, number[]> = { 0: [], 1: [] };
