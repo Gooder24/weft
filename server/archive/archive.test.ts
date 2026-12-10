@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { Call } from '../lib/hs.ts';
 import { Beeper, BadPiece, OtherOffset } from './beeper.ts';
 import { BRIDGES, bridgeState, fetchMore } from './bridges.ts';
-import { acceptsGzip, conversations, etagMatches, linkChat, search, unlinkChat } from './core.ts';
+import { acceptsGzip, conversations, etagMatches, linkChat, roomStats, search, unlinkChat } from './core.ts';
 import { open, write } from './db.ts';
 import { Archive, config } from './index.ts';
 import { exportText } from './local.ts';
@@ -49,6 +49,56 @@ describe('search', () => {
     expect(search(c, 'zajtra', 10)).toEqual([]);
     expect(search(c, 'stará', 10).map((h) => h.room)).toEqual(['!room:test']);
     expect(search(c, '!!', 10)).toEqual([]);
+  });
+});
+
+describe("the card's stats", () => {
+  const T = 1_700_000_000_000;
+  /** An empty archive with these chats [id, room, source] and messages [id, chat, ts, me]. */
+  function stats(name: string, chats: [string, string | null, string][], messages: [string, string, number | bigint, number][]) {
+    const c = open(join(dir, `stats-${name}.db`));
+    for (const [id, room, source] of chats) c.run('INSERT INTO chats VALUES (?, ?, ?, ?, ?)', [id, 'instagram', 'Janka', room, source]);
+    for (const [id, chat, ts, me] of messages) c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', [id, chat, ts, 'Janka', me, 'ahoj']);
+    return c;
+  }
+
+  test('messages of the same millisecond count in the order of their ids, whichever was stored first', () => {
+    const chats: [string, string | null, string][] = [['!r:test', '!r:test', 'matrix']];
+    const rows: [string, string, number, number][] = [['a', '!r:test', T, 0], ['b', '!r:test', T + 10, 1], ['c', '!r:test', T + 10, 0], ['d', '!r:test', T + 20, 1]];
+    const want = { total: 4, me: 2, them: 2, first: T, reply: { them: 0, me: 10 } };
+    expect(roomStats(stats('ties', chats, rows), ['!r:test'])).toMatchObject(want);
+    expect(roomStats(stats('ties-reversed', chats, rows.toReversed()), ['!r:test'])).toMatchObject(want);
+    // the other way round at that millisecond: Karchi answered at once, the person never did
+    const swapped = rows.map(([id, chat, ts, me]): [string, string, number, number] => [id, chat, ts, id === 'b' ? 0 : id === 'c' ? 1 : me]);
+    expect(roomStats(stats('ties-swapped', chats, swapped.toReversed()), ['!r:test'])).toMatchObject({ total: 4, reply: { them: null, me: 0 } });
+  });
+
+  test('an export counts whole without a bridge, and only below the first message the bridge or the homeserver has', () => {
+    const exported: [string, string, number, number][] = [['e1', 'ex', T, 0], ['e2', 'ex', T + 1000, 1], ['e3', 'ex', T + 2000, 0]];
+    const alone = stats('no-bridge', [['ex', '!r:test', 'instagram-export']], exported);
+    expect(roomStats(alone, ['!r:test'])).toMatchObject({ total: 3, me: 1, them: 2 });
+    const below = stats('bridge-below', [['ex', '!r:test', 'instagram-export'], ['br', '!r:test', 'bridge'], ['!r:test', '!r:test', 'matrix']],
+      [...exported, ['bridge:1', 'br', T + 1500, 1], ['$m', '!r:test', T + 5000, 0]]);
+    expect(roomStats(below, ['!r:test'])).toMatchObject({ total: 4, me: 2, them: 2, first: T }); // e1, e2, the bridge's, the homeserver's
+    // a room asked together with another keeps its own floor
+    const two = stats('two-rooms', [['ex', '!r:test', 'instagram-export'], ['br', '!r:test', 'bridge'], ['ex2', '!s:test', 'instagram-export']],
+      [...exported, ['bridge:1', 'br', T + 1500, 1], ['f1', 'ex2', T + 3000, 0], ['f2', 'ex2', T + 4000, 0]]);
+    expect(roomStats(two, ['!r:test', '!s:test'])).toMatchObject({ total: 5, me: 2, them: 3 });
+  });
+
+  test('an old chat without a room has no floor, also when a native chat carries its archive name', () => {
+    const c = stats('null-room', [['ex', null, 'instagram-export'], ['nat', 'archive:ex', 'matrix']],
+      [['e1', 'ex', T + 9000, 0], ['$n', 'nat', T, 1]]);
+    expect(roomStats(c, ['archive:ex'])).toMatchObject({ total: 2, me: 1, them: 1 });
+  });
+
+  test('the floor is compared as the integer it is, past 2^53 too', () => {
+    const c = stats('huge', [['ex', '!r:test', 'instagram-export'], ['br', '!r:test', 'bridge']],
+      [['e1', 'ex', 9007199254740992n, 0], ['bridge:1', 'br', 9007199254740993n, 1]]);
+    expect(roomStats(c, ['!r:test'])).toMatchObject({ total: 2, me: 1, them: 1 });
+    const same = stats('huge-same', [['ex', '!r:test', 'instagram-export'], ['br', '!r:test', 'bridge']],
+      [['e1', 'ex', 9007199254740993n, 0], ['bridge:1', 'br', 9007199254740993n, 1]]);
+    expect(roomStats(same, ['!r:test'])).toMatchObject({ total: 1, me: 1, them: 0 });
   });
 });
 

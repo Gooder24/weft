@@ -432,7 +432,7 @@ export function roomStats(c: Database, rooms: string[], today = new Date()) {
              OR (c.source = 'messenger-export' AND NOT ${NATIVE_DUPLICATE})
              OR (c.source != 'messenger-export' AND m.ts < COALESCE((SELECT min(n.ts) FROM messages n JOIN chats nc ON nc.id = n.chat
                                  WHERE nc.room = c.room AND nc.source IN ('matrix', 'bridge')), 1e18)))
-      ORDER BY m.ts`).values(...rooms).map((r) => [Number(r[0]), Number(r[1])] as const);
+      ORDER BY m.ts, m.id`).values(...rooms).map((r) => [Number(r[0]), Number(r[1])] as const);
   const mine = rows.reduce((n, [, me]) => n + me, 0);
   const days = new Set<number>();
   const gaps: Record<number, number[]> = { 0: [], 1: [] };
