@@ -1,8 +1,8 @@
 # Rýchlejší archív cez pravidlá o dátach
 
 Plán z 10. 12. 2026 (Claude Opus 5.5), zreviewovaný GPT Sol 6.1 v ten istý deň (verdikt „OK po uvedených zmenách“,
-zmeny sú zapracované nižšie a označené *review*). **Stav: A1 (commit `020abb0`) a A3 (`cf24c6d` poradie,
-`10f5aca` zrýchlenie; 10. 12. 2026) sú postavené a nasadené, A2 a A4 čakajú na implementáciu.** Každé číslo tu sa dá zmerať znova: `meranie.ts` v tomto priečinku (návod na jeho prvých riadkoch) na kópii
+zmeny sú zapracované nižšie a označené *review*). **Stav: všetky štyri sú postavené a nasadené (10. 12. 2026):
+A1 `020abb0`, A3 `cf24c6d` (poradie) a `10f5aca`, A2 `373aeea`, A4 `4a50bd0` (poradie) a `c1241fc`.** Každé číslo tu sa dá zmerať znova: `meranie.ts` v tomto priečinku (návod na jeho prvých riadkoch) na kópii
 archive.db z asusu; pokus k A4 `pokus-a4.ts`. Merané 10. 12. 2026 na asuse (Bun, kópia s 295 963 správami a 11 609 chatmi, najlepší z troch
 behov po jednom zahriatí).
 
@@ -36,22 +36,22 @@ Pre Weft z toho berieme postup, nie Lean:
 | ⚪ Kód | 🔵 Čo robí Karchi | 🟣 Teraz | 🟤 Príčina v pláne dotazu | 🟡 Návrh |
 |---|---|---:|---|---|
 | A1 | otvorí Weft, zoznam starých chatov (`/_archive/chats`, najviac raz za minútu) | 290 → **125 ms** | `reach()` prechádzal všetkých 296 tisíc správ | hotové, `020abb0` |
-| A2 | posúva sa v dlhej histórii nahor (strana 200 správ) | 55 ms (Discord, 39 503 správ) | číta celú miestnosť a triedi ju (`TEMP B-TREE FOR ORDER BY`) | A2 nižšie |
+| A2 | posúva sa v dlhej histórii nahor (strana 200 správ) | 55 → **0,7 ms** (Discord, 39 503 správ; živá odpoveď služby 58 → 6 ms) | čítal celú miestnosť a triedil ju (`TEMP B-TREE FOR ORDER BY`) | hotové, `373aeea` |
 | A3 | klikne na fotku človeka, karta so štatistikou (`/_archive/stats`) | 251 → **13 ms** (miestnosť s exportom z Instagramu, 14 606 správ; živá odpoveď služby 262 → 19 ms); 44 ms bez exportu | `min(ts)` mosta sa počítal znova pre každú z 14 tisíc správ | hotové, `10f5aca` |
-| A4 | Ctrl+K, napíše dve písmená (`/_archive/search`, limit 100) | 60–125 ms („ja“, „to“, „je“, „na“); 6 ms pri zriedkavom slove | vyhodnotí všetkých ~27 tisíc zhôd a až potom ich triedi | A4 nižšie |
+| A4 | Ctrl+K, napíše dve písmená (`/_archive/search`, limit 100) | 60–125 → **najviac 25 ms** (50 predpôn, priemer 12 ms; živá odpoveď 75–203 → 17–39 ms); zriedkavé slovo 6 → 0,2 ms | vyhodnotil všetkých ~27 tisíc zhôd a až potom ich triedil | hotové, `c1241fc` |
 | A5 | galéria miestnosti | 17 ms | triedi v JS | nerobiť |
 
 Ďalšie, ktoré nestoja za zmenu: `exportEnds` 112 ms raz za 10 minút; vyhľadanie mailov odhláseného odosielateľa
-36 ms; `exportCaps` 6 ms. Index `messages (chat, ts, id)` sme skúsili pre A1: +44 MB, zrýchlenie žiadne, preto nie.
+36 ms. Index `messages (chat, ts, id)` sme skúsili pre A1: +44 MB, zrýchlenie žiadne, preto nie.
 
 Štatistika aj hľadanie bežia v jednom workeri (`server/archive/query-worker.ts`, „search with stats“), postupne.
 Karta za 251 ms preto zdrží aj hľadanie, ktoré príde medzitým.
 
 ## A2: strana histórie bez triedenia celej miestnosti
 
-Kde: `server/archive/index.ts` `messages()` (riadok 246, `page`), volaný z `olderMessages`.
+Kde: `server/archive/core.ts` `historyPage`, volá ho `messages()` v `server/archive/index.ts` (`page`).
 
-Teraz: `WHERE COALESCE(c.room,'archive:'||c.id) = ? … ORDER BY m.ts DESC, m.id DESC LIMIT ?`. Miestnosť má 1 až
+Predtým: `WHERE COALESCE(c.room,'archive:'||c.id) = ? … ORDER BY m.ts DESC, m.id DESC LIMIT ?`. Miestnosť má 1 až
 niekoľko chatov (napr. `history` + `matrix`), SQLite prečíta všetky ich správy cez `messages_chat_ts` a zotriedi ich.
 
 Pravidlo: index `messages_chat_ts (chat, ts)` je v rámci jedného chatu už zoradený podľa času. Najnovších N správ
@@ -73,6 +73,11 @@ ako vo Wefte) dá starým aj novým kódom tú istú postupnosť id, a to pre v�
 volá `messages`/`olderMessages` (`local=1`, `c.source != 'matrix'`, `c.source = 'bridge'`, exporty pod `floor`).
 Recenzent tak prešiel 267/267 strán dvoch najväčších miestností a 8/8 vetiev. Testy: miestnosť s dvoma chatmi,
 ktorých správy sa striedajú a dve majú rovnaký `ts`; časy nad 2^53 z protipríkladu vyššie.
+
+Postavené: miestnosť s jedným chatom číta priamo, s 2 až 50 chatmi cez `UNION ALL`, nad 50 (SQLite dovolí 500
+častí; živé miestnosti majú najviac 4) starým dotazom. Namerané: 94 miestností (10 najväčších, všetky s 3 a viac
+chatmi, 60 s dvoma) po stranách od konca po začiatok vo všetkých štyroch vetvách, 19 313 strán a 556 206 riadkov,
+žiadny rozdiel (`overenie/a2/pages.ts`, lokálne); strana 0,7 ms, dvadsiata do hĺbky 0,3 ms.
 
 Cieľ: pod 5 ms na stranu pri 39 tisíc správach. Riziko: chat s mnohými rovnakými `ts` (import bez milisekúnd)
 triedi len svoju skupinu rovnakých časov, nie celý chat.
@@ -113,7 +118,7 @@ rozsahom jednej sekundy cez index, preto ostáva; ak meranie ukáže Messenger m
 Kde: `server/archive/core.ts` `search` (riadok 490), volá ho Ctrl+K (`app/src/main/35-search-new-chat-menus.ts`
 `serverSearch`, od dvoch písmen, `limit=100`).
 
-Teraz: FTS nájde všetky zhody (pri „ja“ 27 164), každá sa spojí so správou a chatom, prejde `HISTORY_VISIBLE` a
+Predtým: FTS nájde všetky zhody (pri „ja“ 27 164), každá sa spojí so správou a chatom, prejde `HISTORY_VISIBLE` a
 `NATIVE_DUPLICATE`, potom sa všetky zotriedia podľa `ts` a kód z nich vezme prvých 100. Prerušenie po 100 (`iterate`
 a `break`) nepomáha, lebo triedenie musí najprv vidieť všetko.
 
@@ -132,11 +137,16 @@ zahriatych behov):
 | na | 103 ms | 21 ms | rovnaký |
 | zriedkavé (0 zhôd) | 6 ms | **18 ms** | rovnaký, ale pomalší: prejde celý index |
 
-Zmena: (1) najprv jednoznačné poradie v starom kóde (`ORDER BY m.ts DESC, m.id DESC`), aby sa dalo porovnávať;
-dnes je poradie rovnakých časov náhodné aj v starom dotaze („je“). (2) Index `messages (ts)` v `db.ts` (`CREATE INDEX
-IF NOT EXISTS`, vytvorí sa pri štarte služby). (3) Výber cesty podľa počtu zhôd, ohraničeného prahom: `SELECT count(*)
-FROM (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ? LIMIT T)`; pod `T` starý dotaz, inak nový. Prah `T`
-sa určí meraním. Limit výsledkov (a jeho prerušenie) ostáva až po filtri `exportCaps`, ako dnes.
+Zmena, ako je postavená: (1) najprv jednoznačné poradie v starom kóde (`ORDER BY m.ts DESC, m.id DESC`), aby sa
+dalo porovnávať; dovtedy bolo poradie rovnakých časov náhodné („je“). (2) Index `messages_ts (ts)` v `db.ts` (`CREATE
+INDEX IF NOT EXISTS`, vytvorí sa pri štarte služby). (3) FTS sa vyhodnotí raz: `SELECT count(*),
+json_group_array(rowid) FROM messages_fts WHERE messages_fts MATCH ?`; druhý dotaz berie zhody cez `m.rowid IN (SELECT
+value FROM json_each(?))`. Od 1000 zhôd (`SEARCH_WALK`, určené meraním: pri 300 bolo jedno slovo o 1,7 ms pomalšie,
+pri 1000 žiadne) ide po `messages_ts` odzadu (`INDEXED BY`), pod prahom triedi zhody ako predtým; bez indexu (starý
+archív) vždy triedi. (4) Koniec exportu sa pýta len pre miestnosti nájdených zhôd, nie `exportCaps` pre všetky
+(6 ms pri každom hľadaní). (5) Nový index zmenil plán dvom iným dotazom, preto majú poradie pevné: zoznam starých
+chatov `CROSS JOIN` (inak 125 → 352 ms), odhlásenie odberu `NOT INDEXED` (inak 36 → 74 ms). Plány všetkých 76
+dotazov z testov sme porovnali s indexom a bez neho.
 
 *Review:* (1) Tabuľka vyššie meria obe cesty zvlášť, nie celé volanie s počítaním: s jednoznačným poradím a
 počítaním vyšlo „to“ 32 ms (nová cesta 23 ms, počítanie 8 ms; s `LIMIT 2000` v počítaní 7 ms) a 9 z 50 častých
@@ -151,6 +161,11 @@ Dôkaz: 50 najčastejších dvojpísmenových predpôn z archívu a 20 zriedkav�
 (`history_native`), export nad `exportCaps`, časté zhody, ktoré filtre takmer všetky vyradia.
 
 Cieľ (celé volanie s počítaním): žiadna z 50 predpôn nad 40 ms a žiadne slovo pomalšie ako dnes.
+
+Namerané: 137 slov (50 predpôn, zriedkavé, stredné, dvojice, bez zhody) pri limitoch 1, 100 a 500 dá ten istý JSON
+ako referencia, s indexom aj bez neho a s prahom 1 aj nekonečným. Predpony najviac 24,9 ms (priemer 11,7; predtým
+126,4 a 79,3), dvojice slov 32,8 (94,3), zriedkavé 0,2 (7,5), bez zhody 0,0 (6,3); žiadne slovo pomalšie. Štart s
+tvorbou indexu v limite 384M: 1,5 s, proces najviac 82 MB; štatistika a dve hľadania naraz 106 ms.
 
 ## Poradie a kedy je fáza hotová
 
