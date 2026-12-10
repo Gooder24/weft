@@ -9,7 +9,7 @@ export const FILTER = JSON.stringify({
   room: {
     timeline: { limit: 40, types: TIMELINE_TYPES },
     // m.room.topic: the only mark of a bridge's management room (its topic „<Network> bridge management room“).
-    state: { types: ['m.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.room.topic', 'm.bridge', ROOM_FEATURES] },
+    state: { types: ['m.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.room.topic', 'm.bridge', ROOM_FEATURES, 'sk.karchi.connect.track'] }, // the last: a shipment's state (50-shipments.ts)
     ephemeral: { types: ['m.receipt', 'm.typing'] },
     account_data: { not_types: ['*'] },
   },

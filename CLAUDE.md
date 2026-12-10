@@ -423,7 +423,15 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`connectors/orders.ts`) tracks purchases: AliExpress one chat per thing bought (its order and package mails in
   Slovak, the same news once), other shops one per order number with a status in the subject, Gmail only (the
   work Outlook's orders are customers'); a mail it does not know (AliExpress' codes and promos), trouble (not delivered, a dispute) or a pick-up
-  code (also only in its text: a PIN, a locker, a pick-up point) stays in the inbox. A connector's „mazať maily“ (on for Objednávky, off for the others until Karchi turns it on) moves each
+  code (also only in its text: a PIN, a locker, a pick-up point) stays in the inbox (AliExpress': its chats say Karchi is needed, the mail stays in the mailbox).
+  Shipments show their state, not their mails (Karchi, 2026-12-10): each tracking mail (AliExpress order and package,
+  the SPS courier by the parcel's number, Packeta, Vinted with its estimate, other shops) folds into the chat's room
+  state `sk.karchi.connect.track` (`server/connect/track.ts`: stage, percent, since, due, what is next, why it waits,
+  what Karchi must do); the inbox row and a card over the chat's lines show it (`app/src/main/50-shipments.ts`).
+  Ordinary progress comes as `m.notice` (no unread count); what needs Karchi and, once per stage, „Mešká…“ with where
+  it is stuck and why come as news. A change of how mails are read bumps `TRACKS` in host.ts: the tracking connectors
+  read their month again (nothing posts twice). Checks: `bun test server/connect`, `bun dry-run.ts` (each chat's state),
+  `features/zasielky-stav`. A connector's „mazať maily“ (on for Objednávky, off for the others until Karchi turns it on) moves each
   mail it took to Trash once its news is in the chats, through the bridges' `POST …/trash` (Gmail IMAP MOVE with the
   cleanup's audit, Outlook Graph to Deleted Items; never expunged, archive.db keeps the copy); a mail with a file
   (tickets, invoices) or a picture of its own stays. The host asks as Karchi with its own device „Weft: konektory“ (appservice login through

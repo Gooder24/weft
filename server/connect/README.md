@@ -19,6 +19,15 @@ the Microsoft one (`OUTLOOK_PROVISION`, Graph to Deleted Items) as Karchi, with 
 konektory“ (an appservice login through the double puppet, kept in `kv`). A mail with a file or picture of its own stays (`done = 2`).
 Turned on, the mails a connector already posted go too.
 
+## Shipments
+
+A connector whose mails say where a parcel is gives its items a `track` (`track.ts`) and says `tracks: true`. The
+host folds each chat's shipment (`tracks`) and puts it into the room as `sk.karchi.connect.track`, which Weft shows
+instead of the lines; such a line comes as `m.notice`, unless it needs Karchi. An item whose `thread` is its own
+`ref` (a courier's mail, „parcel:<number>“) goes to the chats that learned that ref. A shipment past its stage's
+usual time gets one „Mešká…“ line per stage. `keep` keeps a mail out of Trash. Bump `TRACKS` in host.ts when the rules
+read shipments differently: the tracking connectors then read their BACK again.
+
 ## A new platform
 
 1. `connectors/<id>.ts`: `export const <id>: Connector` with `mail.from(sender)` and `mail.parse(mail) → Item[]`

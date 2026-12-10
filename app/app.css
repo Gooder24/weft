@@ -1831,3 +1831,18 @@ button.prof-status:hover { background: var(--hover); }
 .mailunsub .mufoot .primary kbd { color: var(--accent-text); }
 .mailunsub .mufoot button:disabled { opacity: .6; cursor: default; }
 .mailhead .reason svg { width: 16px; height: 16px; }
+/* A shipment's state (50-shipments.ts): a thin bar and its stage on the inbox row, a card over the lines of its chat. */
+.shipbar { display: inline-block; flex: none; width: 34px; height: 6px; margin-right: 6px; border-radius: var(--radius-s); background: var(--soft); overflow: hidden; vertical-align: middle; }
+.shipbar > i { display: block; height: 100%; background: var(--accent); }
+.shipbar.off > i { background: var(--line-strong); }
+.shipbar.big { display: block; width: 100%; height: 8px; margin: 6px 0 8px; }
+.prev em.shipneed, .prev em.shiplate { padding: 0; margin: 0; border-radius: 0; background: none; font-size: inherit; }
+.prev .shipneed, .shipcard .shipneed { color: var(--warning); }
+.prev .shiplate, .shipcard .shiplate { color: var(--error); }
+.shipcard { align-self: center; width: min(520px, calc(100% - 24px)); margin: 8px 0 2px; padding: 10px 12px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: var(--fs); line-height: var(--lh); color: var(--text); }
+.shipcard .shiphead { display: flex; justify-content: space-between; gap: 8px; }
+.shipcard p { margin: 4px 0 0; }
+.shipcard .shipid { color: var(--muted); }
+.shipsteps { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 4px; padding: 0; list-style: none; color: var(--muted); }
+.shipsteps li.done { color: var(--text); }
+.shipsteps li.now { color: var(--link); font-weight: 600; }

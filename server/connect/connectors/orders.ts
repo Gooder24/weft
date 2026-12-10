@@ -5,7 +5,11 @@
 // Gmail: the work Outlook's orders are customers' and suppliers'. Every mail it does not know (a verification code,
 // a promo, a summary of packages) stays in the inbox untouched; a review request gives an item with no text, which
 // posts nothing but counts as taken (and goes to Trash when Karchi lets it, host.ts).
+// Each mail also says where the shipment is (`track`, track.ts): the chats show that state, not the mails. A courier's
+// mail (SPS) names only the parcel's number, which the AliExpress package mail taught the things' chats (`ref`), and
+// AliExpress' daily summary of packages is taken without a word, as the packages' own mails say the same.
 import type { Connector, Item, Mail } from '../types.ts';
+import type { Stage, Track } from '../track.ts';
 
 const ALI = /@notice\.aliexpress\.com>?\s*$/i;
 
@@ -28,14 +32,16 @@ export function things(text: string) {
   return out;
 }
 
-const PACKAGE: [RegExp, (n: string) => string][] = [
-  [/has an update$/, (n) => `Balík ${n}: nová správa z krajiny odoslania.`],
-  [/left the departure region$/, (n) => `Balík ${n} opustil krajinu odoslania.`],
-  [/in your country\/region$/, (n) => `Balík ${n} je už v tvojej krajine.`],
-  [/import clearance started$/, (n) => `Balík ${n} je na colnici.`],
-  [/cleared customs$/, (n) => `Balík ${n} prešiel colnicou.`],
-  [/out for delivery$/, (n) => `Balík ${n} je dnes na ceste k tebe.`],
-  [/(?:has been )?delivered$/, (n) => `Balík ${n} je doručený.`],
+const PACKAGE: [RegExp, (n: string) => string, Stage][] = [
+  [/has an update$/, (n) => `Balík ${n}: nová správa z krajiny odoslania.`, 'shipped'],
+  [/left the departure region$/, (n) => `Balík ${n} opustil krajinu odoslania.`, 'left'],
+  [/in your country\/region$/, (n) => `Balík ${n} je už v tvojej krajine.`, 'arrived'],
+  [/import clearance started$/, (n) => `Balík ${n} je na colnici.`, 'customs'],
+  [/cleared customs$/, (n) => `Balík ${n} prešiel colnicou.`, 'cleared'],
+  [/with local carrier$/, (n) => `Balík ${n} prevzal kuriér na Slovensku.`, 'local'],
+  [/in local transit$/, (n) => `Balík ${n} je v sklade kuriéra na Slovensku.`, 'local'],
+  [/out for delivery$/, (n) => `Balík ${n} je dnes na ceste k tebe.`, 'out'],
+  [/(?:has been )?delivered$/, (n) => `Balík ${n} je doručený.`, 'delivered'],
 ];
 // Mails are written with and without diacritics („zrusenie“, „kod“): the words below are matched on text without them.
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '');
@@ -59,40 +65,62 @@ const TROUBLE_TEXT = loose(new RegExp([
 
 function aliexpress(m: Mail): Item[] {
   const s = m.subject;
-  if (TROUBLE.test(plain(s.replace(/^Your order \d+ is closed$/, ''))) || TROUBLE_TEXT.test(plain(m.text))) return [];
+  if (/^Your \d+ packages have delivery updates$/.test(s)) return [{ thread: 'aliexpress:packages', title: 'AliExpress', text: '' }];
+  const trouble = TROUBLE.test(plain(s.replace(/^Your order \d+ is closed$/, ''))) || TROUBLE_TEXT.test(plain(m.text));
   const total = m.text.match(/Order total (\S+)/)?.[1];
   let say: string | null = '';
   let fallback = '';
+  let track: Track | undefined;
   let x: RegExpMatchArray | null;
   if ((x = s.match(/^Order (\d+)\s*:\s*(.+)$/) ?? s.match(/^Order (\d+) (has .+)$/))) {
     const [, n, what] = x;
     fallback = `order:aliexpress:${n}`;
-    say = /order confirmed/.test(what!) ? `Objednávka ${n} je potvrdená${total ? `, spolu ${total}` : ''}.`
-      : /awaiting payment/.test(what!) ? `Objednávka ${n} čaká na zaplatenie${total ? ` (${total})` : ''}.`
-      : /order shipped|has shipped|has been shipped/.test(what!) ? `Objednávka ${n} je odoslaná.`
-      : /delivery confirmed|signed for|delivered/.test(what!) ? `Objednávka ${n} je doručená.`
-      : /collected by the carrier/.test(what!) ? `Dopravca prevzal balík s objednávkou ${n}.`
+    if (trouble) return troubleItems(m, fallback, `Objednávka ${n}`, what!);
+    const at = (stage: Stage, extra: Track = {}) => { track = { stage, abroad: true, ...extra }; };
+    say = /order confirmed/.test(what!) ? (at('ordered'), `Objednávka ${n} je potvrdená${total ? `, spolu ${total}` : ''}.`)
+      : /awaiting payment/.test(what!) ? (at('ordered', { needs: `Zaplať objednávku ${n} na AliExpresse${total ? ` (${total})` : ''}, inak ju zruší.` }), `Objednávka ${n} čaká na zaplatenie${total ? ` (${total})` : ''}.`)
+      : /order shipped|has shipped|has been shipped/.test(what!) ? (at('shipped'), `Objednávka ${n} je odoslaná.`)
+      : /delivery confirmed|signed for|delivered/.test(what!) ? (at('delivered'), `Objednávka ${n} je doručená.`)
+      : /collected by the carrier/.test(what!) ? (at('shipped'), `Dopravca prevzal balík s objednávkou ${n}.`)
       : /delivery update/.test(what!) ? `Objednávka ${n}: nový stav doručenia.`
-      : /awaiting confirmation/.test(what!) ? `Objednávka ${n} sa čoskoro označí ako dokončená. Ak neprišla alebo nie je v poriadku, nahlás to na AliExpresse.`
+      : /awaiting confirmation/.test(what!) ? (at('delivered'), `Objednávka ${n} sa čoskoro označí ako dokončená. Ak neprišla alebo nie je v poriadku, nahlás to na AliExpresse.`)
       : /how did it go/.test(what!) ? '' // a review request: nothing new
       : null;
     if (say === null) return []; // a subject it does not know stays in the inbox
   } else if ((x = s.match(/^Your order (\d+) is closed$/))) {
     fallback = `order:aliexpress:${x[1]}`;
-    say = /not made on time/.test(m.text) ? `Objednávka ${x[1]} je zrušená: nebola zaplatená včas.` : `Objednávka ${x[1]} je uzavretá.`;
+    if (trouble) return troubleItems(m, fallback, `Objednávka ${x[1]}`, 'is closed');
+    const late = /not made on time/.test(m.text);
+    if (late) track = { stage: 'cancelled' };
+    say = late ? `Objednávka ${x[1]} je zrušená: nebola zaplatená včas.` : `Objednávka ${x[1]} je uzavretá.`;
   } else if ((x = s.match(/^Package (\S+?):? (.+)$/))) {
     const [, n, what] = x;
-    fallback = `package:aliexpress:${n}`;
+    fallback = `parcel:${n}`;
+    if (trouble) return troubleItems(m, fallback, `Balík ${n}`, what!);
     const known = PACKAGE.find(([re]) => re.test(what!));
     if (!known) return [];
     say = known[1](n!);
+    track = { stage: known[2], abroad: true, parcel: n };
   } else {
-    return []; // a verification code, a promo, „Your 3 packages have delivery updates“: not an order's news
+    return []; // a verification code, a promo: not an order's news
   }
+  return spread(m, fallback, say, track);
+}
+
+/** One item per thing the mail lists, or one in the chat of the order's or parcel's own number. Each thing's chat
+ *  learns that number (`ref`), so a courier's mail that names only it finds them. */
+function spread(m: Mail, fallback: string, say: string, track?: Track, keep?: boolean): Item[] {
   const list = things(m.text);
-  if (!list.length) return [{ thread: fallback, title: `AliExpress ${fallback.split(':').at(-1)}`, from: 'AliExpress', text: say }];
+  const extra = { ...(track ? { track } : {}), ref: fallback, ...(keep ? { keep } : {}) };
+  if (!list.length) return [{ thread: fallback, title: `AliExpress ${fallback.split(':').at(-1)}`, from: 'AliExpress', text: say, ...extra }];
   // AliExpress sends the same news once per order line („collected by the carrier“ three times in a minute): once each.
-  return list.map((t) => ({ thread: `aliexpress:${t.key}`, title: `${t.name}…`, from: 'AliExpress', text: say, once: `aliexpress:${t.key}:${say}` }));
+  return list.map((t) => ({ thread: `aliexpress:${t.key}`, title: `${t.name}…`, from: 'AliExpress', text: say, once: `aliexpress:${t.key}:${say}`, ...extra }));
+}
+
+/** A problem or something only Karchi can do (a code, a fee, a failed delivery): the chat says it needs him, and the
+ *  mail itself stays in the mailbox, whole. */
+function troubleItems(m: Mail, fallback: string, what: string, says: string) {
+  return spread(m, fallback, `${what}: AliExpress píše „${says}“. Mail ostáva v schránke.`, { needs: `Pozri mail od AliExpressu: ${what} – „${says}“.` }, true);
 }
 
 /** „Order #86615“, „objednávku 162300358“, „objednávka č. 2026-0042“: the number after the word. */
@@ -117,12 +145,36 @@ export function other(m: Mail): Item[] {
     ?? (/\border\b|objedn[aá]vk/i.test(m.subject) ? m.text.slice(0, 400).match(IN_TEXT)?.[1] : undefined);
   if (!n) return [];
   const { name, site } = shop(m.from);
-  return [{ thread: `order:${site}:${n}`, title: `${name} · ${n}`, from: name, text: m.subject.replace(/\s+-\s+\S+\.\w+$/, '') }];
+  const s = m.subject;
+  const stage: Stage | undefined = /delivered|doručen/i.test(s) ? 'delivered'
+    : /shipped|shipping|on its way|dispatched|na ceste|odoslan|expedov/i.test(s) ? 'shipped'
+    : /confirm|received|\bpaid\b|summary|potvrd|prijal|prijat|uhraden|pripravuj|zaplaten|zhrnutie|^(?:\[[^\]]*\]\s*)?objedn[aá]vka\s+\S+$/i.test(s) ? 'ordered'
+    : undefined;
+  const thread = `order:${site}:${n}`;
+  return [{ thread, title: `${name} · ${n}`, from: name, text: s.replace(/\s+-\s+\S+\.\w+$/, ''), ...(stage ? { track: { stage } } : {}), ref: thread }];
 }
+
+/** SPS (Slovak Parcel Service), the courier AliExpress and other shops hand parcels to in Slovakia: „Spracovanie
+ *  zasielky: <number>“ (it has the parcel) and „Dorucovanie zasielky: <number>“ (it goes out today). Its mails carry
+ *  Karchi's address, which no item repeats. Another subject (a box with its code) stays in the inbox. */
+export function sps(m: Mail): Item[] {
+  const x = m.subject.match(/^(Spracovanie|Dorucovanie|Doručovanie) z[aá]sielky:\s*(\S+)$/i);
+  if (!x) return [];
+  const n = x[2]!;
+  const from = m.text.match(/od spoločnosti (.+?)\s+\./)?.[1]?.trim();
+  const out = /^Dor/i.test(x[1]!);
+  const thread = `parcel:${n}`;
+  return [{
+    thread, ref: thread, title: `Zásielka ${n}${from ? ` od ${from}` : ''}`, from: 'SPS',
+    text: out ? 'Kuriér SPS ju dnes doručuje.' : 'Kuriér SPS ju prevzal, zvyčajne doručuje nasledujúci pracovný deň.',
+    track: { stage: out ? 'out' : 'local', carrier: 'SPS', parcel: n },
+  }];
+}
+const SPS = /@sps-sro\.sk>?\s*$/i;
 
 export function parse(m: Mail): Item[] {
   if (!m.id.startsWith('gmail:')) return []; // the work Outlook's orders are never read as a purchase or trashed
-  return ALI.test(m.from) ? aliexpress(m) : other(m);
+  return ALI.test(m.from) ? aliexpress(m) : SPS.test(m.from) ? sps(m) : other(m);
 }
 
 // Senders the other connectors read (Vinted, Packeta) and mail services' own notices are left to them.
@@ -133,4 +185,5 @@ export const orders: Connector = {
   name: 'Objednávky',
   mail: { from: (sender) => ALI.test(sender) || !SKIP.test(sender), parse },
   trash: true, // Karchi, 2026-12-06: the mails go once their news is in the chats
+  tracks: true,
 };

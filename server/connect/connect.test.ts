@@ -6,10 +6,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as packeta, place } from './connectors/packeta.ts';
-import { parse as vinted, vinted as vintedConnector } from './connectors/vinted.ts';
+import { dayEnd, parse as vinted, vinted as vintedConnector } from './connectors/vinted.ts';
 import { packeta as packetaConnector } from './connectors/packeta.ts';
 import { number } from './connectors/phone.ts';
 import { parse as orders, things } from './connectors/orders.ts';
+import { fold, lateBy, lateNotice, type TrackState } from './track.ts';
 import { cofounder, parse as cofounderParse } from './connectors/cofounder.ts';
 import { CONNECTORS } from './connectors/index.ts';
 import { Host } from './host.ts';
@@ -79,15 +80,22 @@ describe('vinted', () => {
   });
   test('a receipt sums up what was paid, in the same chat as the item', () => {
     const [item] = vinted(mail('Your receipt for "Lampa retro“', 'Hello kupec42, Your payment has been received. Your Vinted purchase receipt: Seller predajca77 Order Lampa retro Paid €9.10 Item €6.00 Postage €2.10 Vinted fee €1.00 Payment method Visa'));
-    expect(item).toEqual({ thread: 'item:Lampa retro', title: 'Lampa retro', text: 'Zaplatené €9.10 (tovar €6.00, poštovné €2.10, poplatok €1.00), predajca predajca77.' });
+    expect(item).toEqual({ thread: 'item:Lampa retro', title: 'Lampa retro', text: 'Zaplatené €9.10 (tovar €6.00, poštovné €2.10, poplatok €1.00), predajca predajca77.', track: { stage: 'ordered' } });
   });
   test('an order update keeps Vinted\'s sentence without greeting or footer', () => {
     const [item] = vinted(mail('Order update for Lampa retro', 'Hi, Your parcel is waiting for you at Z-BOX Horná Dolná, Hlavná 1. Please pick it up. Go to conversation This email was sent by Vinted'));
     expect(item?.text).toBe('Čaká na vyzdvihnutie: Z-BOX Horná Dolná, Hlavná 1.');
+    expect(item?.track).toEqual({ stage: 'ready', needs: 'Vyzdvihni ju: Z-BOX Horná Dolná, Hlavná 1.', where: 'Z-BOX Horná Dolná, Hlavná 1' });
+  });
+  test('on its way: Vinted\'s estimate is when it is due, a December mail\'s January is next year', () => {
+    const [item] = vinted(mail('Order update for Lampa retro', 'Hi, Your order is on its way! Estimated delivery is Nov 17 - Nov 19 for Lampa retro. Go to conversation', V, 'm1', new Date(2029, 10, 11).getTime()));
+    expect(item?.text).toBe('Je na ceste, príde Nov 17 - Nov 19.');
+    expect(item?.track).toEqual({ stage: 'shipped', due: new Date(2029, 10, 19, 23, 59).getTime() });
+    expect(dayEnd('Dec 30 - Jan 03', new Date(2029, 11, 28).getTime())).toBe(new Date(2030, 0, 3, 23, 59).getTime());
   });
   test('a delivered order asks for the confirmation with its deadline, in Slovak', () => {
     const [item] = vinted(mail('Hrnček - Confirmation needed', 'Hi kupec42, Your order has been marked as delivered. If you received it, confirm this. You have until 2 Mar 16:48 to report an issue. To do this, go to your conversation. Go to conversation'));
-    expect(item).toEqual({ thread: 'item:Hrnček', title: 'Hrnček', text: 'Doručené. Potvrď, že je všetko v poriadku, alebo nahlás problém do 2 Mar 16:48.' });
+    expect(item).toEqual({ thread: 'item:Hrnček', title: 'Hrnček', text: 'Doručené. Potvrď, že je všetko v poriadku, alebo nahlás problém do 2 Mar 16:48.', track: { stage: 'delivered' } });
   });
   test('an unknown sentence stays as Vinted wrote it', () => {
     const [item] = vinted(mail('Order update for Hrnček', 'Hi, Something new happened. Go to conversation'));
@@ -114,12 +122,17 @@ describe('packeta', () => {
     expect(packeta(mail('Zásielka je pripravená na vyzdvihnutie', ready, P))).toEqual([{
       thread: 'parcel:Z1112222333', title: 'Zásielka Z 111 2222 333 od Obchodík',
       text: 'Pripravená na vyzdvihnutie: Z-BOX Horná Dolná, Hlavná 1, do 2.3.2030 23:59, kód 123456.',
+      track: {
+        stage: 'ready', carrier: 'Packeta', parcel: 'Z1112222333', where: 'Z-BOX Horná Dolná, Hlavná 1',
+        needs: 'Vyzdvihni ju: Z-BOX Horná Dolná, Hlavná 1, do 2.3.2030 23:59, kód 123456.', until: new Date(2030, 2, 2, 23, 59).getTime(),
+      },
     }]);
   });
   test('handed over by the sender', () => {
     const [item] = packeta(mail('Zásielka bola prijatá do prepravy', 'Dobrý deň, internetový obchod Obchodík nám odovzdal Vašu zásielku číslo Z 111 2222 333, ktorá bude doručená', P));
     expect(item?.thread).toBe('parcel:Z1112222333');
     expect(item?.text).toBe('Obchodík ju odovzdal Packete.');
+    expect(item?.track).toEqual({ stage: 'shipped', carrier: 'Packeta', parcel: 'Z1112222333' });
   });
   test('an unknown mail without a number goes to „Packeta“', () => {
     expect(packeta(mail('Novinky z Packety', 'Ahoj', P))).toEqual([{ thread: 'packeta', title: 'Packeta', text: 'Novinky z Packety' }]);
@@ -144,20 +157,25 @@ describe('orders', () => {
   });
   test('an order without its things gets a chat of its own number; a closed unpaid one says why', () => {
     expect(orders(m('Your order 3000000000000002 is closed', 'Payment was not made on time. . . ... Order total €1.00'))).toEqual([
-      { thread: 'order:aliexpress:3000000000000002', title: 'AliExpress 3000000000000002', from: 'AliExpress', text: 'Objednávka 3000000000000002 je zrušená: nebola zaplatená včas.' },
+      { thread: 'order:aliexpress:3000000000000002', title: 'AliExpress 3000000000000002', from: 'AliExpress', text: 'Objednávka 3000000000000002 je zrušená: nebola zaplatená včas.', track: { stage: 'cancelled' }, ref: 'order:aliexpress:3000000000000002' },
     ]);
   });
   test('a review request posts nothing but is taken; what it does not know stays in the inbox', () => {
     expect(orders(m('Order 3000000000000001: how did it go?', `Write a review ${pkg}`)).every((i) => i.text === '')).toBe(true);
-    expect(orders(m('Your 3 packages have delivery updates', pkg))).toEqual([]);
+    // AliExpress' summary of packages says what the packages' own mails say: taken without a word.
+    expect(orders(m('Your 3 packages have delivery updates', pkg))).toEqual([{ thread: 'aliexpress:packages', title: 'AliExpress', text: '' }]);
     expect(orders(m('Your AliExpress verification code', 'Your code is 123456'))).toEqual([]);
     expect(orders(m('Up to 70% off this weekend', pkg))).toEqual([]);
     expect(orders(m('Package LP1: something new happened', pkg))).toEqual([]);
-    // Trouble and pick-up codes stay where Karchi acts on them.
-    expect(orders(m('Package LP1 could not be delivered', pkg))).toEqual([]);
-    expect(orders(m('Package LP1 is ready for pickup — PIN 8844', pkg))).toEqual([]);
-    expect(orders(m('Order 3000000000000001: not delivered? open a dispute', pkg))).toEqual([]);
-    expect(orders(m('Order 3000000000000001: delivery update', `We were unable to deliver your package. ${pkg}`))).toEqual([]);
+    // Trouble and pick-up codes: the things' chats say Karchi is needed, and the mail stays whole in the mailbox.
+    const needs = (subject: string, text = pkg) => orders(m(subject, text)).map((i) => [i.thread, i.keep, i.track?.needs]);
+    expect(needs('Package LP1 could not be delivered')).toEqual([
+      ['aliexpress:pixellampretrode', true, 'Pozri mail od AliExpressu: Balík LP1 – „could not be delivered“.'],
+      ['aliexpress:usbcablebraided2', true, 'Pozri mail od AliExpressu: Balík LP1 – „could not be delivered“.'],
+    ]);
+    expect(needs('Package LP1 is ready for pickup — PIN 8844')[0]?.[1]).toBe(true);
+    expect(needs('Order 3000000000000001: not delivered? open a dispute')[0]?.[1]).toBe(true);
+    expect(needs('Order 3000000000000001: delivery update', `We were unable to deliver your package. ${pkg}`)[0]?.[1]).toBe(true);
     expect(orders(m('Order 3000000000000001: something new', pkg))).toEqual([]);
     expect(orders(m('Package LP1: out for delivery', pkg, ALI, 'outlook:0123456789abcdef0123:0123456789abcdef0123456789abcdef'))).toEqual([]);
   });
@@ -172,7 +190,8 @@ describe('orders', () => {
   });
   test('another shop: one chat per order number in the subject, only in Gmail, never a newsletter or a pick-up', () => {
     const shop = 'Obchodík <info@obchodik.example>';
-    expect(orders(m('Order #86615 has been shipped', 'Hi', shop))).toEqual([{ thread: 'order:obchodik.example:86615', title: 'Obchodík · 86615', from: 'Obchodík', text: 'Order #86615 has been shipped' }]);
+    expect(orders(m('Order #86615 has been shipped', 'Hi', shop))).toEqual([{ thread: 'order:obchodik.example:86615', title: 'Obchodík · 86615', from: 'Obchodík', text: 'Order #86615 has been shipped', track: { stage: 'shipped' }, ref: 'order:obchodik.example:86615' }]);
+    expect(orders(m('Prijali sme vašu objednávku č. 2026-0042', 'Ďakujeme', shop))[0]?.track).toEqual({ stage: 'ordered' });
     expect(orders(m('Prijali sme vašu objednávku č. 2026-0042', 'Ďakujeme', shop))[0]?.thread).toBe('order:obchodik.example:2026-0042');
     expect(orders(m('Order R-445-4BJ-RD5 confirmed', 'x', 'Cloud <noreply@cloud.example>'))[0]?.thread).toBe('order:cloud.example:R-445-4BJ-RD5');
     expect(orders(m('Your order has been received!', 'Thanks. Order #49464 Total', shop))[0]?.thread).toBe('order:obchodik.example:49464');
@@ -206,10 +225,12 @@ describe('orders', () => {
     expect(orders(m('Order 12346 confirmed – action required', 'Verify your address', shop))).toEqual([]);
     expect(orders(m('Potvrdenie zrušenia objednávky 12347', 'x', shop))).toEqual([]);
     expect(orders(m('Reklamácia objednávky 12348 bola prijatá', 'x', shop))).toEqual([]);
-    expect(orders(m('Order 3000000000000001: delivery update', `Unsuccessful delivery attempt. ${pkg}`))).toEqual([]);
-    expect(orders(m('Package LP1: has an update', `Your parcel is held at customs, customs fee due. ${pkg}`))).toEqual([]);
-    expect(orders(m('Package LP1: has an update', `It was returned to sender. ${pkg}`))).toEqual([]);
-    expect(orders(m('Package LP1 delivered', `Delivered to a pickup station, collect your parcel from the post office. ${pkg}`))).toEqual([]);
+    // AliExpress' own: the chats say Karchi is needed, and the mail stays (keep).
+    const kept = (subject: string, text: string) => orders(m(subject, text)).every((i) => i.keep && i.track?.needs && !i.track.stage);
+    expect(kept('Order 3000000000000001: delivery update', `Unsuccessful delivery attempt. ${pkg}`)).toBe(true);
+    expect(kept('Package LP1: has an update', `Your parcel is held at customs, customs fee due. ${pkg}`)).toBe(true);
+    expect(kept('Package LP1: has an update', `It was returned to sender. ${pkg}`)).toBe(true);
+    expect(kept('Package LP1 delivered', `Delivered to a pickup station, collect your parcel from the post office. ${pkg}`)).toBe(true);
     // Written without diacritics, a raw account number, a gift card, a domain with its expiry.
     expect(orders(m('Potvrdenie zrusenia objednavky 7788', 'x', shop))).toEqual([]);
     expect(orders(m('Reklamacia objednavky 7789 bola prijata', 'x', shop))).toEqual([]);
@@ -220,6 +241,56 @@ describe('orders', () => {
     expect(orders(m('Order #7794 confirmed', 'Arduino vs ESP32: thanks for your order.', shop))).toHaveLength(1);
     // AliExpress' own footer names the app's download, which is no download of a purchase.
     expect(orders(m('Package LP1: out for delivery', `${pkg} Download to get app-only deals`))).toHaveLength(2);
+  });
+});
+
+describe('track', () => {
+  const D = 86_400_000;
+  const T0 = new Date(2030, 0, 10, 12).getTime();
+  test('a shipment moves only forward; an earlier stage that comes late adds nothing, the same stage keeps its clock', () => {
+    let s = fold(null, { stage: 'shipped', abroad: true }, T0);
+    expect(s).toMatchObject({ stage: 'shipped', label: 'Odoslaná', percent: 15, since: T0, due: T0 + 10 * D, abroad: true });
+    s = fold(s, { stage: 'customs' }, T0 + 8 * D);
+    expect(s).toMatchObject({ stage: 'customs', percent: 60, since: T0 + 8 * D, due: T0 + 11 * D, next: 'preclenie' });
+    expect(fold(s, { stage: 'shipped' }, T0 + 9 * D)).toMatchObject({ stage: 'customs', since: T0 + 8 * D, at: T0 + 9 * D });
+    expect(fold(s, { stage: 'customs' }, T0 + 9 * D).since).toBe(T0 + 8 * D);
+  });
+  test('a domestic one counts its own way; a need lasts until it moves on', () => {
+    const ready = fold(fold(null, { stage: 'local', carrier: 'Packeta' }, T0), { stage: 'ready', needs: 'Vyzdvihni ju.', until: T0 + 3 * D, where: 'Z-BOX' }, T0 + D);
+    expect(ready).toMatchObject({ stage: 'ready', percent: 90, needs: 'Vyzdvihni ju.', until: T0 + 3 * D, due: T0 + 3 * D, where: 'Z-BOX', carrier: 'Packeta' });
+    expect(ready.abroad).toBeUndefined();
+    const paid = fold(fold(null, { stage: 'ordered', needs: 'Zaplať.' }, T0), { stage: 'shipped' }, T0 + D);
+    expect(paid.needs).toBeUndefined();
+    // Cancelled, then paid on a second try: it follows the news.
+    expect(fold(fold(null, { stage: 'cancelled' }, T0), { stage: 'shipped' }, T0 + D).stage).toBe('shipped');
+  });
+  test('late: whole days past due, never while it waits for Karchi, and no longer once it is history', () => {
+    const s = fold(null, { stage: 'cleared', abroad: true }, T0);
+    expect(lateBy(s, T0 + 4 * D)).toBe(0);
+    expect(lateBy(s, T0 + 5 * D + 1)).toBe(1);
+    expect(lateBy(s, T0 + 30 * D)).toBeNull();
+    expect(lateNotice(s, T0 + 6 * D)).toBe('Mešká: 6 dní je v stave „Preclená“ (zvyčajne najviac 4 dni). Uviazla, lebo po preclení ju ešte neprevzal kuriér na Slovensku.');
+    expect(lateBy(fold(null, { stage: 'ready', until: T0 }, T0), T0 + 9 * D)).toBeNull();
+    expect(lateBy(fold(null, { stage: 'delivered' }, T0), T0 + 9 * D)).toBeNull();
+  });
+  test('AliExpress\' package stages, the local courier included', () => {
+    const ALI = 'AliExpress <transaction@notice.aliexpress.com>';
+    const pkg = 'Track delivery . . Package details . Pixel Lamp Retro Desk Light... White x1 . . Ship to x';
+    const at = (subject: string) => orders({ id: 'gmail:0123456789abcdef0123:1', from: ALI, ts: T0, subject, text: pkg })[0];
+    expect(at('Package LP9: with local carrier')).toMatchObject({ text: 'Balík LP9 prevzal kuriér na Slovensku.', track: { stage: 'local', abroad: true, parcel: 'LP9' }, ref: 'parcel:LP9' });
+    expect(at('Package LP9: in local transit')?.track?.stage).toBe('local');
+    expect(at('Package LP9: import clearance started')?.track?.stage).toBe('customs');
+    expect(at('Order 3000000000000009: awaiting payment')?.track).toEqual({ stage: 'ordered', abroad: true, needs: 'Zaplať objednávku 3000000000000009 na AliExpresse, inak ju zruší.' });
+  });
+  test('SPS: the courier\'s two mails by the parcel\'s number, without Karchi\'s address', () => {
+    const SPS = 'serv@sps-sro.sk';
+    const text = 'Vážený zákazník, Dnes bola spracovaná vaša zásielka od spoločnosti Obchodík Ltd . Zásielka Číslo zásielky: SK0TEST123 Dodacia adresa: Hlavná 1, 000 00 Horná Dolná';
+    expect(orders({ id: 'gmail:0123456789abcdef0123:2', from: SPS, ts: T0, subject: 'Spracovanie zasielky: SK0TEST123', text })).toEqual([{
+      thread: 'parcel:SK0TEST123', ref: 'parcel:SK0TEST123', title: 'Zásielka SK0TEST123 od Obchodík Ltd', from: 'SPS',
+      text: 'Kuriér SPS ju prevzal, zvyčajne doručuje nasledujúci pracovný deň.', track: { stage: 'local', carrier: 'SPS', parcel: 'SK0TEST123' },
+    }]);
+    expect(orders({ id: 'gmail:0123456789abcdef0123:3', from: SPS, ts: T0, subject: 'Dorucovanie zasielky: SK0TEST123', text })[0]?.track?.stage).toBe('out');
+    expect(orders({ id: 'gmail:0123456789abcdef0123:4', from: SPS, ts: T0, subject: 'Iná správa', text })).toEqual([]);
   });
 });
 
@@ -385,6 +456,71 @@ describe('host', () => {
     await expect(failing.round()).rejects.toThrow();
     expect(await host.round()).toBe(1);
     expect(sends(hs.calls)).toHaveLength(1);
+  });
+});
+
+describe('shipments', () => {
+  const ALI = 'AliExpress <transaction@notice.aliexpress.com>';
+  const SPS = 'serv@sps-sro.sk';
+  const two = 'Track delivery . . Package details . Pixel Lamp Retro Desk Light... White x1 . . USB Cable Braided 2m Type C... 1m x2 . . Ship to x';
+  const states = (calls: Call[]) => calls.filter((c) => c.method === 'PUT' && c.path.includes('/state/sk.karchi.connect.track'));
+  test('progress comes quiet and puts the state in the room; a courier\'s mail finds the things\' chats by the number', async () => {
+    const { add, hs, host } = setup();
+    add(G(1), ALI, `Package LP7: cleared customs\n ${two}`, NOW - 3_600_000);
+    add(G(2), SPS, 'Spracovanie zasielky: LP7\n Dnes bola spracovaná vaša zásielka od spoločnosti Obchodík . Číslo zásielky: LP7', NOW - 60_000);
+    expect(await host.round()).toBe(4);
+    const sent = sends(hs.calls);
+    const [a, b] = [sent[0]!.path.split('/')[2], sent[1]!.path.split('/')[2]];
+    expect(sent.map((c) => [c.path.split('/')[2], c.body.msgtype, c.body.body])).toEqual([
+      [a, 'm.notice', 'Balík LP7 prešiel colnicou.'],
+      [b, 'm.notice', 'Balík LP7 prešiel colnicou.'],
+      [a, 'm.notice', 'Kuriér SPS ju prevzal, zvyčajne doručuje nasledujúci pracovný deň.'],
+      [b, 'm.notice', 'Kuriér SPS ju prevzal, zvyčajne doručuje nasledujúci pracovný deň.'],
+    ]);
+    expect(hs.calls.filter((c) => c.path === '/createRoom')).toHaveLength(2); // no chat of the number alone
+    const last = states(hs.calls).filter((c) => c.path.startsWith('/rooms/!r1:test/')).at(-1);
+    expect(last?.body).toMatchObject({ stage: 'local', label: 'U kuriéra', percent: 80, carrier: 'SPS', parcel: 'LP7', abroad: true, since: NOW - 60_000 });
+    expect(host.track('orders', 'aliexpress:pixellampretrode')?.stage).toBe('local');
+    expect(await host.round()).toBe(0);
+    expect(states(hs.calls)).toHaveLength(4); // written only when it changed
+  });
+  test('what needs Karchi comes as news, and its mail stays out of Trash', async () => {
+    const { add, hs, host } = setup();
+    const bridge = fakeBridge();
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+    add(G(3), ALI, `Package LP8 could not be delivered\n ${two}`);
+    add(G(4), ALI, `Package LP8: out for delivery\n ${two}`, NOW - 120_000);
+    await h.round();
+    expect(sends(hs.calls).map((c) => c.body.msgtype)).toEqual(['m.notice', 'm.notice', 'm.text', 'm.text']);
+    expect(h.track('orders', 'aliexpress:usbcablebraided2')).toMatchObject({ stage: 'out', needs: 'Pozri mail od AliExpressu: Balík LP8 – „could not be delivered“.' });
+    await h.emptyTrash();
+    expect(bridge.calls.flatMap((c) => c.ids)).toEqual([G(4)]);
+  });
+  test('a shipment that stops moving says once in its chat where it is stuck and why; history says nothing', async () => {
+    const { add, hs, host } = setup();
+    add(G(5), ALI, `Package LP6: cleared customs\n ${two}`, NOW - 6 * 86_400_000);
+    add(G(6), ALI, `Package LP5: cleared customs\n Track delivery . . Package details . Old Thing Forgotten Long Ago... x1 . . Ship to x`, NOW - 25 * 86_400_000);
+    await host.round();
+    const late = sends(hs.calls).filter((c) => c.body.msgtype === 'm.text');
+    expect(late.map((c) => c.body.body)).toEqual([
+      'Mešká: 6 dní je v stave „Preclená“ (zvyčajne najviac 4 dni). Uviazla, lebo po preclení ju ešte neprevzal kuriér na Slovensku.',
+      'Mešká: 6 dní je v stave „Preclená“ (zvyčajne najviac 4 dni). Uviazla, lebo po preclení ju ešte neprevzal kuriér na Slovensku.',
+    ]);
+    expect(host.track('orders', 'aliexpress:pixellampretrode')?.warned).toBe('cleared');
+    await host.round();
+    expect(sends(hs.calls).filter((c) => c.body.msgtype === 'm.text')).toHaveLength(2);
+  });
+  test('the rules changed: the tracking connectors read their month again, posting nothing twice', async () => {
+    const { add, hs, host } = setup();
+    add(G(7), ALI, `Package LP4: in your country/region\n ${two}`, NOW - 120_000);
+    await host.round();
+    const before = sends(hs.calls).length;
+    host.db.query("UPDATE kv SET value = 'old' WHERE key = 'tracks'").run();
+    host.db.exec('DELETE FROM tracks');
+    add(G(8), SPS, 'Dorucovanie zasielky: LP4\n od spoločnosti X .', NOW - 60_000);
+    await host.round();
+    expect(sends(hs.calls).slice(before).map((c) => c.body.body)).toEqual(['Kuriér SPS ju dnes doručuje.', 'Kuriér SPS ju dnes doručuje.']);
+    expect(host.track('orders', 'aliexpress:pixellampretrode')).toMatchObject({ stage: 'out', abroad: true });
   });
 });
 

@@ -11,11 +11,15 @@ import { MARK, Outbox } from './outbox.ts';
 import type { Connector, Item, Mail, PhoneItem } from './types.ts';
 import { publicPost } from '../lib/public-net.ts';
 import { addrOf, offer, SENDERS, unsubscribed, type Offer } from './unsubscribe.ts';
+import { fold, lateBy, lateNotice, TRACK, type TrackState } from './track.ts';
 
 const DAY = 86_400_000;
 export const BACK = 30 * DAY; // how far back a connector looks the first time (and after being off), unless it says `back`
 const SEEN = DAY; // an item older than this when it comes is posted read: it is history, not news
 const WEFT_SEEN = 'sk.karchi.edupage.seen'; // „seen up to“ per room that `weft chats` reads; Weft's inbox counts by receipt
+/** Bumped when the rules read shipments differently: the connectors that track read their BACK again from scratch
+ *  (what was posted is not posted again), so every chat's state is folded anew. */
+const TRACKS = '1';
 
 type Row = { rowid: number; id: string; ts: number; sender: string; body: string };
 
@@ -46,7 +50,9 @@ export class Host {
       CREATE TABLE IF NOT EXISTS unseen (room TEXT PRIMARY KEY, ts INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS trashing (connector TEXT PRIMARY KEY, active INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS trash (mail TEXT PRIMARY KEY, connector TEXT NOT NULL, ts INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS tracks (connector TEXT NOT NULL, thread TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (connector, thread));
+      CREATE TABLE IF NOT EXISTS links (connector TEXT NOT NULL, ref TEXT NOT NULL, thread TEXT NOT NULL, PRIMARY KEY (connector, ref, thread));`);
     // The phone an item came from: an answer to it goes back through the same phone (outbox.ts).
     if (!this.db.query<{ name: string }, []>('PRAGMA table_info(posted)').all().some((c) => c.name === 'device')) this.db.exec('ALTER TABLE posted ADD COLUMN device TEXT');
     this.archive = new Database(opts.archive, { readonly: true, strict: true });
@@ -292,6 +298,7 @@ export class Host {
   private async pass() {
     let posted = 0;
     const failed: unknown[] = [];
+    this.retrack();
     for (const c of this.opts.connectors) {
       if (!c.mail || !this.isOn(c.id)) continue;
       try {
@@ -301,11 +308,67 @@ export class Host {
       }
     }
     try {
+      posted += await this.lateRound();
+    } catch (err) {
+      failed.push(err);
+    }
+    try {
       await this.markSeen();
     } catch (err) {
       failed.push(err);
     }
     if (failed.length) throw failed[0];
+    return posted;
+  }
+
+  /** Once per TRACKS: the tracking connectors forget their shipments and read their BACK again. */
+  private retrack() {
+    if (this.db.query<{ value: string }, []>("SELECT value FROM kv WHERE key = 'tracks'").get()?.value === TRACKS) return;
+    this.db.transaction(() => {
+      this.db.exec('DELETE FROM tracks; DELETE FROM links;');
+      for (const c of this.opts.connectors) if (c.tracks) this.db.query('DELETE FROM cursors WHERE connector = ?').run(c.id);
+      this.db.query("INSERT INTO kv VALUES ('tracks', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(TRACKS);
+    })();
+  }
+
+  /** A shipment's state in its chat, kept here and in the room (TRACK), written only when it changed. */
+  track(connector: string, thread: string): TrackState | null {
+    const row = this.db.query<{ state: string }, [string, string]>('SELECT state FROM tracks WHERE connector = ? AND thread = ?').get(connector, thread);
+    return row ? JSON.parse(row.state) as TrackState : null;
+  }
+
+  private async putTrack(c: Connector, thread: string, state: TrackState) {
+    const json = JSON.stringify(state);
+    const was = this.db.query<{ state: string }, [string, string]>('SELECT state FROM tracks WHERE connector = ? AND thread = ?').get(c.id, thread)?.state;
+    if (was === json) return;
+    const room = this.db.query<{ room: string }, [string, string]>('SELECT room FROM rooms WHERE connector = ? AND thread = ?').get(c.id, thread)?.room;
+    if (room) await this.opts.matrix.call('PUT', `/rooms/${q(room)}/state/${TRACK}/`, state);
+    this.db.query('INSERT INTO tracks VALUES (?, ?, ?) ON CONFLICT (connector, thread) DO UPDATE SET state = excluded.state').run(c.id, thread, json);
+  }
+
+  /** Where an item goes: its own thread, or, when that thread is only a parcel's or order's key (a courier's mail),
+   *  the chats that learned the key from earlier mails. */
+  private targets(c: Connector, item: Item) {
+    if (!item.ref || item.ref !== item.thread) return [item.thread];
+    const known = this.db.query<{ thread: string }, [string, string]>('SELECT thread FROM links WHERE connector = ? AND ref = ? ORDER BY thread').all(c.id, item.ref)
+      .map((r) => r.thread).filter((t) => t !== item.ref);
+    return known.length ? known : [item.thread];
+  }
+
+  /** Each shipment that has just become late says so in its chat once per stage (unread): where it is stuck, how long,
+   *  why. One past STALE is history and says nothing. */
+  private async lateRound() {
+    let posted = 0;
+    const now = this.now();
+    for (const row of this.db.query<{ connector: string; thread: string; state: string }, []>('SELECT connector, thread, state FROM tracks').all()) {
+      const c = this.opts.connectors.find((x) => x.id === row.connector);
+      const s = JSON.parse(row.state) as TrackState;
+      if (!c || !this.isOn(c.id) || s.warned === s.stage || !lateBy(s, now)) continue;
+      if (!this.db.query('SELECT 1 FROM rooms WHERE connector = ? AND thread = ?').get(c.id, row.thread)) continue;
+      const item: Item = { thread: row.thread, title: row.thread, text: lateNotice(s, now) };
+      if (await this.post(c, `${c.id}:late:${row.thread}:${s.stage}:${s.since}`, now, item, { late: s.stage })) posted++;
+      await this.putTrack(c, row.thread, { ...s, warned: s.stage });
+    }
     return posted;
   }
 
@@ -325,11 +388,18 @@ export class Host {
       const mail: Mail = { id: row.id, from: row.sender, ts: row.ts, ...flatten(row.body) };
       const items = rules.parse(mail);
       for (const [i, item] of items.entries()) {
-        const key = item.once ? `${c.id}:once:${item.once}` : `${c.id}:${mail.id}:${i}`;
-        // One mail's items a millisecond apart, ending at the mail's time: every reader keeps their order.
-        if (item.text && await this.post(c, key, mail.ts - (items.length - 1 - i), item, { mail: mail.id })) posted++;
+        const own = item.once ? `${c.id}:once:${item.once}` : `${c.id}:${mail.id}:${i}`;
+        for (const thread of this.targets(c, item)) {
+          const key = thread === item.thread ? own : `${c.id}:once:${item.once ?? `${mail.id}:${i}`}:${thread}`;
+          const one = { ...item, thread };
+          // One mail's items a millisecond apart, ending at the mail's time: every reader keeps their order.
+          if (item.text && await this.post(c, key, mail.ts - (items.length - 1 - i), one, { mail: mail.id })) posted++;
+          if (item.ref && item.ref !== thread) this.db.query('INSERT OR IGNORE INTO links VALUES (?, ?, ?)').run(c.id, item.ref, thread);
+          if (item.track) await this.putTrack(c, thread, fold(this.track(c.id, thread), item.track, mail.ts));
+        }
       }
-      if (items.length && TRASHABLE.test(mail.id)) trash?.run(mail.id, c.id, mail.ts); // only once it is in its chats
+      // Only once it is in its chats; a mail with a problem stays whole where Karchi acts on it.
+      if (items.length && !items.some((i) => i.keep) && TRASHABLE.test(mail.id)) trash?.run(mail.id, c.id, mail.ts);
     }
     const last = rows.at(-1);
     if (last) this.db.query('INSERT INTO cursors VALUES (?, ?) ON CONFLICT (connector) DO UPDATE SET rowid = excluded.rowid').run(c.id, last.rowid);
@@ -366,7 +436,10 @@ export class Host {
     const sender = item.mine ? this.opts.matrix.admin : await this.ghost(c, item.from); // his own SMS as himself, joined with the room
     await this.join(room, sender);
     const txn = `cx-${new Bun.CryptoHasher('sha256').update(key).digest('hex').slice(0, 32)}`;
-    const content = { msgtype: 'm.text', body: item.text, [MARK]: { connector: c.id, ...origin } };
+    // A shipment's ordinary progress is a notice, which no unread count includes: its chat shows the new state, and
+    // only what needs Karchi (or a late shipment) comes as news.
+    const quiet = !!item.track && !item.track.needs;
+    const content = { msgtype: quiet ? 'm.notice' : 'm.text', body: item.text, [MARK]: { connector: c.id, ...origin } };
     const sent = await this.opts.matrix.call('PUT', `/rooms/${q(room)}/send/m.room.message/${txn}`, content, { user: sender, query: { ts } })
       .catch((err) => {
         // Karchi left the chat and his own SMS cannot go in as him: skip it rather than hold up everything after it.

@@ -104,7 +104,7 @@ export const PRIAMO_SERVER = /^\[[23][0-9a-f]{2}:[0-9a-f:]*\](?::\d+)?$/i;
 export const isPriamo = (id: string | null | undefined) => PRIAMO_SERVER.test(String(id || '').replace(/^@?[^:]*:/, ''));
 // Marks of a message Karchi wrote in the network's own app: it came from the network, so the network has it.
 export const FROM_NETWORK = ['fi.mau.double_puppet_source', 'sk.karchi.teams', 'sk.karchi.matrix.remote'];
-export const TIMELINE_TYPES = ['m.room.message', 'm.sticker', 'm.reaction', 'm.room.redaction', 'm.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.bridge', ROOM_FEATURES, SEND_STATUS, ...POLL_TYPES];
+export const TIMELINE_TYPES = ['m.room.message', 'm.sticker', 'm.reaction', 'm.room.redaction', 'm.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.bridge', ROOM_FEATURES, SEND_STATUS, 'sk.karchi.connect.track', ...POLL_TYPES];
 export const DEFAULT_PREFS = { polls: true, arrivals: false, meals: false };
 export const DAYS = [T('Nedeľa'), T('Pondelok'), T('Utorok'), T('Streda'), T('Štvrtok'), T('Piatok'), T('Sobota')];
 export const MONTHS = LANG === 'en' ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] : ['jan', 'feb', 'mar', 'apr', 'máj', 'jún', 'júl', 'aug', 'sep', 'okt', 'nov', 'dec']; // i18n-ignore: each language's own names

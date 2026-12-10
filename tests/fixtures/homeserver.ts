@@ -16,7 +16,8 @@ type MEvent = { event_id: string; room_id: string; sender: string; origin_server
 type Room = { id: string; state: MEvent[]; timeline: MEvent[]; members: Map<string, string>; receipts: Map<string, string> };
 type Change = { seq: number; room: string | null; kind: 'timeline' | 'typing' | 'receipt' | 'account'; payload: unknown };
 type Said = [minutesAgo: number, who: string | null, text: string];
-type Chat = { id: string; net: string; people: string[]; name?: string; server?: [string, string]; messages: Said[] };
+// track: a connector's shipment state (server/connect/track.ts), its times in minutes ago; its lines come as notices.
+type Chat = { id: string; net: string; people: string[]; name?: string; server?: [string, string]; messages: Said[]; track?: Json };
 
 // Each chat: its network (the m.bridge protocol the client knows), its people (ghost id, name) and its messages as
 // (minutes ago, person or null for you, text). A group has a name; a one-to-one chat takes its person's.
@@ -39,11 +40,14 @@ const PEOPLE: Record<string, [string, string]> = {
   teacher: [`@edupage_ucitel_1001:${HS}`, 'Mgr. Eva Šimková'],
   teacher2: [`@edupage_ucitel_1002:${HS}`, 'Mgr. Juraj Kollár'],
   nina: [`@cx_cofounder_nina:${HS}`, 'Nina Horváthová'],
+  ali: [`@cx_orders_ali:${HS}`, 'AliExpress'],
+  packeta: [`@cx_packeta:${HS}`, 'Packeta'],
 };
 const BRIDGES: Record<string, [string, string]> = {
   messenger: ['facebookgo', 'Messenger'], instagram: ['instagramgo', 'Instagram'], whatsapp: ['whatsapp', 'WhatsApp'],
   discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'],
   cofounder: ['cofounder', 'Co-Founder Matching'], // a connector's chat (server/connect): read-only, made from mails
+  orders: ['orders', 'Objednávky'], packeta: ['packeta', 'Packeta'],
 };
 const CHATS: Chat[] = [
   { id: 'tomas-m', net: 'messenger', people: ['tomas_m'], messages: [
@@ -78,6 +82,15 @@ const CHATS: Chat[] = [
   { id: 'cofounder-nina', net: 'cofounder', people: ['nina'], messages: [
     [5 * DAY / MIN, 'nina', 'Ahoj, videla som tvoj profil. Máš čas na krátky hovor?'], [5 * DAY / MIN - 90, null, 'Ahoj, jasné, zajtra večer?'],
     [4 * DAY / MIN, 'nina', 'Zajtra o 19:00 mi vyhovuje.']] },
+  // Shipments: one stuck after customs for days (late), one waiting in a box for Karchi with its code and last day.
+  { id: 'lampa', net: 'orders', name: 'Pixel Lamp Retro Desk Light…', people: ['ali'], messages: [
+    [9 * DAY / MIN, 'ali', 'Objednávka 3000000000000001 je odoslaná.'], [6 * DAY / MIN, 'ali', 'Balík LP00123456789 prešiel colnicou.']],
+    track: { stage: 'cleared', label: 'Preclená', percent: 70, since: 6 * DAY / MIN, at: 6 * DAY / MIN, due: 2 * DAY / MIN, next: 'prevezme ju kuriér na Slovensku',
+      why: 'po preclení ju ešte neprevzal kuriér na Slovensku', abroad: true, parcel: 'LP00123456789' } },
+  { id: 'zbox', net: 'packeta', name: 'Zásielka Z 111 2222 333 od Obchodík', people: ['packeta'], messages: [
+    [2 * DAY / MIN, 'packeta', 'Packeta ju prevzala a doručí ju do Z-BOXu.'], [3 * 60, 'packeta', 'Pripravená na vyzdvihnutie: Z-BOX Námestie 3, do pondelka, kód 482913.']],
+    track: { stage: 'ready', label: 'Na vyzdvihnutie', percent: 90, since: 3 * 60, at: 3 * 60, due: -2 * DAY / MIN, until: -2 * DAY / MIN, next: 'vyzdvihneš ju', why: '',
+      needs: 'Vyzdvihni ju: Z-BOX Námestie 3, kód 482913.', where: 'Z-BOX Námestie 3', carrier: 'Packeta', parcel: 'Z1112222333' } },
   { id: 'hermes', net: 'hermes', people: ['hermes'], messages: [
     [30, 'hermes', 'Ranný prehľad: 3 nové správy, zajtra test z matematiky, v piatok výlet.']] },
 ];
@@ -259,7 +272,11 @@ export class World {
         if (c.server) bridge.network = { id: c.server[0], displayname: c.server[1] };
       }
       const r = this.room(rid, ME, members, c.name, bridge);
-      for (const [ago, who, text] of c.messages) r.timeline.push(this.event(rid, who ? person(who)[0] : ME, this.now - ago * MIN, 'm.room.message', { msgtype: 'm.text', body: text }));
+      for (const [ago, who, text] of c.messages) r.timeline.push(this.event(rid, who ? person(who)[0] : ME, this.now - ago * MIN, 'm.room.message', { msgtype: c.track ? 'm.notice' : 'm.text', body: text }));
+      if (c.track) {
+        const at = (k: string) => (typeof c.track![k] === 'number' ? { [k]: this.now - (c.track![k] as number) * MIN } : {});
+        r.state.push(this.event(rid, `@connectbot:${HS}`, this.now, 'sk.karchi.connect.track', { ...c.track, ...at('since'), ...at('at'), ...at('due'), ...at('until') }, ''));
+      }
       // What you wrote last, and everything before it, counts as read; what came after waits for you.
       const mine = r.timeline.findLast((e) => e.sender === ME);
       if (mine) r.receipts.set(ME, mine.event_id);
@@ -310,8 +327,9 @@ export class World {
   private unread(r: Room) {
     const read = r.receipts.get(ME);
     const at = r.timeline.findIndex((e) => e.event_id === read);
-    // Messages notify (a deleted one too: it was counted when it came); reactions and redactions do not.
-    return r.timeline.slice(at + 1).filter((e) => e.sender !== ME && e.type === 'm.room.message').length;
+    // Messages notify (a deleted one too: it was counted when it came); reactions, redactions and notices do not
+    // (the default push rule .m.rule.suppress_notices).
+    return r.timeline.slice(at + 1).filter((e) => e.sender !== ME && e.type === 'm.room.message' && e.content.msgtype !== 'm.notice').length;
   }
 
   private joined(r: Room, events: MEvent[]) {
@@ -493,7 +511,7 @@ location.replace('/');
   }
 
   /** The connector host's switches (Settings → Účty → Z mailov): every connector on, with what it made. */
-  const CONNECTORS = [['vinted', 'Vinted', 0, 0], ['packeta', 'Packeta', 0, 0], ['orders', 'Objednávky', 0, 0], ['cofounder', 'Co-Founder Matching', 1, 3]] as const;
+  const CONNECTORS = [['vinted', 'Vinted', 0, 0], ['packeta', 'Packeta', 1, 2], ['orders', 'Objednávky', 1, 2], ['cofounder', 'Co-Founder Matching', 1, 3]] as const;
   const connectors = () => json({ connectors: [
     ...CONNECTORS.map(([id, name, chats, items]) => ({ id, name, on: true, chats, items, last: items ? Date.now() - 4 * DAY : null, trash: false, trashed: 0 })),
     ...[['sms', 'SMS'], ['phone', 'Telefón']].map(([id, name]) => ({ id, name, on: true, chats: 0, items: 0, last: null })),
