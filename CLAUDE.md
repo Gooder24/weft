@@ -230,7 +230,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `matrix-spike-when-llm`, set up by `server/when/setup.sh`; without it Weft offers only the
   undoubted ones); the click opens the editor filled over the chat, ✕ and Settings → Kalendár turn it off (`sk.karchi.calendar` `dismissed`, `suggest`); check `overenie/kalendar-navrh/run.sh`. `weft cal-*` reads and writes
   the same rules. Checks: `overenie/calendar-repeat/` (`ui.cjs`, `check_ops.py`, `live.cjs`), `server/cli/weft.test.ts` (`weft cal-*` and its repetition against `app/src/calendar.ts`). Offline: `app/src/sw.ts` keeps the app's files,
-  app.js keeps the inbox in IndexedDB; check: `overenie/offline/offline.cjs`.
+  app.js keeps the inbox in IndexedDB; check: `overenie/offline/offline.cjs`. Each device also keeps every chat's whole
+  stored history there (`app/src/main/03-offline.ts`: live chats, the archive's old chats and mail threads; never asking a
+  bridge) and, once a chat is whole, reads its older messages from that copy instead of asus (`keptReaches`, `readKept`);
+  an import into the archive (`X-Weft-Imports` of `/_archive/chats`) makes it read them again. Settings → Správy → „Správy v
+  zariadení“ says how far it is and stops when the device is full. Checks: `features/offline-cela-historia`,
+  `features/historia-zo-zariadenia`.
 - Merged chats (like Beeper): one person's DMs on Messenger, Instagram, WhatsApp and Discord become one inbox row
   and one history. Clear cases merge on their own after each sync (`autoMerge`: the same full name, also with a middle
   name, only once on each network, or one person of the people map; same group ids on every device; Settings → Správy

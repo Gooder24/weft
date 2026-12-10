@@ -265,6 +265,25 @@ describe('HTTP', async () => {
     expect((await get('/_archive/chats', { 'If-None-Match': 'W/"x"' })).status).toBe(200);
   });
 
+  test('the list says how much an import brought: an exported message changes it, a mail or a bridged one does not', async () => {
+    const c = open(join(dir, 'http.db'));
+    const stamp = async (headers = {}) => (await get('/_archive/chats', headers)).headers.get('x-weft-imports');
+    const was = await stamp();
+    expect(was).toMatch(/^\d+$/);
+    const tag = (await get('/_archive/chats')).headers.get('etag')!;
+    expect(await stamp({ 'If-None-Match': tag })).toBe(was); // a 304 carries it too
+    c.run("INSERT INTO chats VALUES ('gmail:s:t', 'gmail', 'me@x.example · Stamp', 'archive:gmail:s:t', 'gmail')");
+    c.run("INSERT INTO messages VALUES ('gmail:s:1', 'gmail:s:t', 1710000000000, 'news@shop.example', 0, 'mail')");
+    c.run("INSERT INTO chats VALUES ('br:s', 'instagram', 'Stamp', '!stamp:test', 'bridge')");
+    c.run("INSERT INTO messages VALUES ('bridge:s:1', 'br:s', 1710000000000, 'Eva', 0, 'z mosta')");
+    expect(await stamp()).toBe(was);
+    c.run("INSERT INTO messages VALUES ('ig1:stamp', 'ig1', 1500000000000, 'Eva', 0, 'z nového exportu')");
+    expect(await stamp()).toBe(String(Number(was) + 1));
+    c.run("DELETE FROM messages WHERE id IN ('gmail:s:1', 'bridge:s:1', 'ig1:stamp')");
+    c.run("DELETE FROM chats WHERE id IN ('gmail:s:t', 'br:s')");
+    c.close();
+  });
+
   test('a mail found gone changes the list and its ETag at once', async () => {
     const c = open(join(dir, 'http.db'));
     c.run("INSERT INTO chats VALUES ('gmail:h:t', 'gmail', 'me@x.example · Pozvánka', 'archive:gmail:h:t', 'gmail')");
@@ -287,8 +306,14 @@ describe('HTTP', async () => {
     const last = first.messages.at(-1)!;
     const next = (await (await get(`/_archive/rooms/archive%3Aig1/messages?limit=10&before=${last.ts}&id=${last.id}`)).json()) as { messages: { id: string }[] };
     expect(next.messages[0]!.id).toBe('ig1:19');
-    const live = (await (await get('/_archive/rooms/!room%3Atest/messages')).json()) as { messages: { body: string }[] };
+    // an old chat no bridge serves ends with the page that came short; a full page may have more below it
+    const ends = async (path: string) => ((await (await get(path)).json()) as { end?: boolean; messages: unknown[] });
+    expect((first as { end?: boolean }).end).toBeUndefined();
+    expect(await ends('/_archive/rooms/archive%3Aig1/messages?limit=500&stored=1')).toMatchObject({ end: true, messages: { length: 30 } });
+    expect((await ends('/_archive/rooms/archive%3Aig1/messages?limit=30')).end).toBeUndefined();
+    const live = (await (await get('/_archive/rooms/!room%3Atest/messages')).json()) as { messages: { body: string }[]; end?: boolean };
     expect(live.messages.map((m) => m.body)).toEqual(['stará správa']);
+    expect(live.end).toBe(true); // no bridge serves this room here; with one the page never says the end (the stored=1 test)
     expect((await get('/_archive/rooms/x/messages?limit=nie')).status).toBe(400);
     expect((await (await get('/_archive/search?q=ahoj&limit=2')).json())).toMatchObject({ results: [{ id: 'ig1:29' }, { id: 'ig1:28' }] });
   });
@@ -361,6 +386,8 @@ describe('older pages through a bridge', () => {
     try {
       expect(await older('stored=1')).toEqual(['stará správa']);
       expect(asked).toBe(0);
+      const page = (await (await a.fetch(new Request('http://archive/_archive/rooms/!room%3Atest/messages?stored=1', { headers: { Authorization: 'Bearer good' } }))).json()) as { end?: boolean };
+      expect(page.end).toBeUndefined(); // a bridge serves the room: a short page is not its end
       await older('');
       expect(asked).toBeGreaterThan(0); // without it the bridge is asked first, as when Karchi scrolls
     } finally {

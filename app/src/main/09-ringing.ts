@@ -2,7 +2,7 @@ import type { Content, Ev, MediaInfo, Obj, Room, RoomModel } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
-import { ApiError, DISCORD_POLL, EDU_MAX_FILE, EDU_NEW, MAIL, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveEduNew, saveOutbox, select, sendLocal, setDraft, settleChat, talkOf, textMessage, threads, timeLabel, timelineOf, readKeptHistory } from './all.ts';
+import { ApiError, DISCORD_POLL, EDU_MAX_FILE, EDU_NEW, MAIL, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveEduNew, saveOutbox, select, sendLocal, setDraft, settleChat, talkOf, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -270,10 +270,12 @@ export function loadRoomHistory(r: Room) {
   }
   return r.historyPage;
 }
-/** One page further back. `stored` (the offline copy's paging, keepAllHistory): bigger pages, only what asus has (no
- *  bridge is asked), and a failure is only returned, never tried again by itself. */
+/** One page further back: from the device's copy while it reaches the chat's loaded messages (keptReaches), else from
+ *  asus. `stored` (the copy's own paging, keepAllHistory): always asus, bigger pages, only what it has (no bridge is
+ *  asked), nothing is drawn, and a failure is only returned, never tried again by itself. */
 export async function historyPage(r: Room, stored = false): Promise<boolean | void> {
   if (r.loading || r.historyDone) return;
+  r.paged = true;
   // Offline the older messages come from the kept copy, as far as Weft ever loaded them; read once, nothing more comes
   // (the old chats' list may have marked the chat unfinished again since).
   if (S.offline) {
@@ -282,6 +284,9 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
     r.version++;
     return void refresh();
   }
+  // the copy's next messages; when it had none left that the room lacks, asus is asked at once for what is older
+  if (!stored && keptReaches(r) && await readKept(r)) return true;
+  if (r.loading || r.historyDone) return;
   if (Date.now() < (r.archiveRetry || 0)) return;
   r.loading = true;
   const epoch = r.epoch; // a limited sync empties the room meanwhile: an answer from before it is dropped
@@ -309,7 +314,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   }
   if (!ok && !stored) retryHistory(r);
   r.loading = false;
-  refresh();
+  if (!stored) refresh();
   return ok;
 }
 
@@ -359,11 +364,11 @@ export async function loadArchive(r: Room, epoch: number | undefined, stored = f
   const from = oldest?.archivePreview ? `before=${oldest.origin_server_ts + 1}` : oldest ? `before=${oldest.origin_server_ts}${oldest.archived ? `&id=${q(oldest.event_id)}` : ''}` : `before=${Date.now()}`;
   const res = await fetch(`/_archive/rooms/${q(r.id)}/messages?${from}&limit=${stored ? '500&stored=1' : 200}`, { headers: { Authorization: `Bearer ${S.token}` } }).catch(() => null);
   if (!res?.ok) return null;
-  const { messages = [], until = 0 } = await res.json() as { messages?: Archived[]; until?: number };
+  const { messages = [], until = 0, end = false } = await res.json() as { messages?: Archived[]; until?: number; end?: boolean };
   if (epoch !== r.epoch) return true; // emptied meanwhile: page again from the new start
   r.archiveUntil = until || 0;
   for (const a of messages) r.events.set(a.id, archivedEvent(r, a));
-  return messages.length > 0;
+  return messages.length > 0 && !end; // `end`: the archive says nothing is older (a chat no bridge serves)
 }
 
 /** An archive row as the archive gives it: a message of a chat, its sender by name, and its poll and files if any. */
@@ -412,6 +417,11 @@ export async function jumpToArchived(r: Room, found: Pick<Ev, 'event_id' | 'orig
 /** Puts an event found by search, with a few around it, into its room so the chat can show it. */
 export async function loadContext(r: Room, eventId: string) {
   if (r.events.has(eventId)) return;
+  r.paged = true;
+  // A chat the device holds whole has the message in its copy, joined to what is loaded.
+  if (!S.offline && !r.loading && keptReaches(r)) await readKept(r, eventId);
+  if (r.events.has(eventId)) return;
+  r.island = true; // what comes now stands apart from the loaded timeline: the copy cannot tell where it joins
   try {
     const data = await call<{ events_before?: Ev[]; event?: Ev | null; events_after?: Ev[] }>('GET', `/rooms/${q(r.id)}/context/${q(eventId)}?limit=20&filter=${q(JSON.stringify({ types: TIMELINE_TYPES }))}`);
     for (const ev of [...(data.events_before || []), data.event, ...(data.events_after || [])]) if (ev) roomEvent(r, ev, true);

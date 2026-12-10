@@ -81,6 +81,16 @@ export interface Room {
   histRead?: boolean;
   /** offline, all of the kept copy was read (readKeptHistory): historyDone stands in until the network is back */
   keptDone?: boolean;
+  /** The newest message sync brought into the room: the device's copy is whole up to it (main/03-offline.ts HIST_TIP). */
+  tip?: string;
+  /** Older messages were read into the room this session (main/09-ringing.ts historyPage, loadContext). */
+  paged?: boolean;
+  /** While keepAllHistory pages the room: what sync brought meanwhile, which stays when its pages are dropped. */
+  arrived?: Set<string>;
+  /** Messages around a found one were loaded apart from the timeline (loadContext): the copy is not read this session. */
+  island?: boolean;
+  /** online, all of the device's copy was read into the room (readKept): asus is asked only for what is older */
+  keptAll?: boolean;
   orderOf?: { version: number; map: Map<string, number> };
   /** main/18-model.ts roomModel(): what the inbox and the chat show of it, kept per version. */
   model?: RoomModel | null;

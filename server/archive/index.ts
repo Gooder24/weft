@@ -3,12 +3,13 @@
 // homeserver (mirror), its photos, thumbnails and ./local; every read receipt of others as it comes.
 //
 //   GET  /_archive/rooms/{room}/messages?before=&id=&limit=[&local=1][&stored=1]   older messages Weft's room does not have
-//        (stored=1: only what archive.db has, a bridge is never asked for more: Weft's offline copy pages with it)
+//        (stored=1: only what archive.db has, a bridge is never asked for more: Weft's offline copy pages with it;
+//        `end: true` beside a short page of a room no bridge serves: nothing is older)
 //   GET  /_archive/rooms/{room}/media?kind=&before=&id=&limit=          the gallery, newest first
 //   GET  /_archive/rooms/{room}/receipts?since=                         every receipt of others the archive saw
 //   GET  /_archive/rooms/{room}/people                                  Meta ghosts' names and usernames
 //   GET  /_archive/media/{id}[?w=320[&fit=scale]]                       a file or its thumbnail
-//   GET  /_archive/search?q=&limit=   GET /_archive/chats   GET /_archive/stats?room=…
+//   GET  /_archive/search?q=&limit=   GET /_archive/chats (X-Weft-Imports: importsStamp)   GET /_archive/stats?room=…
 //   GET  /_archive/discord/{dms,channels,people}
 //   POST /_archive/chats/link {chat, room}   POST /_archive/beeper/{upload,plan,import,forget}
 import type { Database } from 'bun:sqlite';
@@ -63,6 +64,7 @@ export class Archive {
   private tokens = new Map<string, number>(); // access token -> when it was last confirmed as Karchi's; a minute
   private chats = { key: '', at: -Infinity, raw: new Uint8Array(), gz: new Uint8Array(), tag: '', gen: 0 };
   private building: { key: string; p: Promise<ChatsBody> } | null = null;
+  private imports = { at: -Infinity, top: -1, stamp: '' };
   // The slow reads, each in a worker of its own (query-worker.ts): the chat list, and search with stats.
   readonly chatReader: Reader;
   readonly queries: Reader;
@@ -221,15 +223,28 @@ export class Archive {
     return this.messages(room(m), args);
   }
 
+  /** How much the archive holds of what only an import or a collection brings (exports, collected history), counted
+   *  again when a message came or a minute passed. Weft keeps whole chats on the device and reads them there (app/src/main/03-offline.ts): when
+   *  this changes, old messages came that its copies lack, and it takes every chat from here again. Live messages,
+   *  a bridge's pages and mail are left out: Weft sees those come by itself. */
+  importsStamp() {
+    const top = Number(this.c.query('SELECT max(rowid) FROM messages').values()[0]![0]);
+    if (top !== this.imports.top || performance.now() - this.imports.at > 60_000) {
+      const stamp = String(this.c.query(`SELECT count(*) FROM chats c CROSS JOIN messages m ON m.chat = c.id
+          WHERE c.source NOT IN ('matrix', 'bridge', 'gmail', 'outlook')`).values()[0]![0]);
+      this.imports = { at: performance.now(), top, stamp };
+    }
+    return this.imports.stamp;
+  }
+
   private async chatList(req: Request) {
     const { raw, gz, tag: sha } = await this.chatsBody();
     const zipped = acceptsGzip(req.headers.get('accept-encoding'));
     const tag = `W/"${sha}"`; // weak: the gzip and plain lists are the same list, also when Caddy unzips it
     const inm = req.headers.get('if-none-match');
-    if (inm !== null && etagMatches([inm], tag)) return new Response(null, { status: 304, headers: { ETag: tag, Vary: 'Accept-Encoding' } });
-    return new Response(zipped ? gz : raw, { headers: {
-      'Content-Type': 'application/json', Vary: 'Accept-Encoding', ETag: tag, ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
-    } });
+    const same = { ETag: tag, Vary: 'Accept-Encoding', 'X-Weft-Imports': this.importsStamp() };
+    if (inm !== null && etagMatches([inm], tag)) return new Response(null, { status: 304, headers: same });
+    return new Response(zipped ? gz : raw, { headers: { 'Content-Type': 'application/json', ...same, ...(zipped ? { 'Content-Encoding': 'gzip' } : {}) } });
   }
 
   private messages(room: string, args: Map<string, string>) {
@@ -244,16 +259,17 @@ export class Archive {
     const afterId = args.get('id') ?? ''; // paging on: older than this archived message, also within the same ms
     const c = this.c;
     const page = (where: string, ...a: (string | number)[]) => historyPage(c, room, where, a, before, afterId, limit);
-    const answer = (rows: unknown[][], until: number | null | undefined) => {
+    const answer = (rows: unknown[][], until: number | null | undefined, end = false) => {
       const extras = messageExtras(c, rows.map((r) => String(r[0])));
       const messages = rows.map(([i, ts, s, me, b]) => ({ id: i, ts, sender: s, me: Boolean(me), body: b, ...extras.get(String(i)) }));
-      return json(until === undefined ? { messages } : { until, messages });
+      return json(until === undefined ? { messages } : { until, messages, ...(end ? { end: true } : {}) });
     };
     if (args.get('local') === '1') {
       // Exported messages missing inside a loaded Matrix history page. Only reads SQLite: never asks a bridge.
       return answer(page(`(c.source='history' OR (c.source='messenger-export' AND NOT ${NATIVE_DUPLICATE})) AND m.ts >= ?`, after), undefined);
     }
-    return this.olderMessages(room, afterId, page, args.get('stored') === '1').then(([rows, until]) => answer(rows, until), (e) => {
+    // `end`: a room no bridge serves (an old chat, a mail thread) has nothing below a page that came short
+    return this.olderMessages(room, afterId, page, args.get('stored') === '1').then(([rows, until, plain]) => answer(rows, until, plain && rows.length < limit), (e) => {
       if (!(e instanceof BridgeDown || e instanceof StillEmpty)) throw e;
       log('archive:', room, errText(e));
       return fail(503, 'the bridge cannot fetch now');
@@ -261,11 +277,11 @@ export class Archive {
   }
 
   /** Only what came from elsewhere: the room's own messages are on the homeserver already. */
-  private async olderMessages(room: string, afterId: string, page: (where: string, ...a: (string | number)[]) => unknown[][], stored = false): Promise<[unknown[][], number | null]> {
+  private async olderMessages(room: string, afterId: string, page: (where: string, ...a: (string | number)[]) => unknown[][], stored = false): Promise<[unknown[][], number | null, boolean?]> {
     const c = this.c;
     let state = bridgeState(c, this.bridges, room);
     let until: number | null = null;
-    if (!state) return [page("c.source != 'matrix'"), exportUntil(c, room)];
+    if (!state) return [page("c.source != 'matrix'"), exportUntil(c, room), true];
     // The bridge's pages run back without gaps from the room's first message. Exports only fill in below the oldest
     // one, once the bridge has nothing older (or is resting). Weft pages on from an export row: stay in the exports.
     const inExports = Boolean(afterId) && !afterId.startsWith('bridge:');

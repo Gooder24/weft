@@ -1,7 +1,7 @@
 import type { CallError, Ev, Inbox, InboxEntry, Obj, Room } from '../types.ts';
 import type { Archived } from './all.ts';
 import { nameOfSender, normAddr } from '../mail-senders.ts';
-import { BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, refresh, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails } from './all.ts';
+import { BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, refresh, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails } from './all.ts';
 // ------------------------------------------------------------------ sync
 
 export const FILTER = JSON.stringify({
@@ -149,6 +149,8 @@ export async function readArchiveChats() {
     // An unchanged list answers 304 to the tag of the last one taken: thousands of old mail threads are not walked again.
     const tag = S.archiveTag?.token === token ? S.archiveTag.etag : '';
     const res = await fetch('/_archive/chats', { cache: 'no-store', headers: { Authorization: `Bearer ${token}`, ...(tag ? { 'If-None-Match': tag } : {}) } });
+    // how much the archive holds from imports: the device's copies of whole chats were taken at one such count
+    if ((res.ok || res.status === 304) && S.token === token) importsSeen(res.headers.get('X-Weft-Imports') || '');
     if (res.status === 304) { if (S.token === token) S.archiveAt = Date.now(); return; }
     if (!res.ok) return;
     const { chats = [] } = (await res.json()) as { chats?: ArchiveChat[] };

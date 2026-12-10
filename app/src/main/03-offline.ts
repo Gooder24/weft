@@ -1,13 +1,15 @@
 import { T } from '../i18n.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { MAIL_APPS, S, accountOut, bridgeChannel, call, failLocal, feed, flushCal, forgetAvatars, h, heldReply, historyPage, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
+import { S, accountOut, bridgeChannel, call, failLocal, feed, flushCal, forgetAvatars, h, heldReply, historyPage, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
 // wait in ep_outbox and account changes (archive, read, settings) in ep_account_out; both go out as soon as
 // sync answers again. Every message of a chat Weft ever loaded (scrolled up to) is kept too, in hist:<room id>:
 // offline, scrolling up in the chat reads them back (readKeptHistory) instead of asking asus. Online, keepAllHistory
-// pages every chat back to its start in the background, so a chat never scrolled is there offline whole as well.
+// pages every chat back to its start in the background (the old chats only the archive has and mail threads too), so
+// a chat never scrolled is there offline whole as well; and a chat the device holds whole reads its older messages
+// from that copy online too (keptReaches, readKept), so scrolling up asks asus only for what is older than the copy.
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -93,6 +95,9 @@ export function kvDo<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) =>
 export const readSnapshot = () => kvDo<Snapshot | undefined>('readonly', (st) => st.get('snapshot')).catch(() => null);
 export function forgetSnapshot() {
   globalThis.caches?.delete('weft-media-v1');
+  keptOpen = null;
+  keptRead = null;
+  Object.assign(kept, { ready: false, whole: new Map(), tips: new Map(), imports: undefined, full: false });
   return Promise.all([forgetAvatars(), kvDo('readwrite', (st) => st.clear()).catch(() => {})]);
 }
 
@@ -115,7 +120,7 @@ export async function keepNow() {
     // Old chats only in the archive (thousands) come back from asus; reading them needs asus anyway.
     if (!r.app || r.space || r.archiveOnly || r.statusRoom) continue;
     const all = [...r.events.values()].filter((ev) => !ev.pending).sort((a, b) => a.origin_server_ts - b.origin_server_ts);
-    if (all.length > 80 && histKept.get(r.id) !== all.length) keepHistory(r.id, all);
+    if (all.length > 80 && histKept.get(r.id) !== all.length) keepHistory(r.id, all, r.sent);
     const events = all.slice(-80);
     const kept = new Set(events.map((ev) => ev.event_id));
     rooms.push({ id: r.id, app: r.app, created: r.created, bridgeName: r.bridgeName, server: r.server, serverId: r.serverId, archiveOnly: !!r.archiveOnly,
@@ -132,79 +137,271 @@ export async function keepNow() {
 /** How many messages of a room hist:<id> was last merged with: it is written again only when more came. */
 const histKept = new Map<string, number>();
 const byTime = (a: Ev, b: Ev) => a.origin_server_ts - b.origin_server_ts;
-/** Adds a room's loaded messages to hist:<id>. Never shrinks it: a session that loaded less (a limited sync emptied the
- *  room, Weft was just opened) keeps what an earlier one scrolled to; the same message is kept as it is now (edited, removed). */
-function keepHistory(id: string, events: Ev[]) {
+const loadedOf = (r: Room) => [...r.events.values()].filter((ev) => !ev.pending).sort(byTime);
+/** hist:<id> of a room holds every message from its start up to this time (keepAllHistory paged it to the start). */
+const HIST_WHOLE = 'hist-whole';
+/** The newest message sync had brought (Room.tip) when hist:<id> last held the chat whole: every message older than it
+ *  in the room's timeline is in the copy. '' for a chat sync brought no message of. */
+const HIST_TIP = 'hist-tip';
+/** `{ v, imports }`: the form of the copies (2: with sent:<id>, the bridges' word on Karchi's messages) and the archive's
+ *  imports stamp they were taken at (X-Weft-Imports of /_archive/chats). Another of either: every chat is taken again. */
+const HIST_STAMP = 'hist-stamp';
+
+/** What the device holds whole, for the paging (keepAllHistory), the reading (keptReaches) and Settings → Správy.
+ *  `ready`: the marks are read and the archive said no import came since; until then asus is asked as before.
+ *  `full`: the device had no room for more, the paging stopped. */
+export const kept = { ready: false, whole: new Map<string, number>(), tips: new Map<string, string>(), imports: undefined as string | undefined,
+  full: false, running: false, bytes: 0, quota: 0 };
+let keptRead: Promise<void> | null = null;
+/** The marks, read once. Copies of an older form (no sent:<id>) are not whole: their chats are paged again. */
+const keptLoad = () => keptRead ||= (async () => {
+  const [whole, tips, stamp] = await Promise.all([HIST_WHOLE, HIST_TIP, HIST_STAMP].map((key) => kvDo<unknown>('readonly', (st) => st.get(key)).catch(() => undefined)));
+  const form = stamp as { v?: number; imports?: string } | undefined;
+  if (form?.v !== 2) return;
+  kept.whole = new Map(Object.entries((whole || {}) as Record<string, number>));
+  kept.tips = new Map(Object.entries((tips || {}) as Record<string, string>));
+  kept.imports = form.imports;
+})();
+/** Chats that held older messages when an import came while Weft ran: what they hold may lack it, so they are read from
+ *  asus as before and their copies are taken at the next start. */
+const stale = new WeakSet<Room>();
+let marksDirty = 0, marksAt = 0;
+/** Writes the marks: at once (`now`), else after 25 changes or 20 s, as thousands of old chats are marked one by one. */
+async function saveMarks(now = false) {
+  if (!marksDirty || (!now && marksDirty < 25 && Date.now() - marksAt < 20e3)) return;
+  marksDirty = 0;
+  marksAt = Date.now();
+  await kvDo('readwrite', (st) => {
+    st.put(Object.fromEntries(kept.whole), HIST_WHOLE);
+    st.put(Object.fromEntries(kept.tips), HIST_TIP);
+    return st.put({ v: 2, imports: kept.imports }, HIST_STAMP);
+  }).catch(() => {});
+}
+/** The archive's imports stamp came with its list of old chats (main/05-sync.ts). Another than the copies were taken
+ *  at: an import brought old messages they lack, so no chat counts as whole until it is paged again. */
+export async function importsSeen(stamp: string) {
+  await keptLoad();
+  if (kept.imports !== stamp) {
+    if (kept.imports !== undefined) {
+      kept.whole.clear();
+      kept.tips.clear();
+      keptOpen = null;
+      if (kept.ready) for (const r of S.rooms.values()) if (r.paged) stale.add(r);
+    }
+    kept.imports = stamp;
+    marksDirty++;
+    await saveMarks(true);
+  }
+  kept.ready = true;
+}
+/** How many chats the device holds whole, of how many it keeps (Settings → Správy). */
+export function keptCount() {
+  let whole = 0, all = 0;
+  for (const r of S.rooms.values()) {
+    if (!keepable(r)) continue;
+    all++;
+    if (kept.whole.has(r.id)) whole++;
+  }
+  return { whole, all };
+}
+/** The chats whose history the device keeps: every network's, the old ones only the archive has and mail threads too.
+ *  EduPage's own room keeps its whole copy by itself (Snapshot.edu). */
+const keepable = (r: Room) => !!r.app && (r.app !== 'edupage' || !!r.archiveOnly) && !r.space && !r.statusRoom;
+
+/** The last chat read from the device's copy, so a chat scrolled up reads its copy once. */
+let keptOpen: { id: string; events: Ev[]; sent: [string, Sent][] } | null = null;
+async function keptOf(id: string) {
+  if (keptOpen?.id === id) return keptOpen;
+  const [events, sent] = await Promise.all([`hist:${id}`, `sent:${id}`].map((key) => kvDo<unknown>('readonly', (st) => st.get(key)).catch(() => undefined)));
+  return keptOpen = { id, events: (events || []) as Ev[], sent: (sent || []) as [string, Sent][] };
+}
+
+/** Adds a room's loaded messages to hist:<id>, and the bridges' word on Karchi's own to sent:<id>. Never shrinks them:
+ *  a session that loaded less (a limited sync emptied the room, Weft was just opened) keeps what an earlier one scrolled
+ *  to; the same message is kept as it is now (edited, removed). false: it was not written (no room on the device: `kept.full`). */
+function keepHistory(id: string, events: Ev[], sent: Room['sent']) {
   histKept.set(id, events.length);
-  kvDo('readwrite', (st) => {
+  if (keptOpen?.id === id) keptOpen = null;
+  return kvDo('readwrite', (st) => {
     const get = st.get(`hist:${id}`);
     get.onsuccess = () => {
       const all = new Map(((get.result || []) as Ev[]).map((ev) => [ev.event_id, ev]));
       for (const ev of events) all.set(ev.event_id, ev);
       st.put([...all.values()].sort(byTime), `hist:${id}`);
     };
+    if (sent.size) {
+      const was = st.get(`sent:${id}`);
+      was.onsuccess = () => { st.put([...new Map([...((was.result || []) as [string, Sent][]), ...sent])], `sent:${id}`); };
+    }
     return get;
-  }).catch(() => histKept.delete(id));
+  }).then(() => true, (err: unknown) => {
+    histKept.delete(id);
+    if ((err as DOMException | null)?.name === 'QuotaExceededError') kept.full = true;
+    return false;
+  });
 }
 /** The background paging of every chat (keepAllHistory) while it runs, and an hour after it, then it runs again. */
 let histAll: Promise<void> | null = null;
-/** hist:<id> of a room holds every message from its start up to this time (keepAllHistory paged it to the start). */
-const HIST_WHOLE = 'hist-whole';
 
 /** Pages each chat back to its start, newest chat first, and adds what came to hist:<id>; then the chat holds only
- *  what it held before. Only what asus has: a bridge is never asked (historyPage `stored`). A chat whose hist reaches
- *  its loaded messages is skipped; one that grew since pages only down to it. Stops offline or signed out. */
+ *  what it held before. Only what asus has: a bridge is never asked (historyPage `stored`). A chat whose copy reaches
+ *  its loaded messages is skipped (what came since is added without asking); one that grew past them pages only down
+ *  to its copy. Stops offline, signed out, or when the device has no room for more. */
 async function keepAllHistory() {
   if ((navigator as { connection?: { saveData?: boolean; type?: string } }).connection?.type === 'cellular') return; // a phone's data
   const token = S.token;
-  const whole = new Map(Object.entries(await kvDo<Record<string, number> | undefined>('readonly', (st) => st.get(HIST_WHOLE)) || {}));
+  await keptLoad();
+  // the archive's list says whether an import came; without an archive (a guest's account) the paging goes on as before
+  for (let i = 0; i < 60 && !kept.ready && S.token === token; i++) await new Promise((done) => setTimeout(done, 500));
+  navigator.storage?.persist?.().catch(() => {}); // the copies are not the browser's to drop when the disk fills
   const edge = (r: Room, pick: (a: number, b: number) => number, from: number) => {
     let t = from;
     for (const ev of r.events.values()) if (!ev.pending && ev.origin_server_ts) t = pick(t, ev.origin_server_ts);
     return t;
   };
-  // EduPage keeps its own whole copy (Snapshot.edu); mail is not a chat to page
-  const rooms = [...S.rooms.values()].filter((r) => r.app && r.app !== 'edupage' && !MAIL_APPS.includes(r.app) && !r.space && !r.archiveOnly && !r.statusRoom)
-    .map((r) => [r, edge(r, Math.max, 0)] as const).sort((a, b) => b[1] - a[1]).map(([r]) => r);
-  for (const r of rooms) {
-    const oldest = edge(r, Math.min, Infinity);
-    const upTo = whole.get(r.id);
-    if (upTo !== undefined && (r.historyDone || oldest <= upTo)) continue; // hist + what is loaded: the chat whole
-    const before = new Set(r.events.keys());
-    const was = { prevBatch: r.prevBatch, matrixDone: r.matrixDone, historyDone: r.historyDone, archiveUntil: r.archiveUntil, exportGapFloor: r.exportGapFloor, exportGapEpoch: r.exportGapEpoch };
-    const epoch = r.epoch;
-    let reached = false, failed = false, still = 0;
-    while (!r.historyDone && !reached && !failed) {
-      if (S.offline || S.token !== token) return;
-      while (r.loading) await new Promise((done) => setTimeout(done, 500)); // Karchi scrolls it himself meanwhile
-      if (r.historyDone || r.epoch !== epoch) break;
-      const had = r.events.size;
-      failed = (await historyPage(r, true)) === false || (r.events.size === had && ++still >= 5); // no answer, or no step
-      if (upTo !== undefined) reached = [...r.events.values()].some((ev) => !before.has(ev.event_id) && ev.origin_server_ts <= upTo);
-      await new Promise((done) => setTimeout(done, 300)); // asus serves Karchi's own clicks in between
+  const rooms = [...S.rooms.values()].filter(keepable).map((r) => [r, edge(r, Math.max, 0)] as const).sort((a, b) => b[1] - a[1]).map(([r]) => r);
+  kept.full = false;
+  kept.running = true;
+  try {
+    for (const r of rooms) {
+      if (S.offline || S.token !== token || kept.full) return;
+      await keepRoom(r, token!);
+      await saveMarks();
     }
-    if (r.epoch !== epoch || S.token !== token) continue; // emptied by a limited sync: its pages are gone
-    const all = [...r.events.values()].filter((ev) => !ev.pending).sort(byTime);
-    if (all.length > before.size) keepHistory(r.id, all);
-    if (!failed && (r.historyDone || reached)) {
-      whole.set(r.id, all.at(-1)?.origin_server_ts ?? 0);
-      await kvDo('readwrite', (st) => st.put(Object.fromEntries(whole), HIST_WHOLE)).catch(() => {});
+  } finally {
+    kept.running = false;
+    await saveMarks(true);
+    if (S.panel === 'settings') refresh();
+  }
+}
+/** Chats paged whole this session whose loaded messages cannot say where the copy joins (Room.island): not paged
+ *  again every hour; the next start joins them. */
+const pagedApart = new WeakSet<Room>();
+/** One chat of keepAllHistory. */
+async function keepRoom(r: Room, token: string) {
+  if ((r.island && pagedApart.has(r)) || stale.has(r)) return;
+  const upTo = kept.whole.get(r.id), tip = r.archiveOnly ? undefined : kept.tips.get(r.id);
+  // `tip`: Room.tip when `all` was read, as sync may bring a message while the copy is written
+  const mark = (all: Ev[], tip: string | undefined) => {
+    kept.whole.set(r.id, all.at(-1)?.origin_server_ts ?? 0);
+    if (!r.archiveOnly) kept.tips.set(r.id, tip || '');
+    marksDirty++;
+  };
+  if (r.archiveOnly) {
+    if (upTo !== undefined && upTo >= (r.archiveLast || 0)) return; // no message came since
+  } else if (tip !== undefined && upTo !== undefined && !r.island && (tip ? r.events.has(tip) : !r.tip)) {
+    // the copy reaches what is loaded: the chat is whole; what sync brought since joins the copy without asking asus
+    if (r.tip && r.tip !== tip) {
+      const all = loadedOf(r), now = r.tip, imports = kept.imports;
+      // an import that came during the write cleared the marks: the chat is paged again, or read from asus (stale)
+      if (await keepHistory(r.id, all, r.sent) && kept.imports === imports) mark(all, now);
     }
-    // Back to what it held, unless Karchi has it open now: memory stays as small as before.
-    const open = S.rooms.get(S.selected!);
-    if (open && timelineOf(open).parts.includes(r)) continue;
-    for (const id of r.events.keys()) if (!before.has(id)) r.events.delete(id);
-    Object.assign(r, was);
+    return;
+  }
+  const before = new Set(r.events.keys()), arrived = r.arrived = new Set<string>();
+  try { await pageRoom(r, token, before, arrived, upTo, tip, mark); } finally { delete r.arrived; }
+}
+async function pageRoom(r: Room, token: string, before: Set<string>, arrived: Set<string>, upTo: number | undefined, tip: string | undefined, mark: (all: Ev[], tip: string | undefined) => void) {
+  const imports = kept.imports;
+  const was = { paged: r.paged, prevBatch: r.prevBatch, matrixDone: r.matrixDone, historyDone: r.historyDone, archiveUntil: r.archiveUntil, exportGapFloor: r.exportGapFloor, exportGapEpoch: r.exportGapEpoch };
+  const epoch = r.epoch;
+  let reached = false, failed = false, still = 0;
+  while (!r.historyDone && !reached && !failed) {
+    if (S.offline || S.token !== token) return;
+    while (r.loading) await new Promise((done) => setTimeout(done, 500)); // Karchi scrolls it himself meanwhile
+    if (r.historyDone || r.epoch !== epoch) break;
+    const had = r.events.size;
+    failed = (await historyPage(r, true)) === false || (r.events.size === had && ++still >= 5); // no answer, or no step
+    // down to the copy: a live chat at the message its copy was whole up to, an old one below its copy's newest
+    if (r.archiveOnly ? upTo !== undefined : tip && !r.island) reached = r.archiveOnly ? [...r.events.values()].some((ev) => !before.has(ev.event_id) && ev.origin_server_ts <= upTo!) : r.events.has(tip!);
+    await new Promise((done) => setTimeout(done, r.archiveOnly ? 60 : 300)); // asus serves Karchi's own clicks in between
+  }
+  if (r.epoch !== epoch || S.token !== token) return; // emptied by a limited sync: its pages are gone
+  const all = loadedOf(r), now = r.tip;
+  if (all.length > before.size || upTo === undefined) {
+    const written = await keepHistory(r.id, all, r.sent);
+    if (r.epoch !== epoch || S.token !== token) return; // a limited sync emptied it during the write: the room is the sync's now
+    // an import that came meanwhile may lie between its pages: it is paged again
+    if (written && !failed && kept.imports === imports && (r.historyDone || reached)) { mark(all, now); if (r.island) pagedApart.add(r); }
+  }
+  // Back to what it held, unless Karchi has it open now: memory stays as small as before.
+  const open = S.rooms.get(S.selected!);
+  if (open && timelineOf(open).parts.includes(r)) return void refresh();
+  for (const id of r.events.keys()) if (!before.has(id) && !arrived.has(id)) r.events.delete(id); // what sync brought meanwhile stays
+  Object.assign(r, was);
+  if (!was.paged) stale.delete(r); // an import came while it was paged: it holds none of those pages now
+  r.version++;
+}
+
+/** Whether the device's copy of the chat reaches its loaded messages, so its older ones are read from the copy and
+ *  asus is not asked (main/09-ringing.ts historyPage): a live chat once the message its copy was whole up to is
+ *  loaded, an old chat or mail thread while no message came since. Never once events were loaded apart from the
+ *  timeline (Room.island), nor after the copy was read whole (Room.keptAll). */
+export function keptReaches(r: Room) {
+  if (!kept.ready || r.keptAll || r.island || !kept.whole.has(r.id)) return false;
+  if (r.archiveOnly) return kept.whole.get(r.id)! >= (r.archiveLast || 0);
+  const tip = kept.tips.get(r.id);
+  return !!tip && r.events.has(tip);
+}
+/** The next 500 older messages from the device's copy into the room (all down to `need`, a message to show); whether
+ *  any came. A preview of an old chat's last message gives way to the whole message. Then, with nothing left in the
+ *  copy (Room.keptAll): an old chat is at its start; a live one asks asus only for what is older than its copy. */
+export async function readKept(r: Room, need?: string) {
+  r.loading = true;
+  const epoch = r.epoch;
+  const copy = await keptOf(r.id);
+  let n = 0;
+  if (epoch === r.epoch) {
+    const taking = new Set<string>();
+    let i = copy.events.length - 1, found = !need;
+    for (; i >= 0 && (n < 500 || !found); i--) {
+      const ev = copy.events[i]!, have = r.events.get(ev.event_id);
+      if (have && !have.archivePreview) continue;
+      taking.add(ev.event_id);
+      found ||= ev.event_id === need;
+      n++;
+    }
+    // Oldest first. The timeline sorts by time alone, so messages of one millisecond show in the order they entered
+    // the room in: each such run with a message from the copy enters again in the copy's order, the loaded ones too.
+    const all = copy.events;
+    for (let j = i + 1, k = j; j < all.length; j = k + 1) {
+      for (k = j; k + 1 < all.length && all[k + 1]!.origin_server_ts === all[j]!.origin_server_ts;) k++;
+      if (k === j) { const ev = all[j]!; if (taking.has(ev.event_id)) r.events.set(ev.event_id, ev); continue; }
+      const run = all.slice(j, k + 1);
+      if (!run.some((ev) => taking.has(ev.event_id))) continue;
+      for (const ev of run) {
+        const put = taking.has(ev.event_id) ? ev : r.events.get(ev.event_id);
+        if (put) { r.events.delete(ev.event_id); r.events.set(ev.event_id, put); }
+      }
+    }
+    for (const [id, word] of copy.sent) if (!r.sent.has(id)) r.sent.set(id, word);
+    if (i < 0) {
+      r.keptAll = true;
+      if (r.archiveOnly) r.historyDone = true;
+      else {
+        // the copy held the homeserver's messages and the exports between them: asus is asked only below them
+        r.matrixDone = true;
+        r.prevBatch = null;
+        let floor = Infinity;
+        for (const ev of r.events.values()) if (ev.state_key === undefined && !ev.archived && Number.isFinite(ev.origin_server_ts)) floor = Math.min(floor, ev.origin_server_ts);
+        r.exportGapEpoch = epoch;
+        r.exportGapFloor = floor;
+      }
+    }
     r.version++;
   }
+  r.loading = false;
+  refresh();
+  return n > 0;
 }
 
 /** Offline: the room's kept older messages come back into it, once (main/09-ringing.ts historyPage). */
 export async function readKeptHistory(r: Room) {
   r.histRead = true;
   r.loading = true;
-  const kept = await kvDo<Ev[] | undefined>('readonly', (st) => st.get(`hist:${r.id}`)).catch(() => undefined);
-  for (const ev of kept || []) if (!r.events.has(ev.event_id)) r.events.set(ev.event_id, ev);
+  const copy = await keptOf(r.id);
+  for (const ev of copy.events) if (!r.events.has(ev.event_id) || r.events.get(ev.event_id)!.archivePreview) r.events.set(ev.event_id, ev);
+  for (const [id, word] of copy.sent) if (!r.sent.has(id)) r.sent.set(id, word);
   r.loading = false;
   // Nothing older comes until the network does: the chat shows all it has (a merged chat no longer waits for this
   // part's older messages, which would hide the others' older ones). reconnected() takes it back.

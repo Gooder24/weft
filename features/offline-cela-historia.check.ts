@@ -36,6 +36,38 @@ const wholeOf = (keys: string[], need: number) => new Promise<string[] | null>((
   };
 });
 
+/** In the page: the old chats only the archive has (asus's list) whose every message is not in Weft's kept copy yet;
+ *  [] once all are whole, null while the list or the copy cannot be read. */
+const oldMissing = async () => {
+  const res = await fetch('/_archive/chats', { headers: { Authorization: `Bearer ${localStorage.getItem('ep_token')}` } }).catch(() => null);
+  if (!res?.ok) return null;
+  const ids = ((await res.json()) as { chats?: { id: string }[] }).chats?.map((c) => c.id) ?? [];
+  return new Promise<string[] | null>((done) => {
+    const req = indexedDB.open('weft-offline', 1);
+    req.onerror = () => done(null);
+    req.onsuccess = () => {
+      try {
+        const st = req.result.transaction('kv').objectStore('kv');
+        const whole = st.get('hist-whole');
+        const missing: string[] = [];
+        let left = ids.length;
+        if (!left) return done([]);
+        whole.onerror = () => done(null);
+        whole.onsuccess = () => {
+          for (const id of ids) {
+            const get = st.get(`hist:${id}`);
+            get.onsuccess = () => {
+              if (!Object.hasOwn(whole.result || {}, id) || !(get.result || []).length) missing.push(id);
+              if (!--left) done(missing);
+            };
+            get.onerror = () => done(null);
+          }
+        };
+      } catch { done(null); }
+    };
+  });
+};
+
 /** Karchi never scrolls most chats: online Weft keeps them whole by itself, and offline each one opens whole. No chat
  *  is opened online here; offline the top chats kept whole are counted against all they have. */
 export default async function (w: Weft) {
@@ -81,6 +113,14 @@ export default async function (w: Weft) {
     .then((h) => h.jsonValue() as Promise<string[]>, () => fail(`Weft si do 60 s neuložil celú históriu ani 8 z top ${rows} chatov`)));
   const names = top.filter(([k, n]) => whole.has(k) && n).map(([, n]) => n);
   say(`celé: ${names.join(', ')}`);
+  // The old chats and mail threads only the archive has are kept whole too, not only the chats of the inbox.
+  for (const until = Date.now() + 40_000; ;) {
+    const missing = await page.evaluate(oldMissing);
+    if (missing && !missing.length) break;
+    if (Date.now() > until) fail(`Weft si do 40 s neuložil staré chaty z archívu: chýba ${missing ? missing.length : 'zoznam'}`);
+    await Bun.sleep(2000);
+  }
+  say('staré chaty z archívu sú v zariadení celé');
   await offline(true);
   await page.reload();
   await page.waitForSelector('.side .item', { timeout: 20000 }).catch(() => fail('bez spojenia sa Weft neotvorí'));

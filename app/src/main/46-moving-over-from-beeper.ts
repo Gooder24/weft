@@ -1,7 +1,7 @@
 import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
 import { icon } from '../icons.ts';
-import { BATCH_MODES, INBOX_EXTRAS, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages } from './all.ts';
+import { BATCH_MODES, INBOX_EXTRAS, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh } from './all.ts';
 // ------------------------------------------------------------------ moving over from Beeper Desktop
 // Beeper: the pieces sent (a File's slice or the desktop copy's bytes), the archive's answers and the page's state.
 type BeeperPiece = Blob | ArrayBuffer | Uint8Array | string;
@@ -277,6 +277,28 @@ export function langSetting() {
       h('button', { type: 'button', role: 'radio', lang: id, 'aria-checked': String(LANG === id), class: LANG === id ? 'on' : '', onclick: () => switchLang(id) }, label))),
   ];
 }
+/** Settings → Správy → Správy v zariadení: how many chats the device holds whole (main/03-offline.ts) and what Weft's
+ *  data take on it. The size is asked when the section is drawn, at most every 10 s. */
+let keptAsked = 0;
+export function keptSettings() {
+  if (Date.now() - keptAsked > 10e3 && navigator.storage?.estimate) {
+    keptAsked = Date.now();
+    navigator.storage.estimate().then(({ usage = 0, quota = 0 }) => {
+      if (usage === kept.bytes && quota === kept.quota) return;
+      Object.assign(kept, { bytes: usage, quota });
+      if (S.panel === 'settings') refresh();
+    }, () => {});
+  }
+  const { whole, all } = keptCount();
+  const size = kept.bytes ? T`Zaberajú ${Math.round(kept.bytes / 1048576)} MB.` : '';
+  const state = kept.full ? T`Miesto v zariadení nestačí: celých je ${whole} z ${all} chatov. Sťahovanie stojí, kým sa miesto neuvoľní.`
+    : whole < all ? (kept.running ? T`Sťahujem staré správy: ${whole} z ${all} chatov je v zariadení celých.` : T`V zariadení je celých ${whole} z ${all} chatov, zvyšok sa stiahne sám.`)
+      : T`Všetkých ${all} chatov je v zariadení celých. Staré správy sa čítajú odtiaľto, nie zo servera.`;
+  return [
+    h('h3', {}, T('Správy v zariadení')),
+    h('p', { class: 'hint', 'data-kept': `${whole}/${all}` }, [state, size].filter(Boolean).join(' ')),
+  ];
+}
 export function batchSettings() {
   const now = batchPrefs();
   const b = batchTarget();
@@ -321,6 +343,7 @@ export function batchSettings() {
       h('input', { type: 'checkbox', checked: inboxExtras(), onchange: (e: Event) => { putAccount(INBOX_EXTRAS, { show: (e.target as HTMLInputElement).checked }).catch(() => alert(T('Nastavenie sa neuložilo.'))); render(); } }),
       h('span', {}, T('Ukázať v inboxe aj reakcie a odstránené správy'),
         h('small', {}, T('Riadok chatu ukáže aj „Meno: reakcia 👍 na …“ a „Správa bola odstránená“, keď sú najnovšie, a chat sa posunie hore. Vypnuté: riadok ukazuje poslednú správu, ktorá ostala, a odstránená správa chat nespraví neprečítaným.')))),
+    keptSettings(),
     S.feedAbsent ? null : workSettings(),
     ringSettings(),
     lookSettings(),

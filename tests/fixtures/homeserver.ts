@@ -151,6 +151,8 @@ function generated(count: number, messages: number): { people: Record<string, [s
     const newest = 60 * (i + 1) + (next() % 50);
     const said: Said[] = [];
     for (let k = messages - 1; k >= 0; k--) said.push([newest + k * (3 + (next() % 40)), next() % 3 ? key : null, LINES[next() % LINES.length]!]);
+    // two old messages of one minute in a long chat: their order is the one the server gave them in
+    if (messages > 100) said[11]![0] = said[10]![0];
     chats.push({ id: `gen-${i}`, net, people: [key], messages: said });
   }
   return { people, chats };
@@ -220,6 +222,9 @@ export class World {
   media = new Map<string, [ArrayBuffer, string]>();
   calendar = { version: 1, doc: calendarDoc() };
   writes = 0;
+  /** As a real homeserver: the first sync brings only each room's newest `paged` messages and the older ones come by
+   *  /messages. 0 (the default): the first sync brings every message. A check turns it on with GET /_demo/paged?n=40. */
+  paged = 0;
   unsubscribed: string[] = []; // addresses the connector host was asked to unsubscribe from (/_connect/unsubscribe)
   private n = 0;
   private waiting = new Set<() => void>();
@@ -332,8 +337,10 @@ export class World {
     return r.timeline.slice(at + 1).filter((e) => e.sender !== ME && e.type === 'm.room.message' && e.content.msgtype !== 'm.notice').length;
   }
 
-  private joined(r: Room, events: MEvent[]) {
-    const out = { state: { events: r.state }, timeline: { events, limited: false, prev_batch: `p_${r.id}` },
+  private joined(r: Room, all: MEvent[]) {
+    const cut = this.paged > 0 && all.length > this.paged;
+    const events = cut ? all.slice(-this.paged) : all;
+    const out = { state: { events: r.state }, timeline: { events, limited: cut, prev_batch: cut ? `p_${all.length - this.paged}` : `p_${r.id}` },
       ephemeral: { events: [] as Json[] }, account_data: { events: [] }, unread_notifications: { notification_count: this.unread(r), highlight_count: 0 } };
     if (r.receipts.size) out.ephemeral.events.push({ type: 'm.receipt', content: Object.fromEntries([...r.receipts].map(([u, eid]) => [eid, { 'm.read': { [u]: { ts: this.now } } }])) });
     return out;
@@ -475,6 +482,12 @@ location.replace('/');
       const r = world.rooms.get(rid);
       if (!r) return json({ errcode: 'M_NOT_FOUND', error: 'no such room in the demo' }, 404);
       if (m !== 'GET') world.writes++;
+      // a paged world's token is how many of the room's messages are older than the page before it
+      const below = world.paged ? /^p_(\d+)$/.exec(q.get('from') ?? '') : null;
+      if (rest === 'messages' && below) {
+        const to = Number(below[1]), from = Math.max(0, to - Math.max(1, Number(q.get('limit')) || 10));
+        return json({ chunk: r.timeline.slice(from, to).reverse(), start: q.get('from'), ...(from > 0 ? { end: `p_${from}` } : {}), state: [] });
+      }
       if (rest === 'messages') return json({ chunk: [], start: q.get('from') ?? '', state: [] });
       if (rest === 'joined_members') return json({ joined: Object.fromEntries([...r.members].map(([u, n]) => [u, { display_name: n }])) });
       if (rest === 'members') return json({ chunk: r.state.filter((e) => e.type === 'm.room.member') });
@@ -580,6 +593,7 @@ location.replace('/');
       const u = new URL(req.url);
       const path = decodeURIComponent(u.pathname);
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (path === '/_demo/paged') { world.paged = Number(u.searchParams.get('n')) || 0; return json({ paged: world.paged }); }
       if (path === '/demo') return new Response(startPage, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
       if (!path.startsWith('/_')) return file(u.pathname);
       if (path.startsWith('/_matrix/client/')) return matrix(req, path, u.searchParams);
@@ -587,11 +601,12 @@ location.replace('/');
       if (path.startsWith('/_bridges/')) return bridge(req, path);
       if (path.startsWith('/_connect/unsubscribe')) return connect(req, path);
       if (path === '/_connect/connectors' && req.method === 'GET') return connectors();
-      if (path === '/_archive/chats') return json({ chats: world.archiveChats() });
+      // as the archive: its imports stamp beside the list, and `end` under the last page of a chat no bridge serves
+      if (path === '/_archive/chats') return json({ chats: world.archiveChats() }, 200, { 'X-Weft-Imports': '0' });
       const msgs = path.match(/^\/_archive\/rooms\/([^/]+)\/messages$/);
       if (msgs?.[1]) {
         const before = Number(u.searchParams.get('before') || 9e15);
-        return json({ messages: world.archiveMessages(msgs[1]).filter((x) => x.ts < before).reverse(), until: 0 });
+        return json({ messages: world.archiveMessages(msgs[1]).filter((x) => x.ts < before).reverse(), until: 0, ...(msgs[1].startsWith('archive:') ? { end: true } : {}) });
       }
       if (path === '/_archive/search') return json({ results: [] });
       if (path.startsWith('/_archive/')) return json({});

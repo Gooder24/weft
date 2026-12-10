@@ -144,7 +144,7 @@ export function openCall(r: Room) {
 export function roomEvent(r: Room, ev: Ev, old: boolean = false) {
   if (ev.state_key !== undefined) {
     if (!old || !r.state.has(`${ev.type}|${ev.state_key}`)) roomState(r, ev);
-    if (ev.type === 'm.room.member' && ev.event_id) r.events.set(ev.event_id, ev); // for "X je teraz v skupine"
+    if (ev.type === 'm.room.member' && ev.event_id) { r.events.set(ev.event_id, ev); if (!old) arrived(r, ev.event_id); } // for "X je teraz v skupine"
     return;
   }
   if (ev.type === SEND_STATUS) return sendStatusIn(r, ev);
@@ -152,6 +152,12 @@ export function roomEvent(r: Room, ev: Ev, old: boolean = false) {
   const txn = ev.unsigned?.transaction_id;
   if (txn) { r.pending.delete(txn); r.events.delete(txn); retryEchoed(txn); leftOutbox(txn); }
   r.events.set(ev.event_id, ev);
+  if (!old) arrived(r, ev.event_id);
+}
+/** Sync brought the event: it is the room's newest (Room.tip), and it stays when keepAllHistory drops its pages. */
+function arrived(r: Room, id: string) {
+  r.tip = id;
+  r.arrived?.add(id);
 }
 
 /** Keeps what the room's bridge said of one of Karchi's messages. Only the bridge's own bot is believed; a later
@@ -173,7 +179,7 @@ export function updateRoom(r: Room, data: RoomSync) {
   for (const ev of data.state?.events || []) roomState(r, ev);
   const tl: NonNullable<RoomSync['timeline']> = data.timeline || {};
   // A gap after a long time offline: drop what is held and page back from the new start.
-  if (tl.limited && r.events.size) { r.events.clear(); r.historyDone = r.matrixDone = false; r.prevBatch = null; r.epoch = (r.epoch || 0) + 1; r.archiveRetry = 0; }
+  if (tl.limited && r.events.size) { r.events.clear(); r.historyDone = r.matrixDone = r.keptAll = r.island = false; r.prevBatch = null; r.epoch = (r.epoch || 0) + 1; r.archiveRetry = 0; }
   if (!r.prevBatch && !r.matrixDone) r.prevBatch = tl.prev_batch || null;
   for (const ev of tl.events || []) roomEvent(r, ev);
   if (data.unread_notifications) r.unread = data.unread_notifications.notification_count || 0;
