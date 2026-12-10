@@ -161,9 +161,9 @@ describe('a page of history', () => {
 
   test('the chats of a room read as one history, newest first, a millisecond shared across chats by id', () => {
     const c = room('two', [['h', '!r:test', 'history'], ['x', '!r:test', 'instagram-export'], ['other', '!s:test', 'history']],
-      [['h1', 'h', T], ['x2', 'x', T + 1], ['h3', 'h', T + 2], ['h4', 'h', T + 2], ['a9', 'x', T + 2], ['o1', 'other', T + 5]]);
-    expect(pages(c, '!r:test', "c.source != 'matrix'", 2)).toEqual([['h4', 'h3'], ['a9', 'x2'], ['h1']]);
-    expect(pages(c, '!r:test', "c.source != 'matrix'", 200)).toEqual([['h4', 'h3', 'a9', 'x2', 'h1']]);
+      [['h1', 'h', T], ['x2', 'x', T + 1], ['h3', 'h', T + 2], ['h4', 'h', T + 2], ['z9', 'x', T + 2], ['o1', 'other', T + 5]]);
+    expect(pages(c, '!r:test', "c.source != 'matrix'", 2)).toEqual([['z9', 'h4'], ['h3', 'x2'], ['h1']]);
+    expect(pages(c, '!r:test', "c.source != 'matrix'", 200)).toEqual([['z9', 'h4', 'h3', 'x2', 'h1']]);
     expect(pages(c, '!r:test', "c.source = 'history'", 2)).toEqual([['h4', 'h3'], ['h1']]); // narrowed before the limit
     expect(pages(c, '!none:test', "c.source != 'matrix'", 2)).toEqual([]);
   });
