@@ -525,7 +525,7 @@ export function search(c: Database, text: string, limit: number) {
       FROM messages_fts f JOIN messages m ON m.rowid = f.rowid JOIN chats c ON c.id = m.chat
       WHERE messages_fts MATCH ? AND c.source != 'matrix' AND ${HISTORY_VISIBLE}
         AND (c.source != 'messenger-export' OR NOT ${NATIVE_DUPLICATE})
-      ORDER BY m.ts DESC`).iterate(match) as IterableIterator<Hit>) {
+      ORDER BY m.ts DESC, m.id DESC`).iterate(match) as IterableIterator<Hit>) {
     const floor = floors.get(r.room);
     if (!['bridge', 'matrix', 'messenger-export', 'history'].includes(r.source) && floor !== undefined && r.ts >= floor) continue;
     out.push({ id: r.id, room: r.room, ts: r.ts, sender: r.sender, me: Boolean(r.me), body: r.body });

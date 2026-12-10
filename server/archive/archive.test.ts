@@ -50,6 +50,12 @@ describe('search', () => {
     expect(search(c, 'stará', 10).map((h) => h.room)).toEqual(['!room:test']);
     expect(search(c, '!!', 10)).toEqual([]);
   });
+
+  test('hits of the same millisecond come by their ids, whichever was stored first', () => {
+    const c = archive('search-ties');
+    for (const id of ['ig1:t-b', 'ig1:t-c', 'ig1:t-a']) c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', [id, 'ig1', 1_800_000_000_000, 'Janka', 0, 'rovnako naraz']);
+    expect(search(c, 'rovnako', 2).map((h) => h.id)).toEqual(['ig1:t-c', 'ig1:t-b']);
+  });
 });
 
 describe("the card's stats", () => {
