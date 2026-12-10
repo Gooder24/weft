@@ -1,8 +1,8 @@
 # Rýchlejší archív cez pravidlá o dátach
 
 Plán z 10. 12. 2026 (Claude Opus 5.5), zreviewovaný GPT Sol 6.1 v ten istý deň (verdikt „OK po uvedených zmenách“,
-zmeny sú zapracované nižšie a označené *review*). **Stav: A1 je postavené a nasadené (commit `020abb0`), A3, A2 a A4
-čakajú na implementáciu.** Každé číslo tu sa dá zmerať znova: `meranie.ts` v tomto priečinku (návod na jeho prvých riadkoch) na kópii
+zmeny sú zapracované nižšie a označené *review*). **Stav: A1 (commit `020abb0`) a A3 (`cf24c6d` poradie,
+`10f5aca` zrýchlenie; 10. 12. 2026) sú postavené a nasadené, A2 a A4 čakajú na implementáciu.** Každé číslo tu sa dá zmerať znova: `meranie.ts` v tomto priečinku (návod na jeho prvých riadkoch) na kópii
 archive.db z asusu; pokus k A4 `pokus-a4.ts`. Merané 10. 12. 2026 na asuse (Bun, kópia s 295 963 správami a 11 609 chatmi, najlepší z troch
 behov po jednom zahriatí).
 
@@ -37,7 +37,7 @@ Pre Weft z toho berieme postup, nie Lean:
 |---|---|---:|---|---|
 | A1 | otvorí Weft, zoznam starých chatov (`/_archive/chats`, najviac raz za minútu) | 290 → **125 ms** | `reach()` prechádzal všetkých 296 tisíc správ | hotové, `020abb0` |
 | A2 | posúva sa v dlhej histórii nahor (strana 200 správ) | 55 ms (Discord, 39 503 správ) | číta celú miestnosť a triedi ju (`TEMP B-TREE FOR ORDER BY`) | A2 nižšie |
-| A3 | klikne na fotku človeka, karta so štatistikou (`/_archive/stats`) | **251 ms** (miestnosť s exportom z Instagramu, 14 606 správ); 44 ms bez exportu | `min(ts)` mosta sa počíta znova pre každú z 14 tisíc správ | A3 nižšie |
+| A3 | klikne na fotku človeka, karta so štatistikou (`/_archive/stats`) | 251 → **13 ms** (miestnosť s exportom z Instagramu, 14 606 správ; živá odpoveď služby 262 → 19 ms); 44 ms bez exportu | `min(ts)` mosta sa počítal znova pre každú z 14 tisíc správ | hotové, `10f5aca` |
 | A4 | Ctrl+K, napíše dve písmená (`/_archive/search`, limit 100) | 60–125 ms („ja“, „to“, „je“, „na“); 6 ms pri zriedkavom slove | vyhodnotí všetkých ~27 tisíc zhôd a až potom ich triedi | A4 nižšie |
 | A5 | galéria miestnosti | 17 ms | triedi v JS | nerobiť |
 
