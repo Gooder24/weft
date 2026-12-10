@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { Call } from '../lib/hs.ts';
 import { Beeper, BadPiece, OtherOffset } from './beeper.ts';
 import { BRIDGES, bridgeState, fetchMore } from './bridges.ts';
-import { acceptsGzip, conversations, etagMatches, linkChat, roomStats, search, unlinkChat } from './core.ts';
+import { acceptsGzip, conversations, etagMatches, historyPage, linkChat, roomStats, search, unlinkChat } from './core.ts';
 import { open, write } from './db.ts';
 import { Archive, config } from './index.ts';
 import { exportText } from './local.ts';
@@ -99,6 +99,55 @@ describe("the card's stats", () => {
     const same = stats('huge-same', [['ex', '!r:test', 'instagram-export'], ['br', '!r:test', 'bridge']],
       [['e1', 'ex', 9007199254740993n, 0], ['bridge:1', 'br', 9007199254740993n, 1]]);
     expect(roomStats(same, ['!r:test'])).toMatchObject({ total: 1, me: 1, them: 0 });
+  });
+});
+
+describe('a page of history', () => {
+  const T = 1_700_000_000_000;
+  function room(name: string, chats: [string, string | null, string][], messages: [string, string, number | bigint][]) {
+    const c = open(join(dir, `page-${name}.db`));
+    for (const [id, r, source] of chats) c.run('INSERT INTO chats VALUES (?, ?, ?, ?, ?)', [id, 'instagram', 'Janka', r, source]);
+    for (const [id, chat, ts] of messages) c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', [id, chat, ts, 'Janka', 0, id]);
+    return c;
+  }
+  /** Every page of the room, as Weft asks for them: older than the last row of the page before. */
+  function pages(c: Database, r: string, where: string, limit: number) {
+    const out: string[][] = [];
+    let before = 2 ** 62, id = '';
+    for (;;) {
+      const rows = historyPage(c, r, where, [], before, id, limit);
+      if (rows.length) out.push(rows.map((x) => String(x[0])));
+      if (rows.length < limit) return out;
+      before = Number(rows.at(-1)![1]);
+      id = String(rows.at(-1)![0]);
+    }
+  }
+
+  test('the chats of a room read as one history, newest first, a millisecond shared across chats by id', () => {
+    const c = room('two', [['h', '!r:test', 'history'], ['x', '!r:test', 'instagram-export'], ['other', '!s:test', 'history']],
+      [['h1', 'h', T], ['x2', 'x', T + 1], ['h3', 'h', T + 2], ['h4', 'h', T + 2], ['a9', 'x', T + 2], ['o1', 'other', T + 5]]);
+    expect(pages(c, '!r:test', "c.source != 'matrix'", 2)).toEqual([['h4', 'h3'], ['a9', 'x2'], ['h1']]);
+    expect(pages(c, '!r:test', "c.source != 'matrix'", 200)).toEqual([['h4', 'h3', 'a9', 'x2', 'h1']]);
+    expect(pages(c, '!r:test', "c.source = 'history'", 2)).toEqual([['h4', 'h3'], ['h1']]); // narrowed before the limit
+    expect(pages(c, '!none:test', "c.source != 'matrix'", 2)).toEqual([]);
+  });
+
+  test('an old chat without a room pages under its archive name', () => {
+    const c = room('null', [['ex', null, 'instagram-export']], [['e1', 'ex', T], ['e2', 'ex', T + 1], ['e3', 'ex', T + 1]]);
+    expect(pages(c, 'archive:ex', "c.source != 'matrix'", 2)).toEqual([['e3', 'e2'], ['e1']]);
+  });
+
+  test('times past 2^53 keep their order across chats', () => {
+    const c = room('huge', [['h', '!r:test', 'history'], ['x', '!r:test', 'instagram-export']],
+      [['z', 'h', 9007199254740992n], ['a', 'x', 9007199254740993n]]);
+    expect(historyPage(c, '!r:test', "c.source != 'matrix'", [], 2 ** 62, '', 1).map((x) => x[0])).toEqual(['a']);
+  });
+
+  test('a room of very many chats still pages', () => {
+    const n = 60;
+    const c = room('many', Array.from({ length: n }, (_, i): [string, string, string] => [`c${i}`, 'archive:c0', 'instagram-export']),
+      Array.from({ length: n }, (_, i): [string, string, number] => [`m${String(i).padStart(2, '0')}`, `c${i}`, T + i]));
+    expect(pages(c, 'archive:c0', "c.source != 'matrix'", 25).map((p) => [p[0], p.at(-1), p.length])).toEqual([['m59', 'm35', 25], ['m34', 'm10', 25], ['m09', 'm00', 10]]);
   });
 });
 

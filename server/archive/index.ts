@@ -20,7 +20,7 @@ import { isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pyJsonText, pyLoads, pySli
 import { Beeper, BadPiece, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
 import { BridgeDown, bridgeState, fetchMore, StillEmpty, type Bridges } from './bridges.ts';
 import { acceptsGzip, conversations, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
-  NATIVE_DUPLICATE, HISTORY_VISIBLE, PROTOCOLS, roomExportEnd, roomMedia, roomPeople, roomReceipts } from './core.ts';
+  NATIVE_DUPLICATE, historyPage, PROTOCOLS, roomExportEnd, roomMedia, roomPeople, roomReceipts } from './core.ts';
 import { open, write } from './db.ts';
 import * as discord from './discord.ts';
 import { cacheMatrixMedia, fetchDiscordFile, hsGet, mxcPath, thumbnail, warmThumbs, type Paths } from './media.ts';
@@ -243,9 +243,7 @@ export class Archive {
     }
     const afterId = args.get('id') ?? ''; // paging on: older than this archived message, also within the same ms
     const c = this.c;
-    const page = (where: string, ...a: (string | number)[]) => c.query(`SELECT m.id, m.ts, m.sender, m.me, m.body FROM messages m JOIN chats c ON c.id = m.chat
-        WHERE COALESCE(c.room,'archive:'||c.id) = ? AND ${HISTORY_VISIBLE} AND ${where} AND (m.ts < ? OR (m.ts = ? AND m.id < ?))
-        ORDER BY m.ts DESC, m.id DESC LIMIT ?`).values(room, ...a, before, before, afterId, limit);
+    const page = (where: string, ...a: (string | number)[]) => historyPage(c, room, where, a, before, afterId, limit);
     const answer = (rows: unknown[][], until: number | null | undefined) => {
       const extras = messageExtras(c, rows.map((r) => String(r[0])));
       const messages = rows.map(([i, ts, s, me, b]) => ({ id: i, ts, sender: s, me: Boolean(me), body: b, ...extras.get(String(i)) }));

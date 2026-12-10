@@ -217,6 +217,27 @@ export const NATIVE_DUPLICATE = `EXISTS (SELECT 1 FROM messages n JOIN chats nc 
 export const HISTORY_VISIBLE = `(c.source!='history' OR c.room LIKE 'archive:%' OR NOT EXISTS (
     SELECT 1 FROM history_native hn JOIN messages n ON n.id=hn.native_id WHERE hn.message=m.id))`;
 
+/** A room of more chats than this pages the old way, sorting the whole room (SQLite's compound SELECT has a cap). */
+const PAGE_CHATS = 50;
+
+/** One page of a room's archived messages, newest first: rows [id, ts, sender, me, body] older than (before, afterId)
+ *  that pass `where` (SQL over m and c, its values in `args`). A room is one or a few chats, and (chat, ts) keeps each
+ *  chat's messages by time already: every chat gives its newest `limit` from the end of that index, and SQLite merges
+ *  them (times past 2^53 are not JS numbers), instead of reading and sorting the whole room. */
+export function historyPage(c: Database, room: string, where: string, args: (string | number)[], before: number, afterId: string, limit: number) {
+  const page = (by: string) => `SELECT m.id AS id, m.ts AS ts, m.sender AS sender, m.me AS me, m.body AS body
+      FROM messages m JOIN chats c ON c.id = m.chat
+      WHERE ${by} AND ${HISTORY_VISIBLE} AND ${where} AND m.ts <= ? AND (m.ts < ? OR (m.ts = ? AND m.id < ?))
+      ORDER BY m.ts DESC, m.id DESC LIMIT ?`;
+  const rest = [...args, before, before, before, afterId, limit];
+  const chats = c.query("SELECT c.id FROM chats c WHERE COALESCE(c.room,'archive:'||c.id) = ?").values(room).map((r) => String(r[0]));
+  if (!chats.length) return [];
+  if (chats.length > PAGE_CHATS) return c.query(page("COALESCE(c.room,'archive:'||c.id) = ?")).values(room, ...rest);
+  if (chats.length === 1) return c.query(page('m.chat = ?')).values(chats[0]!, ...rest);
+  return c.query(`${chats.map(() => `SELECT * FROM (${page('m.chat = ?')})`).join(' UNION ALL ')} ORDER BY ts DESC, id DESC LIMIT ?`)
+    .values(...chats.flatMap((chat) => [chat, ...rest]), limit);
+}
+
 /** A conversation that is no live room's history: no room, or its own read-only archive identity. */
 const UNLINKED = "(c.room IS NULL OR c.room = 'archive:' || c.id)";
 

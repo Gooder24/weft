@@ -37,14 +37,20 @@ for (const [label, room] of [['biggest room', biggest], ['biggest exported room'
   console.log(`${label}:`, parts.join(', '));
 }
 
-/** Weft's history page (server/archive/index.ts `messages`, the export branch of olderMessages). */
-const page = (room: string) => c.query(`SELECT m.id, m.ts, m.sender, m.me, m.body FROM messages m JOIN chats c ON c.id = m.chat
-    WHERE ${ROOM} = ? AND ${core.HISTORY_VISIBLE} AND c.source != 'matrix' AND (m.ts < ? OR (m.ts = ? AND m.id < ?))
-    ORDER BY m.ts DESC, m.id DESC LIMIT 200`).values(room, 2 ** 62, 2 ** 62, '');
+/** Weft's history page (server/archive/index.ts `messages`): the first page of a room without a bridge, then a page
+ *  deep in it, both through core.historyPage (before A2 the same query inline, sorting the whole room). */
+const page = (room: string, before = 2 ** 62, id = '') => core.historyPage(c, room, "c.source != 'matrix'", [], before, id, 200) as unknown[][];
+const deep = (room: string) => {
+  let rows = page(room);
+  for (let i = 0; i < 20 && rows.length === 200; i++) rows = page(room, Number(rows.at(-1)![1]), String(rows.at(-1)![0]));
+  return [Number(rows.at(-1)![1]), String(rows.at(-1)![0])] as const;
+};
 
 time('A1 conversations (old chats list)', () => core.conversations(c));
 time('A2 history page (200), biggest room', () => page(biggest));
 time('A2 history page (200), exported room', () => page(exported));
+const far = deep(biggest);
+time('A2 history page (200), 20 pages deep', () => page(biggest, ...far));
 time('A3 roomStats, biggest room', () => core.roomStats(c, [biggest]));
 time('A3 roomStats, exported room', () => core.roomStats(c, [exported]));
 time('A3 roomStats, three biggest rooms', () => core.roomStats(c, three));
