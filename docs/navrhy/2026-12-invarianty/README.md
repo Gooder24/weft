@@ -1,7 +1,8 @@
 # Rýchlejší archív cez pravidlá o dátach
 
-Plán z 10. 12. 2026 (Claude Opus 5.5) na review. **Stav: A1 je postavené a nasadené (commit `020abb0`), A2 až A4 čakajú
-na review.** Každé číslo tu sa dá zmerať znova: `meranie.ts` v tomto priečinku (návod na jeho prvých riadkoch) na kópii
+Plán z 10. 12. 2026 (Claude Opus 5.5), zreviewovaný GPT Sol 6.1 v ten istý deň (verdikt „OK po uvedených zmenách“,
+zmeny sú zapracované nižšie a označené *review*). **Stav: A1 je postavené a nasadené (commit `020abb0`), A3, A2 a A4
+čakajú na implementáciu.** Každé číslo tu sa dá zmerať znova: `meranie.ts` v tomto priečinku (návod na jeho prvých riadkoch) na kópii
 archive.db z asusu; pokus k A4 `pokus-a4.ts`. Merané 10. 12. 2026 na asuse (Bun, kópia s 295 963 správami a 11 609 chatmi, najlepší z troch
 behov po jednom zahriatí).
 
@@ -57,13 +58,21 @@ Pravidlo: index `messages_chat_ts (chat, ts)` je v rámci jedného chatu už zor
 miestnosti je vždy medzi najnovšími N správami niektorého z jej chatov. Stačí teda pre každý chat miestnosti vziať
 jeho N najnovších (index odzadu, `LIMIT N`) a zlúčiť ich. Je to *prepis*, nič nepredpokladá.
 
-Zmena: najprv `SELECT id FROM chats WHERE COALESCE(room,'archive:'||id) = ?` (+ filter `source` podľa `where`),
-potom ten istý dotaz po chatoch s `m.chat = ?` a `LIMIT N`, zlúčenie v TS podľa `(ts DESC, id DESC)`, prvých N.
-`HISTORY_VISIBLE` a podmienky `where` ostávajú v dotaze po chatoch.
+Zmena: najprv `SELECT id FROM chats WHERE COALESCE(room,'archive:'||id) = ?`, potom jeden dotaz, ktorý zlúči chaty
+v SQLite: `SELECT * FROM (<page s m.chat = ?1 … LIMIT N>) UNION ALL SELECT * FROM (<… ?2 …>) … ORDER BY ts DESC, id
+DESC LIMIT N`. `HISTORY_VISIBLE`, podmienka `where` a kurzor `before`/`id` ostávajú v každom poddotaze *pred* jeho
+`LIMIT`.
+
+*Review:* zlúčenie nesmie byť v TypeScripte. SQLite rozlišuje časy `9007199254740992` a `9007199254740993`, Bun ich
+bez `safeIntegers` číta ako to isté číslo, a archív také časy pozná (test „timestamps past 2^53“ v
+`server/archive/archive.test.ts`). Protipríklad: dva chaty, limit 1, novšia správa s id `a`, staršia `z`: SQL vráti
+`a`, zlúčenie v TS `z`. Porovnávanie id by navyše muselo byť `BINARY`, nie `localeCompare`. V SQLite odpadá oboje.
 
 Dôkaz: stránkovanie celej najväčšej miestnosti a miestnosti s exportom od konca po začiatok (kurzor `before`+`id`
-ako vo Wefte) dá starým aj novým kódom tú istú postupnosť id. Test: miestnosť s dvoma chatmi, ktorých správy sa
-striedajú a dve majú rovnaký `ts`.
+ako vo Wefte) dá starým aj novým kódom tú istú postupnosť id, a to pre všetky štyri podmienky, s ktorými `page`
+volá `messages`/`olderMessages` (`local=1`, `c.source != 'matrix'`, `c.source = 'bridge'`, exporty pod `floor`).
+Recenzent tak prešiel 267/267 strán dvoch najväčších miestností a 8/8 vetiev. Testy: miestnosť s dvoma chatmi,
+ktorých správy sa striedajú a dve majú rovnaký `ts`; časy nad 2^53 z protipríkladu vyššie.
 
 Cieľ: pod 5 ms na stranu pri 39 tisíc správach. Riziko: chat s mnohými rovnakými `ts` (import bez milisekúnd)
 triedi len svoju skupinu rovnakých časov, nie celý chat.
@@ -79,13 +88,22 @@ Vnútorný dotaz závisí len od `c.room`, no SQLite ho počíta pre každý ria
 
 Pravidlo: `min(ts)` mosta a Matrixu je pre miestnosť jedno číslo. Je to *prepis*.
 
-Zmena: spočítať ho raz pre každú miestnosť z `rooms` (alebo ako `WITH floor AS (SELECT nc.room, min(n.ts) … GROUP BY
-nc.room)` a `LEFT JOIN`), v hlavnom dotaze porovnať s ním. Rovnako `exportCaps`, ktorý už presne toto počíta pre
-všetky miestnosti naraz (6 ms).
+Zmena: v SQL ako `WITH floor AS (SELECT nc.room, min(n.ts) AS ts FROM messages n JOIN chats nc ON nc.id = n.chat
+WHERE nc.source IN ('matrix','bridge') AND nc.room IS NOT NULL GROUP BY nc.room)` a `LEFT JOIN floor ON floor.room =
+c.room`, porovnanie `m.ts < COALESCE(floor.ts, 1e18)`; ostatné filtre bezo zmeny.
 
-Dôkaz: `roomStats` starým a novým kódom pre 30 najväčších miestností a pre zlúčené chaty (viac miestností naraz,
-ako ich posiela Weft) dá ten istý JSON. Test: miestnosť bez mosta (`1e18`), miestnosť, kde most siaha pod koniec
-exportu.
+*Review:* (1) Kľúčom je surové `c.room`, nie `COALESCE(room,'archive:'||id)`: chat exportu s `room` NULL dnes hranicu
+nemá, so zámenou kľúča by ju dostal od natívneho chatu s rovnakou náhradnou identitou (fixture: 1 správa → 0).
+(2) Hranica ostáva v SQL, nie v mape v TS, z toho istého dôvodu ako v A2 (2^53: v SQL 1, cez `number` 0).
+`exportCaps` sa preto nepoužije. (3) Už dnes je poradie rovnakých časov náhodné (`ORDER BY m.ts`) a medián odpovedí
+závisí od susedstva správ: `(čas, me)` = `(0,0) (10,1) (10,0) (20,1)` dá mediány `[0, 10]`, po zámene dvoch v čase 10
+`[null, 0]`. Prvý commit A3 preto len zmení poradie na `ORDER BY m.ts, m.id` (referencia), druhý zrýchli a porovnáva
+sa s referenciou.
+
+Dôkaz: `roomStats` referenciou a novým kódom pre 30 najväčších miestností a pre zlúčené chaty (viac miestností
+naraz, ako ich posiela Weft) dá ten istý JSON (recenzent: celá postupnosť riadkov rovnaká pre 30/30). Testy:
+miestnosť bez mosta (`1e18`), most pod koncom exportu, export s `room` NULL vedľa natívneho chatu, hranica nad 2^53,
+rovnaké časy od oboch strán.
 
 Cieľ: exportovaná miestnosť pod 30 ms. `NATIVE_DUPLICATE` (pre `messenger-export`) je tiež korelovaný, ale s
 rozsahom jednej sekundy cez index, preto ostáva; ak meranie ukáže Messenger miestnosť nad 50 ms, rieši sa zvlášť.
@@ -116,25 +134,42 @@ zahriatych behov):
 
 Zmena: (1) najprv jednoznačné poradie v starom kóde (`ORDER BY m.ts DESC, m.id DESC`), aby sa dalo porovnávať;
 dnes je poradie rovnakých časov náhodné aj v starom dotaze („je“). (2) Index `messages (ts)` v `db.ts` (`CREATE INDEX
-IF NOT EXISTS`, vytvorí sa pri štarte služby; na živom archíve ~2 s). (3) Výber cesty podľa počtu zhôd: `SELECT
-count(*) FROM messages_fts WHERE … MATCH ?` (rýchle, len rowid); pod prahom (napr. 2 000) starý dotaz, nad ním nový.
-Prah sa určí meraním, nie odhadom.
+IF NOT EXISTS`, vytvorí sa pri štarte služby). (3) Výber cesty podľa počtu zhôd, ohraničeného prahom: `SELECT count(*)
+FROM (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ? LIMIT T)`; pod `T` starý dotaz, inak nový. Prah `T`
+sa určí meraním. Limit výsledkov (a jeho prerušenie) ostáva až po filtri `exportCaps`, ako dnes.
 
-Dôkaz: 50 najčastejších dvojpísmenových predpôn z archívu a 20 zriedkavých slov, starý (s jednoznačným poradím) a
-nový kód dajú ten istý JSON. Test: zhody s rovnakým `ts`, zhoda v skrytej histórii (`history_native`), export nad
-`exportCaps`.
+*Review:* (1) Tabuľka vyššie meria obe cesty zvlášť, nie celé volanie s počítaním: s jednoznačným poradím a
+počítaním vyšlo „to“ 32 ms (nová cesta 23 ms, počítanie 8 ms; s `LIMIT 2000` v počítaní 7 ms) a 9 z 50 častých
+predpôn bolo nad 30 ms. Cieľ sa preto meria na celom volaní a je o niečo voľnejší (nižšie). (2) Výsledok prepínača od
+počtu zhôd nezávisí (recenzent: 50/50 predpôn rovnaký JSON), no testy pokryjú oba smery pri `T−1`, `T`, `T+1` a
+limity 1, 100 a 500. (3) Index na kópii: 1,6 s, +4 435 968 B, proces najviac ~36 MiB. Pred nasadením sa skúsi štart
+služby s indexom v jej limite pamäte (`systemd-run --user -p MemoryMax=384M` na kópii) a súbežná štatistika s
+hľadaním v jednom workeri.
 
-Cieľ: žiadne slovo nad 30 ms; zriedkavé nie pomalšie ako dnes.
+Dôkaz: 50 najčastejších dvojpísmenových predpôn z archívu a 20 zriedkavých slov (aj s niekoľkými zhodami), starý
+(s jednoznačným poradím) a nový kód dajú ten istý JSON. Testy: zhody s rovnakým `ts`, zhoda v skrytej histórii
+(`history_native`), export nad `exportCaps`, časté zhody, ktoré filtre takmer všetky vyradia.
+
+Cieľ (celé volanie s počítaním): žiadna z 50 predpôn nad 40 ms a žiadne slovo pomalšie ako dnes.
 
 ## Poradie a kedy je fáza hotová
 
-1. **A3** (najväčší rozdiel, najmenšia zmena). Hotové keď: karta pri miestnosti s exportom z Instagramu pod 30 ms v
-   `meranie.ts`, porovnanie 30 miestností rovnaké, `bun test server/archive` zelený, nasadené.
-2. **A2**. Hotové keď: celé stránkovanie dvoch najväčších miestností rovnaké, strana pod 5 ms, test dvoch chatov.
-3. **A4**. Hotové keď: tabuľka vyššie bez riadku nad 30 ms a bez spomalenia zriedkavých slov, porovnanie 70 slov
-   rovnaké, index vytvorený aj na živom archíve (kontrola `PRAGMA index_list(messages)`).
+Poradie A3 → A2 → A4 recenzent potvrdil.
 
-Každá fáza je jeden commit do `main`, `bun run check`, `sandbox check`, `tools/deploy-api` a nové meranie na živej
+1. **A3** (najväčší rozdiel, najmenšia zmena). Hotové keď: karta pri miestnosti s exportom z Instagramu pod 30 ms v
+   `meranie.ts`, porovnanie 30 miestností s referenciou `(ts, id)` rovnaké, testy z A3 v `bun test server/archive`
+   zelené, nasadené.
+2. **A2**. Hotové keď: celé stránkovanie dvoch najväčších miestností rovnaké vo všetkých štyroch vetvách, strana pod
+   5 ms, testy dvoch chatov a časov nad 2^53 zelené.
+3. **A4**. Hotové keď: 50 predpôn celým volaním pod 40 ms a žiadne slovo pomalšie ako dnes, porovnanie 70 slov
+   rovnaké, štart s indexom prešiel v limite 384M, index je aj na živom archíve (kontrola `PRAGMA
+   index_list(messages)`).
+
+`meranie.ts` meria funkcie, nie celú odpoveď HTTP ani čakanie vo workeri. Pri každej fáze sa preto po nasadení
+zmeria aj odpoveď služby (`curl -w '%{time_total}'` na `/_archive/stats`, `/_archive/search` a stranu histórie s
+tokenom archívu) a pri A3 a A4 súbežná štatistika s hľadaním.
+
+Každá fáza je jeden commit do `main` (A3 dva: referencia a zrýchlenie), `bun run check`, `sandbox check`, `tools/deploy-api` a nové meranie na živej
 kópii. Cesta späť: `git revert` toho commitu a `tools/deploy-api`; index z A4 nevadí ani starému kódu.
 
 ## Mimo tohto plánu
@@ -144,9 +179,12 @@ kópii. Cesta späť: `git revert` toho commitu a `tools/deploy-api`; index z A4
 - Mosty (Go) a homeserver: nie sú naše dotazy.
 - Žiadny Lean ani iný dokazovač: všetky zmeny tu sú prepisy, ktorým stačí test rovnosti na skutočných dátach.
 
-## Pre recenzenta
+## Review (GPT Sol 6.1, 10. 12. 2026)
 
-Over hlavne: (1) či A2 a A3 sú naozaj prepisy pre *akékoľvek* dáta (viac chatov v miestnosti, `room` NULL vs
-`archive:<id>`, `HISTORY_VISIBLE`); (2) či výber cesty v A4 nemôže vrátiť iné výsledky na hranici prahu; (3) či
-`meranie.ts` meria tie isté dotazy, aké volá služba (A2 v ňom pevne berie vetvu `c.source != 'matrix'`, teda prvú
-stranu miestnosti bez mosta); (4) či niečo v číslach nesedí s tým, čo uvidíš sám (`meranie.ts` na novej kópii).
+Zadanie recenzentovi: (1) či A2 a A3 sú prepisy pre *akékoľvek* dáta; (2) či výber cesty v A4 nemôže vrátiť iné
+výsledky na hranici prahu; (3) či `meranie.ts` meria to, čo volá služba; (4) či čísla sedia.
+
+Výsledok: čísla sedia (jeho beh na čerstvej kópii: A1 131 ms, A2 55 ms, A3 251 ms, A4 63–127 ms, nulová zhoda 7 ms).
+Jeden blocker (zlúčenie A2 v TS pri časoch nad 2^53) a štyri veci na opravu (poradie v štatistike A3, kľúč a typ
+hranice A3, cena prepínača A4, skúšky celého procesu a všetkých vetiev); všetky sú zapracované vyššie. Verdikt:
+„Plán je OK po uvedených zmenách.“
