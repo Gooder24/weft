@@ -104,7 +104,7 @@ export function filesCount() {
   return { done, all };
 }
 
-/** Paths asus answered 404 for: it has no such file; not asked again while Weft runs. */
+/** Paths asus answered 404, 410 or 415 for: it has no such file; not asked again while Weft runs. */
 const none = new Set<string>();
 let pass: Promise<void> = Promise.resolve();
 /** Takes the files of every chat the device keeps, newest chat first; after the pass that runs now, if one does. A
@@ -161,7 +161,8 @@ async function take(cache: Cache, paths: Set<string>, token: string, stop: () =>
       continue;
     }
     down = 0;
-    if (res.status === 404 || res.status === 410) { none.add(path); continue; }
+    // gone, or a picture the archive can make no thumbnail of (415): asus has no such file, and will not have it
+    if (res.status === 404 || res.status === 410 || res.status === 415) { none.add(path); continue; }
     if (res.status === 401) return null;
     try {
       if (!res.ok) throw new Error(String(res.status));

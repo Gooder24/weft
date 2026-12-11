@@ -155,6 +155,8 @@ function readHead(path: string, n: number) {
 // ---------------------------------------------------------------- thumbnails
 
 export class TooLarge extends Error {}
+/** The file is there, but no frame of it can be drawn (broken, not a picture after all). */
+export class NotPicture extends Error {}
 
 /** Pillow's JPEG draft: the largest of 1/8, 1/4, 1/2 that keeps both sides at least `want`, and the size it decodes to. */
 export function draft(w: number, h: number, want: number) {
@@ -168,7 +170,7 @@ export async function square(input: string | Uint8Array, scaled = 0, video = fal
   const pre: string[] = [];
   if (!video) {
     const p = await ffprobe(input);
-    if (!p || !p.w || !p.h) throw new Error('not a picture');
+    if (!p || !p.w || !p.h) throw new NotPicture('not a picture');
     const d = p.codec === 'mjpeg' ? draft(p.w, p.h, Math.max(THUMB, scaled) * 2) : { scale: 1, w: p.w, h: p.h };
     if (d.w * d.h > 4_000_000) throw new TooLarge('Image too large for bounded thumbnail decoding');
     if (d.scale > 1) pre.push('-lowres', String(Math.log2(d.scale)));
@@ -184,7 +186,7 @@ export async function square(input: string | Uint8Array, scaled = 0, video = fal
     const r = await once(at);
     if (r.code === 0 && r.out.length) return r.out;
   }
-  throw new Error('not a picture');
+  throw new NotPicture('not a picture');
 }
 
 /** Bytes of the homeserver's `path`, at most `limit` of them. */

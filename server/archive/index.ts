@@ -24,7 +24,7 @@ import { acceptsGzip, conversations, DISCORD_CDN, etagMatches, exportUntil, inde
   NATIVE_DUPLICATE, historyPage, PROTOCOLS, roomExportEnd, roomMedia, roomPeople, roomReceipts } from './core.ts';
 import { open, write } from './db.ts';
 import * as discord from './discord.ts';
-import { cacheMatrixMedia, fetchDiscordFile, hsGet, mxcPath, thumbnail, warmThumbs, type Paths } from './media.ts';
+import { NotPicture, TooLarge, cacheMatrixMedia, fetchDiscordFile, hsGet, mxcPath, thumbnail, warmThumbs, type Paths } from './media.ts';
 import { freshRooms, mirror, watchReceipts, whoami } from './mirror.ts';
 import { Reader, type ChatsBody } from './query-worker.ts';
 
@@ -324,7 +324,9 @@ export class Archive {
     return json(args.has('before') ? { items: page } : { items: page, total: items.length, months: monthCounts(items) });
   }
 
-  /** A file: ?w=320 its square thumbnail, ?w=480&fit=scale the whole picture within 480 px, else the original. */
+  /** A file: ?w=320 its square thumbnail, ?w=480&fit=scale the whole picture within 480 px, else the original. 415 when
+   *  no thumbnail of it can ever be made (broken, or too large to decode here): asking again changes nothing, while 502
+   *  is a file or a homeserver that could not be read this time. */
   private async mediaFile(ident: number, args: Map<string, string>) {
     const row = this.c.query('SELECT path, kind, original_uri, thumb, mime FROM message_media WHERE rowid=?').values(ident)[0];
     if (!row || !(row[0] || String(row[2]).startsWith('mxc://') || DISCORD_CDN.test(String(row[2])))) return fail(404, 'no such file');
@@ -349,6 +351,7 @@ export class Archive {
       return bytes(await hsGet(this.cfg.hs, mxcPath(uri), this.hsToken), mime);
     } catch (e) {
       if (isRecord(e) && e.code === 'ENOENT') return fail(404, 'file is gone');
+      if (e instanceof NotPicture || e instanceof TooLarge) return fail(415, 'no thumbnail of this file');
       log('archive: media', ident, errText(e));
       return fail(502, 'cannot read the file');
     }

@@ -77,6 +77,8 @@ async function browserThenDesktop(w: Weft, guest: ReturnType<typeof desktopApp>)
     ['obrázok videa', /\/thumbnail\/[^/]+\/video1t\?width=480/], ['hlasovku', /\/download\/[^/]+\/hlas1$/], ['prílohu', /\/download\/[^/]+\/subor1$/],
     ['fotku z mailu', /^\/_archive\/media\/7001$/], ['náhľad fotky z mailu', /^\/_archive\/media\/7001\?w=480&fit=scale$/], ['prílohu z mailu', /^\/_archive\/media\/7002$/]];
   for (const [what, path] of want) if (!took.some((p) => path.test(p))) fail(`Weft si nestiahol ${what} (pýtal si: ${took.join(', ') || 'nič'})`);
+  // a picture the archive makes no thumbnail of: its whole file is taken, and its chat still counts as done (above)
+  if (!took.some((p) => /^\/_archive\/media\/7004$/.test(p))) fail(`Weft si nestiahol fotku, z ktorej asus nevie spraviť náhľad (pýtal si: ${took.join(', ')})`);
   if (took.some((p) => p.includes('7003'))) fail('Weft si pýtal súbor, ktorý asus nemá (archív by poň išiel na Discord)');
   if (new Set(took).size !== took.length) fail(`Weft si ten istý súbor pýtal dvakrát: ${took.filter((p, i) => took.indexOf(p) !== i).join(', ')}`);
   await key('Escape');

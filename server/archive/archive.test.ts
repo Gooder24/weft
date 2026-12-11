@@ -300,6 +300,26 @@ describe('HTTP', async () => {
     c.close();
   });
 
+  // a broken picture is there whole, but no thumbnail of it will ever come: 415, not the 502 of a read that failed this time
+  test.skipIf(!Bun.which('ffprobe'))('a file no thumbnail can be made of answers 415, a homeserver that does not give it 502', async () => {
+    mkdirSync(join(dir, 'media/x'), { recursive: true });
+    writeFileSync(join(dir, 'media/x/broken.jpg'), 'this was never a picture');
+    const c = open(join(dir, 'http.db'));
+    c.run("INSERT INTO message_media (message, position, path, kind, mime, bytes, original_uri) VALUES ('ig1:1', 7, 'x/broken.jpg', 'image', 'image/jpeg', 24, 'x/broken.jpg')");
+    c.run("INSERT INTO message_media (message, position, path, kind, mime, bytes, original_uri) VALUES ('ig1:1', 8, NULL, 'image', 'image/jpeg', 24, 'mxc://test/away')");
+    const id = (pos: number) => (c.query('SELECT rowid FROM message_media WHERE message = ? AND position = ?').get('ig1:1', pos) as { rowid: number }).rowid;
+    const [broken, away] = [id(7), id(8)];
+    try {
+      expect((await get(`/_archive/media/${broken}`)).status).toBe(200);
+      expect((await get(`/_archive/media/${broken}?w=480&fit=scale`)).status).toBe(415);
+      expect((await get(`/_archive/media/${broken}?w=320`)).status).toBe(415);
+      expect((await get(`/_archive/media/${away}?w=480&fit=scale`)).status).toBe(502);
+    } finally {
+      c.run("DELETE FROM message_media WHERE message = 'ig1:1' AND position IN (7, 8)");
+      c.close();
+    }
+  });
+
   test('a room\'s older messages page by time and id; the export below a live room', async () => {
     const first = (await (await get('/_archive/rooms/archive%3Aig1/messages?limit=10')).json()) as { messages: { id: string; ts: number }[]; until: unknown };
     expect(first.messages.map((m) => m.id).slice(0, 2)).toEqual(['ig1:29', 'ig1:28']);

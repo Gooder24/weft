@@ -113,7 +113,8 @@ const MAIL: [string, string, string, [number, string | null, string, Json[]?][]]
   ['gmail', 'kurz', 'Fotky z kurzu fotografie', [[9 * 60, 'Martin Novotný <martin.novotny@example.com>', 'Ahoj, posielam odkaz na fotky z kurzu. Najlepšie sú tie zo západu slnka.', [
     { id: 7001, name: 'zapad-slnka.png', kind: 'image', mime: 'image/png', size: 68, here: true, w: 320, h: 240 },
     { id: 7002, name: 'program-kurzu.pdf', kind: 'file', mime: 'application/pdf', size: 8, here: true },
-    { id: 7003, name: 'stary-subor.bin', kind: 'file', mime: 'application/octet-stream', size: 5, here: false }]]]],
+    { id: 7003, name: 'stary-subor.bin', kind: 'file', mime: 'application/octet-stream', size: 5, here: false },
+    { id: 7004, name: 'velka-mapa.png', kind: 'image', mime: 'image/png', size: 68, here: true, w: 4000, h: 3000 }]]]],
   ['gmail', 'kniznica', 'Pripomienka: vrátenie knihy', [[30 * 60, 'Mestská knižnica <kniznica@mesto.example>', 'Dobrý deň, výpožička „Malý princ“ končí o 3 dni.']]],
   ['outlook', 'rozvrh', 'Zmena rozvrhu na budúci týždeň', [[4 * 60, 'Študijné oddelenie <studijne@skola.example>', 'V utorok odpadá 3. hodina, náhradou je konzultácia v piatok.']]],
   ['gmail', 'kod-412', 'Kód #412: Rust na mikrokontroléroch', [[2 * 60, 'Týždenník Kód <newsletter@kod.example>', 'Tento týždeň: Rust na mikrokontroléroch, nový Bun a prečo sa oplatí čítať zdrojáky.']]],
@@ -226,7 +227,9 @@ const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAA
 const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
 const FILES: [string, ArrayBuffer, string][] = [['foto1', PNG, 'image/png'], ['video1', bytes('video'), 'video/mp4'], ['video1t', PNG, 'image/png'],
   ['hlas1', bytes('hlas'), 'audio/ogg'], ['subor1', bytes('trasa'), 'application/gpx+xml']];
-const ARCHIVE_FILES: Record<string, [ArrayBuffer, string]> = { 7001: [PNG, 'image/png'], 7002: [bytes('%PDF-1.4'), 'application/pdf'], 7003: [bytes('stary'), 'application/octet-stream'] };
+const ARCHIVE_FILES: Record<string, [ArrayBuffer, string]> = { 7001: [PNG, 'image/png'], 7002: [bytes('%PDF-1.4'), 'application/pdf'], 7003: [bytes('stary'), 'application/octet-stream'], 7004: [PNG, 'image/png'] };
+/** Pictures the archive can make no thumbnail of (too large to decode there): the whole file comes, `?w=` answers 415. */
+const NO_THUMBNAIL = new Set(['7004']);
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -638,6 +641,7 @@ location.replace('/');
       if (kept) {
         world.asked.push(u.pathname + u.search);
         const got = ARCHIVE_FILES[kept[1]!];
+        if (got && u.searchParams.has('w') && NO_THUMBNAIL.has(kept[1]!)) return json({ error: 'no thumbnail of this file' }, 415);
         return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ error: 'no such file' }, 404);
       }
       if (path === '/_archive/search') return json({ results: [] });
