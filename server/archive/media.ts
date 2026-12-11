@@ -42,7 +42,8 @@ const run = async (cmd: string[], input?: Uint8Array, timeoutMs = 60_000) => {
     await p.stdin.end();
   }
   const [out, err, code] = await Promise.all([new Response(p.stdout).arrayBuffer(), new Response(p.stderr).text(), p.exited]);
-  return { out: new Uint8Array(out), err, code };
+  // `signal`: stopped from outside (the timeout above, the unit's memory limit), so its answer says nothing of the file
+  return { out: new Uint8Array(out), err, code, signal: p.signalCode };
 };
 
 // ---------------------------------------------------------------- what a file is
@@ -185,6 +186,7 @@ export async function square(input: string | Uint8Array, scaled = 0, video = fal
   for (const at of video ? [['-ss', '1'], ['-ss', '0']] : [[]]) {
     const r = await once(at);
     if (r.code === 0 && r.out.length) return r.out;
+    if (r.signal) throw new Error(`ffmpeg was stopped (${r.signal})`); // this time: the next asking may make it
   }
   throw new NotPicture('not a picture');
 }
