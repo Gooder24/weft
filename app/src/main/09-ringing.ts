@@ -2,7 +2,7 @@ import type { Content, Ev, MediaInfo, Obj, Room, RoomModel } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
-import { ApiError, DISCORD_POLL, EDU_MAX_FILE, EDU_NEW, MAIL, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveEduNew, saveOutbox, select, sendLocal, setDraft, settleChat, talkOf, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory } from './all.ts';
+import { shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, EDU_NEW, MAIL, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveEduNew, saveOutbox, select, sendLocal, setDraft, settleChat, talkOf, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -27,7 +27,7 @@ export const ringWhat = (it: RingItem) => `${appOf(it.app)?.name || ''}${it.vide
 /** Whether a call that rings now in chat r may ring here. */
 export function mayRing(r: Room, ev: Ev) {
   const mode = ringMode();
-  if (mode === 'never' || ev.sender === S.userId || hiddenApps().has(r.app!)) return false;
+  if (mode === 'never' || ev.sender === S.userId || hiddenApps().has(r.app!) || (shipmentsInFeed() && shipmentOf(r))) return false;
   return mode === 'always' || !isHeld(ev, roomCut(r), talkOf(r));
 }
 

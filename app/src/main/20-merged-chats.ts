@@ -2,7 +2,7 @@ import type { Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomMode
 import type { InboxPatch } from './19-inbox.ts';
 import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
-import { APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, avatar, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomAvatar, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl } from './all.ts';
+import { shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, avatar, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomAvatar, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl } from './all.ts';
 // ------------------------------------------------------------------ merged chats
 /** Account data sk.karchi.merges (the header below): `groups` is missing until the first merge. */
 type MergeData = { groups?: MergeGroup[]; dismissed?: string[]; auto?: boolean };
@@ -444,7 +444,7 @@ export function chatEntries(all: boolean, extra: Set<string> | null = null): Ent
   const off = serversOff();
   for (const r of S.rooms.values()) {
     if (r.archiveOnly && !all && r.id !== S.selected && !extra?.has(r.id) && !stashedRooms().has(r.id) && !workMailNew(r)) continue;
-    if (!isChat(r) || serverOff(r, off)) continue;
+    if (!isChat(r) || serverOff(r, off) || (!all && shipmentAway(r))) continue; // shipments in Feed (50-shipments.ts)
     const m = roomModel(r);
     if (r.archiveOnly) {
       let x = archiveEntries.get(m);

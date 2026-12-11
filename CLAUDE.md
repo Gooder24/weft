@@ -432,7 +432,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Shipments show their state, not their mails (Karchi, 2026-12-10): each tracking mail (AliExpress order and package,
   the SPS courier by the parcel's number, Packeta, Vinted with its estimate, other shops) folds into the chat's room
   state `sk.karchi.connect.track` (`server/connect/track.ts`: stage, percent, since, due, what is next, why it waits,
-  what Karchi must do); the inbox row and a card over the chat's lines show it (`app/src/main/50-shipments.ts`).
+  what Karchi must do), shown as a card (`app/src/main/50-shipments.ts`). Settings → Labs picks where (account data
+  `sk.karchi.labs` `shipments`; Karchi, 2026-12-11: „nechcem to ako správu ale ako informáciu“): „Vo Feede“ (default)
+  keeps them out of the inbox and its ringing and shows the cards on top of Feed, also without a reading window (Feed's
+  button says when one needs him); „V Správach“ is the inbox row with the state and the card over the chat's lines.
   Ordinary progress comes as `m.notice` (no unread count); what needs Karchi and, once per stage, „Mešká…“ with where
   it is stuck and why come as news. A change of how mails are read bumps `TRACKS` in host.ts: the tracking connectors
   read their month again (nothing posts twice). Checks: `bun test server/connect`, `bun dry-run.ts` (each chat's state),

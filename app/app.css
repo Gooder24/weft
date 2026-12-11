@@ -1850,3 +1850,12 @@ button.prof-status:hover { background: var(--hover); }
 .shipsteps { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 4px; padding: 0; list-style: none; color: var(--muted); }
 .shipsteps li.done { color: var(--text); }
 .shipsteps li.now { color: var(--link); font-weight: 600; }
+/* Shipments in Feed (Settings → Labs, 50-shipments.ts): a card per shipment over the feed, outside its windows. */
+.shipfeed { margin: 0 auto 16px; }
+.shipfeed h3 { margin: 0 0 8px; font-size: var(--fs-2); font-weight: 600; }
+.shipgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.shipgrid .shipcard { align-self: start; width: auto; margin: 0; }
+.shipcard .shiptitle { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.shipcard .shiptitle b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shipcard .shiptitle button { flex: none; white-space: nowrap; }
+.feed-launch .shipneed { color: var(--warning); }

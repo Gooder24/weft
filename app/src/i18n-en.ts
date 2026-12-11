@@ -1906,4 +1906,12 @@ export default {
   "Ďalej: {}, zvyčajne do {}.": "Next: {}, usually by {}.",
   "Lehota na vyzdvihnutie uplynula {}. Ak si ju nevyzdvihol, vráti sa odosielateľovi.": "The time to pick it up ran out {}. If you did not, it goes back to the sender.",
   "Bez správy od {}. Ak neprišla, ozvi sa predajcovi.": "No news since {}. If it has not come, contact the seller.",
+  "Zásielky": "Shipments",
+  "Zásielka ťa potrebuje": "A shipment needs you",
+  "Zásielky ťa potrebujú: {}": "Shipments need you: {}",
+  "Vo Feede": "In Feed",
+  "V Správach": "In Messages",
+  "Stav objednávok a balíkov z mailov e-shopov, Packety a Vintedu: kde je, na koľko percent, čo treba od teba, či mešká a prečo. Na všetkých zariadeniach.": "Where orders and parcels are, from the mails of shops, Packeta and Vinted: how far along, what you need to do, whether they are late and why. On every device.",
+  "Nie sú v inboxe a nezvonia. Pozrieš si ich vo Feede (Ctrl+Shift+F) hore, aj bez okna na čítanie; jeho tlačidlo povie, keď ťa niektorá potrebuje. Chat zásielky nájde Ctrl+K.": "They are not in the inbox and never ring. Look at them on top of Feed (Ctrl+Shift+F), also without a reading window; its button says when one needs you. Ctrl+K finds a shipment's chat.",
+  "Každá zásielka je riadok v inboxe so svojím stavom a jej chat má kartu stavu. Bežný posun ju neoznačí ako neprečítanú, to, čo treba od teba, áno.": "Each shipment is an inbox row with its state, and its chat has the state card. Ordinary progress leaves it read; what needs you marks it unread.",
 };

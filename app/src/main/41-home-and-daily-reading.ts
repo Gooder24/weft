@@ -2,7 +2,7 @@ import { createFeed } from '../feed.ts';
 import type { FeedItem } from '../feed.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { createBoard } from '../board.ts';
-import { LINKS, S, feedOpensMessages, cal, calNew, calendarView, call, dmPartner, fileContent, h, keepAbsent, kvDo, liveChat, notOffered, q, readingWindow, refresh, render, roomTitle, takeWindow, togglePanel, txnId, windowsLeft, workspaceStatus, workspaceUrl } from './all.ts';
+import { shipmentsNeeding, shipmentsFeedView, LINKS, S, feedOpensMessages, cal, calNew, calendarView, call, dmPartner, fileContent, h, keepAbsent, kvDo, liveChat, notOffered, q, readingWindow, refresh, render, roomTitle, takeWindow, togglePanel, txnId, windowsLeft, workspaceStatus, workspaceUrl } from './all.ts';
 // ------------------------------------------------------------------ home and daily reading
 
 export const feed = createFeed({
@@ -74,9 +74,10 @@ export function homeStart() {
 }
 
 export function homeView() {
+  const needing = shipmentsNeeding();
   return h('main', { class: 'detail home', 'data-scroll': 'home' },
     cal.absent ? homeStart() : h('section', { class: 'home-calendar', tabindex: '0', 'aria-label': T('Kalendár') }, calendarView()),
-    S.feedAbsent && !board.available ? null : h('div', { class: 'feed-launch' }, S.feedAbsent ? null : [h('button', { class: 'ghost', onclick: showFeed, 'aria-expanded': String(S.surface === 'feed') }, S.surface === 'feed' ? T('Zavrieť feed') : T('Otvoriť denný feed')), h('kbd', {}, 'Ctrl+Shift+F')],
+    S.feedAbsent && !board.available ? null : h('div', { class: 'feed-launch' }, S.feedAbsent ? null : [h('button', { class: 'ghost', onclick: showFeed, 'aria-expanded': String(S.surface === 'feed') }, S.surface === 'feed' ? T('Zavrieť feed') : T('Otvoriť denný feed')), h('kbd', {}, 'Ctrl+Shift+F'), needing ? h('span', { class: 'shipneed' }, needing === 1 ? T('Zásielka ťa potrebuje') : T`Zásielky ťa potrebujú: ${needing}`) : null],
       board.available ? [h('button', { class: 'ghost', onclick: toggleBoard }, T('Nástenka')), h('kbd', {}, 'Ctrl+B')] : null, h('span', { class: 'mobile-workspace-options' }, workspaceStatus(), h('button', { class: 'ghost', 'aria-label': T('Nastavenia'), onclick: () => togglePanel('settings') }, T('Nastavenia')))),
-    S.surface === 'feed' ? h('section', { class: 'feed-drawer', 'aria-label': T('Denný feed') }, feed.view()) : null);
+    S.surface === 'feed' ? h('section', { class: 'feed-drawer', 'aria-label': T('Denný feed') }, shipmentsFeedView(), feed.view()) : null);
 }

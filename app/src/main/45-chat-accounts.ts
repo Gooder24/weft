@@ -4,7 +4,7 @@ import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { ApiError } from './01-api.ts';
 import type { CallError, Child, Ev, LinkApp, LinkAgain, LinkField, LinkFlow, LinkStep, Login, Obj, Room } from '../types.ts';
-import { offered, mailSettings, setKeys, BROWSER_PREF, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
+import { labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ chat accounts
 
 type EduRules = ReturnType<typeof eduRules>;
@@ -343,7 +343,7 @@ export function linkView(): HTMLElement {
 
 // Settings: one section at a time, chosen on the left (on a phone, tabs along the top). Arrow keys move
 // between sections; a disconnected account shows on its section's name.
-export const SET_TABS_ALL: [string, string][] = [['messages', T('Správy')], ['mail', T('Maily')], ['edupage', 'EduPage'], ['calendar', T('Kalendár')], ['feed', 'Feed'], ['accounts', T('Účty')], ['access', T('Prístupnosť')]];
+export const SET_TABS_ALL: [string, string][] = [['messages', T('Správy')], ['mail', T('Maily')], ['edupage', 'EduPage'], ['calendar', T('Kalendár')], ['feed', 'Feed'], ['accounts', T('Účty')], ['access', T('Prístupnosť')], ['labs', 'Labs']];
 export function settingsTab(id: string) {
   S.setTab = id;
   render();
@@ -354,7 +354,7 @@ export function settingsView(): HTMLElement {
   const tabs = SET_TABS_ALL.filter(([id]) => !(id === 'mail' && !offered.mail()) && !(id === 'edupage' && S.edupage === false) && !(id === 'calendar' && cal.absent) && !(id === 'feed' && S.feedAbsent));
   const tab = tabs.some(([id]) => id === S.setTab) ? S.setTab : 'messages';
   const down = downAccounts();
-  const pane = ({ messages: batchSettings, mail: mailSettings, edupage: eduSettings, calendar: calendarSettings, feed: feed.settings, accounts: accountSettings, access: accessSettings } as Record<string, () => Child>)[tab]!();
+  const pane = ({ messages: batchSettings, mail: mailSettings, edupage: eduSettings, calendar: calendarSettings, feed: feed.settings, accounts: accountSettings, access: accessSettings, labs: labsSettings } as Record<string, () => Child>)[tab]!();
   const move = (ev: KeyboardEvent) => {
     const step = ({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 } as Record<string, number>)[ev.key];
     if (!step) return;
