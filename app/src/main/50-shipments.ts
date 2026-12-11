@@ -95,7 +95,7 @@ export function shipmentCard(r: Room, inFeed = false) {
     now.stale ? h('p', {}, T`Bez správy od ${when(s.at)}. Ak neprišla, ozvi sa predajcovi.`) : null);
 }
 
-const ENDED_SHOWN = 3 * DAY; // a delivered or cancelled shipment, or a pick-up whose time ran out, stays in Feed so long
+const ENDED_SHOWN = 3 * DAY; // an ended shipment (delivered, cancelled, its pick-up time out, no news) stays in Feed so long
 
 /** The shipments Feed shows: what needs Karchi first, then the late ones, those on their way, and the ended ones of
  *  the last days, each group newest news first. */
@@ -104,8 +104,9 @@ export function feedShipments(now = Date.now()) {
     const s = shipmentOf(r);
     if (!s) return [];
     const n = shipmentNow(s, now);
-    const ended = s.stage === 'delivered' || s.stage === 'cancelled' ? s.at : n.over ? s.until! : 0;
-    if (n.stale || (ended && now - ended > ENDED_SHOWN)) return [];
+    // A shipment with no news long past its time is history too, shown a while with „Bez správy od…“, as in the inbox.
+    const ended = s.stage === 'delivered' || s.stage === 'cancelled' ? s.at : n.over ? s.until! : n.stale ? s.due! + STALE : 0;
+    if (ended && now - ended > ENDED_SHOWN) return [];
     return [{ r, s, rank: n.needs ? 0 : n.late ? 1 : ended ? 3 : 2 }];
   });
   return list.sort((a, b) => a.rank - b.rank || b.s.at - a.s.at);
@@ -125,7 +126,7 @@ export function shipmentsFeedView() {
 
 /** Settings → Labs: features being tried, each with its way back. */
 export function labsSettings() {
-  const inFeed = S.account[LABS]?.shipments !== 'messages';
+  const inFeed = shipmentsInFeed(); // a server without Feed for this account keeps them in Messages
   const pick = (feed: boolean) => {
     const next = { ...S.account[LABS], shipments: feed ? 'feed' : 'messages' };
     S.account[LABS] = next;
@@ -138,7 +139,7 @@ export function labsSettings() {
     h('h3', {}, T('Zásielky')),
     h('p', { class: 'hint' }, T('Stav objednávok a balíkov z mailov e-shopov, Packety a Vintedu: kde je, na koľko percent, čo treba od teba, či mešká a prečo. Na všetkých zariadeniach.')),
     h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Zásielky') }, choice(true, T('Vo Feede')), choice(false, T('V Správach'))),
-    h('p', { class: 'hint' }, inFeed
+    h('p', { class: 'hint' }, S.feedAbsent ? T('Tento server ti Feed neponúka, preto sú zásielky v Správach.') : inFeed
       ? T('Nie sú v inboxe a nezvonia. Pozrieš si ich vo Feede (Ctrl+Shift+F) hore, aj bez okna na čítanie; jeho tlačidlo povie, keď ťa niektorá potrebuje. Chat zásielky nájde Ctrl+K.')
       : T('Každá zásielka je riadok v inboxe so svojím stavom a jej chat má kartu stavu. Bežný posun ju neoznačí ako neprečítanú, to, čo treba od teba, áno.')),
   ];

@@ -1914,4 +1914,5 @@ export default {
   "Stav objednávok a balíkov z mailov e-shopov, Packety a Vintedu: kde je, na koľko percent, čo treba od teba, či mešká a prečo. Na všetkých zariadeniach.": "Where orders and parcels are, from the mails of shops, Packeta and Vinted: how far along, what you need to do, whether they are late and why. On every device.",
   "Nie sú v inboxe a nezvonia. Pozrieš si ich vo Feede (Ctrl+Shift+F) hore, aj bez okna na čítanie; jeho tlačidlo povie, keď ťa niektorá potrebuje. Chat zásielky nájde Ctrl+K.": "They are not in the inbox and never ring. Look at them on top of Feed (Ctrl+Shift+F), also without a reading window; its button says when one needs you. Ctrl+K finds a shipment's chat.",
   "Každá zásielka je riadok v inboxe so svojím stavom a jej chat má kartu stavu. Bežný posun ju neoznačí ako neprečítanú, to, čo treba od teba, áno.": "Each shipment is an inbox row with its state, and its chat has the state card. Ordinary progress leaves it read; what needs you marks it unread.",
+  "Tento server ti Feed neponúka, preto sú zásielky v Správach.": "This server offers you no Feed, so shipments are in Messages.",
 };
