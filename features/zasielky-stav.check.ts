@@ -32,9 +32,9 @@ export default async function ({ page, key, texts, naozaj }: Weft) {
   await key('Escape');
   await key('Control+,');
   await page.waitForSelector('.setnav [data-tab="labs"]', { timeout: 5000 }).catch(() => fail('Nastavenia nemajú Labs'));
-  await page.click('.setnav [data-tab="labs"]');
+  await page.$eval('.setnav [data-tab="labs"]', (e) => (e as HTMLElement).click()); // Settings is drawn whole on each render
   await page.waitForSelector('[data-root="labs:ship:messages"]', { timeout: 5000 }).catch(() => fail('Labs nemá voľbu Zásielky v Správach'));
-  await page.click('[data-root="labs:ship:messages"]');
+  await page.$eval('[data-root="labs:ship:messages"]', (e) => (e as HTMLElement).click());
   await key('Escape');
   await until(page, () => [...document.querySelectorAll('.side .item')].some((e) => (e as HTMLElement).innerText.includes('Z 111 2222 333')), 'po „V Správach“ zásielka nie je v inboxe');
   const back = await texts('.side .item');
