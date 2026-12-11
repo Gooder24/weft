@@ -1,5 +1,6 @@
 // Weft opens without the server: its own files come from the network while asus answers and from this
-// cache when it does not, and photos stay here once seen. The messages themselves are kept by app.js.
+// cache when it does not, and photos stay here once seen. The messages themselves are kept by app.js, and with
+// them every file of theirs on a device that keeps those (main/51-files-in-the-device.ts).
 // The worker's own globals, only what it uses (the DOM library has no service worker; WebWorker's clashes with it).
 type ExtendableEvent = Event & { waitUntil(p: Promise<unknown>): void };
 type FetchEvent = ExtendableEvent & { request: Request; respondWith(r: Response | Promise<Response>): void };
@@ -41,7 +42,11 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
-  if (url.pathname.startsWith('/_matrix/client/v1/media/')) return e.respondWith(media(req));
+  if (url.pathname.startsWith('/_matrix/client/v1/media/')) {
+    // app.js taking every file of the kept chats into its own cache (main/51-files-in-the-device.ts): no second copy here
+    if (req.cache === 'no-store') return;
+    return e.respondWith(media(req));
+  }
   // The API, bridges and archive are live data: app.js keeps its own copy of what it needs.
   if (url.pathname.startsWith('/_') || url.pathname === '/sw.js' || url.pathname === '/release.json') return;
   e.respondWith(shell(req));

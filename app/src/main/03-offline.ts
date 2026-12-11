@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { S, accountOut, bridgeChannel, call, failLocal, feed, flushCal, forgetAvatars, h, heldReply, historyPage, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
+import { S, accountOut, bridgeChannel, call, failLocal, feed, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -10,6 +10,7 @@ import { S, accountOut, bridgeChannel, call, failLocal, feed, flushCal, forgetAv
 // pages every chat back to its start in the background (the old chats only the archive has and mail threads too), so
 // a chat never scrolled is there offline whole as well; and a chat the device holds whole reads its older messages
 // from that copy online too (keptReaches, readKept), so scrolling up asks asus only for what is older than the copy.
+// The files of those messages (photos, videos, voice messages, attachments) are kept by main/51-files-in-the-device.ts.
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -97,8 +98,9 @@ export function forgetSnapshot() {
   globalThis.caches?.delete('weft-media-v1');
   keptOpen = null;
   keptRead = null;
+  keptLife++;
   Object.assign(kept, { ready: false, whole: new Map(), tips: new Map(), imports: undefined, full: false });
-  return Promise.all([forgetAvatars(), kvDo('readwrite', (st) => st.clear()).catch(() => {})]);
+  return Promise.all([forgetAvatars(), filesForget(true), kvDo('readwrite', (st) => st.clear()).catch(() => {})]);
 }
 
 export let keepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -133,7 +135,7 @@ export async function keepNow() {
   const snap: Snapshot = { user: S.userId, at: Date.now(), account: S.account, logins: S.logins, links: S.links,
     roomId: S.roomId, edu, eduSent: [...S.eduSent].filter((id) => eduIds.has(id)), names: S.names, rooms };
   kvDo('readwrite', (st) => st.put(snap, 'snapshot')).catch(() => {});
-  histAll ||= keepAllHistory().catch(() => {}).then(() => new Promise((done) => setTimeout(done, 3600e3))).then(() => { histAll = null; });
+  histAll ||= keepAllHistory().catch(() => {}).then(keepAllFiles).catch(() => {}).then(() => new Promise((done) => setTimeout(done, 3600e3))).then(() => { histAll = null; });
 }
 
 /** How many messages of a room hist:<id> was last merged with: it is written again only when more came. */
@@ -155,11 +157,15 @@ const HIST_STAMP = 'hist-stamp';
 export const kept = { ready: false, whole: new Map<string, number>(), tips: new Map<string, string>(), imports: undefined as string | undefined,
   full: false, running: false, bytes: 0, quota: 0 };
 let keptRead: Promise<void> | null = null;
+/** Raised when the copies are forgotten (forgetSnapshot: signing out): a read or an archive's answer still on its way
+ *  for the account before leaves no mark, so the next account of this device does not get its imports stamp. */
+let keptLife = 0;
 /** The marks, read once. Copies of an older form (no sent:<id>) are not whole: their chats are paged again. */
-const keptLoad = () => keptRead ||= (async () => {
+export const keptLoad = () => keptRead ||= (async () => {
+  const life = keptLife;
   const [whole, tips, stamp] = await Promise.all([HIST_WHOLE, HIST_TIP, HIST_STAMP].map((key) => kvDo<unknown>('readonly', (st) => st.get(key)).catch(() => undefined)));
   const form = stamp as { v?: number; imports?: string } | undefined;
-  if (form?.v !== 2) return;
+  if (form?.v !== 2 || life !== keptLife) return;
   kept.whole = new Map(Object.entries((whole || {}) as Record<string, number>));
   kept.tips = new Map(Object.entries((tips || {}) as Record<string, string>));
   kept.imports = form.imports;
@@ -182,17 +188,21 @@ async function saveMarks(now = false) {
 /** The archive's imports stamp came with its list of old chats (main/05-sync.ts). Another than the copies were taken
  *  at: an import brought old messages they lack, so no chat counts as whole until it is paged again. */
 export async function importsSeen(stamp: string) {
+  const life = keptLife;
   await keptLoad();
+  if (life !== keptLife) return;
   if (kept.imports !== stamp) {
     if (kept.imports !== undefined) {
       kept.whole.clear();
       kept.tips.clear();
       keptOpen = null;
+      filesForget(); // the old messages it brought have files too
       if (kept.ready) for (const r of S.rooms.values()) if (r.paged) stale.add(r);
     }
     kept.imports = stamp;
     marksDirty++;
     await saveMarks(true);
+    if (life !== keptLife) return;
   }
   kept.ready = true;
 }
@@ -208,7 +218,7 @@ export function keptCount() {
 }
 /** The chats whose history the device keeps: every network's, the old ones only the archive has and mail threads too.
  *  EduPage's own room keeps its whole copy by itself (Snapshot.edu). */
-const keepable = (r: Room) => !!r.app && (r.app !== 'edupage' || !!r.archiveOnly) && !r.space && !r.statusRoom;
+export const keepable = (r: Room) => !!r.app && (r.app !== 'edupage' || !!r.archiveOnly) && !r.space && !r.statusRoom;
 
 /** The last chat read from the device's copy, so a chat scrolled up reads its copy once. */
 let keptOpen: { id: string; events: Ev[]; sent: [string, Sent][] } | null = null;
@@ -242,7 +252,8 @@ function keepHistory(id: string, events: Ev[], sent: Room['sent']) {
     return false;
   });
 }
-/** The background paging of every chat (keepAllHistory) while it runs, and an hour after it, then it runs again. */
+/** The background paging of every chat (keepAllHistory) and the taking of their files after it (keepAllFiles) while
+ *  they run, and an hour after them, then they run again. */
 let histAll: Promise<void> | null = null;
 
 /** Pages each chat back to its start, newest chat first, and adds what came to hist:<id>; then the chat holds only

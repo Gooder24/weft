@@ -1,7 +1,7 @@
 import type { Ev, Room, RoomModel } from '../types.ts';
 import type { pollOf } from './all.ts';
 import { T } from '../i18n.ts';
-import { DISCORD_POLL, LINKS, S, call, contentOf, h, linkReader, linkSight, linkVer, mediaCache, memberName, num, q, render, renderSoon, sendLocal, setLinkSight } from './all.ts';
+import { DISCORD_POLL, LINKS, S, call, contentOf, fileGet, h, linkReader, linkSight, linkVer, mediaCache, memberName, num, q, render, renderSoon, sendLocal, setLinkSight } from './all.ts';
 // ------------------------------------------------------------------ shared reels and stories
 
 /* Instagram brings a reel or story shared in a chat as its picture until a client asks for the video, as Beeper
@@ -147,7 +147,7 @@ export const sizeNote = (n: number | undefined) => (n ? ` · ${n > 1e6 ? `${num(
 
 /** An old message's attachment from the archive; a Discord one may take a moment the first time. */
 export async function archiveDownload(f: { id: string; name?: string }) {
-  const res = await fetch(`/_archive/media/${f.id}`, { headers: { Authorization: `Bearer ${S.token}` } }).catch(() => null);
+  const res = await fileGet(`/_archive/media/${f.id}`).catch(() => null);
   if (!res?.ok) return alert(T('Súbor sa nepodarilo stiahnuť.'));
   const a = h('a', { href: URL.createObjectURL(await res.blob()), download: f.name || 'subor' }) as HTMLAnchorElement;
   a.click();
@@ -155,7 +155,7 @@ export async function archiveDownload(f: { id: string; name?: string }) {
 }
 
 export async function download(mxc: string, name?: string) {
-  const res = await fetch(mediaPath(mxc), { headers: { Authorization: `Bearer ${S.token}` } }).catch(() => null);
+  const res = await fileGet(mediaPath(mxc)).catch(() => null);
   if (!res?.ok) return alert(T('Súbor sa nepodarilo stiahnuť.'));
   const a = h('a', { href: URL.createObjectURL(await res.blob()), download: name || 'subor' }) as HTMLAnchorElement;
   a.click();
@@ -176,7 +176,7 @@ export function mediaPath(url: string, size = 0) {
 export function mediaFile(mxc: string) {
   const key = `${mxc}|0`;
   if (mediaCache.get(key)) return Promise.resolve(mediaCache.get(key));
-  return fetch(mediaPath(mxc), { headers: { Authorization: `Bearer ${S.token}` } })
+  return fileGet(mediaPath(mxc))
     .then((res) => (res.ok ? res.blob() : null))
     .then((blob) => { if (!blob) return ''; const url = URL.createObjectURL(blob); mediaCache.set(key, url); return url; })
     .catch(() => '');

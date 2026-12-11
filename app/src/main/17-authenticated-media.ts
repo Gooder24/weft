@@ -1,5 +1,5 @@
 import type { Ev } from '../types.ts';
-import { ARCHIVE_URL, S, SEEN, SEND_STATUS, call, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, roomAvatar, roomModel, saveSeen } from './all.ts';
+import { ARCHIVE_URL, S, SEEN, SEND_STATUS, call, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, roomAvatar, roomModel, saveSeen } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -107,9 +107,10 @@ export function pumpMedia() {
       mediaArrived(key, null);
     };
     const path = mediaPath(mxc, size);
-    // Offline only what sw.js kept is shown; the rest is asked for again after reconnecting.
+    // Offline only what the device kept is shown (sw.js what was seen, main/51-files-in-the-device.ts every file); the
+    // rest is asked for again after reconnecting. Online the device's copy of the file comes before asus.
     const got = (S.offline ? ((globalThis.caches?.match(path) || Promise.resolve()) as Promise<Response | undefined>).then((res) => res || Promise.reject(new Error('offline')))
-      : fetch(path, { headers: { Authorization: `Bearer ${S.token}` } })) as Promise<Response>;
+      : fileGet(path)) as Promise<Response>;
     got.then((res) => {
       // asus has no such file: a kept "none" keeps a profile picture from being asked for at every start.
       if (res.status === 404 && gen === avatarGen) avatarKeep(key, null);

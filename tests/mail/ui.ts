@@ -100,10 +100,11 @@ async function main() {
     ok('Nechcem\'s mail is not in the inbox', !inbox.some((r) => r.includes('Zmena rozvrhu')));
 
     // The open mail says why it is there; Ctrl+E archives it.
-    const kod = await p.evaluateHandle(() => [...document.querySelectorAll('.side .item')].find((e) => (e as HTMLElement).innerText.includes('Kód #412')));
-    await (kod as unknown as { click(): Promise<void> }).click();
-    await p.waitForFunction(() => (document.querySelector('.mailwhy') as HTMLElement | null)?.innerText.startsWith('V inboxe'), { timeout: 5000 }).catch(() => {});
-    ok('an open wanted mail says why it is in the inbox', !!(await text(p, '.mailwhy'))[0]?.startsWith('V inboxe: maily od newsletter@kod.example chceš'), await text(p, '.mailwhy'));
+    // Found and clicked in one step, and the note read once: the inbox and the chat are drawn again as the mail loads.
+    await p.evaluate(() => ([...document.querySelectorAll('.side .item')].find((e) => (e as HTMLElement).innerText.includes('Kód #412')) as HTMLElement).click());
+    const why = await p.waitForFunction(() => { const t = (document.querySelector('.mailwhy') as HTMLElement | null)?.innerText.replace(/\s+/g, ' ').trim(); return t?.startsWith('V inboxe') ? t : null; }, { timeout: 5000 })
+      .then((h) => h.jsonValue(), () => null);
+    ok('an open wanted mail says why it is in the inbox', !!why?.startsWith('V inboxe: maily od newsletter@kod.example chceš'), why);
     await shot('04-inbox-mail');
     await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await key(p, 'e', 'Control');

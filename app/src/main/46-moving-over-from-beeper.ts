@@ -1,7 +1,7 @@
 import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
 import { icon } from '../icons.ts';
-import { BATCH_MODES, INBOX_EXTRAS, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh } from './all.ts';
+import { BATCH_MODES, INBOX_EXTRAS, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh } from './all.ts';
 // ------------------------------------------------------------------ moving over from Beeper Desktop
 // Beeper: the pieces sent (a File's slice or the desktop copy's bytes), the archive's answers and the page's state.
 type BeeperPiece = Blob | ArrayBuffer | Uint8Array | string;
@@ -294,9 +294,19 @@ export function keptSettings() {
   const state = kept.full ? T`Miesto v zariadení nestačí: celých je ${whole} z ${all} chatov. Sťahovanie stojí, kým sa miesto neuvoľní.`
     : whole < all ? (kept.running ? T`Sťahujem staré správy: ${whole} z ${all} chatov je v zariadení celých.` : T`V zariadení je celých ${whole} z ${all} chatov, zvyšok sa stiahne sám.`)
       : T`Všetkých ${all} chatov je v zariadení celých. Staré správy sa čítajú odtiaľto, nie zo servera.`;
+  const f = filesCount();
+  const fstate = !filesOn() ? T('Vypnuté: fotka, video či súbor príde zo servera, keď ho otvoríš. Zapnutie ich stiahne všetky, vypnutie ich zo zariadenia zmaže.')
+    : files.full ? T`Miesto v zariadení nestačí na všetky súbory: hotových je ${f.done} z ${f.all} chatov. Sťahovanie stojí, kým sa miesto neuvoľní.`
+      : f.done < f.all ? (files.running ? T`Sťahujem: hotových je ${f.done} z ${f.all} chatov.` : T`Hotových je ${f.done} z ${f.all} chatov, zvyšok sa stiahne sám.`)
+        : T`Súbory všetkých ${f.all} chatov sú v zariadení a otvárajú sa odtiaľto, nie zo servera.`;
+  const missed = filesOn() && files.missed && !files.running ? T`Server nevydal ${files.missed} z nich, skúsim ich znova o hodinu.` : '';
   return [
     h('h3', {}, T('Správy v zariadení')),
     h('p', { class: 'hint', 'data-kept': `${whole}/${all}` }, [state, size].filter(Boolean).join(' ')),
+    h('label', { class: 'bcheck' },
+      h('input', { type: 'checkbox', checked: filesOn(), onchange: (e: Event) => setFilesOn((e.target as HTMLInputElement).checked) }),
+      h('span', {}, T('Držať v zariadení aj fotky, videá a súbory'),
+        h('small', { 'data-files': filesOn() ? `${f.done}/${f.all}` : 'off' }, [fstate, missed].filter(Boolean).join(' ')))),
   ];
 }
 export function batchSettings() {

@@ -15,7 +15,8 @@ type Json = Record<string, unknown>;
 type MEvent = { event_id: string; room_id: string; sender: string; origin_server_ts: number; type: string; content: Json; unsigned: Json; state_key?: string };
 type Room = { id: string; state: MEvent[]; timeline: MEvent[]; members: Map<string, string>; receipts: Map<string, string> };
 type Change = { seq: number; room: string | null; kind: 'timeline' | 'typing' | 'receipt' | 'account'; payload: unknown };
-type Said = [minutesAgo: number, who: string | null, text: string];
+// content: what the message is beside its text (a file as a bridge brings it: msgtype, url, info).
+type Said = [minutesAgo: number, who: string | null, text: string, content?: Json];
 // track: a connector's shipment state (server/connect/track.ts), its times in minutes ago; its lines come as notices.
 type Chat = { id: string; net: string; people: string[]; name?: string; server?: [string, string]; messages: Said[]; track?: Json };
 
@@ -54,6 +55,11 @@ const CHATS: Chat[] = [
     [190, 'tomas_m', 'Ideš v sobotu na ten koncert?'], [186, null, 'Asi hej, ešte riešim lístok'],
     [40, 'tomas_m', 'Lístky sú ešte na stránke, ale miznú'], [39, 'tomas_m', 'Zajtra o 17:00 pred vchodom?']] },
   { id: 'tomas-w', net: 'whatsapp', people: ['tomas_w'], messages: [
+    // files as a bridge brings them (FILES below): a photo, a video with its picture, a voice message and a document
+    [4 * DAY / MIN + 4, 'tomas_w', 'vylet.png', { msgtype: 'm.image', url: `mxc://${HS}/foto1`, info: { mimetype: 'image/png', w: 320, h: 240, size: 68 } }],
+    [4 * DAY / MIN + 3, 'tomas_w', 'vylet.mp4', { msgtype: 'm.video', url: `mxc://${HS}/video1`, info: { mimetype: 'video/mp4', w: 320, h: 240, size: 5, thumbnail_url: `mxc://${HS}/video1t` } }],
+    [4 * DAY / MIN + 2, 'tomas_w', 'hlasovka.ogg', { msgtype: 'm.audio', url: `mxc://${HS}/hlas1`, info: { mimetype: 'audio/ogg', size: 4, duration: 3000 } }],
+    [4 * DAY / MIN + 1, 'tomas_w', 'trasa.gpx', { msgtype: 'm.file', url: `mxc://${HS}/subor1`, info: { mimetype: 'application/gpx+xml', size: 5 } }],
     [3 * DAY / MIN, 'tomas_w', 'Pošli mi potom tie fotky z výletu'], [3 * DAY / MIN - 5, null, 'Jasné, večer']] },
   { id: 'lucia', net: 'instagram', people: ['lucia'], messages: [
     [300, 'lucia', 'videla si ten reel o kreslení svetla? 😄'], [290, null, 'hahaha áno, skúsim to cez víkend'],
@@ -101,8 +107,13 @@ const EDUPAGE: Said[] = [
 ];
 // Gmail and Outlook threads, read-only archive chats: network, id, subject, messages (minutes ago, sender as the mail
 // names it or null for Karchi's own, text). Maily groups them by the sender's address.
-const MAIL: [string, string, string, [number, string | null, string][]][] = [
-  ['gmail', 'kurz', 'Fotky z kurzu fotografie', [[9 * 60, 'Martin Novotný <martin.novotny@example.com>', 'Ahoj, posielam odkaz na fotky z kurzu. Najlepšie sú tie zo západu slnka.']]],
+// A mail's files as the archive lists them (server/archive/core.ts): `here` false is one asus has not (a Discord
+// attachment nobody opened), which Weft may ask for only on a click.
+const MAIL: [string, string, string, [number, string | null, string, Json[]?][]][] = [
+  ['gmail', 'kurz', 'Fotky z kurzu fotografie', [[9 * 60, 'Martin Novotný <martin.novotny@example.com>', 'Ahoj, posielam odkaz na fotky z kurzu. Najlepšie sú tie zo západu slnka.', [
+    { id: 7001, name: 'zapad-slnka.png', kind: 'image', mime: 'image/png', size: 68, here: true, w: 320, h: 240 },
+    { id: 7002, name: 'program-kurzu.pdf', kind: 'file', mime: 'application/pdf', size: 8, here: true },
+    { id: 7003, name: 'stary-subor.bin', kind: 'file', mime: 'application/octet-stream', size: 5, here: false }]]]],
   ['gmail', 'kniznica', 'Pripomienka: vrátenie knihy', [[30 * 60, 'Mestská knižnica <kniznica@mesto.example>', 'Dobrý deň, výpožička „Malý princ“ končí o 3 dni.']]],
   ['outlook', 'rozvrh', 'Zmena rozvrhu na budúci týždeň', [[4 * 60, 'Študijné oddelenie <studijne@skola.example>', 'V utorok odpadá 3. hodina, náhradou je konzultácia v piatok.']]],
   ['gmail', 'kod-412', 'Kód #412: Rust na mikrokontroléroch', [[2 * 60, 'Týždenník Kód <newsletter@kod.example>', 'Tento týždeň: Rust na mikrokontroléroch, nový Bun a prečo sa oplatí čítať zdrojáky.']]],
@@ -210,6 +221,13 @@ const LOGINS: Record<string, Json[]> = {
   matrix: [{ id: 'ty_example_org', name: '@ty:example.org', state: { state_event: 'CONNECTED' } }],
 };
 
+// The files of the made-up messages: a 1×1 PNG for every picture, a few bytes for the rest.
+const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)).buffer as ArrayBuffer;
+const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
+const FILES: [string, ArrayBuffer, string][] = [['foto1', PNG, 'image/png'], ['video1', bytes('video'), 'video/mp4'], ['video1t', PNG, 'image/png'],
+  ['hlas1', bytes('hlas'), 'audio/ogg'], ['subor1', bytes('trasa'), 'application/gpx+xml']];
+const ARCHIVE_FILES: Record<string, [ArrayBuffer, string]> = { 7001: [PNG, 'image/png'], 7002: [bytes('%PDF-1.4'), 'application/pdf'], 7003: [bytes('stary'), 'application/octet-stream'] };
+
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** Rooms, account data and every change in order: a sync after `since` gets the changes after it. */
@@ -219,7 +237,10 @@ export class World {
   changes: Change[] = [];
   rooms = new Map<string, Room>();
   account = new Map<string, unknown>();
-  media = new Map<string, [ArrayBuffer, string]>();
+  media = new Map<string, [ArrayBuffer, string]>(FILES.map(([id, data, type]) => [id, [data, type]]));
+  /** Every file and thumbnail the page asked the homeserver or the archive for, as path and query (GET /_demo/media;
+   *  ?reset=1 empties it). */
+  asked: string[] = [];
   calendar = { version: 1, doc: calendarDoc() };
   writes = 0;
   /** As a real homeserver: the first sync brings only each room's newest `paged` messages and the older ones come by
@@ -277,7 +298,7 @@ export class World {
         if (c.server) bridge.network = { id: c.server[0], displayname: c.server[1] };
       }
       const r = this.room(rid, ME, members, c.name, bridge);
-      for (const [ago, who, text] of c.messages) r.timeline.push(this.event(rid, who ? person(who)[0] : ME, this.now - ago * MIN, 'm.room.message', { msgtype: c.track ? 'm.notice' : 'm.text', body: text }));
+      for (const [ago, who, text, content] of c.messages) r.timeline.push(this.event(rid, who ? person(who)[0] : ME, this.now - ago * MIN, 'm.room.message', { msgtype: c.track ? 'm.notice' : 'm.text', body: text, ...content }));
       if (c.track) {
         const at = (k: string) => (typeof c.track![k] === 'number' ? { [k]: this.now - (c.track![k] as number) * MIN } : {});
         r.state.push(this.event(rid, `@connectbot:${HS}`, this.now, 'sk.karchi.connect.track', { ...c.track, ...at('since'), ...at('at'), ...at('due'), ...at('until') }, ''));
@@ -386,13 +407,14 @@ export class World {
       const from = msgs.findLast(([, who]) => who !== null)?.[1] ?? null;
       return { id: `archive:${net}:demo-${cid}`, network: net, title: `${MAIL_ACCOUNT[net]} · ${subject}`,
         to: { app: net, mail: addrOf(from), subject: `Re: ${subject}`, account: MAIL_ACCOUNT[net] },
-        last: { id: `arch-${cid}-${msgs.length - 1}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body } };
+        // preview: the list's row is the message without its files, as the archive's (server/archive/core.ts)
+        last: { id: `arch-${cid}-${msgs.length - 1}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, preview: true } };
     });
   }
 
   archiveMessages(room: string) {
     const m = MAIL.find(([net, cid]) => room === `archive:${net}:demo-${cid}`);
-    return m ? m[3].map(([ago, sender, body], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body })) : [];
+    return m ? m[3].map(([ago, sender, body, files], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, ...(files ? { files } : {}) })) : [];
   }
 
   feedDoc() {
@@ -512,13 +534,14 @@ location.replace('/');
     return json({ errcode: 'M_UNRECOGNIZED', error: 'not in the demo' }, 404);
   }
 
-  async function media(req: Request, path: string) {
+  async function media(req: Request, path: string, asked: string) {
     if (path.endsWith('/upload') && req.method === 'POST') {
       world.writes++;
       const id = `demo${world.media.size + 1}`;
       world.media.set(id, [await req.arrayBuffer(), req.headers.get('Content-Type') ?? 'application/octet-stream']);
       return json({ content_uri: `mxc://${HS}/${id}` });
     }
+    world.asked.push(asked);
     const got = world.media.get(path.replace(/\/+$/, '').split('/').pop()!);
     return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ errcode: 'M_NOT_FOUND' }, 404);
   }
@@ -594,19 +617,28 @@ location.replace('/');
       const path = decodeURIComponent(u.pathname);
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (path === '/_demo/paged') { world.paged = Number(u.searchParams.get('n')) || 0; return json({ paged: world.paged }); }
-      if (path === '/demo') return new Response(startPage, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+      if (path === '/_demo/media') { const asked = world.asked; if (u.searchParams.has('reset')) world.asked = []; return json({ asked }); }
+      // /demo?guest: an invited person's account, which the server gives no archive (the cookie stays with the browser's profile)
+      if (path === '/demo') return new Response(startPage, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...(u.searchParams.has('guest') ? { 'Set-Cookie': 'weft_guest=1; Path=/' } : {}) } });
       if (!path.startsWith('/_')) return file(u.pathname);
+      if (path.startsWith('/_matrix/media/') || path.startsWith('/_matrix/client/v1/media/')) return media(req, path, u.pathname + u.search);
       if (path.startsWith('/_matrix/client/')) return matrix(req, path, u.searchParams);
-      if (path.startsWith('/_matrix/media/') || path.startsWith('/_matrix/client/v1/media/')) return media(req, path);
       if (path.startsWith('/_bridges/')) return bridge(req, path);
       if (path.startsWith('/_connect/unsubscribe')) return connect(req, path);
       if (path === '/_connect/connectors' && req.method === 'GET') return connectors();
       // as the archive: its imports stamp beside the list, and `end` under the last page of a chat no bridge serves
+      if (path.startsWith('/_archive/') && /\bweft_guest=1\b/.test(req.headers.get('Cookie') || '')) return json({ error: 'not found' }, 404);
       if (path === '/_archive/chats') return json({ chats: world.archiveChats() }, 200, { 'X-Weft-Imports': '0' });
       const msgs = path.match(/^\/_archive\/rooms\/([^/]+)\/messages$/);
       if (msgs?.[1]) {
         const before = Number(u.searchParams.get('before') || 9e15);
         return json({ messages: world.archiveMessages(msgs[1]).filter((x) => x.ts < before).reverse(), until: 0, ...(msgs[1].startsWith('archive:') ? { end: true } : {}) });
+      }
+      const kept = /^\/_archive\/media\/(\d+)$/.exec(path);
+      if (kept) {
+        world.asked.push(u.pathname + u.search);
+        const got = ARCHIVE_FILES[kept[1]!];
+        return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ error: 'no such file' }, 404);
       }
       if (path === '/_archive/search') return json({ results: [] });
       if (path.startsWith('/_archive/')) return json({});
