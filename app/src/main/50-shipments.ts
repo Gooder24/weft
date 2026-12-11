@@ -38,10 +38,11 @@ const END = ['ready', 'delivered', 'cancelled'];
  *  so long that it is history. */
 export function shipmentNow(s: Shipment, now = Date.now()) {
   const over = s.stage === 'ready' && !!s.until && now > s.until;
-  const needs = s.needs && !over && s.stage !== 'delivered' && s.stage !== 'cancelled' ? s.needs : '';
   const waits = typeof s.due === 'number' && !END.includes(s.stage);
   const past = waits ? now - s.due! : 0;
-  return { needs, over, late: past > 0 && past <= STALE ? Math.max(1, Math.floor(past / DAY)) : 0, stale: past > STALE };
+  const stale = past > STALE; // history: what it asked of Karchi (pay an order) has gone with it
+  const needs = s.needs && !over && !stale && s.stage !== 'delivered' && s.stage !== 'cancelled' ? s.needs : '';
+  return { needs, over, late: past > 0 && !stale ? Math.max(1, Math.floor(past / DAY)) : 0, stale };
 }
 
 export const days = (n: number) => (n === 1 ? T`${n} deň` : n < 5 ? T`${n} dni` : T`${n} dní`);
