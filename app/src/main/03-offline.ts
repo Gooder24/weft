@@ -102,10 +102,12 @@ export function forgetSnapshot() {
 }
 
 export let keepTimer: ReturnType<typeof setTimeout> | null = null;
-/** The copy is rewritten at most every 15 s and only from live data, never from itself. */
+/** The copy is rewritten at most every 15 s and only from live data, never from itself. With a moment of its own,
+ *  but within 5 s also when none comes: a window nobody sees (the display off) gets no idle time, and the copies
+ *  are taken while Karchi is away. */
 export function keepSoon() {
   if (keepTimer) return;
-  keepTimer = setTimeout(() => { keepTimer = null; (globalThis.requestIdleCallback || setTimeout)(keepNow); }, 15000);
+  keepTimer = setTimeout(() => { keepTimer = null; (globalThis.requestIdleCallback || setTimeout)(keepNow, { timeout: 5000 }); }, 15000);
 }
 
 export async function keepNow() {
