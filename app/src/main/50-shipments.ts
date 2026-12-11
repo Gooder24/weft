@@ -95,16 +95,18 @@ export function shipmentCard(r: Room, inFeed = false) {
     now.stale ? h('p', {}, T`Bez správy od ${when(s.at)}. Ak neprišla, ozvi sa predajcovi.`) : null);
 }
 
-const ENDED_SHOWN = 3 * DAY; // a delivered or cancelled shipment stays in Feed so long after its last news
+const ENDED_SHOWN = 3 * DAY; // a delivered or cancelled shipment, or a pick-up whose time ran out, stays in Feed so long
 
-/** The shipments Feed shows: what needs Karchi first, then the late ones, then the newest news; ended ones a few days. */
+/** The shipments Feed shows: what needs Karchi first, then the late ones, those on their way, and the ended ones of
+ *  the last days, each group newest news first. */
 export function feedShipments(now = Date.now()) {
   const list = [...S.rooms.values()].flatMap((r) => {
     const s = shipmentOf(r);
-    if (!s || ((s.stage === 'delivered' || s.stage === 'cancelled') && now - s.at > ENDED_SHOWN)) return [];
+    if (!s) return [];
     const n = shipmentNow(s, now);
-    if (n.stale) return [];
-    return [{ r, s, rank: n.needs ? 0 : n.late ? 1 : 2 }];
+    const ended = s.stage === 'delivered' || s.stage === 'cancelled' ? s.at : n.over ? s.until! : 0;
+    if (n.stale || (ended && now - ended > ENDED_SHOWN)) return [];
+    return [{ r, s, rank: n.needs ? 0 : n.late ? 1 : ended ? 3 : 2 }];
   });
   return list.sort((a, b) => a.rank - b.rank || b.s.at - a.s.at);
 }
