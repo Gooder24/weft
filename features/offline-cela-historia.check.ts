@@ -20,16 +20,24 @@ async function scrollToTop(page: Page, pause = 600, toStart = false) {
 }
 
 /** In the page: which of `keys` (rooms) Weft's kept copy (IndexedDB weft-offline) holds whole (hist-whole), once at
- *  least `need` of them are; null before. */
-const wholeOf = (keys: string[], need: number) => new Promise<string[] | null>((done) => {
+ *  least `need` of them are and, with `long`, one of them is kept with more than `long` messages; null before. */
+const wholeOf = (keys: string[], need: number, long = 0) => new Promise<string[] | null>((done) => {
   const req = indexedDB.open('weft-offline', 1);
   req.onerror = () => done(null);
   req.onsuccess = () => {
     try {
-      const get = req.result.transaction('kv').objectStore('kv').get('hist-whole');
+      const st = req.result.transaction('kv').objectStore('kv');
+      const get = st.get('hist-whole');
       get.onsuccess = () => {
         const whole = keys.filter((k) => Object.hasOwn(get.result || {}, k));
-        done(whole.length >= need ? whole : null);
+        if (whole.length < need) return done(null);
+        if (!long) return done(whole);
+        let left = whole.length, found = false;
+        for (const k of whole) {
+          const copy = st.get(`hist:${k}`);
+          copy.onsuccess = () => { if ((copy.result || []).length > long) found = true; if (!--left) done(found ? whole : null); };
+          copy.onerror = () => done(null);
+        }
       };
       get.onerror = () => done(null);
     } catch { done(null); }
@@ -108,9 +116,10 @@ export default async function (w: Weft) {
     return;
   }
 
-  // The pretend chats: wait for most of the top ones, then the longest kept whole against itself online.
-  const whole = new Set(await page.waitForFunction(wholeOf, { timeout: 60_000, polling: 2000 }, top.map(([k]) => k), 8)
-    .then((h) => h.jsonValue() as Promise<string[]>, () => fail(`Weft si do 60 s neuložil celú históriu ani 8 z top ${rows} chatov`)));
+  // The pretend chats: wait for most of the top ones and a long one among them (whichever place a run before this one
+  // left it at), then the longest kept whole against itself online.
+  const whole = new Set(await page.waitForFunction(wholeOf, { timeout: 60_000, polling: 2000 }, top.map(([k]) => k), 8, 80)
+    .then((h) => h.jsonValue() as Promise<string[]>, () => fail(`Weft si do 60 s neuložil celú históriu 8 z top ${rows} chatov, medzi nimi jedného s viac ako 80 správami`)));
   const names = top.filter(([k, n]) => whole.has(k) && n).map(([, n]) => n);
   say(`celé: ${names.join(', ')}`);
   // The old chats and mail threads only the archive has are kept whole too, not only the chats of the inbox.
