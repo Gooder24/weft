@@ -392,7 +392,8 @@ export function archivedPoll(p: ArchivedPoll) {
   };
 }
 
-/** A message search found in the archive: the chat pages back (Matrix, then the archive) until it is there. It may
+/** A message search found in the archive or in the device's copy: the chat pages back (the copy, else Matrix, then
+ * the archive) until it is there. It may
  * come in under another id (an exported message the bridge or the homeserver also has): then the one with the same
  * time and text. Paging stops once the chat is older than the message. */
 export async function jumpToArchived(r: Room, found: Pick<Ev, 'event_id' | 'origin_server_ts' | 'content'>) {
@@ -403,6 +404,8 @@ export async function jumpToArchived(r: Room, found: Pick<Ev, 'event_id' | 'orig
   S.focusEvent = found.event_id;
   S.focusScrolled = null;
   render();
+  // A chat the device holds whole has the message in its copy: everything down to it is read in one step.
+  if (!match() && !S.offline && !r.loading && keptReaches(r)) await readKept(r, found.event_id);
   const until = Date.now() + 120e3;
   let hit = match();
   while (!hit && !passed() && !r.historyDone && S.focusEvent === found.event_id && Date.now() < until) {

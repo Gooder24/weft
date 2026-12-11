@@ -963,6 +963,8 @@ export default {
   "Sťahujem staré správy: {} z {} chatov je v zariadení celých.": "Downloading old messages: {} of {} chats are whole on this device.",
   "V zariadení je celých {} z {} chatov, zvyšok sa stiahne sám.": "{} of {} chats are whole on this device; the rest downloads by itself.",
   "Všetkých {} chatov je v zariadení celých. Staré správy sa čítajú odtiaľto, nie zo servera.": "All {} chats are whole on this device. Old messages are read from here, not from the server.",
+  "Ctrl+K hľadá staré správy v zariadení.": "Ctrl+K searches old messages on this device.",
+  "Ctrl+K sa na staré správy pýta aj servera.": "Ctrl+K also asks the server for old messages.",
   "Držať v zariadení aj fotky, videá a súbory": "Keep photos, videos and files on this device too",
   "Vypnuté: fotka, video či súbor príde zo servera, keď ho otvoríš. Zapnutie ich stiahne všetky, vypnutie ich zo zariadenia zmaže.": "Off: a photo, video or file comes from the server when you open it. Turning it on downloads them all, turning it off deletes them from this device.",
   "Miesto v zariadení nestačí na všetky súbory: hotových je {} z {} chatov. Sťahovanie stojí, kým sa miesto neuvoľní.": "This device has no space for all the files: {} of {} chats are done. The download waits until space is freed.",

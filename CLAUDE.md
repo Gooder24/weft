@@ -234,11 +234,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   stored history there (`app/src/main/03-offline.ts`: live chats, the archive's old chats and mail threads; never asking a
   bridge) and, once a chat is whole, reads its older messages from that copy instead of asus (`keptReaches`, `readKept`);
   an import into the archive (`X-Weft-Imports` of `/_archive/chats`) makes it read them again. Settings → Správy → „Správy v
-  zariadení“ says how far it is and stops when the device is full. With „Držať v zariadení aj fotky, videá a súbory“ there
+  zariadení“ says how far it is and stops when the device is full. Ctrl+K finds old messages in those copies too
+  (`app/src/main/52-search-in-the-device.ts`: a worker, `app/src/search-worker.ts`, holds their words in memory,
+  `app/src/device-search.ts`; it starts with the first Ctrl+K, in the desktop app by itself): asus's two searches are
+  asked only while the device lacks something (`deviceHoldsAll`: a chat not whole, messages past a copy, the copies
+  not read yet). With „Držať v zariadení aj fotky, videá a súbory“ there
   (per device, localStorage `ep_files`; on by itself only in the owner's desktop app, not an invited person's; off
   deletes the copy) the files of those messages are kept too (`app/src/main/51-files-in-the-device.ts`, cache
   `weft-files-v1`: only what asus has, a bridge or Discord is never asked) and open from the device before asus.
-  Checks: `features/offline-cela-historia`, `features/historia-zo-zariadenia`, `features/subory-v-zariadeni`.
+  Checks: `features/offline-cela-historia`, `features/historia-zo-zariadenia`, `features/subory-v-zariadeni`,
+  `features/hladanie-v-zariadeni`, `bun test tests/device-search`.
 - Merged chats (like Beeper): one person's DMs on Messenger, Instagram, WhatsApp and Discord become one inbox row
   and one history. Clear cases merge on their own after each sync (`autoMerge`: the same full name, also with a middle
   name, only once on each network, or one person of the people map; same group ids on every device; Settings → Správy

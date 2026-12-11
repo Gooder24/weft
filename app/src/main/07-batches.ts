@@ -533,12 +533,22 @@ export function roomModel(r: Room): RoomModel {
   const goneCounted = messages.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > counted && gone(ev)).length;
   for (const p of r.pending.values()) messages.push(p);
   const byId = new Map(messages.map((m): [string, Ev] => [m.event_id, m]));
+  const editsApart = new Map<string, Ev>();
+  let apartAt = 0;
+  for (const [id, edit] of edits) if (!r.events.has(id)) { editsApart.set(id, edit); apartAt = Math.max(apartAt, edit.origin_server_ts); }
+  for (const ev of all) {
+    if (ev.type !== 'm.room.redaction') continue;
+    // A removal counts unless what it removed is loaded and reads as a message: an edit, or an event that came
+    // already empty, may have been the edit of a message that is not loaded.
+    const gone = r.events.get((ev.redacts || ev.content?.redacts) as string);
+    if (!gone || !Object.keys(gone.content || {}).length || gone.content?.['m.relates_to']?.rel_type === 'm.replace') apartAt = Math.max(apartAt, ev.origin_server_ts);
+  }
   // Only the sender may edit a message.
   for (const [id, edit] of edits) if (byId.get(id)?.sender !== edit.sender) edits.delete(id);
   const notes = memberNotes(r, memberEvents);
   const reactBy = new Map<string, RoomModel['reactReads']>();
   for (const x of reactReads) (reactBy.get(x.user) || reactBy.set(x.user, []).get(x.user)!).push(x);
-  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, goneCounted, lastReaction, messages, byId, redacted, edits, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, notes, failed };
+  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, goneCounted, lastReaction, messages, byId, redacted, edits, editsApart, apartAt, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, notes, failed };
   return r.model;
 }
 

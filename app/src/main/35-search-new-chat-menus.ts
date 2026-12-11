@@ -1,5 +1,6 @@
 import { T } from '../i18n.ts';
-import { APPS, BOXES, LINKS, S, archivedEvent, avatar, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryPreview, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomModel, searchGifs, select, talkOf, targetKey, threads } from './all.ts';
+import { plain, stemOf, wordsIn } from '../words.ts';
+import { APPS, BOXES, LINKS, S, archivedEvent, avatar, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryPreview, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomModel, searchGifs, select, talkOf, targetKey, threads } from './all.ts';
 import type { Archived } from './all.ts';
 import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow } from '../types.ts';
 // ------------------------------------------------------------------ search, new chat, menus
@@ -19,8 +20,8 @@ export interface ContactRow { name: string; app: string | null | undefined; avat
 
 // Search runs over every message at each keystroke: the same texts are normalised and split once, not every time.
 export const memo = <R>(fn: (text: string) => R, limit = 50000) => { const seen = new Map<string, R>(); return (text?: string | null): R => { const key = String(text || ''); let v = seen.get(key); if (v === undefined) { if (seen.size >= limit) seen.clear(); v = fn(key); seen.set(key, v); } return v; }; };
-export const norm = memo((text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase());
-export const wordsOf = memo((text) => norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+export const norm = memo(plain);
+export const wordsOf = memo(wordsIn);
 /** How well a name matches: 0 starts with the whole query, 1 every word of it starts a word, 2 contained, -1 not. */
 export function nameScore(text: string, query: string): number {
   const t = norm(text);
@@ -30,9 +31,7 @@ export function nameScore(text: string, query: string): number {
   if (tokens.every((tok) => words.some((w) => w.startsWith(tok)))) return 1;
   return t.includes(query) ? 2 : -1;
 }
-/** A search word as messages are matched by: from four letters on a final vowel is dropped, so a Slovak word finds
- *  its other forms („omša“ finds „omši“, „omšu“). `tok` is normalized (norm). */
-export const stemOf = (tok: string) => (tok.length >= 4 && /[aeiouy]$/.test(tok) ? tok.slice(0, -1) : tok);
+export { stemOf };
 /** Beeper's name match: the word is anywhere in the name; from five letters on, one typo is forgiven
  * (a letter changed, added, dropped, or two neighbours swapped). One pass over the name: the edit distance of the
  * word to the best piece of the name ending at each letter, without cutting the name into pieces. */
@@ -61,19 +60,45 @@ export function tokenIn(text: string, tok: string): boolean {
 export const nameMatches = (name: string, tokens: string[]): boolean => { const t = norm(name); return tokens.every((tok) => tokenIn(t, tok)); };
 
 export let searchTimer: ReturnType<typeof setTimeout> | undefined;
-/** Older messages than the app holds come from the homeserver's full-text search, and those older than the
- * homeserver has (the bridges' older pages, the exports) from the archive's (server/archive on asus). */
+/** The words old messages are asked for, as the archive reads them: each word of the query stemmed, then cut where
+ *  it holds anything but letters and digits („e-mail“ asks for „e“ and „mail“). `query` is normalized (norm). */
+export const oldStems = (query: string): string[] => query.split(/\s+/).map(stemOf).flatMap((t) => t.split(/[^\p{L}\p{N}]+/u)).filter(Boolean);
+/** The id of the message this event is an edit of. */
+const editedId = (ev: Ev) => (ev.content?.['m.relates_to']?.rel_type === 'm.replace' ? ev.content['m.relates_to'].event_id : undefined);
+/** The device's answer to the open question (again when a copy was written meanwhile). */
+export function deviceAsk(o: Overlay) {
+  const query = (o.query || '').trim();
+  if (query.length < 2) return;
+  deviceFind(oldStems(norm(query).trim())).then((hits) => {
+    if (!hits || S.overlay !== o || o.query!.trim() !== query) return;
+    o.device = hits;
+    overlayRedraw(o);
+  });
+}
+/** Older messages than the app holds come from the device's copies of the chats (main/52-search-in-the-device.ts).
+ * While the device lacks some of them, also as before: from the homeserver's full-text search, and those older than
+ * the homeserver has (the bridges' older pages, the exports) from the archive's (server/archive on asus). */
 export function serverSearch(o: Overlay): void {
   clearTimeout(searchTimer);
   const query = o.query!.trim();
-  if (query.length < 2) { o.server = []; o.archive = []; return; }
+  if (query.length < 2) { o.server = []; o.archive = []; o.device = []; o.said = undefined; return; }
+  const current = () => S.overlay === o && o.query!.trim() === query;
+  deviceAsk(o);
+  // Every old message is on the device: asus is not asked.
+  if (deviceHoldsAll()) { o.server = []; o.archive = []; return; }
   searchTimer = setTimeout(() => {
-    const current = () => S.overlay === o && o.query!.trim() === query;
-    call<SearchReply>('POST', '/search', { search_categories: { room_events: { search_term: query, order_by: 'recent', event_context: { before_limit: 0, after_limit: 0 } } } }).then((data) => {
+    call<SearchReply>('POST', '/search', { search_categories: { room_events: { search_term: query, order_by: 'recent', event_context: { before_limit: 0, after_limit: 0 } } } }).then(async (data) => {
       if (!current()) return;
       // The server searches everything; a message waiting for its batch stays out of sight here too.
       // Filtered where they are listed: a window or a „Práca“ mark changes what is held while the search stays open.
-      o.server = (data.search_categories?.room_events?.results || []).map((x) => x.result);
+      const found = (data.search_categories?.room_events?.results || []).map((x) => x.result);
+      // The homeserver finds a message by any text it ever had, and an edit as an event of its own. What it found
+      // of messages that are not loaded is read against the device's copies (foundNow): who wrote it, what it says now.
+      const apart = found.filter((ev) => ev.room_id !== S.roomId && S.rooms.get(ev.room_id!)?.events.has(editedId(ev) ?? ev.event_id) === false);
+      const said = apart.length ? await deviceSaid(apart.map((ev): [string, string] => [ev.room_id!, editedId(ev) ?? ev.event_id])) : null;
+      if (!current()) return;
+      o.server = found;
+      o.said = new Map(apart.flatMap((ev, i) => (said?.[i] ? [[ev.event_id, said[i]] as const] : [])));
       overlayRedraw(o);
     }, () => {}); // local results stay
     fetch(`/_archive/search?q=${q(norm(query).split(/\s+/).map(stemOf).join(' '))}&limit=100`, { headers: { Authorization: `Bearer ${S.token}` } })
@@ -171,6 +196,37 @@ export function warmSearch() {
   idle(step);
 }
 
+const tidy = (body: string) => body.replace(/^(> .*\n)+\n/, '').replace(/\s+/g, ' ').trim();
+/** What the homeserver found (a message, or an edit of one) as Ctrl+K lists it: the message, with what it says now.
+ *  A loaded message is found in memory as it reads now, so its edit is nothing here; for one that is not loaded the
+ *  device's copy (Overlay.said) says who wrote it and what it says, and what sync brought since goes over that.
+ *  null: nothing to list (removed in the copy or since, an edit removed since, somebody else's edit). Without the copy's word the result
+ *  stays what the homeserver gave. */
+function foundNow(o: Overlay, r: Room, ev: Ev): { ev: Ev; text: string } | null {
+  const of = editedId(ev), id = of ?? ev.event_id, m = roomModel(r), copy = o.said?.get(ev.event_id);
+  if (r.events.has(id) || m.redacted.has(ev.event_id) || m.redacted.has(id) || copy?.gone) return null;
+  let hit = ev, text = String(ev.content.body).replace(/^(> .*\n)+\n/, '');
+  // the newest edit of the message in the copy that was not removed since
+  const kept = copy?.edits.find((x) => !m.redacted.has(x.id));
+  if (of && copy) {
+    const says = ev.content['m.new_content'];
+    if (copy.sender !== ev.sender || typeof says?.body !== 'string') return null;
+    hit = { ...ev, event_id: of, content: says };
+    text = kept && kept.id !== ev.event_id && kept.at > ev.origin_server_ts ? kept.text : tidy(says.body);
+  } else if (kept) text = kept.text;
+  const since = m.editsApart.get(id), says = since?.sender === (copy?.sender ?? hit.sender) ? since.content?.['m.new_content']?.body : undefined;
+  return { ev: hit, text: typeof says === 'string' ? tidy(says) : text };
+}
+/** What a found message that is not loaded says now. Sync may have brought, since its copy was written or the server
+ *  indexed it, its removal or the removal of the edit (`edit`) the copy found it by (null: it is not found here;
+ *  asus, asked meanwhile, finds it by what it says again) or an edit (it is found by its new words). */
+function saysNow(r: Room, ev: Ev, text: string, edit?: string) {
+  if (r.archiveOnly) return text;
+  const m = roomModel(r);
+  if (m.redacted.has(ev.event_id) || (edit && m.redacted.has(edit))) return null;
+  const by = m.editsApart.get(ev.event_id), now = by?.sender === ev.sender ? by.content?.['m.new_content']?.body : undefined;
+  return typeof now === 'string' ? tidy(now) : text;
+}
 export function searchResults(o: Overlay): Section[] {
   const query = norm(o.query).trim();
   const base = searchBase(o, !query);
@@ -256,15 +312,38 @@ export function searchResults(o: Overlay): Section[] {
   }
   o.narrow = { base: o.base, tokens, pool };
   const byKey = new Map(list.map((e): [string, Entry] => [e.key, e]));
+  const old = oldStems(query), fits = (text: string) => old.every((s) => wordsOf(text).some((w) => w.startsWith(s)));
   for (const ev of o.server || []) {
     if (isHeld(ev, cutOf(ev.room_id!), talkOf(S.rooms.get(ev.room_id!)))) continue;
     const e = ev.room_id === S.roomId ? byKey.get(S.rootOf?.get(ev.event_id) as string) : byKey.get(ev.room_id!);
     if (!e || !ev.content?.body) continue;
-    add(e, ev, String(ev.content.body).replace(/^(> .*\n)+\n/, ''));
+    const r = S.rooms.get(ev.room_id!), body = String(ev.content.body).replace(/^(> .*\n)+\n/, '');
+    if (!r || ev.room_id === S.roomId) { add(e, ev, body); continue; }
+    if (r.events.has(ev.event_id) && !editedId(ev)) {
+      // a loaded message: listed as it reads now, and not for what it said before its edit or its removal
+      const m = roomModel(r), says = m.edits.get(ev.event_id)?.content?.['m.new_content']?.body, text = typeof says === 'string' ? tidy(says) : body;
+      if (!m.redacted.has(ev.event_id) && fits(text)) add(e, ev, text);
+      continue;
+    }
+    const now = foundNow(o, r, ev);
+    // The homeserver finds a message by what it said once, and a reply by the words it quotes: a result stays only
+    // when what it lists fits, by the rule the device's copies are searched with.
+    if (now && fits(now.text)) add(e, now.ev, now.text);
   }
   for (const ev of o.archive || []) {
     const e = byKey.get(ev.room_id!);
     if (e?.kind === 'room') add(e, ev, ev.content.body!);
+  }
+  for (const { ev, text, by } of o.device || []) {
+    const e = byKey.get(ev.room_id!), r = e?.kind === 'room' ? e.room! : null;
+    // A loaded message is searched above as it is now (edited, removed, held): the copy speaks for the others.
+    if (!r || (r.events.has(ev.event_id) && !r.events.get(ev.event_id)!.archivePreview)) continue;
+    if (!ev.archived && isHeld(ev, cutOf(r.id), talkOf(r))) continue;
+    const says = saysNow(r, ev, text, by);
+    if (says === null) continue;
+    if (ev.sender.startsWith('@archive/') && !S.names.has(ev.sender)) S.names.set(ev.sender, ev.sender.slice(9)); // as archivedEvent names it
+    // an answer to what was typed before stays only as far as it fits what is typed now
+    if (fits(says)) add(e!, ev, says);
   }
   messages.sort((a, b) => b.ev.origin_server_ts - a.ev.origin_server_ts);
   chats.sort((a, b) => a.rank! - b.rank!); // stable: the newest first within a rank

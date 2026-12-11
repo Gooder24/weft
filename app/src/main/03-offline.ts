@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { S, accountOut, bridgeChannel, call, failLocal, feed, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
+import { S, accountOut, bridgeChannel, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, failLocal, feed, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -99,6 +99,7 @@ export function forgetSnapshot() {
   keptOpen = null;
   keptRead = null;
   keptLife++;
+  deviceSearchForget();
   Object.assign(kept, { ready: false, whole: new Map(), tips: new Map(), imports: undefined, full: false });
   return Promise.all([forgetAvatars(), filesForget(true), kvDo('readwrite', (st) => st.clear()).catch(() => {})]);
 }
@@ -246,7 +247,7 @@ function keepHistory(id: string, events: Ev[], sent: Room['sent']) {
       was.onsuccess = () => { st.put([...new Map([...((was.result || []) as [string, Sent][]), ...sent])], `sent:${id}`); };
     }
     return get;
-  }).then(() => true, (err: unknown) => {
+  }).then(() => { deviceSearchRoom(id); return true; }, (err: unknown) => {
     histKept.delete(id);
     if ((err as DOMException | null)?.name === 'QuotaExceededError') kept.full = true;
     return false;
@@ -267,6 +268,7 @@ async function keepAllHistory() {
   // the archive's list says whether an import came; without an archive (a guest's account) the paging goes on as before
   for (let i = 0; i < 60 && !kept.ready && S.token === token; i++) await new Promise((done) => setTimeout(done, 500));
   navigator.storage?.persist?.().catch(() => {}); // the copies are not the browser's to drop when the disk fills
+  if (window.desktop) deviceSearchStart(); // the desktop app has Ctrl+K's old messages ready before the first search
   const edge = (r: Room, pick: (a: number, b: number) => number, from: number) => {
     let t = from;
     for (const ev of r.events.values()) if (!ev.pending && ev.origin_server_ts) t = pick(t, ev.origin_server_ts);
@@ -356,7 +358,7 @@ export function keptReaches(r: Room) {
   const tip = kept.tips.get(r.id);
   return !!tip && r.events.has(tip);
 }
-/** The next 500 older messages from the device's copy into the room (all down to `need`, a message to show); whether
+/** The next 500 older messages from the device's copy into the room (all down to `need`, a message of it to show); whether
  *  any came. A preview of an old chat's last message gives way to the whole message. Then, with nothing left in the
  *  copy (Room.keptAll): an old chat is at its start; a live one asks asus only for what is older than its copy. */
 export async function readKept(r: Room, need?: string) {
@@ -366,7 +368,8 @@ export async function readKept(r: Room, need?: string) {
   let n = 0;
   if (epoch === r.epoch) {
     const taking = new Set<string>();
-    let i = copy.events.length - 1, found = !need;
+    // a message the copy does not hold (found under another id) is not looked for through all of it
+    let i = copy.events.length - 1, found = !need || !copy.events.some((ev) => ev.event_id === need);
     for (; i >= 0 && (n < 500 || !found); i--) {
       const ev = copy.events[i]!, have = r.events.get(ev.event_id);
       if (have && !have.archivePreview) continue;

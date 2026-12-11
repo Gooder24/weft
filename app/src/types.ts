@@ -106,6 +106,11 @@ export interface RoomModel {
   lastReaction: Ev | undefined;
   messages: Ev[]; byId: Map<string, Ev>; redacted: Set<string | undefined>;
   edits: Map<string, Ev>; editCount: Map<string, number>;
+  /** The newest edit of each message that is not loaded (sync brought the edit alone): what Ctrl+K's old messages say now. */
+  editsApart: Map<string, Ev>;
+  /** When the newest edit or removal of something that is not loaded (or of a loaded edit, whose message may not be)
+   *  was made (0: none): a copy older than it lacks it. */
+  apartAt: number;
   /** event id -> reaction key -> who reacted; `${event id}|${key}` -> id of Karchi's own reaction */
   reactions: Map<string, Map<string, string[]>>; ownReacts: Map<string, string>;
   /** Others' reactions as reads: who reacted to which message (and its time), and when. */
@@ -143,8 +148,10 @@ export interface Overlay {
   group?: NewGroup | null;
   /** Ctrl+N's bridge contacts and search results (main/35-search-new-chat-menus.ts contactList), and the network its list is narrowed to (main/35 ONLY_ASK). */
   contacts?: BridgeContact[]; found?: BridgeContact[]; only?: string | null;
-  /** Ctrl+K's search (main/35-search-new-chat-menus.ts): what it gathered, what a longer query reuses, the server's and the archive's messages, the rows still to draw. */
-  base?: SearchBase | null; narrow?: SearchNarrow | null; server?: Ev[]; archive?: Ev[]; grow?: (() => boolean) | null;
+  /** Ctrl+K's search (main/35-search-new-chat-menus.ts): what it gathered, what a longer query reuses, the server's, the archive's and the device's messages, the rows still to draw. */
+  base?: SearchBase | null; narrow?: SearchNarrow | null; server?: Ev[]; archive?: Ev[]; device?: { ev: Ev; text: string; by?: string }[];
+  /** results of `server` (by their id) whose message is not loaded -> that message as the device's copy holds it (main/52-search-in-the-device.ts DeviceSaid) */
+  said?: Map<string, { sender: string; gone?: boolean; edits: { id: string; at: number; text: string }[] }>; grow?: (() => boolean) | null;
   redrawSoon?: boolean; drawn?: string; shown?: number;
   /** A finger on a list (main/35 growsAtEnd): whether it touches, and where it began. */
   touched?: boolean; touchY?: number;

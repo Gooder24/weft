@@ -165,6 +165,15 @@ function generated(count: number, messages: number): { people: Record<string, [s
     for (let k = messages - 1; k >= 0; k--) said.push([newest + k * (3 + (next() % 40)), next() % 3 ? key : null, LINES[next() % LINES.length]!]);
     // two old messages of one minute in a long chat: their order is the one the server gave them in
     if (messages > 100) said[11]![0] = said[10]![0];
+    // and an old message with words no other has: found only where the old messages are searched
+    if (messages > 100) said[5]![2] = 'Kľúč od chaty je pod kvetináčom pri dverách.';
+    // and one of Karchi's own (an edit of it from another device is never held for a reading window)
+    if (messages > 100) said[14]![2] = 'Stan je v pivnici.';
+    if (messages > 100) said[17]![2] = 'Lampa je v sklade.';
+    if (messages > 100) said[23]![2] = 'Kanvica je v kuchyni.';
+    // and an old reply: the words it quotes are not its own
+    if (messages > 100) said[20] = [said[20]![0], said[20]![1], 'Dohodnuté, prídem.', { body: '> <@niekto:example.org> Vezmi aj karimatku.\n\nDohodnuté, prídem.' }];
+    if (messages > 100) said[8] = [said[8]![0], null, 'Bicykel je požičaný u suseda do nedele.'];
     chats.push({ id: `gen-${i}`, net, people: [key], messages: said });
   }
   return { people, chats };
@@ -302,6 +311,14 @@ export class World {
       }
       const r = this.room(rid, ME, members, c.name, bridge);
       for (const [ago, who, text, content] of c.messages) r.timeline.push(this.event(rid, who ? person(who)[0] : ME, this.now - ago * MIN, 'm.room.message', { msgtype: c.track ? 'm.notice' : 'm.text', body: text, ...content }));
+      // Old messages edited long ago: the edit follows its message in the timeline, so the devices' copies hold both.
+      // (one of them twice)
+      for (const [said, ...then] of [['Stan je v pivnici.', 'Stan je na povale.'], ['Lampa je v sklade.', 'Lampa je v dielni.'], ['Kanvica je v kuchyni.', 'Kanvica je v komore.', 'Kanvica je v aute.']]) {
+        const was = r.timeline.find((e) => e.content.body === said);
+        if (!was) continue;
+        r.timeline.splice(r.timeline.indexOf(was) + 1, 0, ...then.map((now, i) => this.event(rid, was.sender, was.origin_server_ts + 1000 * (i + 1), 'm.room.message', { msgtype: 'm.text', body: `* ${now}`,
+          'm.new_content': { msgtype: 'm.text', body: now }, 'm.relates_to': { rel_type: 'm.replace', event_id: was.event_id } })));
+      }
       if (c.track) {
         const at = (k: string) => (typeof c.track![k] === 'number' ? { [k]: this.now - (c.track![k] as number) * MIN } : {});
         r.state.push(this.event(rid, `@connectbot:${HS}`, this.now, 'sk.karchi.connect.track', { ...c.track, ...at('since'), ...at('at'), ...at('due'), ...at('until') }, ''));
@@ -328,6 +345,38 @@ export class World {
     this.changes.push({ seq: ++this.seq, room, kind, payload });
     for (const wake of this.waiting) wake();
     this.waiting.clear();
+  }
+
+  /** The other side removes the message that says `text` (GET /_demo/remove?text=…): its removal comes by sync, and
+   *  the message is empty from then on, as a homeserver gives it. */
+  remove(text: string) {
+    let removed = 0;
+    for (const r of this.rooms.values()) {
+      for (const gone of r.timeline.filter((e) => String(e.content.body ?? '').includes(text))) {
+        const by = this.event(r.id, gone.sender, Date.now(), 'm.room.redaction', { redacts: gone.event_id });
+        gone.content = {};
+        gone.unsigned = { redacted_because: by };
+        r.timeline.push(by);
+        this.change(r.id, 'timeline', by);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  /** The sender of the message that says `text` edits it to `to` (GET /_demo/edit?text=…&to=…): the edit comes by sync. */
+  edit(text: string, to: string) {
+    let edited = 0;
+    for (const r of this.rooms.values()) {
+      for (const was of r.timeline.filter((e) => e.type === 'm.room.message' && !e.content['m.relates_to'] && String(e.content.body ?? '').includes(text))) {
+        const by = this.event(r.id, was.sender, Date.now(), 'm.room.message', { msgtype: 'm.text', body: `* ${to}`,
+          'm.new_content': { msgtype: 'm.text', body: to }, 'm.relates_to': { rel_type: 'm.replace', event_id: was.event_id } });
+        r.timeline.push(by);
+        this.change(r.id, 'timeline', by);
+        edited++;
+      }
+    }
+    return edited;
   }
 
   send(rid: string, type: string, content: Json, txn: string, answer: boolean): string {
@@ -620,6 +669,8 @@ location.replace('/');
       const path = decodeURIComponent(u.pathname);
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (path === '/_demo/paged') { world.paged = Number(u.searchParams.get('n')) || 0; return json({ paged: world.paged }); }
+      if (path === '/_demo/edit') return json({ edited: world.edit(u.searchParams.get('text') || '\0', u.searchParams.get('to') || '') });
+      if (path === '/_demo/remove') return json({ removed: world.remove(u.searchParams.get('text') || '\0') });
       if (path === '/_demo/media') { const asked = world.asked; if (u.searchParams.has('reset')) world.asked = []; return json({ asked }); }
       // /demo?guest: an invited person's account, which the server gives no archive (the cookie stays with the browser's profile)
       if (path === '/demo') return new Response(startPage, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...(u.searchParams.has('guest') ? { 'Set-Cookie': 'weft_guest=1; Path=/' } : {}) } });

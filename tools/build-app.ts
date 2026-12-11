@@ -37,6 +37,7 @@ export async function buildFiles() {
       ['', { entrypoints: [join(SRC, 'app.ts')], splitting: true, format: 'esm', naming: { entry: '[name].js', chunk: '[name]-[hash].js' } }],
       ['automatizacie', { entrypoints: [join(SRC, 'automatizacie.ts')], format: 'esm', naming: { entry: 'app.js' } }],
       ['', { entrypoints: [join(SRC, 'sw.ts')], format: 'iife', naming: { entry: 'sw.js' } }],
+      ['', { entrypoints: [join(SRC, 'search-worker.ts')], format: 'iife', naming: { entry: 'search-worker.js' } }],
     ];
     for (const [i, [into, opts]] of builds.entries()) {
       const outdir = join(tmp, String(i));
