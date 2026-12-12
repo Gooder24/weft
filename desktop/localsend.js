@@ -21,7 +21,10 @@ const os = require('node:os');
 const { Readable } = require('node:stream');
 
 const API = '/api/localsend/v2';
-const PORT = 53317;
+const PORT = 53317; // LocalSend's: where it multicasts and where other devices' LocalSend listens
+// The board's own: 53317 stays free for the LocalSend app on this computer, which may start after Weft (Karchi,
+// 2026-12-12: it could send but no longer receive). Devices learn this port from its announcements and registers.
+const LISTEN_PORT = PORT + 1;
 const GROUP = '224.0.0.167';
 const VERSION = '2.1';
 const MAX_ITEMS = 200; // the board keeps the newest; files stay on the disk
@@ -199,7 +202,7 @@ function createPeer(opts) {
   // (local; undefined when the board itself dialled it): in a local network a device may hold an address of
   // Tailscale's range, and over the Tailscale address only a listed one gets an answer back.
   const trusted = opts.trusted || ((ip, local) => peerIps.has(ip) && (local === undefined || (!!selfIp && local === selfIp)));
-  const wantPort = opts.port || PORT;
+  const wantPort = opts.port || LISTEN_PORT;
   const probePort = opts.probePort || PORT;
   const extraHosts = opts.hosts || [];
 
@@ -783,7 +786,7 @@ function createPeer(opts) {
     listeningOn = [];
     listenError = want.length ? '' : 'no-tailnet';
     if (had) emit('state'); // not listening until the new bind is done (a retry where nothing listened changes nothing)
-    // 53317 is LocalSend's; when the LocalSend app has it, the next free one (the board says which).
+    // When another app has its port, the next free one (the board says which).
     for (const candidate of [wantPort, wantPort + 1, wantPort + 2, wantPort + 3]) {
       const opened = [];
       try {

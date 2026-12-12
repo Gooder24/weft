@@ -18,17 +18,21 @@ const env = (extra) => ({ ...process.env, XDG_CONFIG_HOME: `${D}/cfg`, HOME: `${
 console.log('runtime', process.versions.electron ? `Electron ${process.versions.electron}` : `Node ${process.version}`);
 (async () => {
   for (const d of ['cfg', 'home', 'recv', 'mine', 'src']) fs.mkdirSync(`${D}/${d}`, { recursive: true });
-  // 1. The CLI receives on 53317 (in a pty, so its keys work); the board finds it and sends.
+  // 1. The board runs first on its own port (as Weft starts before the LocalSend app on the same computer); the CLI
+  // then still gets 53317 and receives (in a pty, so its keys work); the board finds it and sends.
+  const events = [];
+  const peer = createPeer({ dir: `${D}/mine`, statePath: `${D}/board.json`, alias: 'Weft test', hosts: ['10.77.0.1'], trusted: () => true, lan: false,
+    tailnet: async () => ({ self: '127.0.0.1', peers: [{ ip: '10.77.0.1', online: true }] }), onEvent: (e) => events.push(e), log: (...a) => console.log('  board:', ...a) });
+  await peer.start();
   let log = '';
   const rx = spawn('script', ['-qfec', `${CLI} --alias ls-cli --port 53317 --destination ${D}/recv`, '/dev/null'], { env: env({ TERM: 'xterm', COLUMNS: '120', LINES: '40' }), stdio: ['pipe', 'pipe', 'pipe'] });
   let accepted = 0;
   rx.stdout.on('data', (c) => { log += c.toString(); if (/Accept\?/.test(c.toString())) { accepted++; rx.stdin.write('y'); } });
   rx.stderr.on('data', (c) => { log += c.toString(); });
   for (let i = 0; i < 300 && !/Ready to accept/.test(log); i++) await new Promise((r) => setTimeout(r, 100));
-  const events = [];
-  const peer = createPeer({ dir: `${D}/mine`, statePath: `${D}/board.json`, alias: 'Weft test', port: 53318, hosts: ['10.77.0.1'], trusted: () => true, lan: false,
-    tailnet: async () => ({ self: '127.0.0.1', peers: [{ ip: '10.77.0.1', online: true }] }), probePort: 53317, onEvent: (e) => events.push(e), log: (...a) => console.log('  board:', ...a) });
-  await peer.start();
+  check('the board leaves 53317 to LocalSend: it listens on 53318 and the CLI started after it receives on 53317', peer.port === 53318 && peer.info().port === 53318 && /Ready to accept/.test(log),
+    `${peer.port} ${log.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').split('\n').filter((l) => l.trim()).slice(-3).join(' | ')}`);
+  await peer.scan();
   const dev = peer.state().devices.find((d) => d.alias === 'ls-cli');
   check('board finds the LocalSend CLI on 53317', !!dev, JSON.stringify(peer.state().devices));
   if (dev) console.log('  device:', JSON.stringify(dev));
@@ -51,9 +55,10 @@ console.log('runtime', process.versions.electron ? `Electron ${process.versions.
   try { rx.kill('SIGKILL'); } catch {}
   console.log('--- CLI receiver log (tail) ---\n' + log.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').split('\n').filter((l) => l.trim()).slice(-25).join('\n'));
 
-  // 2. The CLI sends to the board on 53317. A first start is in the local network, so the CLI finds it by multicast.
+  // 2. The CLI sends to the board on the board's own port (53318). A first start is in the local network, so the CLI
+  // finds it, and its port, by multicast.
   const p2events = [];
-  const p2 = createPeer({ dir: `${D}/mine2`, statePath: `${D}/board2.json`, alias: 'Weft test', port: 53317, hosts: ['10.77.0.1'], trusted: () => true,
+  const p2 = createPeer({ dir: `${D}/mine2`, statePath: `${D}/board2.json`, alias: 'Weft test', hosts: ['10.77.0.1'], trusted: () => true,
     tailnet: async () => ({ self: '100.101.0.1', peers: [] }), onEvent: (e) => p2events.push(e), log: (...a) => console.log('  board:', ...a) });
   await p2.start();
   check('a first start listens in the local network', p2.state().me.lan === true && p2.state().me.listening, JSON.stringify(p2.state().me));
@@ -80,14 +85,14 @@ console.log('runtime', process.versions.electron ? `Electron ${process.versions.
 
   // 3. „Aj v miestnej sieti“ off, on and off again at once ends off: only its own address (here 10.77.0.1) answers.
   const knock = (host) => new Promise((resolve) => {
-    const s = require('node:net').connect(53317, host);
+    const s = require('node:net').connect(p2.port, host);
     s.once('connect', () => { s.destroy(); resolve(true); });
     s.once('error', () => resolve(false));
   });
   const everywhere = await knock('127.0.0.1');
   // A transfer halfway through (over the local network) does not hold the switch back, and still lands whole.
   const https = require('node:https');
-  const ask = (p, headers, cb) => https.request({ host: '127.0.0.1', port: 53317, method: 'POST', path: `/api/localsend/v2/${p}`, rejectUnauthorized: false, agent: false, headers }, cb);
+  const ask = (p, headers, cb) => https.request({ host: '127.0.0.1', port: p2.port, method: 'POST', path: `/api/localsend/v2/${p}`, rejectUnauthorized: false, agent: false, headers }, cb);
   const json = (p, o) => new Promise((resolve, reject) => { const b = Buffer.from(JSON.stringify(o));
     const r = ask(p, { 'Content-Length': b.length }, (res) => { const c = []; res.on('data', (x) => c.push(x)); res.on('end', () => resolve(JSON.parse(Buffer.concat(c)))); });
     r.on('error', reject); r.end(b); });

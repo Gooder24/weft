@@ -40,7 +40,11 @@ use net::{Dev, Opts, Payload};
 pub use tls::Identity;
 
 pub const API: &str = "/api/localsend/v2";
+/// LocalSend's: where it multicasts and where other devices' LocalSend listens.
 pub const PORT: u16 = 53317;
+/// The board's own: 53317 stays free for the LocalSend app on this computer, which may start after Weft (Karchi,
+/// 2026-12-12: it could send but no longer receive). Devices learn this port from its announcements and registers.
+pub const LISTEN_PORT: u16 = PORT + 1;
 pub const GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 167);
 pub const VERSION: &str = "2.1";
 /// The board keeps the newest; files stay on the disk.
@@ -362,7 +366,7 @@ impl Options {
             tailnet: Arc::new(|| Box::pin(async { Ok(Tailnet::default()) })),
             on_event: Arc::new(|_| {}),
             log: Arc::new(|_| {}),
-            port: PORT,
+            port: LISTEN_PORT,
             probe_port: PORT,
             hosts: vec![],
             trusted: None,
@@ -1971,7 +1975,7 @@ impl Inner {
         if want.is_empty() {
             return; // nowhere to listen: it stays „no-tailnet“
         }
-        // 53317 is LocalSend's; when the LocalSend app has it, the next free one (the board says which).
+        // When another app has its port, the next free one (the board says which).
         let base = self.o.port;
         let mut err = String::new();
         for candidate in [base, base.wrapping_add(1), base.wrapping_add(2), base.wrapping_add(3)] {

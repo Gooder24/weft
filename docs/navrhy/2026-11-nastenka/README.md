@@ -38,8 +38,10 @@ do tej istej nástenky.
   bolo v Tailscale, odkiaľkoľvek s tým istým certifikátom (mobil doma cez Wi-Fi). Súbory aj text od iných čakajú v rohovom okne na Prijať (Enter) alebo Odmietnuť (Esc), 60 sekúnd. Enter
   platí až sekundu po tom, čo sa okno ukáže, aby ho neprijal Enter mienený pre inbox. Kým otázka čaká, vlastné
   zariadenia z Tailscale posielajú ďalej. Vypnuté počúva len na adrese Tailscale tohto počítača.
-- **Port:** 53317 je port LocalSendu. Keď ho má appka LocalSend na tom istom počítači, nástenka vezme ďalší voľný
-  (do 53320) a povie to; v LocalSende v mobile treba vtedy tento počítač pridať ručne (adresa a port).
+- **Port:** nástenka počúva na 53318, lebo 53317 je port appky LocalSend: aj na tom istom počítači ju možno spustiť
+  popri Wefte a prijíma (2026-12-12; predtým držala 53317 nástenka a LocalSend spustený po nej vedel len posielať).
+  Zariadenia sa port nástenky dozvedia z jej ohlásenia a registrácie. Keď má 53318 iná appka, vezme ďalší voľný
+  (do 53321) a povie to; zariadenie, ktoré ju nenájde samo, ju v LocalSende pridá ručne (adresa a port).
 - **Poslať:** text a Enter, súbory potiahnuť na nástenku, Ctrl+V (snímka obrazovky, skopírované súbory) alebo
   „Pridať súbory“. Súbor ide z disku po svojej ceste; stránka nemôže podstrčiť inú cestu, lebo cestu berie preload zo
   samotného súboru (`webUtils.getPathForFile`). Vložený obrázok bez cesty sa uloží do `board-out` v profile appky a

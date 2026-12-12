@@ -147,7 +147,15 @@ async fn localsend_cli_both_ways() {
         c.env("XDG_CONFIG_HOME", d.join("cfg")).env("HOME", d.join("home")).env("TERM", "xterm").env("COLUMNS", "120").env("LINES", "40");
     };
 
-    // 1. The CLI receives on 53317 (in a pty, so its keys work); the board finds it and sends.
+    // 1. The board runs first on its own port (as Weft starts before the LocalSend app on the same computer); the CLI
+    // then still gets 53317 and receives (in a pty, so its keys work); the board finds it and sends.
+    let say: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|l| println!("  board: {l}"));
+    let mut s = Spec::new().await;
+    s.port = weft_board::Options::new(d.join("x"), d.join("x.json"), String::new()).port; // its own default
+    s.hosts = vec!["10.77.0.1".into()];
+    s.tailnet = tailnet(Some("127.0.0.1"), vec![("10.77.0.1", true)]);
+    s.log = Some(say.clone());
+    let peer = started(board(&d, "mine", s)).await;
     let mut rx = tokio::process::Command::new("script");
     rx.args(["-qfec", &format!("{} --alias ls-cli --port 53317 --destination {}", cli.display(), d.join("recv").display()), "/dev/null"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     env(&mut rx);
@@ -172,14 +180,12 @@ async fn localsend_cli_both_ways() {
         }
     });
     wait(30000, || log.lock().unwrap().contains("Ready to accept").then_some(())).await;
-    let say: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|l| println!("  board: {l}"));
-    let mut s = Spec::new().await;
-    s.port = 53318;
-    s.hosts = vec!["10.77.0.1".into()];
-    s.tailnet = tailnet(Some("127.0.0.1"), vec![("10.77.0.1", true)]);
-    s.probe_port = 53317;
-    s.log = Some(say.clone());
-    let peer = started(board(&d, "mine", s)).await;
+    run.check(
+        "the board leaves 53317 to LocalSend: it listens on 53318 and the CLI started after it receives on 53317",
+        peer.port() == 53318 && peer.info()["port"] == 53318 && log.lock().unwrap().contains("Ready to accept"),
+        peer.port(),
+    );
+    peer.scan().await;
     let dev = peer.devices().into_iter().find(|x| x["alias"] == "ls-cli");
     run.check("board finds the LocalSend CLI on 53317", dev.is_some(), Value::from(peer.devices()));
     let bytes: Vec<u8> = (0..500_000).map(|_| rand::random::<u8>()).collect();
@@ -209,10 +215,11 @@ async fn localsend_cli_both_ways() {
     let tail: Vec<String> = ansi(&log.lock().unwrap()).lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
     println!("--- CLI receiver log (tail) ---\n{}", tail[tail.len().saturating_sub(25)..].join("\n"));
 
-    // 2. The CLI sends to the board on 53317. A first start is in the local network, so the CLI finds it by multicast.
+    // 2. The CLI sends to the board on the board's own port (53318). A first start is in the local network, so the CLI
+    // finds it, and its port, by multicast.
     let p2disk = Arc::new(Binds::default());
     let mut s = Spec::new().await;
-    s.port = 53317;
+    s.port = weft_board::LISTEN_PORT;
     s.hosts = vec!["10.77.0.1".into()];
     s.tailnet = net(Some("100.101.0.1"));
     s.lan = None;
@@ -252,19 +259,20 @@ async fn localsend_cli_both_ways() {
     run.check("the board learnt the CLI as a device", p2.devices().iter().any(|x| x["alias"] == "ls-cli"), Value::from(p2.devices()));
 
     // 3. „Aj v miestnej sieti“ off, on and off again at once ends off: only its own addresses answer.
-    let everywhere = knock("127.0.0.1", 53317).await;
+    let p2port = p2.port();
+    let everywhere = knock("127.0.0.1", p2port).await;
     // A transfer halfway through (over the local network) does not hold the switch back, and still lands whole.
     let big: Vec<u8> = (0..2000).map(|_| rand::random::<u8>()).collect();
-    let (_, prep) = raw(53317, "POST", &format!("{API}/prepare-upload"), Some(json!({ "info": { "alias": "mobil", "fingerprint": "fp-up" }, "files": { "f": { "id": "f", "fileName": "napoly.bin", "size": big.len(), "fileType": "application/octet-stream" } } })), Raw::default()).await;
-    let mut up = tls_to("127.0.0.1", 53317).await;
+    let (_, prep) = raw(p2port, "POST", &format!("{API}/prepare-upload"), Some(json!({ "info": { "alias": "mobil", "fingerprint": "fp-up" }, "files": { "f": { "id": "f", "fileName": "napoly.bin", "size": big.len(), "fileType": "application/octet-stream" } } })), Raw::default()).await;
+    let mut up = tls_to("127.0.0.1", p2port).await;
     let q = format!("{API}/upload?sessionId={}&fileId=f&token={}", prep["sessionId"].as_str().unwrap_or(""), prep["files"]["f"].as_str().unwrap_or(""));
-    let mut head = request_bytes("POST", &q, "127.0.0.1", 53317, big.len(), "");
+    let mut head = request_bytes("POST", &q, "127.0.0.1", p2port, big.len(), "");
     head.extend_from_slice(&big[..1000]);
     up.write_all(&head).await.unwrap();
     up.flush().await.unwrap();
     let half = wait(5000, || p2.items().into_iter().find(|x| x["files"][0]["name"] == "napoly.bin" && x["got"].as_i64().unwrap_or(0) >= 1000)).await;
     tokio::join!(p2.set_lan(false), p2.set_lan(true), p2.set_lan(false));
-    let after = [knock("127.0.0.1", 53317).await, knock("10.77.0.1", 53317).await, knock("100.101.0.1", 53317).await, p2.state()["me"]["lan"] == true];
+    let after = [knock("127.0.0.1", p2port).await, knock("10.77.0.1", p2port).await, knock("100.101.0.1", p2port).await, p2.state()["me"]["lan"] == true];
     run.check(
         "a quick off/on/off of the local network ends listening only on its own addresses, with a transfer halfway",
         everywhere && half.is_some() && after == [false, true, true, false],
@@ -297,7 +305,7 @@ async fn localsend_cli_both_ways() {
     let early: Vec<Value> = seen[..bound.unwrap_or(seen.len())].iter().map(|e| e["state"]["me"].clone()).filter(|m| m["lan"] == true && (m["multicast"] == true || m["listening"] == true)).collect();
     wait(5000, || (p2.state()["me"]["multicast"] == true).then_some(())).await; // its UDP bind ends a moment later
     let end = p2.state()["me"].clone();
-    let open = knock("127.0.0.1", 53317).await;
+    let open = knock("127.0.0.1", p2port).await;
     run.check(
         "off and at once on again: nothing says local network or multicasts before every interface listens, then both",
         entered && bound.is_some() && early.is_empty() && end["lan"] == true && end["listening"] == true && end["multicast"] == true && open,

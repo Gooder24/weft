@@ -83,7 +83,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (newest 200) until Delete. The shell is a LocalSend v2 peer over HTTPS (`desktop/localsend.js`, wired in `main.js`,
   the page's side `app/src/board.ts`) with its own self-signed certificate in `board.json`, whose SHA-256 is its
   fingerprint (LocalSend 1.19 lets in only clients that show one); a device known by its certificate must show the
-  same one again, and only a claim that certificate proves moves it to another address or off HTTPS. It finds LocalSend by asking each online tailnet device on 53317 (multicast cannot cross
+  same one again, and only a claim that certificate proves moves it to another address or off HTTPS. It listens on 53318, so the LocalSend app on the same computer keeps 53317 and still receives
+  (devices learn the board's port from its announcements). It finds LocalSend by asking each online tailnet device on 53317 (multicast cannot cross
   Tailscale). It takes without asking what a device `tailscale status` lists sends over this machine's Tailscale
   address (a local network may give a device an address of Tailscale's range), and what a device once seen there sends
   from anywhere with the same certificate (one without a certificate moves only over the tailnet). „Aj v miestnej sieti“ is on unless Karchi turns it off (Karchi,
