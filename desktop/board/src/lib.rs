@@ -1686,8 +1686,14 @@ impl Inner {
 
     // ---------------------------------------------------------------- finding devices
 
-    /// Asks a device of the tailnet whether LocalSend runs there (HTTPS first, LocalSend's default).
+    /// Asks a device of the tailnet whether LocalSend runs there: on LocalSend's port and on the next one, where
+    /// another Weft's board listens (a device may run both).
     async fn probe(self: &Arc<Self>, ip: String) {
+        let p = self.o.probe_port;
+        futures_util::future::join(self.probe_at(ip.clone(), p), self.probe_at(ip, p.wrapping_add(1))).await;
+    }
+    /// One port of a device of the tailnet (HTTPS first, LocalSend's default).
+    async fn probe_at(self: &Arc<Self>, ip: String, port: u16) {
         for https in [true, false] {
             let o = {
                 let c = self.lock();
@@ -1696,7 +1702,7 @@ impl Inner {
                 }
                 self.call_opts(&c, "", Opts { payload: Payload::Json(self.info(&c)), idle: Some(Duration::from_millis(2500)), cancel: Some(self.stop.clone()), ..Default::default() })
             };
-            let r = net::request(&Dev { ip: ip.clone(), port: self.o.probe_port, https }, "POST", &format!("{API}/register"), o).await;
+            let r = net::request(&Dev { ip: ip.clone(), port, https }, "POST", &format!("{API}/register"), o).await;
             if let Ok(r) = r {
                 let mut c = self.lock();
                 if !c.peer_ips.contains(&ip) {
@@ -1708,7 +1714,7 @@ impl Inner {
                     if let Some(p) = &r.proven {
                         body["fingerprint"] = json!(p);
                     }
-                    body["port"] = json!(self.o.probe_port);
+                    body["port"] = json!(port);
                     body["protocol"] = json!(if https { "https" } else { "http" });
                     self.remember(&mut c, &body, &ip, "probe", r.proven.as_deref(), None);
                     return;

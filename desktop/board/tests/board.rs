@@ -62,6 +62,21 @@ async fn names_never_leave_the_folder() {
     assert!(!tailnet_ip("192.168.1.5"));
 }
 
+/// A scan finds another Weft's board on the port after LocalSend's, where boards listen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finds_another_board_on_the_port_after_localsends() {
+    let tmp = tmpdir("next");
+    let g = started(board(&tmp, "g", Spec::new().await)).await;
+    let mut s = Spec::new().await;
+    s.tailnet = tailnet(Some("127.0.0.250"), vec![("127.0.0.1", true)]);
+    s.probe_port = g.port() - 1;
+    let h = started(board(&tmp, "h", s)).await;
+    let found = h.devices().into_iter().find(|d| d["alias"] == "Weft g");
+    assert_eq!(found.map(|d| d["port"].clone()), Some(serde_json::json!(g.port())));
+    h.stop().await;
+    g.stop().await;
+}
+
 /// Two boards on 127.0.0.1, b's tailnet showing a, through the checks that build on what came before.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_boards() {

@@ -638,15 +638,17 @@ function createPeer(opts) {
 
   // ---------------------------------------------------------------- finding devices
 
-  /** Asks each online device of the tailnet whether LocalSend runs there (HTTPS first, LocalSend's default). */
-  async function probe(ip) {
+  /** Asks each online device of the tailnet whether LocalSend runs there (HTTPS first, LocalSend's default): on
+   *  LocalSend's port and on the next one, where another Weft's board listens (a device may run both). */
+  const probe = (ip) => Promise.all([probePort, probePort + 1].map((port) => probeAt(ip, port)));
+  async function probeAt(ip, port) {
     for (const protocol of ['https', 'http']) {
       if (stopped || !peerIps.has(ip)) return null; // the address left the tailnet meanwhile
       try {
-        const r = await call({ ip, port: probePort, protocol }, 'POST', `${API}/register`, { json: info(), timeout: 2500 });
+        const r = await call({ ip, port, protocol }, 'POST', `${API}/register`, { json: info(), timeout: 2500 });
         if (!peerIps.has(ip)) return null;
         // Over HTTPS the device is who its certificate says, whatever its answer claims.
-        if (r.status === 200 && r.data && typeof r.data === 'object') return remember({ ...r.data, fingerprint: r.proven || r.data.fingerprint, port: probePort, protocol }, ip, 'probe', r.proven);
+        if (r.status === 200 && r.data && typeof r.data === 'object') return remember({ ...r.data, fingerprint: r.proven || r.data.fingerprint, port, protocol }, ip, 'probe', r.proven);
       } catch { /* nothing there, or not this protocol */ }
     }
     return null;

@@ -634,6 +634,15 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
     blocker.close();
   });
 
+  await check('a scan finds another Weft\'s board on the port after LocalSend\'s, where boards listen', async () => {
+    const g = await peer('g');
+    const h = await peer('h2', { peers: [{ ip: '127.0.0.1', online: true }], probePort: g.port - 1 });
+    const found = h.state().devices.find((d) => d.alias === 'Weft g');
+    assert.equal(found?.port, g.port);
+    await h.stop();
+    await g.stop();
+  });
+
   await check('by default only a device tailnet() lists, over the Tailscale address, gets in without Prijať; on the local network its certificate does', async () => {
     // 127.0.0.1 stands in for this machine's Tailscale address and 127.0.0.3 for its local network's; tailnet() lists
     // 127.0.0.5. A local device may hold an address of Tailscale's range, like 127.0.0.5 coming in over 127.0.0.3.
