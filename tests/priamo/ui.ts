@@ -284,7 +284,7 @@ logging:
       window.__shellSends = 0;
       window.desktop = { board: {
         on() {}, send: async () => { window.__shellSends++; return { error: 'no-device' }; },
-        call: async (m: string) => (m === 'state' ? { me: { listening: true, tailnet: true, lan: false, port: 53317, dir: '/tmp/Weft' }, items: [], devices: [] } : null),
+        call: async (m: string) => (m === 'state' ? { me: { listening: true, tailnet: true, lan: false, port: 53318, dir: '/tmp/Weft' }, items: [], devices: [] } : null),
       } } as unknown as DesktopBridge;
     }, karchi.token, karchi.id);
     await page.setRequestInterception(true);
