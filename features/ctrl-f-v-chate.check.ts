@@ -12,6 +12,14 @@ export default async function ({ page, key, openChat }: Weft) {
   await page.keyboard.type('čelovku');
   await until(page, () => [...document.querySelectorAll('[data-scroll=chat] mark')].some((m) => (m as HTMLElement).innerText.toLowerCase().includes('čelovku')),
     'slovo „čelovku“ nie je v chate zvýraznené');
+  // The whole word is lit (a fill behind it), not a thin line under it.
+  const lit = await page.evaluate(() => {
+    const m = [...document.querySelectorAll<HTMLElement>('[data-scroll=chat] mark')].find((x) => x.innerText.toLowerCase().includes('čelovku'))!;
+    const c = getComputedStyle(m);
+    return !/^rgba\(0, 0, 0, 0\)$|^transparent$/.test(c.backgroundColor) && c.backgroundColor !== c.color;
+  });
+  if (!lit) fail('nájdené slovo v správe nie je vysvietené celé (nemá pozadie)');
+  await page.screenshot({ path: `${import.meta.dir}/out/ctrl-f-v-chate-slovo.png` });
   await key('Escape');
   await until(page, () => !document.querySelector('.chatfind') && !!document.activeElement?.matches('.ccompose textarea'),
     'Esc nezavrie hľadanie v chate a nevráti kurzor do poľa správy');

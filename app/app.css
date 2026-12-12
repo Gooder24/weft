@@ -685,7 +685,7 @@ html[data-msgkeys] .msgs:has(.msg.picked) .msg:not(.picked) > .mrow:hover > .mac
 .rmeta small { color: var(--muted); font-size: var(--fs); }
 mark { background: none; color: inherit; font-weight: 700; }
 /* The words a search result was found by, in the message it opened. */
-mark.found { font-weight: inherit; text-decoration: underline 2px var(--link); text-underline-offset: 3px; }
+mark.found { font-weight: inherit; padding: 0 2px; border-radius: 3px; background: var(--warning); color: var(--page); }
 kbd.num { margin: 0; min-width: 22px; text-align: center; padding: 2px 0; border: 1px solid var(--line); border-radius: var(--radius-s); }
 .keys .krow { display: flex; gap: 14px; align-items: center; padding: 6px 12px; font-size: var(--fs); }
 .keys kbd { margin: 0; min-width: 120px; color: var(--text); font-weight: 600; font-size: var(--fs); }

@@ -90,7 +90,7 @@ export function patchChildren(parent: Node, kids: Node[]) {
 }
 
 /** Text with http(s) links made clickable; never parsed as HTML. */
-/** Links made clickable; `find` underlines its words, for the message a search result opened. */
+/** Links made clickable; `find` lights up its words, for the message a search result opened. */
 export function linkified(text: string, find: string = ''): Child[] {
   const plain = (part: string): Child => (find ? highlighted(part, find, 'found') : part);
   const out: Child[] = [];
