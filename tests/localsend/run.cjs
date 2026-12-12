@@ -622,7 +622,7 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
     await e2.stop();
   });
 
-  await check('LocalSend has 53317 (here: the port taken): the next free one, and the board says so', async () => {
+  await check('another app has the board's port (here: taken): the next free one, and the board says so', async () => {
     const port = await freePort();
     const blocker = http.createServer().listen(port, '127.0.0.1');
     await new Promise((r) => blocker.once('listening', r));
