@@ -489,6 +489,32 @@ async fn localsend_cli_both_ways() {
         format!("refused {refused} claimed {claimed} blocked {blocked} freed {freed} log {:?}", p7log.lock().unwrap()),
     );
     p7.stop().await;
+
+    // 9. Two Wefts on the tailnet only, by their own defaults: where something else holds 53318, a board takes 53319,
+    // and the other still finds it there.
+    let hold = std::net::TcpListener::bind("10.77.0.1:53318").unwrap();
+    let defaults = weft_board::Options::new(d.join("x"), d.join("x.json"), String::new());
+    let mut s = Spec::new().await;
+    s.port = defaults.port;
+    s.board_ports = Some(defaults.board_ports.clone());
+    s.hosts = vec!["10.77.0.1".into()];
+    s.tailnet = net(Some("100.110.0.1"));
+    let x = started(board(&d, "minex", s)).await;
+    let mut s = Spec::new().await;
+    s.port = defaults.port;
+    s.board_ports = Some(defaults.board_ports);
+    s.hosts = vec![];
+    s.tailnet = tailnet(Some("100.101.0.1"), vec![("10.77.0.1", true)]);
+    let y = started(board(&d, "miney", s)).await;
+    let xs = y.devices().into_iter().find(|v| v["alias"] == "Weft minex");
+    run.check(
+        "two boards on the tailnet only: one pushed to 53319 is still found there",
+        x.port() == 53319 && xs.as_ref().is_some_and(|v| v["port"] == 53319),
+        format!("x {} found {xs:?}", x.port()),
+    );
+    y.stop().await;
+    x.stop().await;
+    drop(hold);
     println!("{}", if run.failed > 0 { format!("{} failed", run.failed) } else { "all passed".into() });
     assert_eq!(run.failed, 0);
 }

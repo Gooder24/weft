@@ -69,11 +69,11 @@ const uploadTo = (k, prep, id, body, host = '127.0.0.1') => raw(k.port, 'POST', 
 const left = (k) => fs.readdirSync(k.inbox).filter((n) => n.includes('a.txt'));
 /** A peer on 127.0.0.1 whose tailnet is the given ports' peers (its own Tailscale address stands in as 127.0.0.250);
  *  off the local network, so nothing reaches a real one. */
-async function peer(name, { trusted = () => true, peers = [], probePort, port } = {}) {
+async function peer(name, { trusted = () => true, peers = [], probePort, boardPorts, port } = {}) {
   const events = [];
   const p = createPeer({
     dir: path.join(tmp, name, 'in'), statePath: path.join(tmp, `${name}.json`), alias: `Weft ${name}`, lan: false,
-    tailnet: async () => ({ self: '127.0.0.250', peers }), hosts: ['127.0.0.1'], trusted, probePort, port: port || await freePort(),
+    tailnet: async () => ({ self: '127.0.0.250', peers }), hosts: ['127.0.0.1'], trusted, probePort, boardPorts, port: port || await freePort(),
     onEvent: (ev) => events.push(ev), log: () => {},
   });
   await p.start();
@@ -634,9 +634,9 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
     blocker.close();
   });
 
-  await check('a scan finds another Weft\'s board on the port after LocalSend\'s, where boards listen', async () => {
+  await check('a scan finds another Weft\'s board on any port a board may hold (here the second, as if the first were taken)', async () => {
     const g = await peer('g');
-    const h = await peer('h2', { peers: [{ ip: '127.0.0.1', online: true }], probePort: g.port - 1 });
+    const h = await peer('h2', { peers: [{ ip: '127.0.0.1', online: true }], boardPorts: [g.port - 1, g.port] });
     const found = h.state().devices.find((d) => d.alias === 'Weft g');
     assert.equal(found?.port, g.port);
     await h.stop();

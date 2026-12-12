@@ -283,6 +283,22 @@ console.log('runtime', process.versions.electron ? `Electron ${process.versions.
   check('where UDP 53317 is taken it never says it multicasts, and once it is free a scan does',
     refused && !claimed && blocked.listening && !blocked.multicast && freed, JSON.stringify({ refused, claimed, blocked: { listening: blocked.listening, multicast: blocked.multicast }, freed, log: p7log }));
   await p7.stop();
+
+  // 9. Two Wefts on the tailnet only, by their own defaults: where something else holds 53318, a board takes 53319,
+  // and the other still finds it there.
+  const hold = require('node:net').createServer().listen(53318, '10.77.0.1');
+  await new Promise((r) => hold.once('listening', r));
+  const x = createPeer({ dir: `${D}/minex`, statePath: `${D}/boardx.json`, alias: 'Weft x', hosts: ['10.77.0.1'], lan: false, trusted: () => true,
+    tailnet: async () => ({ self: '100.110.0.1', peers: [] }), log: () => {} });
+  await x.start();
+  const y = createPeer({ dir: `${D}/miney`, statePath: `${D}/boardy.json`, alias: 'Weft y', lan: false, trusted: () => true,
+    tailnet: async () => ({ self: '100.101.0.1', peers: [{ ip: '10.77.0.1', online: true }] }), log: () => {} });
+  await y.start();
+  const xs = y.state().devices.find((d) => d.alias === 'Weft x');
+  check('two boards on the tailnet only: one pushed to 53319 is still found there', x.port === 53319 && xs?.port === 53319, JSON.stringify({ x: x.port, found: xs && [xs.ip, xs.port] }));
+  await y.stop();
+  await x.stop();
+  hold.close();
   console.log(failed ? `${failed} failed` : 'all passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

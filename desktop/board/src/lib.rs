@@ -45,6 +45,8 @@ pub const PORT: u16 = 53317;
 /// The board's own: 53317 stays free for the LocalSend app on this computer, which may start after Weft (Karchi,
 /// 2026-12-12: it could send but no longer receive). Devices learn this port from its announcements and registers.
 pub const LISTEN_PORT: u16 = PORT + 1;
+/// Ports it tries from LISTEN_PORT on, when another app has one.
+pub const TRIES: u16 = 4;
 pub const GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 167);
 pub const VERSION: &str = "2.1";
 /// The board keeps the newest; files stay on the disk.
@@ -351,6 +353,8 @@ pub struct Options {
     /// lists, over this machine's Tailscale address), the port probes ask, the local network's default.
     pub port: u16,
     pub probe_port: u16,
+    /// Where scans look for another Weft's board besides probe_port (a device may run both): every port a board may hold.
+    pub board_ports: Vec<u16>,
     pub hosts: Vec<String>,
     pub trusted: Option<TrustedFn>,
     pub lan: Option<bool>,
@@ -368,6 +372,7 @@ impl Options {
             log: Arc::new(|_| {}),
             port: LISTEN_PORT,
             probe_port: PORT,
+            board_ports: (0..TRIES).map(|i| LISTEN_PORT + i).collect(),
             hosts: vec![],
             trusted: None,
             lan: None,
@@ -1686,11 +1691,12 @@ impl Inner {
 
     // ---------------------------------------------------------------- finding devices
 
-    /// Asks a device of the tailnet whether LocalSend runs there: on LocalSend's port and on the next one, where
-    /// another Weft's board listens (a device may run both).
+    /// Asks a device of the tailnet whether LocalSend runs there: on LocalSend's port and on every port of
+    /// board_ports.
     async fn probe(self: &Arc<Self>, ip: String) {
-        let p = self.o.probe_port;
-        futures_util::future::join(self.probe_at(ip.clone(), p), self.probe_at(ip, p.wrapping_add(1))).await;
+        let mut ports = vec![self.o.probe_port];
+        ports.extend(self.o.board_ports.iter().filter(|p| **p != self.o.probe_port));
+        futures_util::future::join_all(ports.into_iter().map(|p| self.probe_at(ip.clone(), p))).await;
     }
     /// One port of a device of the tailnet (HTTPS first, LocalSend's default).
     async fn probe_at(self: &Arc<Self>, ip: String, port: u16) {
@@ -1984,7 +1990,7 @@ impl Inner {
         // When another app has its port, the next free one (the board says which).
         let base = self.o.port;
         let mut err = String::new();
-        for candidate in [base, base.wrapping_add(1), base.wrapping_add(2), base.wrapping_add(3)] {
+        for candidate in (0..TRIES).map(|i| base.wrapping_add(i)) {
             let mut opened = vec![];
             let mut failed = None;
             for host in &want {

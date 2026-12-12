@@ -25,6 +25,7 @@ const PORT = 53317; // LocalSend's: where it multicasts and where other devices'
 // The board's own: 53317 stays free for the LocalSend app on this computer, which may start after Weft (Karchi,
 // 2026-12-12: it could send but no longer receive). Devices learn this port from its announcements and registers.
 const LISTEN_PORT = PORT + 1;
+const TRIES = 4; // ports it tries from LISTEN_PORT on, when another app has one
 const GROUP = '224.0.0.167';
 const VERSION = '2.1';
 const MAX_ITEMS = 200; // the board keeps the newest; files stay on the disk
@@ -193,7 +194,7 @@ function request(dev, method, pathq, { json, stream, length, timeout = 10_000, c
 /**
  * opts: dir (where received files go), statePath (the board's JSON), alias, tailnet() → { self, peers: [{ ip, name,
  * online }] }, onEvent({ type, state, ... }), log(...), and for tests: port, hosts (extra addresses to listen on),
- * trusted(ip, local) (default: see below), probePort, lan.
+ * trusted(ip, local) (default: see below), probePort, boardPorts (where scans look for another board), lan.
  */
 function createPeer(opts) {
   const { dir, statePath, alias, deviceModel = 'Weft', onEvent = () => {}, log = () => {} } = opts;
@@ -204,6 +205,9 @@ function createPeer(opts) {
   const trusted = opts.trusted || ((ip, local) => peerIps.has(ip) && (local === undefined || (!!selfIp && local === selfIp)));
   const wantPort = opts.port || LISTEN_PORT;
   const probePort = opts.probePort || PORT;
+  // A scan asks each device on LocalSend's port and on every port a board of another Weft may hold (a device may
+  // run both).
+  const probePorts = [...new Set([probePort, ...(opts.boardPorts || Array.from({ length: TRIES }, (_, i) => LISTEN_PORT + i))])];
   const extraHosts = opts.hosts || [];
 
   let st = { fingerprint: newId(), lan: true, lanChosen: false, devices: {}, items: [] };
@@ -638,9 +642,9 @@ function createPeer(opts) {
 
   // ---------------------------------------------------------------- finding devices
 
-  /** Asks each online device of the tailnet whether LocalSend runs there (HTTPS first, LocalSend's default): on
-   *  LocalSend's port and on the next one, where another Weft's board listens (a device may run both). */
-  const probe = (ip) => Promise.all([probePort, probePort + 1].map((port) => probeAt(ip, port)));
+  /** Asks each online device of the tailnet whether LocalSend runs there (HTTPS first, LocalSend's default), on
+   *  every port of probePorts. */
+  const probe = (ip) => Promise.all(probePorts.map((port) => probeAt(ip, port)));
   async function probeAt(ip, port) {
     for (const protocol of ['https', 'http']) {
       if (stopped || !peerIps.has(ip)) return null; // the address left the tailnet meanwhile
@@ -789,7 +793,7 @@ function createPeer(opts) {
     listenError = want.length ? '' : 'no-tailnet';
     if (had) emit('state'); // not listening until the new bind is done (a retry where nothing listened changes nothing)
     // When another app has its port, the next free one (the board says which).
-    for (const candidate of [wantPort, wantPort + 1, wantPort + 2, wantPort + 3]) {
+    for (const candidate of Array.from({ length: TRIES }, (_, i) => wantPort + i)) {
       const opened = [];
       try {
         for (const host of want) {

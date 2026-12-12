@@ -99,13 +99,15 @@ pub struct Spec {
     pub hosts: Vec<String>,
     pub port: u16,
     pub probe_port: u16,
+    /// None: the board's own default.
+    pub board_ports: Option<Vec<u16>>,
     pub lan: Option<bool>,
     pub hooks: Option<Arc<dyn Hooks>>,
     pub log: Option<Arc<dyn Fn(String) + Send + Sync>>,
 }
 impl Spec {
     pub async fn new() -> Spec {
-        Spec { trusted: Some(Arc::new(|_, _| true)), tailnet: tailnet(Some("127.0.0.250"), vec![]), hosts: vec!["127.0.0.1".into()], port: free_port().await, probe_port: weft_board::PORT, lan: Some(false), hooks: None, log: None }
+        Spec { trusted: Some(Arc::new(|_, _| true)), tailnet: tailnet(Some("127.0.0.250"), vec![]), hosts: vec!["127.0.0.1".into()], port: free_port().await, probe_port: weft_board::PORT, board_ports: None, lan: Some(false), hooks: None, log: None }
     }
 }
 pub fn tailnet(me: Option<&str>, peers: Vec<(&str, bool)>) -> weft_board::TailnetFn {
@@ -149,6 +151,9 @@ pub fn board(tmp: &Path, name: &str, s: Spec) -> Peer {
     o.hosts = s.hosts;
     o.port = s.port;
     o.probe_port = s.probe_port;
+    if let Some(p) = s.board_ports {
+        o.board_ports = p;
+    }
     o.lan = s.lan;
     o.hooks = s.hooks;
     if let Some(l) = s.log {
