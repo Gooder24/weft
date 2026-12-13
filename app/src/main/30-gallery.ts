@@ -511,7 +511,8 @@ export function galleryViewerView(o: Overlay & { index: number; zoom: number }) 
   o.index < g.total - 1 ? h('button', { class: 'vnav vnext', title: T('Ďalší (Ctrl+→)'), onclick: (e: MouseEvent) => { stop(e); stepViewer(1); } }, icon('chevron-right')) : null);
 }
 
-export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, group: boolean, sug: Suggestion | null = null, read: Reads | null = null) {
+/** `grouped`: the same person's message came just before (no name); `more`: theirs comes just after (no picture). */
+export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, group: boolean, sug: Suggestion | null = null, read: Reads | null = null, more = false) {
   const mine = ev.sender === S.userId;
   const gone = isRedacted(m, ev);
   const reply = ev.content?.['m.relates_to']?.['m.in_reply_to']?.event_id;
@@ -547,7 +548,7 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
       fitActs(row, ev.event_id);
     } : null,
   },
-    mine ? null : grouped ? h('div', { class: 'mav' }) : r.archiveOnly ? avatar(member?.avatar!, memberName(r, ev.sender), 28, 'mav') : h('button', {
+    mine ? null : more ? h('div', { class: 'mav' }) : r.archiveOnly ? avatar(member?.avatar!, memberName(r, ev.sender), 28, 'mav') : h('button', {
       class: 'mavbtn', title: T`Profil: ${memberName(r, ev.sender)}`,
       onclick: (e: MouseEvent) => openPersonCard(e, r, ev.sender),
     }, avatar(member?.avatar!, memberName(r, ev.sender), 28, 'mav')),
@@ -580,18 +581,18 @@ export let bubbleMemoRoom: string | null = null;
 export const modelSeq = new WeakMap<RoomModel, number>();
 export let modelSeqN = 0;
 export let bubbleMemoSeq = 0;
-export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, group: boolean, sug: Suggestion | null = null, read: Reads | null = null) {
+export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, group: boolean, sug: Suggestion | null = null, read: Reads | null = null, more = false) {
   let seq = modelSeq.get(m);
   if (!seq) modelSeq.set(m, (seq = ++modelSeqN));
   // Every kept bubble belongs to one model of one room: a new model (sync, history dropped on a gap) frees the
   // old bubbles and the history their handlers hold.
   if (bubbleMemoRoom !== r.id || bubbleMemoSeq !== seq) { bubbleMemo.clear(); bubbleMemoRoom = r.id; bubbleMemoSeq = seq; }
   const id = ev.event_id;
-  const sig = `${seq}|${lookClass(r, ev.sender)}|${grouped}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace.has(id) ? `${actsPlace.get(id)!.tight ?? ''}${actsPlace.get(id)!.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
+  const sig = `${seq}|${lookClass(r, ev.sender)}|${grouped}|${more}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace.has(id) ? `${actsPlace.get(id)!.tight ?? ''}${actsPlace.get(id)!.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
   const hit = bubbleMemo.get(id);
   if (hit?.sig === sig && hit.el.isConnected) return ref(hit.el);
   setMediaAwaited(false);
-  const el = bubbleView(r, m, ev, grouped, group, sug, read);
+  const el = bubbleView(r, m, ev, grouped, group, sug, read, more);
   if (ev.pending || ev.waiting || mediaAwaited || ev.content?.msgtype === 'm.audio') { bubbleMemo.delete(id); return el; }
   const memo = { sig, el };
   el._live = (live) => { if (bubbleMemo.get(id) === memo) memo.el = live; };

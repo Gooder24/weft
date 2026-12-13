@@ -370,6 +370,13 @@ export function chatView(r: Room, e: Entry | null = null) {
   const sugs = calSuggestions(t, msgs, from);
   const read = readMarks(t);
   if (from > 0) while (n < notes.length && notes[n]!.ts <= last!.origin_server_ts) n++;
+  let open: { at: number; room: Room; ev: Ev; grouped: boolean } | null = null; // the bubble waiting for its next message
+  const finish = (more: boolean) => {
+    if (!open) return;
+    const { at, room, ev, grouped } = open;
+    items[at] = bubbleKept(room, roomModel(room), ev, grouped, !partner, sugs.get(ev.event_id), read, more);
+    open = null;
+  };
   const notesUntil = (ts: number) => {
     for (; n < notes.length && notes[n]!.ts <= ts; n++) {
       const note = notes[n]!;
@@ -403,10 +410,15 @@ export function chatView(r: Room, e: Entry | null = null) {
     // The chat opened with unread messages: they start below this line, and the chat opens on it.
     if (S.newFrom?.room === er.id && S.newFrom.event === ev.event_id) { items.push(h('div', { class: 'cnew' }, T('Nové správy'))); prev = null; }
     const grouped = !!prev && prev.sender === ev.sender && ev.origin_server_ts - prev.origin_server_ts < 5 * 60e3;
-    items.push(bubbleKept(er, roomModel(er), ev, grouped, !partner, sugs.get(ev.event_id), read));
+    // A run of one person's messages wears their picture at its last message, as Messenger does: a bubble is built
+    // once the next message says whether the run goes on.
+    finish(grouped);
+    open = { at: items.length, room: er, ev, grouped };
+    items.push(null);
     prev = last = ev;
     lastRoom = er;
   }
+  finish(false);
   notesUntil(Infinity);
   const mineLast = msgs.findLast((ev) => ev.sender === S.userId);
   const mineRoom = mineLast && t.roomOf(mineLast);
