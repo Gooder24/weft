@@ -32,19 +32,8 @@ export type ReadingWindow = {
  *  until: the end of the window that runs now (0 when none) }. */
 export type BatchWindow = { cut: number; next: number; until: number };
 /** One entry of „Práca“ (sk.karchi.work): `until` is set once it is unmarked. */
-/** `temp`: only „Na chvíľu“, ending at `until`; `tempUntil`: „Na chvíľu“ on a work mark (it counts while „Práca: Vypnutá“). */
-export type WorkEntry = { name?: string; since?: number; until?: number; temp?: boolean; tempUntil?: number };
-/** How the side list shows „Práca“ (sk.karchi.sidebar): in the inbox with a mark, as a section of its own, or not at
- *  all (`off`: no mark shows anything before a reading window; `workOffAt` is when it was turned off). */
-export type SidebarPrefs = { work: 'inbox' | 'section' | 'off'; workOffAt?: number };
-export const SIDEBAR = 'sk.karchi.sidebar';
-export const sidebarPrefs = (): SidebarPrefs => ({ work: 'section', ...(S.account[SIDEBAR] as Partial<SidebarPrefs> | undefined) });
-export function setWorkMode(work: SidebarPrefs['work']) {
-  const now = sidebarPrefs();
-  if (now.work === work) return;
-  putAccount(SIDEBAR, { ...now, work, workOffAt: work === 'off' ? Date.now() : now.workOffAt }).catch(() => alert(T('Nastavenie sa neuložilo.')));
-  render();
-}
+/** `temp`: not work, only „Na chvíľu“, ending at `until`. */
+export type WorkEntry = { name?: string; since?: number; until?: number; temp?: boolean };
 
 export const BATCH_DEFAULT = { mode: 'live', times: ['07:00', '14:00', '20:00'], edupage: false };
 // Asked for by every chat on every render: kept until the stored settings object is replaced (never mutate it).
@@ -175,40 +164,29 @@ export function scheduledCut(b: BatchPrefs, now: number, dur: number): BatchWind
 // that gets a new mail after `since`, when it was marked, comes into the inbox unread). Unmarked, a key keeps `until`
 // (when): what came before it stays seen. Weft on every device reads the same account data.
 export const WORK = 'sk.karchi.work';
-export let workMemo: { src: Obj | undefined; side: Obj | undefined; times: Map<string, number> } | null = null;
+export let workMemo: { src: Obj | undefined; times: Map<string, number> } | null = null;
 export let workVer = 0; // counts the lists seen, for the inbox rows' memo
-/** User id -> the time up to which their messages come at once (Infinity while marked); kept until the stored
- *  object is replaced (never mutate it). */
+/** User id -> the time up to which their messages come at once (Infinity while marked, a „Na chvíľu“ its end); kept
+ *  until the stored object is replaced (never mutate it). */
 export function workTimes(): Map<string, number> {
   const src = S.account[WORK];
-  const side = S.account[SIDEBAR];
-  if (!workMemo || workMemo.src !== src || workMemo.side !== side) {
+  if (!workMemo || workMemo.src !== src) {
     workVer++;
-    // „Práca: Vypnutá“: a mark shows nothing more after it was turned off (what came before stays seen); a temporary
-    // one („Na chvíľu“) works either way.
-    const off = sidebarPrefs().work === 'off' ? sidebarPrefs().workOffAt || 0 : Infinity;
-    workMemo = { src, side, times: new Map(Object.entries((src || {}) as Record<string, WorkEntry | undefined>)
-      .map(([id, w]): [string, number] => [id, w?.until || Math.max(off, w?.tempUntil || 0)])) };
+    workMemo = { src, times: new Map(Object.entries((src || {}) as Record<string, WorkEntry | undefined>).map(([id, w]): [string, number] => [id, w?.until || Infinity])) };
   }
   return workMemo.times;
 }
-/** When a „Na chvíľu“ ends (0: none): a temporary entry's `until`, a work mark's `tempUntil`. */
-const tempEnd = (w: WorkEntry | undefined) => (w?.temp ? w.until || 0 : !w?.until && w?.tempUntil) || 0;
 /** The temporary marks that still run („Na chvíľu“): [key, end], soonest end first. */
 export const tempWork = (now = Date.now()) => (Object.entries(S.account[WORK] || {}) as [string, WorkEntry][])
-  .map(([id, w]): [string, number] => [id, tempEnd(w)]).filter(([, end]) => end > now).sort((a, b) => a[1] - b[1]);
+  .filter(([, w]) => w?.temp && (w.until || 0) > now).map(([id, w]): [string, number] => [id, w.until!]).sort((a, b) => a[1] - b[1]);
 /** Shows people or a group (`[[key, name]]`) at once until `until` (null ends it now), without making them work. A
- *  key already marked work stays work, with the time beside its mark (it shows while „Práca: Vypnutá“ too). */
+ *  work mark is left alone: it shows at once anyway. */
 export function setTemp(keys: [string, string][], until: number | null) {
   const next: Obj = { ...(S.account[WORK] || {}) };
   const now = Date.now();
   for (const [id, name] of keys) {
     const w = next[id] as WorkEntry | undefined;
-    if (w && !w.until) { // a work mark
-      if (until) next[id] = { ...w, tempUntil: until };
-      else if ((w.tempUntil || 0) > now) next[id] = { ...w, tempUntil: now };
-      continue;
-    }
+    if (w && !w.until) continue;
     if (until) next[id] = { name: w?.name || name, since: w?.temp && w.until! > now ? w.since : now, until, temp: true };
     else if (w?.temp && w.until! > now) next[id] = { ...w, until: now };
   }
@@ -216,9 +194,9 @@ export function setTemp(keys: [string, string][], until: number | null) {
   render();
 }
 export const isWork = (id: string) => workTimes().get(id) === Infinity;
-/** Marked as work, whether or not „Práca: Vypnutá“ lets the mark do anything now: what menus and settings toggle. */
+/** Marked as work: what menus and settings toggle. */
 export const isMarked = (id: string) => { const w = (S.account[WORK] as Record<string, WorkEntry | undefined> | undefined)?.[id]; return !!w && !w.until; };
-/** Marked as work (also while „Práca: Vypnutá“ keeps the marks from doing anything): listed in Settings → Správy. */
+/** Marked as work: listed in Settings → Správy. */
 const marked = (kind: (id: string) => boolean) => Object.entries(S.account[WORK] || {}).filter(([id, w]) => kind(id) && !(w as WorkEntry | undefined)?.until);
 export const workPeople = () => marked((id) => id.startsWith('@'));
 export const workRooms = () => marked((id) => id.startsWith('!'));
@@ -228,7 +206,7 @@ export const mailWorkKey = (address: string | null | undefined) => `mail:${Strin
 /** A mail thread of an account marked „Práca: do inboxu“ (Maily leaves its mail alone). */
 export function workMailAccount(r: Room) {
   const w = r?.mailKey && (S.account[WORK] as Record<string, WorkEntry | undefined> | undefined)?.[r.mailKey];
-  return w && !w.until && sidebarPrefs().work !== 'off' ? w : null;
+  return w && !w.until ? w : null;
 }
 /** A mail thread of a work address with a mail since it was marked: in the inbox, unread until opened. */
 export function workMailKeyed(r: Room) {

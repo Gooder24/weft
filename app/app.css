@@ -128,28 +128,29 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
   border: 0; border-radius: var(--radius); background: none; color: inherit; cursor: pointer;
 }
 .item:hover { background: var(--hover); }
-/* The side list's sections (53-sidebar.ts), like T3 Code's sidebar: a quiet head with a chevron, its name and count,
-   that opens and closes; under it short rows (a small picture, the name, on the right what the section says). */
-.sidesec { display: flex; align-items: center; gap: 6px; width: calc(100% - 12px); margin: 6px 6px 0; padding: 4px 8px; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); font: inherit; font-size: var(--fs); text-align: left; cursor: pointer; }
+/* The side list's sections (53-sidebar.ts), at its bottom like T3 Code's Working / Snoozed / Settled: a quiet row with
+   the name, its count and a chevron; open, the chats under it (a small picture, the name, when). */
+.sidefoot { flex: none; max-height: 45%; overflow-y: auto; padding: 4px 0 6px; border-top: var(--bw) solid var(--line); }
+.sidesec { display: flex; align-items: center; gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 5px 8px; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); font: inherit; font-size: var(--fs); text-align: left; cursor: pointer; }
 .sidesec:hover { background: var(--hover); color: var(--text); }
 .sidesec:focus-visible { outline: var(--bw) solid var(--text); outline-offset: 0; }
-.sidesec svg { flex: none; width: 12px; height: 12px; }
-.sidesec .chev { display: flex; }
-.sidesec.open .chev { transform: rotate(90deg); }
-.sidesec b { font-weight: 700; color: var(--text); }
+.sidesec b { flex: 1; font-weight: 400; }
 .sidesec .n { color: var(--muted); }
-.sidesec small { margin-left: auto; font-size: var(--fs); color: var(--muted); }
-.srow { display: flex; align-items: center; gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 4px 8px 4px 26px; border: 0; border-radius: var(--radius-s); background: none; color: var(--text); font: inherit; font-size: var(--fs); text-align: left; cursor: pointer; }
-.srow:hover { background: var(--hover); }
-.srow.sel { background: var(--accent); color: var(--accent-text); }
-.srow .avwrap, .srow .avwrap .icon, .srow .av { width: 18px; height: 18px; }
-.srow .av.initials { font-size: 8px; }
-.srow .badge { display: none; }
-.srow .sname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.srow.unread .sname { font-weight: 700; }
-.srow time { flex: none; color: var(--muted); }
-.srow.sel time { color: var(--accent-text); }
-.sidesec + .item, .srow + .item { margin-top: 6px; }
+.sidesec .chev { display: flex; }
+.sidesec .chev svg { width: 12px; height: 12px; }
+.sidesec.open .chev { transform: rotate(90deg); }
+.sidesec.open b { color: var(--text); }
+.sidesecnote { margin: 2px 14px 6px 22px; color: var(--muted); font-size: var(--fs); line-height: var(--lh); }
+.sidechat { display: flex; align-items: center; gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 4px 8px 4px 16px; border: 0; border-radius: var(--radius-s); background: none; color: var(--text); font: inherit; font-size: var(--fs); text-align: left; cursor: pointer; }
+.sidechat:hover { background: var(--hover); }
+.sidechat.sel { background: var(--accent); color: var(--accent-text); }
+.sidechat .avwrap, .sidechat .avwrap .icon, .sidechat .av { width: 18px; height: 18px; }
+.sidechat .av.initials { font-size: 8px; }
+.sidechat .badge { display: none; }
+.sidechat .sname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidechat.unread .sname { font-weight: 700; }
+.sidechat time { flex: none; color: var(--muted); }
+.sidechat.sel time { color: var(--accent-text); }
 /* The selected row is the accent as a fill; everything written in it takes the text colour that goes on it. */
 .item.sel { background: var(--accent); color: var(--accent-text); }
 .item.sel .prev, .item.sel .who time, .item.sel.unread .prev, .item.sel.unread .who time { color: var(--accent-text); }

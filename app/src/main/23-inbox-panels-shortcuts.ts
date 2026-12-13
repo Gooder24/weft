@@ -2,7 +2,7 @@ import type { SideSections } from './53-sidebar.ts';
 import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { splitSections, sideOrder, sideSectionsView, EDU_NEW, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind } from './all.ts';
+import { splitSections, sideOrder, sideFoot, EDU_NEW, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduNew, eduQuiet, eduToLabel, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, newMailDrafts, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind } from './all.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
 type Point = { x: number; y: number };
@@ -114,7 +114,7 @@ export function visibleEntries(list: Entry[] = entries(S.box === 'mail')) {
   // message of Karchi's did not go stays, so it is not forgotten.
   const listed = S.showAll || S.box !== 'inbox' ? pool : pool.filter((e) => e.unread || !!entryDraft(e).trim() || entryStash(e).length > 0 || lastFailed(e));
   // The inbox's sections (53-sidebar.ts) take their chats out of its rows; `order` is how the keys go through both.
-  const { sections, rows: shown } = splitSections(mine, pool, listed);
+  const { sections, rows: shown } = splitSections(mine, listed);
   return { mine, pool, shown, sections, order: sideOrder(sections, shown) };
 }
 export const entryOf = (key: string | null | undefined) => (key && entries(!!S.rooms.get(key)?.archiveOnly).find((e) => e.key === keyOfRoom(key))) as Entry | undefined;
@@ -552,7 +552,7 @@ export function mainView() {
   const home = !message || S.surface === 'feed';
   return [
     h('div', { class: `shell${message ? ' has-sel' : ''}` },
-      h('div', { class: 'side' }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems())),
+      h('div', { class: 'side' }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()), S.box === 'inbox' ? sideFoot(sections) : null),
       h('div', { class: `workarea${message && home ? ' has-chat' : ''}` },
         // Keyed by the open chat: another chat starts from a fresh pane (its own scroll), the same one is patched.
         message ? h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${open?.key || S.selected}` }, message) : null,
@@ -575,7 +575,7 @@ export function mainView() {
 
 // The inbox draws only the rows in sight (and some around them); spacers stand for the rest, so a list of
 // hundreds of chats costs as much as one screen of them. Scrolling redraws only the list.
-export let sideLast: { shown: Entry[]; pool: Entry[]; sections: SideSections } = { shown: [], pool: [], sections: { chvila: [], praca: [], odlozene: [] } };
+export let sideLast: { shown: Entry[]; pool: Entry[]; sections: SideSections } = { shown: [], pool: [], sections: { chvila: [], odlozene: [] } };
 export let sideRowH = 0; // measured height of one row
 export const SIDE_ALL = 60; // a list this short is drawn whole
 export function sideRange(n: number): [number, number] {
@@ -597,8 +597,8 @@ export function sideItems() {
   const { shown, pool, sections } = sideLast;
   const [from, to] = sideRange(shown.length);
   const rowH = sideRowH || 56;
-  // New mail from senders Karchi has not decided on: Maily, with their count, on top of the list; then the sections.
-  const items: (HTMLElement | Comment)[] = [...(S.offline ? [offlineBanner()] : disconnectedBanners()), ...newMailDrafts(), mailButton(), ...sideSectionsView(sections)].filter(Boolean) as HTMLElement[];
+  // New mail from senders Karchi has not decided on: Maily, with their count, on top of the list.
+  const items: (HTMLElement | Comment)[] = [...(S.offline ? [offlineBanner()] : disconnectedBanners()), ...newMailDrafts(), mailButton()].filter(Boolean) as HTMLElement[];
   if (shown.length > SIDE_ALL) items.push(h('div', { 'data-key': '__top', 'aria-hidden': 'true', style: { height: `${from * rowH}px` } }));
   const today = new Date().toDateString(); // the rows' dates read "today" or "yesterday"
   items.push(...shown.slice(from, to).map((e) => itemRow(e, today)));

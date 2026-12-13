@@ -221,7 +221,7 @@ export function menuView(o: Overlay) {
     // When it should come back and how loud.
     [item(icon('alarm-clock'), T('Odložiť…'), 'Ctrl+L', () => openRemind(e)),
       e.snoozed ? item(icon('undo'), T('Vrátiť do inboxu'), snoozeWhen(e.remind!), () => remindAt(e, null)) : null,
-      offered.windows() && tempKeys(e).length ? item(icon('eye'), T('Ukázať na chvíľu…'), tempUntil(e) ? T`do ${timeLabel(tempUntil(e))}` : null, () => openTemp(e)) : null,
+      offered.windows() && !e.work && tempKeys(e).length ? item(icon('eye'), T('Ukázať na chvíľu…'), tempUntil(e) ? T`do ${timeLabel(tempUntil(e))}` : null, () => openTemp(e)) : null,
       item(icon(e.low ? 'arrow-up' : 'arrow-down'), e.low ? T('Zrušiť nízku prioritu') : T('Nízka priorita'), null, () => toggleLow(e)),
       offered.windows() ? workItem(e, item) : null],
     // What is in the chat.

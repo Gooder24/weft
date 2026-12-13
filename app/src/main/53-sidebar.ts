@@ -1,13 +1,13 @@
 import type { Entry, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
-import { icon, type IconName } from '../icons.ts';
+import { icon } from '../icons.ts';
 import { FOREVER, MAX_MINUTES, MAX_PRESETS, SNOOZE, SNOOZE_DAYS, minutesLabel, presetTime, type SnoozeDay, type SnoozePreset } from '../snooze.ts';
-import { S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, setWorkMode, sidebarPrefs, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
+import { S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
 // ------------------------------------------------------------------ the side list like T3 Code's sidebar
-// Karchi, 2026-12-13: „stashed funguje ako snoozed a ukazuje v T3 code v tom sidebare a človek to vie rozbaliť“. Above
-// the inbox's rows stand three sections that open and close like T3's: „Na chvíľu“ (people or groups shown at once
-// for a few hours), „Práca“ (when Settings → Správy puts it in a section of its own) and „Odložené“ (chats snoozed or
-// stashed until a time, or for good). Each chat is in one place only: a section takes it out of the inbox's rows.
+// Karchi, 2026-12-13: „stashed funguje ako snoozed a ukazuje v T3 code v tom sidebare a človek to vie rozbaliť“. Under
+// the inbox's rows, at the bottom like T3's Working / Snoozed, stand two sections that open and close: „Na chvíľu“
+// (people or groups shown at once for a few hours) and „Odložené“ (chats snoozed or stashed until a time, or for
+// good). Each chat is in one place only: a section takes it out of the inbox's rows.
 
 // ---- „Odložiť“: one list for Ctrl+L, Ctrl+S and the chat menu, T3's presets, „Vlastný čas“, then „Natrvalo“
 
@@ -105,12 +105,12 @@ export function tempView(o: Overlay & { custom?: string }) {
   ];
 }
 
-// ---- the sections
+// ---- the sections, at the bottom of the side list like T3's Working / Snoozed / Settled
 
-type SecId = 'chvila' | 'praca' | 'odlozene';
-export type SideSections = { chvila: Entry[]; praca: Entry[]; odlozene: Entry[] };
+type SecId = 'chvila' | 'odlozene';
+export type SideSections = { chvila: Entry[]; odlozene: Entry[] };
 const SEC_KEY = 'ep_side_open';
-const SEC_DEFAULT: Record<SecId, boolean> = { chvila: true, praca: true, odlozene: false }; // T3 keeps Snoozed closed
+const SEC_DEFAULT: Record<SecId, boolean> = { chvila: false, odlozene: false };
 let secOpen: Record<SecId, boolean> | null = null;
 export function sectionOpen(id: SecId) {
   if (!secOpen) { try { secOpen = { ...SEC_DEFAULT, ...JSON.parse(localStorage.getItem(SEC_KEY) || '{}') }; } catch { secOpen = { ...SEC_DEFAULT }; } }
@@ -121,58 +121,53 @@ export function toggleSection(id: SecId) {
   try { localStorage.setItem(SEC_KEY, JSON.stringify(secOpen)); } catch { /* kept for this window only */ }
   render();
 }
-/** Splits the inbox's chats into the sections and the rows under them: `mine` every chat of the networks shown,
- *  `pool` the inbox's (not archived), `listed` what its rows would show. Only the inbox has sections. */
-export function splitSections(mine: Entry[], pool: Entry[], listed: Entry[]): { sections: SideSections; rows: Entry[] } {
-  if (S.box !== 'inbox') return { sections: { chvila: [], praca: [], odlozene: [] }, rows: listed };
+/** Splits the chats into the sections and the inbox's rows: `mine` every chat of the networks shown, `listed` what
+ *  the rows would show. A chat is in one place only. Work chats stay in the rows (Karchi, 2026-12-13: „keď príde
+ *  správa tak príde do main threadu“). */
+export function splitSections(mine: Entry[], listed: Entry[]): { sections: SideSections; rows: Entry[] } {
+  // Only the inbox has the footer: other views list as before, and the keys never reach chats not drawn.
+  if (S.box !== 'inbox') return { sections: { chvila: [], odlozene: [] }, rows: listed };
   const now = Date.now();
   const temps = tempWork(now).length ? mine.filter((e) => !e.room?.archiveOnly && tempUntil(e, now) > 0) : [];
   const taken = new Set(temps.map((e) => e.key));
   const away = mine.filter((e) => !taken.has(e.key) && e.snoozed && (e.remind || 0) > now);
   for (const e of away) taken.add(e.key);
-  // „Práca“ as a section lists each work chat of the inbox, read or not, as T3 lists a project's threads.
-  const work = sidebarPrefs().work === 'section' ? pool.filter((e) => e.work && !taken.has(e.key)) : [];
-  for (const e of work) taken.add(e.key);
   away.sort((a, b) => (a.remind || 0) - (b.remind || 0) || b.last - a.last);
   temps.sort((a, b) => tempUntil(a, now) - tempUntil(b, now) || b.last - a.last);
-  return { sections: { chvila: temps, praca: work, odlozene: away }, rows: listed.filter((e) => !taken.has(e.key)) };
+  return { sections: { chvila: temps, odlozene: away }, rows: listed.filter((e) => !taken.has(e.key)) };
 }
-/** The order ↑ ↓ and Ctrl+1…9 go through: the open sections' chats, then the inbox's rows. */
+/** The order ↑ ↓ and Ctrl+1…9 go through: the list's rows, then the open sections below them. */
 export const sideOrder = (s: SideSections, rows: Entry[]) => [
-  ...(sectionOpen('chvila') ? s.chvila : []), ...(sectionOpen('praca') ? s.praca : []), ...(sectionOpen('odlozene') ? s.odlozene : []), ...rows];
+  ...rows, ...(sectionOpen('chvila') ? s.chvila : []), ...(sectionOpen('odlozene') ? s.odlozene : [])];
 
 /** One chat in a section: a small picture, its name and on the right what the section says about it. */
 function secRow(e: Entry, when: string, title: string) {
   return h('button', {
-    class: `srow${selKey() === e.key ? ' sel' : ''}${e.unread ? ' unread' : ''}`, 'data-key': `sec:${e.key}`, title,
+    class: `sidechat${selKey() === e.key ? ' sel' : ''}${e.unread ? ' unread' : ''}`, 'data-key': `sec:${e.key}`, title,
     onclick: () => select(e.key),
     oncontextmenu: (ev: MouseEvent) => { ev.preventDefault(); S.overlay = { kind: 'menu', key: e.key, x: ev.clientX, y: ev.clientY }; render(); },
   }, entryAvatar(e), h('span', { class: 'sname' }, e.title), h('time', {}, when));
 }
-function section(id: SecId, glyph: IconName, label: string, list: Entry[], note: string, rows: () => HTMLElement[]) {
-  if (!list.length) return [];
+/** A T3 row: its name, the count, ›; open, its chats under it (or how one gets there, while there is none). */
+function section(id: SecId, label: string, list: Entry[], empty: string, rows: () => HTMLElement[]) {
   const open = sectionOpen(id);
   return [
     h('button', { class: `sidesec${open ? ' open' : ''}`, 'data-key': `sec-head:${id}`, 'aria-expanded': String(open), onclick: () => toggleSection(id) },
-      h('span', { class: 'chev' }, icon('chevron-right')), icon(glyph), h('b', {}, label), h('span', { class: 'n' }, String(list.length)), note && !open ? h('small', {}, note) : null),
-    ...(open ? rows() : []),
+      h('b', {}, label), h('span', { class: 'n' }, String(list.length)), h('span', { class: 'chev' }, icon('chevron-right'))),
+    ...(open ? (list.length ? rows() : [h('p', { class: 'sidesecnote', 'data-key': `sec-note:${id}` }, empty)]) : []),
   ];
 }
-/** The sections over the inbox's rows, drawn whole (they are short). */
-export function sideSectionsView(s: SideSections) {
+/** The footer under the side list's rows: „Na chvíľu“ and „Odložené“, always there, like T3's. */
+export function sideFoot(s: SideSections) {
   const now = Date.now();
-  const soonest = s.chvila.length ? tempUntil(s.chvila[0]!, now) : 0;
-  return [
-    ...section('chvila', 'eye', T('Na chvíľu'), s.chvila, soonest ? T`do ${timeLabel(soonest)}` : '',
+  return h('div', { class: 'sidefoot', 'data-scroll': 'sidefoot' },
+    ...section('chvila', T('Na chvíľu'), s.chvila, T('Pravý klik na chat → Ukázať na chvíľu…: jeho správy uvidíš hneď, aj mimo okna, do času, ktorý vyberieš.'),
       () => s.chvila.map((e) => secRow(e, T`do ${timeLabel(tempUntil(e, now))}`, T('Ukazuje sa hneď, aj mimo okna na čítanie')))),
-    ...section('praca', 'briefcase', T('Práca'), s.praca, '',
-      () => s.praca.map((e) => secRow(e, e.count > 1 ? String(e.count) : e.unread ? '•' : '', T('Práca: čo napíše, sa ukáže hneď')))),
-    ...section('odlozene', 'alarm-clock', T('Odložené'), s.odlozene, '',
-      () => s.odlozene.map((e) => { const when = e.remind ? snoozeWhen(e.remind) : T('natrvalo'); return secRow(e, when, T`Vráti sa do inboxu: ${when}`); })),
-  ];
+    ...section('odlozene', T('Odložené'), s.odlozene, T('Ctrl+L odloží chat, Ctrl+S koncept s chatom.'),
+      () => s.odlozene.map((e) => { const when = e.remind ? snoozeWhen(e.remind) : T('natrvalo'); return secRow(e, when, T`Vráti sa do inboxu: ${when}`); })));
 }
 
-// ---- Settings → Správy: „Odložiť“ presets, the clock, and where „Práca“ shows
+// ---- Settings → Správy: „Odložiť“ presets and the clock
 
 const fmtLabel = (f: string) => ({ '24-hour': T('24 h (14:05)'), '12-hour': T('12 h (2:05 PM)'), locale: T('Podľa systému') }[f] || f);
 function saveSnooze(patch: Partial<ReturnType<typeof snoozeNow>>) {
@@ -204,17 +199,6 @@ export function snoozeSettings() {
     h('h3', {}, T('Čas')),
     h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Čas') }, (['24-hour', '12-hour', 'locale'] as const).map((f) =>
       h('button', { type: 'button', role: 'radio', 'aria-checked': String(p.timeFormat === f), class: p.timeFormat === f ? 'on' : '', onclick: () => saveSnooze({ timeFormat: f }) }, fmtLabel(f)))),
-  ];
-}
-export function workModeSetting() {
-  const mode = sidebarPrefs().work;
-  const modes: [typeof mode, string][] = [['section', T('Vlastná sekcia')], ['inbox', T('V inboxe')], ['off', T('Vypnutá')]];
-  return [
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Kde je Práca') }, modes.map(([id, label]) =>
-      h('button', { type: 'button', role: 'radio', 'aria-checked': String(mode === id), class: mode === id ? 'on' : '', onclick: () => setWorkMode(id) }, label))),
-    h('p', { class: 'hint' }, mode === 'section' ? T('Chaty Práce sú v bočnom paneli v sekcii Práca, ktorú rozbalíš a zbalíš ako v T3.')
-      : mode === 'inbox' ? T('Chaty Práce sú v inboxe medzi ostatnými so značkou práca.')
-        : T('Práca nič neukazuje mimo okna na čítanie a sekcia nie je. Značky ostanú uložené na neskôr.')),
   ];
 }
 /** The time a room is shown at once „Na chvíľu“ for its group (for search and lists that ask by room). */

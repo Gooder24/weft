@@ -386,11 +386,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   newest mail is Karchi's own reply is read. Ctrl+E archives it, Ctrl+Shift+U marks it unread. Listed in Settings → Správy. Account data
   `sk.karchi.work`, `{ [user id | room id | net:<app> | mail:<address>]: { name, since?, until? } }` (`roomCut` takes a
   room's and its network's); unmarking keeps `until`, so what was seen stays seen. Check: `overenie/work-people/run.sh`.
-  Settings → Správy → Práca puts work chats in a section of the side list („Vlastná sekcia“, default), among the inbox's
-  rows, or turns marks off („Vypnutá“: they stay saved and show nothing after `workOffAt`; account data
-  `sk.karchi.sidebar` `{ work, workOffAt }`). „Na chvíľu“ (chat menu → „Ukázať na chvíľu…“, the held bar's „Tento chat na
-  chvíľu…“, Ctrl+J): a person or group shows at once until a time (1/2/4/8 h, midnight, own time), as a work entry
-  `{ temp: true, until }`, listed in the side list's section „Na chvíľu“; „Skončiť teraz“ ends it.
+  Work chats stay among the inbox's rows (Karchi, 2026-12-13: „keď príde správa tak príde do main threadu“). „Na
+  chvíľu“ (chat menu → „Ukázať na chvíľu…“, the held bar's „Tento chat na chvíľu…“, Ctrl+J; not on a work chat): a
+  person or group shows at once until a time (1/2/4/8 h, midnight, own time), as a work entry `{ temp: true, until }`,
+  listed in the section „Na chvíľu“ at the bottom of the side list (empty, it says how to add one); „Skončiť teraz“
+  ends it.
   Nothing else comes out of a reading window (Karchi, 2026-12-13: „nemôže sa len tak žiadna konverzácia ukázať mimo
   okna“): the answer in a chat Karchi just wrote to waits too (the exception of 2026-11-27 is gone; `talkOf` only counts
   unread). Check: `features/okno-bez-vynimiek`.
@@ -426,8 +426,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   snoozes a chat, Ctrl+S with something in the box snoozes it with that draft (`app/src/stash.ts`, account data
   `sk.karchi.stash`, the same in every window and device). Both open one list (`app/src/main/53-sidebar.ts`): his T3
   presets 1–8 (Settings → Správy → Odložiť, up to 8, „after N minutes“ or „day + time“, copied from x270's T3), then
-  „Vlastný čas“, last 0 „Natrvalo“; Ctrl+S again picks the marked row. The chat leaves the inbox for the side list's
-  section „Odložené“ (closed by default; sections open per device, localStorage `ep_side_open`), which says when each
+  „Vlastný čas“, last 0 „Natrvalo“; Ctrl+S again picks the marked row. The chat leaves the inbox for the section
+  „Odložené“ at the bottom of the side list, under „Na chvíľu“, like T3's Working / Snoozed (each a row with its count
+  and ›, closed by default, open per device in localStorage `ep_side_open`; `sideFoot`), which says when each
   comes back, and returns then with the draft chosen (item `remind`, chat state `remind`, for good = 8.64e15). Taking,
   sending or deleting the last draft stashed with it brings the chat back at once; so does „Vrátiť do inboxu“. Times
   follow Settings → Správy → Čas: 24 h, 12 h (AM/PM) or the system's (`sk.karchi.snooze`

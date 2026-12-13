@@ -1988,10 +1988,6 @@ export default {
   "min": "min",
   "Ctrl+L odloží chat, Ctrl+S koncept s chatom. Chat počká v sekcii Odložené a vráti sa do inboxu v čase, ktorý vyberieš. Na konci ponuky je Vlastný čas a Natrvalo.": "Ctrl+L snoozes a chat, Ctrl+S a draft with its chat. The chat waits in the Snoozed section and comes back to the inbox at the time you pick. The list ends with Custom time and For good.",
   "Pridať čas": "Add a time",
-  "Vlastná sekcia": "Own section",
-  "Vypnutá": "Off",
-  "Kde je Práca": "Where Work is",
-  "Chaty Práce sú v bočnom paneli v sekcii Práca, ktorú rozbalíš a zbalíš ako v T3.": "Work chats are in the side list's Work section, which opens and closes as in T3.",
-  "Chaty Práce sú v inboxe medzi ostatnými so značkou práca.": "Work chats are in the inbox among the others, marked work.",
-  "Práca nič neukazuje mimo okna na čítanie a sekcia nie je. Značky ostanú uložené na neskôr.": "Work shows nothing outside a reading window and there is no section. The marks stay saved for later.",
+  "Pravý klik na chat → Ukázať na chvíľu…: jeho správy uvidíš hneď, aj mimo okna, do času, ktorý vyberieš.": "Right-click a chat → Show for a while…: you see its messages at once, also outside a window, until the time you pick.",
+  "Ctrl+L odloží chat, Ctrl+S koncept s chatom.": "Ctrl+L snoozes a chat, Ctrl+S a draft with its chat.",
 };
