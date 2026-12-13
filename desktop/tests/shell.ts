@@ -142,6 +142,23 @@ const report = (name, ok, detail) => fetch('/report', { method: 'POST', body: JS
     const sent = await (await fetch('/phone-send')).json();
     const arrived = await until(() => events.some((e) => e.type === 'arrived' && e.item.files?.[0]?.name === 'z mobilu.txt'));
     await report('a file from the phone arrives and the page hears of it', sent.status === 200 && !!arrived, JSON.stringify(sent));
+    // a photo, a video and an MP3 from the phone: the page's <img>, <video> and <audio> load them from the shell's address
+    await fetch('/phone-media');
+    const arrivedMedia = await until(async () => (await desktop.board.call('state')).items.find((x) => x.dir === 'in' && x.files?.length === 3 && x.files.every((f) => f.done)));
+    const urls = arrivedMedia ? await Promise.all([0, 1, 2].map((i) => desktop.board.call('media', arrivedMedia.id, i))) : [];
+    await report('the page gets an address of each arrived file', urls.length === 3 && urls.every((u) => typeof u === 'string'), JSON.stringify(urls));
+    const pic = await new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok('error'); i.src = urls[0]; setTimeout(() => ok('timeout'), 8000); });
+    await report('the photo shows as a picture', pic === 320, String(pic));
+    const vid = await new Promise((ok) => { const v = document.createElement('video'); v.muted = true; v.preload = 'metadata';
+      v.onloadedmetadata = () => { const w = v.videoWidth; v.onseeked = () => ok(w + ' seeked'); v.currentTime = 1.5; };
+      v.onerror = () => ok('error ' + v.error?.code); v.src = urls[1]; document.body.append(v); setTimeout(() => ok('timeout'), 8000); });
+    // WebKitGTK (Linux, a developer's build) plays no video from a custom scheme; WebView2 (Windows) does.
+    if (navigator.userAgent.includes('Windows')) await report('the video loads and seeks', vid === '320 seeked', String(vid));
+    const part = await fetch(urls[2], { headers: { Range: 'bytes=0-9' } }).then(async (r) => [r.status, r.headers.get('content-range'), [...new Uint8Array(await r.arrayBuffer())].slice(0, 3).join(',')], (e) => [String(e)]);
+    await report('a part of the MP3 (its tag, for the cover)', part[0] === 206 && String(part[1]).startsWith('bytes 0-9/') && part[2] === '73,68,51', JSON.stringify(part));
+    const none = await desktop.board.call('media', 'nic', 0);
+    const stranger = urls[0] ? await fetch(urls[0].split('/file/')[0] + '/file/nic/0').then((r) => r.status, () => 'refused') : 'no address';
+    await report('a file the board does not hold has no address', none === null && (stranger === 404 || stranger === 'refused'), JSON.stringify([none, stranger]));
     // quitting right after a change keeps it (the shell waits for the board's last write)
     const last = await desktop.board.send({ text: 'posledné pred zatvorením' });
     await fetch('/last?id=' + encodeURIComponent(last?.id || ''));
@@ -179,6 +196,16 @@ async function phoneSends() {
   if (prep.status !== 200) return prep;
   return post(`upload?sessionId=${prep.data.sessionId}&fileId=a&token=${prep.data.files.a}`, 'ahoj!');
 }
+/** The phone sends a photo, a video and an MP3 (tests/fixtures/board). */
+async function phoneSendsMedia() {
+  const dir = join(import.meta.dir, '../../tests/fixtures/board');
+  const files = Object.fromEntries(['fotka.jpg', 'klip.webm', 'pesnicka.mp3'].map((n, i) => [`m${i}`, readFileSync(join(dir, n))]));
+  const names = ['fotka.jpg', 'klip.webm', 'pesnicka.mp3'];
+  const post = (p: string, body: BodyInit) => fetch(`https://127.0.0.1:${boardPort}${API}/${p}`, { method: 'POST', body, tls: { rejectUnauthorized: false } } as RequestInit);
+  const prep = await (await post('prepare-upload', JSON.stringify({ info: { alias: 'Telefón', fingerprint: 'phone-fp', port: phone.port, protocol: 'http' },
+    files: Object.fromEntries(Object.entries(files).map(([id, b], i) => [id, { id, fileName: names[i], size: b.length, fileType: 'application/octet-stream' }])) }))).json();
+  for (const [id, b] of Object.entries(files)) await post(`upload?sessionId=${prep.sessionId}&fileId=${id}&token=${prep.files[id]}`, b);
+}
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -188,6 +215,7 @@ const server = Bun.serve({
     if (u.pathname === '/copies') return Response.json(outCopies());
     if (u.pathname === '/last') { lastId = u.searchParams.get('id') || ''; return new Response('ok'); }
     if (u.pathname === '/phone-send') return Response.json(await phoneSends());
+    if (u.pathname === '/phone-media') { await phoneSendsMedia(); return new Response('ok'); }
     return new Response(page(`http://127.0.0.1:${other.port}`), { headers: { 'content-type': 'text/html' } });
   },
 });
@@ -235,4 +263,4 @@ if (fails && win) {
   console.log('board.json found:', JSON.stringify([home, process.env.APPDATA ?? '', process.env.LOCALAPPDATA ?? '', tmpdir()].flatMap((d) => d ? where(join(d, d === home ? '' : 'app.weft.desktop')).concat(d === tmpdir() ? where(join(d, 'weft')) : []) : [])));
 }
 rmSync(home, { recursive: true, force: true });
-process.exit(fails || results.length < 26 ? 1 : 0);
+process.exit(fails || results.length < (win ? 31 : 30) ? 1 : 0);

@@ -318,6 +318,11 @@ fn main() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // The board's files for the page (board.rs `serve`), read off the main thread.
+        .register_asynchronous_uri_scheme_protocol(board::MEDIA_SCHEME, |ctx, req, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(board::serve(&app, &req)));
+        })
         .manage(Shell { origin: origin.clone(), selftest: selftest_out, done: Mutex::new(false), beeper: Default::default(), board: Default::default(), logins: Default::default(), calls: Default::default(), moved: Default::default(), routes: Default::default() })
         .invoke_handler(tauri::generate_handler![
             focus_main,

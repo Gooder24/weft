@@ -1,7 +1,8 @@
 import { createFeed } from '../feed.ts';
 import type { FeedItem } from '../feed.ts';
+import type { Room } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
-import { createBoard } from '../board.ts';
+import { createBoard, onePerPerson } from '../board.ts';
 import { shipmentsNeeding, shipmentsFeedView, LINKS, S, feedOpensMessages, cal, calNew, calendarView, call, dmPartner, fileContent, h, keepAbsent, kvDo, liveChat, notOffered, q, readingWindow, refresh, render, roomTitle, takeWindow, togglePanel, txnId, windowsLeft, workspaceStatus, workspaceUrl } from './all.ts';
 // ------------------------------------------------------------------ home and daily reading
 
@@ -36,8 +37,10 @@ export async function boardToChat(id: string, { text, files }: { text: string | 
 }
 export const board = createBoard({
   h, render, isOpen: () => S.view === 'main' && S.panel === 'board', open: () => { if (S.panel !== 'board') toggleBoard(); },
-  // Contacts are the people with a Priamo chat: the board sends to them only when picked.
-  contacts: () => [...S.rooms.values()].filter((r) => r.app === 'priamo' && liveChat(r) && dmPartner(r))
+  // Contacts are the people with a Priamo chat: the board sends to them only when picked. One chip a person: with
+  // several Priamo chats (a contact who started one again) the one with the newest message takes it.
+  contacts: () => onePerPerson(S.rooms.values(), (r: Room) => (r.app === 'priamo' && liveChat(r) ? dmPartner(r)?.[0] : null),
+    (r: Room) => { let t = 0; for (const ev of r.events.values()) t = Math.max(t, ev.origin_server_ts || 0); return t; })
     .map((r) => ({ room: r.id, name: roomTitle(r) })).sort((a, b) => a.name.localeCompare(b.name, LOCALE)),
   toChat: boardToChat, keep: () => (S.userId ? `ep_board_priamo:${S.userId}` : ''),
 });

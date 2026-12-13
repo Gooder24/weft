@@ -1676,6 +1676,7 @@ export default {
   "prerušené": "interrupted",
   "Pridať súbory": "Add files",
   "Priečinok": "Folder",
+  "Obal": "Cover",
   "Prijať (Enter)": "Accept (Enter)",
   "Prijať súbory": "Accept files",
   "Prijíma cez Tailscale": "Receiving through Tailscale",

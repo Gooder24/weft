@@ -233,6 +233,11 @@ pub async fn board_call(app: AppHandle, window: WebviewWindow, shell: tauri::Sta
             Some(f) => json!(app.opener().open_path(f.to_string_lossy(), None::<&str>).is_ok()),
             None => json!(false),
         },
+        // An address for the page's <img>, <video>, <audio> or fetch (an MP3's cover): served by `serve` below.
+        "media" => match b.file_of(&s(0), index) {
+            Some(_) => json!(media_url(&s(0), index)),
+            None => Value::Null,
+        },
         "show" => {
             match b.file_of(&s(0), index) {
                 Some(f) => {
@@ -336,4 +341,90 @@ fn rand_u64() -> u64 {
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
     h.finish()
+}
+
+/// The scheme of the board's files for the page (`serve`). Windows (WebView2) reaches a custom scheme as
+/// http://<scheme>.localhost, which Chromium counts as secure, so an https page may load it.
+pub const MEDIA_SCHEME: &str = "weft-board";
+/// A bigger answer goes in parts: a video asks for the rest by its Range, as from a web server.
+const MEDIA_PART: u64 = 8 << 20;
+
+fn media_url(id: &str, index: usize) -> String {
+    let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+    if cfg!(windows) {
+        format!("http://{MEDIA_SCHEME}.localhost/file/{id}/{index}")
+    } else {
+        format!("{MEDIA_SCHEME}://localhost/file/{id}/{index}")
+    }
+}
+
+/// One file the board holds (`file_of`: an arrival once whole, a sent one), by parts when asked.
+pub fn serve(app: &AppHandle, req: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{header, Response, StatusCode};
+    let shell = app.state::<Shell>();
+    let origin = if shell.origin.is_empty() { "*".to_string() } else { shell.origin.clone() };
+    let base = || {
+        Response::builder()
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.as_str())
+            .header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Range, Content-Length")
+            .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Range")
+    };
+    let empty = |status: StatusCode| base().status(status).body(Vec::new()).unwrap();
+    if req.method() == tauri::http::Method::OPTIONS {
+        return empty(StatusCode::NO_CONTENT);
+    }
+    let mut parts = req.uri().path().trim_start_matches('/').split('/');
+    let (Some("file"), Some(id), Some(n), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else { return empty(StatusCode::NOT_FOUND) };
+    let id: String = url::form_urlencoded::parse(format!("i={id}").as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default();
+    let (Ok(b), Ok(n)) = (board(&shell), n.parse::<usize>()) else { return empty(StatusCode::NOT_FOUND) };
+    let Some(path) = b.file_of(&id, n) else { return empty(StatusCode::NOT_FOUND) };
+    let Ok(mut file) = std::fs::File::open(&path) else { return empty(StatusCode::NOT_FOUND) };
+    let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let range = req.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("bytes=")).and_then(|v| v.split_once('-'));
+    let (start, end, partial) = match range {
+        Some((a, z)) if !a.is_empty() || !z.is_empty() => {
+            let start = if a.is_empty() { size.saturating_sub(z.parse().unwrap_or(0)) } else { a.parse().unwrap_or(u64::MAX) };
+            let end = if a.is_empty() || z.is_empty() { size.saturating_sub(1) } else { z.parse::<u64>().unwrap_or(0).min(size.saturating_sub(1)) };
+            if start >= size || start > end {
+                return base().status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{size}")).body(Vec::new()).unwrap();
+            }
+            (start, end.min(start + MEDIA_PART - 1), true)
+        }
+        // A whole file only while it is small; a big one answers its first part, and the player asks on.
+        _ if size > MEDIA_PART => (0, MEDIA_PART - 1, true),
+        _ => (0, size.saturating_sub(1), false),
+    };
+    let mut body = vec![0u8; if size == 0 { 0 } else { (end - start + 1) as usize }];
+    if file.seek(SeekFrom::Start(start)).and_then(|_| std::io::Read::read_exact(&mut file, &mut body)).is_err() {
+        return empty(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let r = base()
+        .status(if partial { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK })
+        .header(header::CONTENT_TYPE, media_type(&path))
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CONTENT_LENGTH, body.len().to_string());
+    let r = if partial { r.header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{size}", end = start + body.len() as u64 - 1)) } else { r };
+    r.body(if req.method() == tauri::http::Method::HEAD { Vec::new() } else { body }).unwrap()
+}
+
+fn media_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("png") => "image/png",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("avif") => "image/avif",
+        Some("bmp") => "image/bmp",
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("mov") => "video/quicktime",
+        Some("webm") => "video/webm",
+        Some("mkv") => "video/x-matroska",
+        Some("mp3") => "audio/mpeg",
+        Some("m4a") => "audio/mp4",
+        Some("aac") => "audio/aac",
+        Some("ogg" | "oga" | "opus") => "audio/ogg",
+        Some("wav") => "audio/wav",
+        Some("flac") => "audio/flac",
+        _ => "application/octet-stream",
+    }
 }

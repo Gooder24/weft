@@ -5,7 +5,7 @@
 // logs in there as usual; once the page reaches its logged-in URL, the shell reads the values
 // the bridge asked for (cookies, local storage, request headers) and hands them back to the
 // app, which passes them to the bridge. Passwords never leave the login page.
-const { app, BrowserWindow, ClipboardItem, clipboard, dialog, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, ClipboardItem, clipboard, dialog, ipcMain, protocol, session, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -13,6 +13,7 @@ const os = require('node:os');
 const net = require('node:net');
 const { spawn, execFile } = require('node:child_process');
 const crypto = require('node:crypto');
+const { Readable } = require('node:stream');
 
 // The Weft server: SPRAVY_URL, else the first line of ~/.config/weft/url, else the server the installer was built for
 // (server.json, written by the Windows build); without a valid one the app says so and quits.
@@ -32,6 +33,10 @@ const CHROME_UA = `Mozilla/5.0 (${process.platform === 'win32' ? 'Windows NT 10.
 
 // The name stays: it picks the profile folder (the login) and the window class the launcher matches.
 app.setName('Správy');
+
+// The board's files for the page's <img>, <video> and <audio> (and fetch, for an MP3's cover): weft-board://file/<item>/<n>,
+// only in the main window's session, only a file the board holds (fileOf). Secure, so the https page may load it.
+protocol.registerSchemesAsPrivileged([{ scheme: 'weft-board', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 let main = null;
 let pending = null; // the one login window that may be open: { win, reject }
@@ -1287,6 +1292,32 @@ ipcMain.handle('board-send', async (event, spec) => {
   if (!files.length && text == null) return { error: 'empty' };
   return board.send({ files: text == null ? files : undefined, text: text ?? undefined, to: Array.isArray(spec?.to) ? spec.to.map(String) : undefined });
 });
+/** A file of the board for weft-board://file/<item>/<n>, by parts when asked (a video seeks, an MP3's tag is read). */
+async function boardFile(req) {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': APP_ORIGIN || '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Allow-Methods': 'GET, HEAD' } });
+  const m = /^weft-board:\/\/file\/([^/]+)\/(\d+)$/.exec(req.url);
+  const file = m && board?.fileOf(decodeURIComponent(m[1]), Number(m[2]));
+  const st = file && await fs.promises.stat(file).catch(() => null);
+  if (!st?.isFile()) return new Response(null, { status: 404 });
+  const headers = { 'Content-Type': mediaType(file), 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': APP_ORIGIN || '*', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length' };
+  const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  let start = 0, end = st.size - 1, status = 200;
+  if (r && (r[1] || r[2])) {
+    start = r[1] ? Number(r[1]) : Math.max(0, st.size - Number(r[2]));
+    end = r[1] && r[2] ? Math.min(Number(r[2]), st.size - 1) : st.size - 1;
+    if (start >= st.size || start > end) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${st.size}` } });
+    status = 206;
+    headers['Content-Range'] = `bytes ${start}-${end}/${st.size}`;
+  }
+  headers['Content-Length'] = String(end - start + 1);
+  if (req.method === 'HEAD' || !st.size) return new Response(null, { status, headers });
+  return new Response(Readable.toWeb(fs.createReadStream(file, { start, end })), { status, headers });
+}
+const MEDIA_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac' };
+const mediaType = (file) => MEDIA_TYPES[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream';
+
 ipcMain.handle('board', async (event, op, ...args) => {
   if (!fromApp(event)) throw new Error('Not allowed');
   if (!board) startBoard();
@@ -1308,6 +1339,7 @@ ipcMain.handle('board', async (event, op, ...args) => {
       return !!gone;
     }
     case 'open': { const file = board.fileOf(String(a), Number(b) || 0); return file ? (await shell.openPath(file)) === '' : false; }
+    case 'media': return board.fileOf(String(a), Number(b) || 0) ? `weft-board://file/${encodeURIComponent(String(a))}/${Number(b) || 0}` : null;
     case 'show': {
       const file = board.fileOf(String(a), Number(b) || 0);
       if (file) shell.showItemInFolder(file);
@@ -1331,6 +1363,7 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   if (!primary) return;
+  session.fromPartition('persist:app').protocol.handle('weft-board', boardFile);
   if (process.env.SPRAVY_SELFTEST?.startsWith('call')) {
     return require('./selftest-call.js')({ APP_URL, APP_ORIGIN, CALL_NETS, calls, callSession, openCall, forgetCalls, fromApp, cursorPath, tunnels, callTunnels, callWindows, setMain: (w) => { main = w; } });
   }

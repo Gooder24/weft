@@ -1728,8 +1728,13 @@ button.prof-status:hover { background: var(--hover); }
 .board-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); max-height: calc(var(--lh) * 8); overflow: hidden; }
 .board-text a { color: var(--link); }
 .board-files { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
-.board-files li { overflow-wrap: anywhere; line-height: var(--lh); }
+.board-files li { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; line-height: var(--lh); }
 .board-files small { color: var(--muted); }
+.board-pic { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
+.board-pic img, .board-video { display: block; max-width: min(100%, 320px); max-height: 200px; border-radius: var(--radius-s); }
+.board-audio { display: flex; align-items: center; gap: 10px; max-width: 420px; }
+.board-cover { flex: none; width: 64px; height: 64px; object-fit: cover; border-radius: var(--radius-s); }
+.board-audio audio { flex: 1; min-width: 0; height: 32px; }
 .board-acts { flex: none; display: flex; align-items: center; gap: 4px; }
 .board-acts .ghost { font-size: var(--fs); padding: 2px 6px; border-radius: var(--radius-s); }
 .board-acts .ghost:hover { background: var(--soft); color: var(--text); }

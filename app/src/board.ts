@@ -7,9 +7,10 @@
 import { T, LOCALE } from './i18n.ts';
 import { icon } from './icons.ts';
 import type { Child, H } from './types.ts';
+import { id3Cover, id3Size } from './id3-cover.ts';
 
 type Target = { alias: string; room?: string; status?: string; error?: string };
-type FileEntry = { name: string; size: number; done?: boolean };
+type FileEntry = { name: string; size: number; done?: boolean; type?: string };
 type Device = { fingerprint: string; alias: string; default?: boolean; online?: boolean; seen: number; via: string; ip: string };
 /** One send or arrival on the board: the shell's (desktop/localsend.js) or one that went to contacts through Priamo. */
 export type BoardItem = {
@@ -39,6 +40,35 @@ const BUSY = new Set(['sending', 'receiving']);
 const ASK_SEEN_MS = 1000; // a stranger's files or text are accepted by Enter only once the question was this long in sight
 const size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
 const LINK = /^https?:\/\/\S+$/;
+
+type Kind = 'image' | 'video' | 'audio';
+const KINDS: [RegExp, Kind][] = [[/\.(jpe?g|png|gif|webp|avif|bmp)$/i, 'image'], [/\.(mp4|m4v|mov|webm|mkv)$/i, 'video'], [/\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/i, 'audio']];
+/** What a file shows as on the board: a picture, a video or a player (its name decides; without one its type). */
+export function mediaKind(f: Pick<FileEntry, 'name' | 'type'>): Kind | null {
+  const byName = KINDS.find(([re]) => re.test(f.name))?.[1];
+  if (byName || /\.\w{1,5}$/.test(f.name)) return byName || null;
+  const t = /^(image|video|audio)\//.exec(f.type || '')?.[1];
+  return (t as Kind | undefined) || null;
+}
+
+/** One chat a person (`who`; null: not a contact): of several, the one whose newest message (`newest`) is newest. */
+export function onePerPerson<R>(chats: Iterable<R>, who: (r: R) => string | null | undefined, newest: (r: R) => number): R[] {
+  const one = new Map<string, { r: R; at: number }>();
+  for (const r of chats) {
+    const k = who(r);
+    if (!k) continue;
+    const at = newest(r);
+    if (!one.has(k) || at > one.get(k)!.at) one.set(k, { r, at });
+  }
+  return [...one.values()].map((x) => x.r);
+}
+
+/** An MP3's cover from its tag, read by parts from the shell's address of the file. */
+async function readCover(url: string) {
+  const part = async (n: number) => new Uint8Array(await (await fetch(url, { headers: { Range: `bytes=0-${n - 1}` } })).arrayBuffer());
+  const n = id3Size((await part(10)).subarray(0, 10));
+  return n && n <= 16e6 ? id3Cover(await part(n)) : null;
+}
 
 /** What a send or arrival came to, in words. */
 export function statusText(it: Pick<BoardItem, 'total' | 'got' | 'targets' | 'status' | 'dir' | 'text'>) {
@@ -77,6 +107,37 @@ export function createBoard({ h, render, isOpen, open, contacts = () => [], toCh
   };
   const saveSent = (list: BoardItem[]) => { b.out = { key: keep(), list: list.slice(0, 200) }; if (keep()) localStorage.setItem(keep(), JSON.stringify(b.out.list)); };
   const items = () => [...(b.st?.items || []), ...sent()].sort((x, y) => y.at - x.at);
+  // A file's address from the shell (weft-board://…) and an MP3's cover, asked once each; null: none (an older shell).
+  const media = new Map<string, string | null | Promise<void>>();
+  const covers = new Map<string, string | null | Promise<void>>();
+  const known = <V>(m: Map<string, V | Promise<void>>, k: string) => { const v = m.get(k); return v instanceof Promise ? undefined : v; };
+  function addressOf(id: string, i: number) {
+    const k = `${id}/${i}`;
+    if (!media.has(k)) media.set(k, api!.call('media', id, i).then((u) => { media.set(k, typeof u === 'string' ? u : null); if (u) render(); }, () => { media.set(k, null); }));
+    return known(media, k) ?? null;
+  }
+  function coverOf(k: string, url: string) {
+    if (!covers.has(k)) {
+      covers.set(k, readCover(url).then((c) => {
+        covers.set(k, c ? URL.createObjectURL(new Blob([c.data.slice()], { type: c.mime })) : null);
+        if (c) render();
+      }, () => { covers.set(k, null); }));
+    }
+    return known(covers, k) ?? null;
+  }
+  /** A picture, a video with its first frame or a player with the MP3's cover, above the file's name. */
+  function mediaView(it: BoardItem, f: FileEntry, i: number): Child {
+    const kind = (f.done || it.dir === 'out') ? mediaKind(f) : null;
+    const url = kind && addressOf(it.id, i);
+    if (!url) return null;
+    if (kind === 'image') {
+      return h('button', { class: 'board-pic', type: 'button', title: T('Otvoriť'), onclick: () => api!.call('open', it.id, i) }, h('img', { src: url, alt: f.name, loading: 'lazy' }));
+    }
+    if (kind === 'video') return h('video', { class: 'board-video', src: `${url}#t=0.1`, controls: true, preload: 'metadata' });
+    const cover = coverOf(`${it.id}/${i}`, url);
+    return h('div', { class: 'board-audio' }, cover ? h('img', { class: 'board-cover', src: cover, alt: T('Obal') }) : null,
+      h('audio', { src: url, controls: true, preload: 'metadata' }));
+  }
   // Contacts picked for the next items; picking is by click only, and a contact whose chat is gone drops out.
   const people = () => contacts().filter((c) => b.people.has(c.room));
   const devices = () => b.st?.devices || [];
@@ -235,18 +296,20 @@ export function createBoard({ h, render, isOpen, open, contacts = () => [], toCh
     const bad = it.dir === 'out' ? !['done', 'sending'].includes(it.status) : ['partial', 'stopped', 'cancelled'].includes(it.status);
     return h('div', {
       class: `board-item${b.sel === it.id ? ' sel' : ''}`, 'data-key': it.id, role: 'option', 'aria-selected': String(b.sel === it.id),
-      onclick: (e: MouseEvent) => { if (!(e.target as Element).closest('button, a')) { b.sel = it.id; render(); } },
-      ondblclick: (e: MouseEvent) => { if (!(e.target as Element).closest('button, a')) primary(it); },
+      onclick: (e: MouseEvent) => { if (!(e.target as Element).closest('button, a, video, audio')) { b.sel = it.id; render(); } },
+      ondblclick: (e: MouseEvent) => { if (!(e.target as Element).closest('button, a, video, audio')) primary(it); },
     },
     icon(it.dir === 'in' ? 'arrow-down' : 'arrow-up'),
     h('div', { class: 'board-what' },
       it.text != null
         ? h('p', { class: 'board-text' }, LINK.test(it.text.trim()) ? h('a', { href: it.text.trim(), target: '_blank', rel: 'noreferrer' }, it.text.trim()) : it.text)
         : h('ul', { class: 'board-files' }, it.files!.slice(0, 6).map((f, i) => h('li', {},
-          f.done || it.dir === 'out'
-            ? h('button', { class: 'linkbtn', type: 'button', title: T('Otvoriť'), onclick: () => api!.call('open', it.id, i) }, f.name)
-            : h('span', {}, f.name),
-          h('small', {}, ` ${size(f.size)}`))),
+          mediaView(it, f, i),
+          h('div', {},
+            f.done || it.dir === 'out'
+              ? h('button', { class: 'linkbtn', type: 'button', title: T('Otvoriť'), onclick: () => api!.call('open', it.id, i) }, f.name)
+              : h('span', {}, f.name),
+            h('small', {}, ` ${size(f.size)}`)))),
         it.files!.length > 6 ? h('li', {}, h('small', {}, T`a ďalších ${it.files!.length - 6}`)) : null),
       h('small', { class: bad ? 'err' : '' }, [dirLabel, time(it.at), status].filter(Boolean).join(' · ')),
       flowing ? h('progress', { max: it.total || 1, value: it.got || 0 }) : null),

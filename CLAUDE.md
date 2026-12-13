@@ -90,9 +90,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   from anywhere with the same certificate (one without a certificate moves only over the tailnet). „Aj v miestnej sieti“ is on unless Karchi turns it off (Karchi,
   2026-11-27): it listens on every interface with multicast, and files and text from outside the tailnet wait for
   Prijať in the corner (Enter only after it was a second in sight); off, it listens only on the Tailscale address. Arrivals
-  go to Downloads/Weft and show in the corner window like codes (Enter opens or copies). A send waits for the device's
+  go to Downloads/Weft and show in the corner window like codes (Enter opens or copies). On the board a photo shows as
+  a picture, a video with its first frame and controls, an MP3 with its tag's cover (`app/src/id3-cover.ts`) and a
+  player: the page asks the shell for the file's address (`media`), served only for a file the board holds, by parts,
+  from the main window's own scheme (`weft-board://` in Electron, `http://weft-board.localhost` in WebView2). A send waits for the device's
   answer as long as LocalSend's own sender does (its Accept; a text it shows at once until Close), only reaching it is
-  bounded (5 s); Zrušiť or Delete stops it. People with a Priamo chat are targets too („Kontaktom:“, never by default, a
+  bounded (5 s); Zrušiť or Delete stops it. People with a Priamo chat are targets too („Kontaktom:“, one chip a person, never by default, a
   click picks one): text and files go into that chat as Karchi's messages and stay on the board in the window's
   localStorage `ep_board_priamo:<user>` (newest 200). A file goes by the path
   preload takes from the File itself (`webUtils`), so the page cannot name one. Our own protocol through asus comes

@@ -119,6 +119,38 @@ module.exports = async function selftestBoard(t) {
     const landed = path.join(tmp, 'Downloads', 'Weft', 'z mobilu.txt');
     check('súbor z mobilu je v Stiahnutých/Weft', up.status === 200 && fs.existsSync(landed) && fs.readFileSync(landed, 'utf8') === 'ahoj!');
     check('okno počulo, že prišiel', await until(() => run(`window.events.some((e) => e.type === 'arrived' && e.item.files?.[0]?.name === 'z mobilu.txt')`)));
+
+    // A photo, a video and an MP3 from the phone: the page gets an address of each (weft-board://) that its <img>,
+    // <video> and <audio> play, by parts (Range) as a video seeks, and only for a file the board holds.
+    const { execFileSync } = require('node:child_process');
+    let ffmpeg = true;
+    try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { ffmpeg = false; }
+    if (!ffmpeg) console.log('SKIP fotka, video a MP3 (chýba ffmpeg)');
+    else {
+      const mk = (name, ...args) => { const f = path.join(tmp, name); execFileSync('ffmpeg', ['-v', 'error', ...args, f]); return fs.readFileSync(f); };
+      const png = mk('obal.png', '-f', 'lavfi', '-i', 'color=c=red:s=32x24', '-frames:v', '1');
+      const webm = mk('klip.webm', '-f', 'lavfi', '-i', 'testsrc=s=64x48:d=2:r=10', '-c:v', 'libvpx', '-b:v', '100k');
+      const mp3 = mk('pesnička.mp3', '-f', 'lavfi', '-i', 'sine=d=2', '-i', path.join(tmp, 'obal.png'), '-map', '0', '-map', '1', '-c:a', 'libmp3lame', '-c:v', 'copy', '-id3v2_version', '3', '-metadata:s:v', 'comment=Cover (front)');
+      const files = { p: ['fotka.png', png, 'image/png'], v: ['klip.webm', webm, 'video/webm'], m: ['pesnička.mp3', mp3, 'audio/mpeg'] };
+      const prep2 = await post(`${API}/prepare-upload`, { info: meta.info, files: Object.fromEntries(Object.entries(files).map(([id, [fileName, b, fileType]]) => [id, { id, fileName, size: b.length, fileType }])) });
+      for (const [id, [, b]] of Object.entries(files)) await post(`${API}/upload?sessionId=${prep2.data.sessionId}&fileId=${id}&token=${prep2.data.files[id]}`, b);
+      const item = await until(async () => (await run(`window.desktop.board.call('state')`)).items.find((x) => x.dir === 'in' && x.files?.length === 3 && x.files.every((f) => f.done)));
+      check('fotka, video a MP3 prišli', !!item, JSON.stringify(item?.files));
+      const urls = item ? await run(`Promise.all([0, 1, 2].map((i) => window.desktop.board.call('media', ${JSON.stringify(item.id)}, i)))`) : [];
+      check('stránka dostane adresu každého', urls.length === 3 && urls.every((u) => /^weft-board:\/\/file\//.test(u)), JSON.stringify(urls));
+      const pic = await run(`new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth + 'x' + i.naturalHeight); i.onerror = () => ok('error'); i.src = ${JSON.stringify(urls[0])}; })`);
+      check('fotka sa ukáže ako obrázok', pic === '32x24', pic);
+      const vid = await run(`new Promise((ok) => { const v = document.createElement('video'); v.muted = true; v.preload = 'metadata';
+        v.onloadedmetadata = () => { const size = v.videoWidth + 'x' + v.videoHeight; v.onseeked = () => ok(size + ' ' + v.duration.toFixed(1) + ' seeked'); v.currentTime = 1.5; };
+        v.onerror = () => ok('error ' + v.error?.code); v.src = ${JSON.stringify(urls[1])}; document.body.append(v); setTimeout(() => ok('timeout'), 6000); })`);
+      check('video sa načíta s rozmermi a dá sa posunúť', vid === '64x48 2.0 seeked', vid);
+      const aud = await run(`new Promise((ok) => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => ok(Math.round(a.duration)); a.onerror = () => ok('error ' + a.error?.code); a.src = ${JSON.stringify(urls[2])}; setTimeout(() => ok('timeout'), 6000); })`);
+      check('MP3 sa dá prehrať', aud === 2, String(aud));
+      const part = await run(`fetch(${JSON.stringify(urls[2])}, { headers: { Range: 'bytes=0-9' } }).then(async (r) => [r.status, r.headers.get('content-range'), [...new Uint8Array(await r.arrayBuffer())].slice(0, 3).join(',')])`);
+      check('časť súboru (Range) pre obal MP3', part[0] === 206 && part[1] === `bytes 0-9/${mp3.length}` && part[2] === '73,68,51', JSON.stringify(part));
+      const none = await run(`Promise.all([window.desktop.board.call('media', 'nič', 0), fetch('weft-board://file/ni%C4%8D/0').then((r) => r.status, () => 'refused')])`);
+      check('súbor, ktorý nástenka nemá, nedostane', none[0] === null && none[1] === 404, JSON.stringify(none));
+    }
   } catch (err) {
     check('beh testu', false, err.stack);
   } finally {
