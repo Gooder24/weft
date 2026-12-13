@@ -226,8 +226,10 @@ export class Host {
       const res = await (this.opts.post ?? publicPost)(o.url, 'List-Unsubscribe=One-Click', { headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Weft' }, timeoutMs: 20_000 })
         .catch((err: unknown) => ({ status: 0, error: err instanceof Error ? err.message : String(err) }));
       console.log(`unsubscribe: one click answered ${res.status}`);
-      // RFC 8058: any 2xx is done. A redirect or an error leaves the page for the browser.
-      if (res.status >= 200 && res.status < 300) return { how: 'click', sent: true, ...tag };
+      // A 2xx is done. RFC 8058 forbids the sender a redirect, yet Substack answers 302 to its confirmation page
+      // („…?unsubscribed_from=all“) once it unsubscribed: a redirect says the sender took it too. An error or no
+      // answer leaves the page for the browser.
+      if (res.status >= 200 && res.status < 400) return { how: 'click', sent: true, ...tag };
       return { how: 'web', sent: false, url: o.url, error: 'Odhlásenie jedným klikom neprešlo, dokonči ho na ich stránke.', ...tag };
     }
     if (o.how === 'mail') {
@@ -267,6 +269,23 @@ export class Host {
     return r ? { state: r.state, how: r.how, site: r.site, url: r.url, group: r.grp, error: r.error, at: r.at, tries: r.tries } satisfies Optout : null;
   }
 
+  /** A mail of `addr` newer than `after` (not deleted in its mailbox meanwhile): one to read the headers from again. */
+  private newerMail(addr: string, after: number) {
+    const gone = this.archive.query("SELECT 1 FROM sqlite_master WHERE name = 'mail_gone'").get() ? 'AND m.id NOT IN (SELECT id FROM mail_gone)' : '';
+    return this.archive.query<{ sender: string }, [string, number]>(`SELECT m.sender AS sender FROM messages m JOIN chats c ON c.id = m.chat
+      WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 AND m.ts > ? ${gone}`).all(addr, after).some((r) => addrOf(r.sender) === addr);
+  }
+
+  /** Whether unsubscribing from `addr` is still to be tried: never tried, on its way, failed with tries left, or its
+   *  mail was gone from the mailbox and a newer one came since. Its mail waits for Trash until then, as the headers
+   *  are read from a mail still in the mailbox. */
+  private optoutDue(addr: string) {
+    const was = this.optout(addr);
+    if (!was || was.state === 'going') return true;
+    if (was.state === 'failed') return was.tries < OPTOUT_TRIES;
+    return was.state === 'none' && (was.error === GONE || was.error === NO_MAIL) && this.newerMail(addr, was.at);
+  }
+
   /** Karchi's Nechcem, as account data (read as him); {} when he never decided. */
   async senderRules(): Promise<unknown> {
     const m = this.opts.matrix;
@@ -292,7 +311,8 @@ export class Host {
     for (const [addr, { since, how }] of subs) {
       if (tried >= OPTOUT_PER_ROUND) break;
       const was = this.optout(addr);
-      if (was && (was.state !== 'failed' || was.tries >= OPTOUT_TRIES || read - was.at < was.tries * 10 * 60_000)) continue;
+      if (was?.state === 'going' || (was && !this.optoutDue(addr))) continue;
+      if (was?.state === 'failed' && read - was.at < was.tries * 10 * 60_000) continue;
       if (how && !was) {
         this.noteOptout(addr, how === 'click' || how === 'mail' ? { how, sent: true } : { how: how === 'web' ? 'web' : 'none', sent: false });
         continue;
@@ -305,8 +325,8 @@ export class Host {
     return tried;
   }
 
-  /** Every unwanted sender's mail that came after Karchi's Nechcem waits for Trash (`unsub:<address>`); a sender he
-   *  wants again stops it, what has not gone yet stays. Account data is read as Karchi; returns how many were added. */
+  /** Every unwanted sender's mail that came after Karchi's Nechcem waits for Trash (`unsub:<address>`), once
+   *  unsubscribing from it was tried (optoutDue); a sender he wants again stops it, what has not gone yet stays. Account data is read as Karchi; returns how many were added. */
   async unsubRound(rules?: unknown) {
     const subs = unwanted(rules ?? (await this.senderRules()));
     for (const { connector } of this.db.query<{ connector: string }, []>("SELECT DISTINCT connector FROM trash WHERE connector LIKE 'unsub:%' AND done = 0").all()) {
@@ -316,7 +336,9 @@ export class Host {
       FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 AND m.ts > ?`);
     const add = this.db.query('INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, ?, ?)');
     let added = 0;
-    for (const [addr, { at }] of subs) {
+    for (const [addr, { at, how }] of subs) {
+      // Its mail stays in the mailbox until the headers were read from it (the older window's word was done then).
+      if (!how && this.optoutDue(addr)) continue;
       for (const r of rows.all(addr, at)) {
         if (addrOf(r.sender) === addr && TRASHABLE.test(r.id)) added += add.run(r.id, `unsub:${addr}`, r.ts).changes;
       }

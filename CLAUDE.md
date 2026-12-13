@@ -173,11 +173,14 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   host (`server/connect/unsubscribe.ts`, `Host.optoutRound` each minute) takes every Nechcem two minutes after it
   (Chcem meanwhile sends nothing), five senders a round, and reads how the sender offers it from the List-Unsubscribe
   of its newest mail still in the mailbox (up to five tried) through the bridges' read-only `POST …/unsubscribe/headers`:
-  one click (RFC 8058, the host POSTs it, public addresses only, no redirect) or a mail from the same account (the
-  bridge's `/send/<login>`) go out once; a discussion list (Google Groups, Mailman, Sympa: `groupOf`) is never left by
+  one click (RFC 8058, the host POSTs it, public addresses only, no redirect followed; a 3xx answer counts as taken,
+  as Substack answers 302 „unsubscribed_from=all“) or a mail from the same account (the bridge's `/send/<login>`) go
+  out once; a discussion list (Google Groups, Mailman, Sympa: `groupOf`) is never left by
   itself, as that ends every member's mail, nor is a page-only one opened. What became of each is in its table `optout`
-  (`GET /_connect/unsubscribe`). Whatever the way, the host moves what that address sends after the Nechcem to Trash
-  (Outlook: Deleted Items) with the connectors' queue (`unsub:<address>`, files too), until Chcem. Settings → Maily
+  (`GET /_connect/unsubscribe`). Whatever the way, once that was tried (`optoutDue`: the headers are read from a mail
+  still in the mailbox; a sender whose mail was already gone is tried again on its next mail) the host moves what that
+  address sends after the Nechcem to Trash (Outlook: Deleted Items) with the connectors' queue (`unsub:<address>`,
+  files too), until Chcem. Settings → Maily
   lists every sender (filters 1–4, C/N, under each Nechcem how it went and „N mailov → kôš“; O there leaves a group
   through `POST /_connect/unsubscribe` after a window that says the whole group goes, or opens the page) and „Len nové
   / Všetky“. Account data `sk.karchi.mail.senders`, `sk.karchi.mail.seen`, `sk.karchi.mail`

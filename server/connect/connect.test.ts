@@ -960,8 +960,12 @@ describe('unsubscribe', () => {
     expect(posts).toHaveLength(0); // asking sends nothing
     expect(await h.unsubscribe('news@kod.example')).toEqual({ how: 'click', sent: true, site: 'kod.example' });
     expect(posts).toEqual([{ url: 'https://kod.example/u?t=1', body: 'List-Unsubscribe=One-Click', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Weft' } }]);
+    // A redirect (against RFC 8058, as Substack does to its „unsubscribed“ page) is taken too; an error is not.
     status = 302;
     h.db.query('DELETE FROM optout').run(); // as if never sent: a sent one is never sent again
+    expect(await h.unsubscribe('news@kod.example')).toMatchObject({ how: 'click', sent: true });
+    status = 500;
+    h.db.query('DELETE FROM optout').run();
     expect(await h.unsubscribe('news@kod.example')).toMatchObject({ how: 'web', sent: false, url: 'https://kod.example/u?t=1' });
     expect(bridge.calls.some((c) => c.path.startsWith('/send/') || c.path === '/trash')).toBe(false);
   });
@@ -1167,5 +1171,34 @@ describe('unsubscribe', () => {
     expect(await again.optoutRound()).toBe(0);
     expect(again.optoutStatus()['news@kod.example']).toMatchObject({ state: 'failed', tries: 3 });
     expect(posts).toHaveLength(2);
+  });
+
+  test('Trash waits until unsubscribing was tried; a sender whose mail was gone is tried again when a new one comes', async () => {
+    const said = NOW - OPTOUT_GRACE - 60_000;
+    const rules: Record<string, unknown> = { 'news@kod.example': { kind: 'hide', since: said } };
+    const { add, host, archive } = setup(rules);
+    add(G(1), NEWS, 'Kód #411\n x', said + 1000); // after the word: for Trash, and the only mail to read headers from
+    const heads: Record<string, { unsubscribe: string; post: string }> = {};
+    const bridge = unsubBridge(heads);
+    let now = NOW;
+    const posts: string[] = [];
+    const h = new Host({ ...host.opts, now: () => now, bridges: { gmail: bridge.url, outlook: bridge.url }, post: async (url) => { posts.push(url); return { status: 200, headers: {}, body: Buffer.from('') }; } });
+    // Not tried yet: its mail is not queued for Trash.
+    expect(await h.unsubRound()).toBe(0);
+    // Tried while the mailbox no longer had it (the bridge answers 404): nothing to read; then Trash may take it.
+    expect(await h.optoutRound()).toBe(1);
+    expect(h.optoutStatus()['news@kod.example']).toMatchObject({ state: 'none', error: 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.' });
+    expect(await h.unsubRound()).toBe(1);
+    expect(await h.optoutRound()).toBe(0); // nothing new: not asked again
+    // A new mail comes: tried again from it, before Trash takes it.
+    now += 3_600_000;
+    add(G(2), NEWS, 'Kód #412\n x', now);
+    heads[G(2)] = { unsubscribe: '<https://kod.example/u>', post: 'List-Unsubscribe=One-Click' };
+    expect(await h.unsubRound()).toBe(0);
+    expect(await h.optoutRound()).toBe(1);
+    expect(posts).toEqual(['https://kod.example/u']);
+    expect(h.optoutStatus()['news@kod.example']!.state).toBe('sent');
+    expect(await h.unsubRound()).toBe(1);
+    void archive;
   });
 });
