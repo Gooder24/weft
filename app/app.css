@@ -669,15 +669,15 @@ html[data-msgkeys] .msgs:has(.msg.picked) .msg:not(.picked) > .mrow:hover > .mac
 .tpend .faces { display: flex; }
 .tpend .faces > * { width: 16px; height: 16px; border-radius: 50%; font-size: 8px; outline: var(--bw) solid var(--card); }
 .tpend .faces > * + * { margin-left: -5px; }
-.tme { position: relative; display: flex; outline: none; }
+.tme { position: relative; display: flex; }
 .tpop { display: none; position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 3; flex-direction: column; gap: 4px; padding: 6px 8px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: var(--fs); white-space: nowrap; }
 .tme .tpop { left: 50%; transform: translateX(-50%); }
-.tpend .theirs:hover .tpop, .tpend .theirs:focus-visible .tpop, .tme:hover .tpop, .tme:focus-visible .tpop { display: flex; }
+.tpend .theirs:hover .tpop, .tpend .theirs:focus-visible .tpop, .tme:hover .tpop { display: flex; }
 .trow { display: flex; align-items: center; gap: 6px; }
 .trow > .av { width: 20px; height: 20px; border-radius: 50%; font-size: 9px; }
 .trow img:not(.av) { width: 12px; height: 12px; }
 .trow > span { color: var(--muted); }
-.tpend .theirs:focus-visible .tpill, .tme:focus-visible .tpill { outline: var(--bw) solid var(--link); outline-offset: 1px; }
+.tpend .theirs:focus-visible .tpill { outline: var(--bw) solid var(--link); outline-offset: 1px; }
 /* His own typing as they see it: his accent bubble shrunk to a pill, the dots at 1 px cells. The lifted dot
    (data-step, set by dotsRun in app.js) jumps one grid pixel and fills: steps, never a glide. */
 .tpill { flex: none; display: inline-flex; align-items: center; height: 14px; padding: 0 4px; overflow: hidden; border-radius: 7px; background: var(--accent); color: var(--accent-text); }

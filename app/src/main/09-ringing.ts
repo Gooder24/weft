@@ -623,7 +623,7 @@ export function dotsRun(on: boolean) {
   if (!on || dotsTimer) { if (!on) { clearInterval(dotsTimer); dotsTimer = 0; } return; }
   dotsTimer = setInterval(() => {
     dotsStep = (dotsStep + 1) % 3;
-    for (const el of document.querySelectorAll<HTMLElement>('.tpill')) el.dataset.step = String(dotsStep);
+    for (const el of document.querySelectorAll<HTMLElement>('.tme .tpill')) el.dataset.step = String(dotsStep); // theirs stay still
   }, 350);
 }
 /** Karchi's typing as the network shows it, centred under the chat (typingPend): his own bubble shrunk to a pill with
@@ -633,7 +633,7 @@ export function typingMine(parts: Room[]) {
   if (!out?.shown || S.offline || !parts.some((x) => x.id === out.room)) return null;
   if (out.shown === 'failed') return h('span', { class: 'tword', title: out.error || null }, T`${appOf(out.app)?.name || out.app} „píše…“ neprijal`);
   const where = ({ messenger: T('Na Messengeri vidno, že píšeš'), instagram: T('Na Instagrame vidno, že píšeš'), whatsapp: T('Na WhatsAppe vidno, že píšeš') } as Record<string, string>)[out.app!] || T('Vidno, že píšeš');
-  return h('span', { class: 'tme', tabindex: 0, 'aria-label': where },
+  return h('span', { class: 'tme', 'aria-label': where },
     h('span', { class: 'tpill', 'data-step': String(dotsStep), 'aria-hidden': 'true' }, typingDots(24)),
     h('span', { class: 'tpop' }, where));
 }

@@ -38,12 +38,14 @@ export default async function ({ page, base, openChat }: Weft) {
   if (!where.below || !where.inChat) fail('ich prívesok nevisí pod poslednou správou v chate');
   { const now = await spots(); if (now.bubbles !== before.bubbles) fail(`keď začali písať, správy sa posunuli (${before.top}:${before.bubbles} → ${now.top}:${now.bubbles})`); }
 
-  // The mouse on it: each full name and how long.
+  // The mouse on it: each full name and how long, counted when the card opens (not as the last render left it).
+  await new Promise((ok) => setTimeout(ok, 2500));
   await page.hover('.tpend .theirs .tpill');
   await until(page, () => getComputedStyle(document.querySelector('.tpend .theirs .tpop')!).display !== 'none', 'myš na prívesku neukáže, kto píše');
   const card = await page.$eval('.tpend .theirs .tpop', (e) => (e as HTMLElement).innerText.replace(/\s+/g, ' '));
   if (!card.includes('Tomáš Hruška') || !card.includes('Zuzana Poláková')) fail(`karta prívesku nemá celé mená („${card}“)`);
   if (!/píše \d+ s/.test(card)) fail(`karta prívesku nepovie, ako dlho píšu („${card}“)`);
+  if (/píše [01] s/.test(card)) fail(`karta prívesku ukazuje starý čas („${card}“), píšu už vyše 2 s`);
   await page.mouse.move(5, 5);
 
   // They stop: the pendant stays a moment (no flicker), then goes, and nothing moved.
@@ -63,6 +65,12 @@ export default async function ({ page, base, openChat }: Weft) {
     return Math.abs(p.left + p.width / 2 - (chat.left + chat.width / 2));
   });
   if (mine > 12) fail('moje písanie nie je v strede pod chatom');
+  // Their dots stay still while his hop.
+  await typing('zuzka');
+  await until(page, () => !!document.querySelector('.tpend .theirs'), 'keď píšeme obaja, ich prívesok sa neukáže');
+  await new Promise((ok) => setTimeout(ok, 800));
+  if (await page.$('.tpend .theirs .tpill[data-step]')) fail('ich bodky poskakujú spolu s mojimi');
+  await typing('');
   await page.hover('.tpend .mine .tpill');
   await until(page, () => /vidno, že píšeš/.test((document.querySelector('.tpend .mine .tpop') as HTMLElement | null)?.innerText || ''), 'myš na mojej pilulke nepovie, kde moje písanie vidno');
   if ((await spots()).bubbles !== before.bubbles) fail('keď som začal písať, správy sa posunuli');

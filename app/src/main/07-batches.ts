@@ -416,12 +416,14 @@ export function typingFor(since: number) {
 }
 // The pendant's „píše 12 s“ counts on while the mouse or the keys are on it, and only then.
 let typingClock: ReturnType<typeof setInterval> | 0 = 0;
+const typingCount = (open: Element) => { for (const el of open.querySelectorAll<HTMLElement>('[data-since]')) el.textContent = typingFor(Number(el.dataset.since)); };
 function typingTick() {
   const open = document.querySelector('.tpend .theirs:hover, .tpend .theirs:focus-within');
   if (!open) { clearInterval(typingClock); typingClock = 0; return; }
-  for (const el of open.querySelectorAll<HTMLElement>('[data-since]')) el.textContent = typingFor(Number(el.dataset.since));
+  typingCount(open);
 }
-const typingWatch = () => { if (!typingClock) typingClock = setInterval(typingTick, 1000); };
+// The card opens with the time as it is now, not as the last render left it.
+const typingWatch = (e: Event & { currentTarget: HTMLElement }) => { typingCount(e.currentTarget); if (!typingClock) typingClock = setInterval(typingTick, 1000); };
 /** „píše…“ in the chat (Karchi, 2026-12-13: council's návrh 4, „oni píšu iba na jednej strane a ja budem v strede“):
  *  a mark of no height after the last message, so nothing it shows ever moves a message; its pendants hang in the
  *  list's bottom padding. Left whoever types: their faces and still dots, and the mouse on it names each in full with
