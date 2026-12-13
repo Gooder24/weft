@@ -2,19 +2,33 @@ import { fail, until, type Weft } from './weft.ts';
 
 export default async function ({ page, key, texts }: Weft) {
   await page.waitForSelector('.mailbtn', { timeout: 10000 }).catch(() => fail('nad inboxom nie je riadok Maily'));
-  await page.click('.mailbtn');
+  await page.$eval('.mailbtn', (e) => (e as HTMLElement).click());
   await page.waitForSelector('[data-key="sender:novinky@komponenty.example"]', { timeout: 8000 }).catch(() => fail('v Maily nie je odosielateľ E-shop Komponenty'));
-  await page.click('[data-key="sender:novinky@komponenty.example"]');
-  await key('o');
-  await page.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 8000 }).catch(() => fail('O neotvorí okno Zrušiť odber'));
-  const how = (await texts('.mailunsub .muhow')).join(' ');
-  if (!how.includes('Odhlásenie mailom') || !how.includes('do koša')) fail(`okno nepovie, ako sa odhlásim a že maily pôjdu do koša: ${how}`);
-  await key('Escape');
-  await until(page, () => !document.querySelector('.mailunsub') && !!document.querySelector('[data-key="sender:novinky@komponenty.example"]'), 'Esc v okne Zrušiť odber niečo rozhodol alebo okno nezavrel');
-  await key('o');
-  await page.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 8000 }).catch(() => fail('O druhýkrát neotvorí okno'));
-  await key('Enter');
-  await until(page, () => !document.querySelector('[data-key="sender:novinky@komponenty.example"]'), 'Enter nezruší odber: odosielateľ ostal v Maily');
+  await page.$eval('[data-key="sender:novinky@komponenty.example"]', (e) => (e as HTMLElement).click());
+  await key('n');
+  await until(page, () => !document.querySelector('[data-key="sender:novinky@komponenty.example"]'), 'N neodložil odosielateľa: ostal v Maily');
   const note = (await texts('.mailflash')).join(' ');
-  if (!note.includes('odber zrušený')) fail(`po Enter nie je správa „odber zrušený“: ${note}`);
+  if (!note.includes('odhlási') || !note.includes('do koša')) fail(`správa po Nechcem nepovie, že sa Weft odhlási a maily pôjdu do koša: ${note}`);
+  await page.waitForSelector('[data-key="sender:kniznica@mesto.example"]', { timeout: 8000 }).catch(() => fail('v Maily nie je Mestská knižnica'));
+  await page.$eval('[data-key="sender:kniznica@mesto.example"]', (e) => (e as HTMLElement).click());
+  await key('o');
+  await until(page, () => !document.querySelector('.mailunsub') && !document.querySelector('[data-key="sender:kniznica@mesto.example"]'), 'O už nie je Nechcem: otvorilo okno alebo nechalo odosielateľa');
+  await key('Escape');
+  await key('Control+,');
+  await page.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
+  await page.$eval('.setnav [data-tab="mail"]', (e) => (e as HTMLElement).click());
+  await page.waitForSelector('.mailset .chip[data-f="hide"]', { timeout: 5000 }).catch(() => fail('v Nastaveniach → Maily nie je filter Nechcem'));
+  // A sender who writes through a discussion list: Nechcem here, by N on its row.
+  await page.$eval('.mailset .srow[data-addr="studijne@skola.example"]', (e) => (e as HTMLElement).click()).catch(() => fail('v Nastaveniach → Maily nie je Študijné oddelenie'));
+  await key('n');
+  await page.$eval('.mailset .chip[data-f="hide"]', (e) => (e as HTMLElement).click());
+  await until(page, () => [...document.querySelectorAll('.mailset .srow .strash')].filter((e) => !(e as HTMLElement).innerText.startsWith('odhlásenie o chvíľu')).length >= 3, 'pri Nechcem odosielateľoch nie je riadok, ako odhlásenie dopadlo');
+  const lines = await texts('.mailset .srow .strash');
+  if (!lines.some((t) => t.startsWith('odhlásené mailom') && t.includes('kôš'))) fail(`pri E-shope nie je „odhlásené mailom … kôš“: ${lines.join(' | ')}`);
+  if (!lines.some((t) => t.startsWith('odhlásiť sa dá len na ich stránke'))) fail(`pri knižnici nie je, že sa dá odhlásiť len na ich stránke: ${lines.join(' | ')}`);
+  if (!lines.some((t) => t.startsWith('skupina oznamy: Weft z nej sám neodíde'))) fail(`pri skupine nie je, že z nej Weft sám neodíde: ${lines.join(' | ')}`);
+  await page.$eval('.mailset .srow[data-addr="studijne@skola.example"]', (e) => (e as HTMLElement).click());
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+  const acts = await texts('.mailset .srowwrap.on .sacts button span');
+  if (!acts.includes('Odísť zo skupiny')) fail(`pri skupine nie je tlačidlo Odísť zo skupiny: ${acts.join(' | ')}`);
 }

@@ -8,9 +8,12 @@
 //   PUT /_connect/connectors/<id> {"on": bool} or {"trash": bool} (its mails to Trash once in its chats)
 //   POST /_connect/unsubscribe/offer {"addr"}  Karchi's token: how that sender offers unsubscribing (unsubscribe.ts),
 //                                 read from its newest mail's headers: {"how", "site"}; nothing is sent
-//   POST /_connect/unsubscribe {"addr"}  unsubscribes that way: {"how", "sent", "url"?, "error"?}; Weft then writes
-//                                 the address's rule „unsub“, and what it sends from then on goes to Trash
-//   GET  /_connect/unsubscribe     {"trashed": {address: how many of its mails went to Trash since}}
+//   POST /_connect/unsubscribe {"addr"}  unsubscribes that way now, also from a discussion list („Odísť zo skupiny“):
+//                                 {"how", "sent", "url"?, "error"?, "group"?}. Weft's Nechcem needs no call: the host
+//                                 unsubscribes from every address Karchi does not want by itself (Host.optoutRound)
+//                                 and what it sends from then on goes to Trash
+//   GET  /_connect/unsubscribe     {"trashed": {address: how many of its mails went to Trash since},
+//                                  "optout": {address: what became of unsubscribing (unsubscribe.ts Optout)}}
 //   POST /_connect/phones/code      Karchi's token: a pairing code for a phone (10 minutes, once)
 //   GET /_connect/phones, DELETE /_connect/phones/<id>
 //   POST /_connect/phone/claim {code, name}   the phone: its id and token for a valid code
@@ -173,7 +176,7 @@ async function phone(req: Request, url: URL) {
 }
 
 async function unsubscribe(req: Request, url: URL) {
-  if (req.method === 'GET' && url.pathname === '/_connect/unsubscribe') return json({ trashed: host.unsubStatus() });
+  if (req.method === 'GET' && url.pathname === '/_connect/unsubscribe') return json({ trashed: host.unsubStatus(), optout: host.optoutStatus() });
   if (req.method !== 'POST') return json({ errcode: 'M_NOT_FOUND' }, 404);
   const { addr } = (await req.json().catch(() => ({}))) as { addr?: unknown };
   if (typeof addr !== 'string' || !addr.includes('@') || addr.length > 320) return json({ errcode: 'M_BAD_JSON' }, 400);
@@ -190,14 +193,23 @@ async function unsubscribe(req: Request, url: URL) {
   return json({ errcode: 'M_NOT_FOUND' }, 404);
 }
 
+let trashing = false; // a slow round (bridges, one-click pages) must not meet the next minute's: one unsubscribe each
 async function trash() {
+  if (trashing) return;
+  trashing = true;
   try {
-    const added = await host.unsubRound().catch((err: unknown) => { console.log(`unsubscribed: ${err instanceof Error ? err.message : err}`); return 0; });
-    if (added) console.log(`trash: ${added} mails of unsubscribed senders wait`);
+    const rules = await host.senderRules().catch((err: unknown) => { console.log(`nechcem: ${err instanceof Error ? err.message : err}`); return null; });
+    if (rules) {
+      await host.optoutRound(rules).catch((err: unknown) => console.log(`nechcem: ${err instanceof Error ? err.message : err}`));
+      const added = await host.unsubRound(rules).catch((err: unknown) => { console.log(`nechcem: ${err instanceof Error ? err.message : err}`); return 0; });
+      if (added) console.log(`trash: ${added} mails of unwanted senders wait`);
+    }
     const n = await host.emptyTrash();
     if (n) console.log(`trash: ${n} mails moved`);
   } catch (err) {
     console.log(`trash: ${err instanceof Error ? err.message : err}`); // they wait for the next minute
+  } finally {
+    trashing = false;
   }
 }
 

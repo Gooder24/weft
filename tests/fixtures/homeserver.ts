@@ -125,8 +125,10 @@ const MAIL: [string, string, string, [number, string | null, string, Json[]?][]]
 ];
 const MAIL_ACCOUNT: Record<string, string> = { gmail: 'ty@example.com', outlook: 'ty@skola.example' };
 const addrOf = (sender: string | null) => /<([^<>]+)>/.exec(sender ?? '')?.[1] ?? '';
-// Zrušiť odber: how the made-up senders offer it (server/connect/unsubscribe.ts answers so); nothing leaves.
-const UNSUB: Record<string, { how: string; site: string; url?: string; error?: string }> = {
+// Nechcem: how the made-up senders offer unsubscribing (server/connect/unsubscribe.ts answers so); nothing leaves.
+const UNSUB: Record<string, { how: string; site: string; url?: string; error?: string; group?: string }> = {
+  // writes through a discussion list: the host never leaves it by itself
+  'studijne@skola.example': { how: 'mail', site: 'googlegroups.com', group: 'oznamy' },
   // every mail of theirs deleted in Gmail meanwhile: the host cannot read how they offer it
   'noreply@balikobox.example': { how: 'none', site: '', error: 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.' },
   'newsletter@kod.example': { how: 'click', site: 'kod.example' },
@@ -258,7 +260,8 @@ export class World {
   /** As a real homeserver: the first sync brings only each room's newest `paged` messages and the older ones come by
    *  /messages. 0 (the default): the first sync brings every message. A check turns it on with GET /_demo/paged?n=40. */
   paged = 0;
-  unsubscribed: string[] = []; // addresses the connector host was asked to unsubscribe from (/_connect/unsubscribe)
+  optoutAfter = Infinity; // Nechcem said after this is still within the host's grace: GET /_connect/unsubscribe lists nothing for it
+  unsubscribed: string[] = []; // addresses Weft asked the connector host to unsubscribe from now (/_connect/unsubscribe)
   private n = 0;
   private waiting = new Set<() => void>();
 
@@ -605,16 +608,32 @@ location.replace('/');
     ...[['sms', 'SMS'], ['phone', 'Telefón']].map(([id, name]) => ({ id, name, on: true, chats: 0, items: 0, last: null })),
   ] });
 
-  /** The connector host's /_connect/unsubscribe: what each was asked is in world.unsubscribed. */
+  /** The connector host's /_connect/unsubscribe, as the real one answers once its rounds ran: every Nechcem sender
+   *  unsubscribed the way it offers (none really: nothing leaves), a group or a page only noted. What Weft asked it to
+   *  do now (Odísť zo skupiny) is in world.unsubscribed. */
   async function connect(req: Request, path: string) {
-    if (req.method === 'GET' && path === '/_connect/unsubscribe') return json({ trashed: Object.fromEntries(world.unsubscribed.map((a) => [a, 2])) });
+    if (req.method === 'GET' && path === '/_connect/unsubscribe') {
+      const rules = (world.account.get('sk.karchi.mail.senders') ?? {}) as Record<string, { kind?: string; since?: number } | null>;
+      const optout: Record<string, Json> = {}, trashed: Record<string, number> = {};
+      for (const [addr, rule] of Object.entries(rules)) {
+        if (rule?.kind !== 'hide' && rule?.kind !== 'unsub') continue;
+        // Within the real host's two minutes it has noted nothing yet (a test sets world.optoutAfter for that).
+        if ((rule.since ?? 0) > world.optoutAfter) continue;
+        const o = UNSUB[addr] ?? { how: 'none', site: '' };
+        const left = world.unsubscribed.includes(addr);
+        const state = left || (!o.group && (o.how === 'click' || o.how === 'mail')) ? 'sent' : o.group ? 'group' : o.how === 'web' ? 'web' : 'none';
+        optout[addr] = { state, how: o.how, site: o.site, url: o.url ?? '', group: o.group ?? '', error: o.error ?? '', at: rule.since ?? 0 };
+        trashed[addr] = 2;
+      }
+      return json({ trashed, optout });
+    }
     const { addr } = (await req.json().catch(() => ({}))) as { addr?: string };
     const net = MAIL.find((m) => m[3].some(([, from]) => addrOf(from) === addr))?.[0] ?? 'gmail';
     const o = UNSUB[addr ?? ''] ?? { how: 'none', site: '' };
     if (path === '/_connect/unsubscribe/offer') return json({ ...o, net });
     if (path === '/_connect/unsubscribe') {
       world.unsubscribed.push(addr ?? '');
-      return json({ how: o.how, sent: o.how === 'click' || o.how === 'mail', ...(o.how === 'web' ? { url: o.url } : {}) });
+      return json({ how: o.how, sent: o.how === 'click' || o.how === 'mail', ...(o.how === 'web' ? { url: o.url } : {}), ...(o.group ? { group: o.group } : {}) });
     }
     return json({ errcode: 'M_UNRECOGNIZED' }, 404);
   }

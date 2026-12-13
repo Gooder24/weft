@@ -7,8 +7,9 @@ import type { Kind, Prefs, Rule, Rules, Seen, Sender, Thread } from '../mail-sen
 // ------------------------------------------------------------------ Maily by sender (docs/navrhy/2026-12-inbox-zero)
 // The view „Maily“ (S.box 'mail': the inbox head's „Maily“ button, Ctrl+J → Zobraziť: Maily) lists every sender
 // (address) of new mail Karchi has not decided on, one row each; its pane shows that sender's new mail and asks
-// Chcem (C: their mail comes into the inbox), Nechcem (N: never shown again), Zrušiť odber (O: the connector host,
-// server/connect/unsubscribe.ts, unsubscribes the way the sender offers, and what still comes goes to Trash) or
+// Chcem (C: their mail comes into the inbox), Nechcem (N, also O: never shown again; the connector host,
+// server/connect/unsubscribe.ts, unsubscribes by itself two minutes later the way the sender offers, never from a
+// discussion list, and what still comes goes to Trash; Karchi 2026-12-13 merged Zrušiť odber into it) or
 // Videné (Ctrl+E). Leaving a sender
 // whose mail was in sight makes it seen. Settings → Maily lists every sender and changes the word. The rules are
 // in ../mail-senders.ts.
@@ -127,10 +128,7 @@ export function decideSender(addr: string, kind: Kind, fromMaily = true, extra: 
   const name = s?.name || addr;
   const inbox = kind === 'want' && s ? s.threads.filter((t) => wanted(rule, t.ts)).length : 0;
   S.mailFlash = !fromMaily ? '' : kind === 'want' ? (inbox ? T`${name}: chceš. ${pl(inbox, T('mail je'), T('maily sú'), T('mailov je'))} v inboxe, ďalšie pôjdu rovno tam.` : T`${name}: chceš. Ďalšie maily pôjdu rovno do inboxu.`)
-    : kind === 'hide' ? T`${name}: nechceš. Ich maily sem ani do inboxu už neprídu, nájdeš ich len vo vyhľadávaní.`
-    : extra.how === 'web' ? T`${name}: ich stránka sa otvorila v prehliadači, odhlásenie dokonči tam. Ďalšie maily pôjdu ${binOf(s?.app)}.`
-    : extra.how === 'none' ? T`${name}: ďalšie maily pôjdu ${binOf(s?.app)}.`
-    : T`${name}: odber zrušený, ďalšie maily pôjdu ${binOf(s?.app)}.`;
+    : T`${name}: nechceš. Weft sa od nich o 2 minúty odhlási, ak to ponúkajú, a ďalšie maily pôjdu ${binOf(s?.app)}; staré nájdeš vo vyhľadávaní. Do vtedy to zastaví Chcem v Nastaveniach → Maily.`;
   if (moving) {
     dropUnsub(); // a window over the sender that just left must not stay over the next one
     S.mailShown = null;
@@ -211,15 +209,13 @@ export function senderPane() {
       }, h('time', {}, `${dayLabel(t.ts)} ${listDate(t.ts).includes(':') ? listDate(t.ts) : ''}`.trim()), h('b', {}, t.subject || T('(bez predmetu)')), h('p', {}, previewOf(t.id)))),
       list.length > more ? h('button', { class: 'ghost mmore', onclick: () => { S.mailMore = s.addr; render(); } }, T`Ďalšie: ${list.length - more}`) : null),
     flash,
-    S.mailUnsub?.from === 'maily' && S.mailUnsub.addr === s.addr ? unsubView() : null,
     h('div', { class: 'mbar' },
       h('button', { class: 'primary', title: T('Ich maily pôjdu do inboxu medzi chaty'), onclick: () => decideSender(s.addr, 'want') }, icon('check'), h('span', {}, T('Chcem v inboxe')), h('kbd', {}, 'C')),
-      h('button', { class: 'act', title: T('Ich maily sa už neukážu, ostanú vo vyhľadávaní'), onclick: () => decideSender(s.addr, 'hide') }, icon('bell-off'), h('span', {}, T('Nechcem')), h('kbd', {}, 'N')),
-      h('button', { class: 'act', title: T('Odhlásiť sa z ich mailov; čo príde aj tak, pôjde do koša'), onclick: () => void openUnsub(s.addr, 'maily') }, icon('trash'), h('span', {}, T('Zrušiť odber')), h('kbd', {}, 'O')),
+      h('button', { class: 'act', title: T('Weft sa od nich odhlási, ak to ponúkajú, a čo príde potom, pôjde do koša; staré ostanú vo vyhľadávaní'), onclick: () => decideSender(s.addr, 'hide') }, icon('bell-off'), h('span', {}, T('Nechcem')), h('kbd', {}, 'N')),
       h('button', { class: 'act', title: T('Nič nerozhodne, len zmizne, kým nepríde niečo nové'), onclick: seenSender }, icon('eye'), h('span', {}, T('Videné')), h('kbd', {}, 'Ctrl+E'))));
 }
 
-/** Maily's keys while no mail is open: ↑↓ senders, C Chcem, N Nechcem, Ctrl+E Videné (Esc back to the inbox is the
+/** Maily's keys while no mail is open: ↑↓ senders, C Chcem, N (or O, Zrušiť odber's old key) Nechcem, Ctrl+E Videné (Esc back to the inbox is the
  *  inbox's own, after a ringing call, a code and the board's window). */
 export function mailKey(e: KeyboardEvent, key: string, typing: boolean) {
   if (S.box !== 'mail' || S.selected || typing || e.altKey || e.isComposing) return false;
@@ -235,13 +231,15 @@ export function mailKey(e: KeyboardEvent, key: string, typing: boolean) {
   if (mod && !e.shiftKey && key === 'e') { seenSender(); return true; }
   if (mod || e.shiftKey) return false;
   if (key === 'c') { decideSender(S.mailSel, 'want'); return true; }
-  if (key === 'n') { decideSender(S.mailSel, 'hide'); return true; }
-  if (key === 'o') { void openUnsub(S.mailSel, 'maily'); return true; }
+  if (key === 'n' || key === 'o') { decideSender(S.mailSel, 'hide'); return true; }
   return false;
 }
 
-// ------------------------------------------------------------------ Zrušiť odber
-/** Where an account's mail goes from an unsubscribed sender: Gmail's Trash, Outlook's Deleted Items. */
+// ------------------------------------------------------------------ Odísť zo skupiny
+// Nechcem unsubscribes by itself (the connector host), except from a discussion list: leaving one ends the mail of all
+// its people. Settings → Maily offers it for such a sender („Odísť zo skupiny“, O): this window says how the list
+// offers it and Enter asks the host to do it now.
+/** Where an account's mail goes from an unwanted sender: Gmail's Trash, Outlook's Deleted Items. */
 const binOf = (app: string | null | undefined) => (app === 'outlook' ? T('do Odstránených položiek') : T('do koša'));
 async function connect(path: string, body?: unknown) {
   const res = await fetch(`/_connect/${path}`, {
@@ -273,7 +271,7 @@ export async function openUnsub(addr: string, from: Unsub['from']) {
   try {
     const o = await connect('unsubscribe/offer', { addr });
     d.how = HOWS.find((x) => x === o.how) || 'none';
-    d.site = str(o.site); d.url = str(o.url); d.net = str(o.net); d.unknown = said(str(o.error), T('Weft sa teraz nedozvedel, ako sa od nich odhlásiť.'));
+    d.site = str(o.site); d.url = str(o.url); d.net = str(o.net); d.group = str(o.group); d.unknown = said(str(o.error), T('Weft sa teraz nedozvedel, ako sa od nich odhlásiť.'));
   } catch {
     d.how = 'none';
     d.unknown = T('Weft sa teraz nedozvedel, ako sa od nich odhlásiť.');
@@ -320,11 +318,14 @@ async function unsubGo() {
 const dropUnsub = () => { if (S.mailUnsub && S.mailUnsub.phase !== 'going') S.mailUnsub = null; };
 function unsubDone(d: Unsub, how: string) {
   if (S.mailUnsub === d) S.mailUnsub = null;
-  if (d.from === 'set') { setDecide(senderBy(d.addr) || { addr: d.addr } as Sender, 'unsub', { how, unsubAt: Date.now() }); return; }
-  decideSender(d.addr, 'unsub', true, { how, unsubAt: Date.now() });
+  optoutAt = 0; // what the host noted shows at once
+  if (unwanted(mailRules()[d.addr])) { render(); loadOptout(); if (d.from === 'set') focusSender(d.addr); return; }
+  if (d.from === 'set') { setDecide(senderBy(d.addr) || { addr: d.addr } as Sender, 'hide', { how, unsubAt: Date.now() }); return; }
+  decideSender(d.addr, 'hide', true, { how, unsubAt: Date.now() });
 }
 const HOW_TEXT = (d: Unsub) => {
   const acc = d.net === 'outlook' ? T('z tvojho Outlooku') : T('z tvojho Gmailu');
+  if (d.group && (d.how === 'click' || d.how === 'mail')) return T`Odísť zo skupiny ${d.group}: Weft pošle žiadosť na ${d.site || T('adresu z hlavičky ich mailu')}${d.how === 'mail' ? ` ${acc}` : ''}. Prestanú ti chodiť maily všetkých ľudí z tej skupiny, nielen od tohto odosielateľa.`;
   return d.how === 'click' ? T`Odhlásenie jedným klikom: Weft pošle žiadosť na ${d.site || T('adresu z hlavičky ich mailu')}. Nič neotváraš.`
     : d.how === 'mail' ? T`Odhlásenie mailom: Weft im ${acc} pošle krátky mail na ${d.site ? T`adresu na ${d.site}` : T('adresu, ktorú na to uviedli')}.`
     : d.how === 'web' ? T`Odhlásenie na ich stránke (${d.site || ''}): otvorí sa v prehliadači a dokončíš ho tam.`
@@ -336,14 +337,14 @@ export function unsubView() {
   if (!d) return null;
   const s = senderBy(d.addr);
   const bin = binOf(d.net || s?.app);
-  const go = d.how === 'web' ? T('Otvoriť ich stránku') : d.how === 'none' ? T`Posielať ${bin}` : T('Zrušiť odber');
+  const go = d.how === 'web' ? T('Otvoriť ich stránku') : d.how === 'none' ? T`Posielať ${bin}` : d.group ? T('Odísť zo skupiny') : T('Zrušiť odber');
   return h('div', { class: 'mailunsub', role: 'dialog', 'aria-label': T('Zrušiť odber'), 'data-key': '__unsub', 'data-focus': 'mu:box', tabindex: -1,
     onkeydown: (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeUnsub(); }
       else if (e.key === 'Enter' && !(e.target as Element).matches('[data-focus="mu:back"]')) { e.preventDefault(); e.stopPropagation(); void unsubGo(); }
       else if (e.key !== 'Tab') e.stopPropagation(); // C, N, O, 1–5, ↑↓, Ctrl+E mean nothing here
     } },
-  h('div', { class: 'muhead' }, icon('trash'), h('h3', {}, T('Zrušiť odber')), h('small', {}, `${s?.name || d.addr} · ${d.addr}`)),
+  h('div', { class: 'muhead' }, icon('trash'), h('h3', {}, d.group ? T('Odísť zo skupiny') : T('Zrušiť odber')), h('small', {}, `${s?.name || d.addr} · ${d.addr}`)),
   d.phase === 'load' ? h('p', { class: 'muhow' }, T('Zisťujem, ako sa od nich odhlásiť…')) : [
     h('p', { class: 'muhow' }, icon(d.how === 'none' ? 'close' : d.how === 'web' ? 'link' : d.how === 'mail' ? 'mail' : 'send'), h('span', {}, HOW_TEXT(d))),
     h('p', { class: 'muhow' }, icon('trash'), h('span', {}, T`Čo od nich príde odteraz, Weft presunie ${bin}. Archív Weftu si kópiu nechá, nájdeš ju vo vyhľadávaní.`)),
@@ -365,12 +366,14 @@ export function mailReason(r: Room) {
 }
 
 // ------------------------------------------------------------------ Settings → Maily
-const FILTERS: [string, string][] = [['all', T('Všetci')], ['want', T('Chcem')], ['hide', T('Nechcem')], ['unsub', T('Odber zrušený')], ['none', T('Nerozhodnutí')]];
-const KINDS: Record<Kind, string> = { want: T('Chcem'), hide: T('Nechcem'), unsub: T('Odber zrušený') };
+const FILTERS: [string, string][] = [['all', T('Všetci')], ['want', T('Chcem')], ['hide', T('Nechcem')], ['none', T('Nerozhodnutí')]];
+// „unsub“ is the older Zrušiť odber: Nechcem now, as it does the same.
+const KINDS: Record<Kind, string> = { want: T('Chcem'), hide: T('Nechcem'), unsub: T('Nechcem') };
+const unwanted = (rule: Rule | undefined) => rule?.kind === 'hide' || rule?.kind === 'unsub';
 const PAGE = 50;
 type SetState = { filter: string; addr: string | null; all: boolean; count: number };
 const setState = (): SetState => (S.mailSet ||= { filter: 'all', addr: null, all: false, count: PAGE });
-const fits = (f: string, rule: Rule | undefined) => f === 'all' || (f === 'none' ? !rule : rule?.kind === f);
+const fits = (f: string, rule: Rule | undefined) => f === 'all' || (f === 'none' ? !rule : f === 'hide' ? unwanted(rule) : rule?.kind === f);
 function setList() {
   const rules = mailRules(), st = setState();
   return mailSenders().filter((s) => fits(st.filter, rules[s.addr]));
@@ -397,9 +400,11 @@ function setPick(addr: string) {
   focusSender(addr);
 }
 function setDecide(s: Pick<Sender, 'addr'>, kind: Kind, extra: Partial<Rule> = {}) {
-  if (mailRules()[s.addr]?.kind === kind) return;
+  const was = mailRules()[s.addr];
+  if (was?.kind === kind || (kind === 'hide' && unwanted(was))) return;
   if (kind !== 'unsub') dropUnsub(); // Chcem or Nechcem by mouse under an open window: the window goes
   decideSender(s.addr, kind, false, extra);
+  optoutAt = 0; // the next draw asks the host what it noted for it
   const st = setState();
   st.all = false;
   // Out of the filter now: the keys go to the row that took its place.
@@ -412,7 +417,8 @@ function setDecide(s: Pick<Sender, 'addr'>, kind: Kind, extra: Partial<Rule> = {
   if (st.addr) focusSender(st.addr);
   else focusSet(`mf:${st.filter}`); // the keys stay in Settings → Maily
 }
-/** ↑↓ rows, 1–5 the filters, Enter all of a sender's mail, C Chcem, N Nechcem; from the section's name on the left
+/** ↑↓ rows, 1–4 the filters, Enter all of a sender's mail, C Chcem, N (or O) Nechcem, O on a Nechcem sender of a
+ *  discussion list Odísť zo skupiny (on one whose page only offers it, the page); from the section's name on the left
  *  too (its ↑↓ move between sections). */
 export function setKeys(e: KeyboardEvent) {
   if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || (e.target as Element).matches('input, textarea, select')) return;
@@ -421,7 +427,7 @@ export function setKeys(e: KeyboardEvent) {
   const at = list.findIndex((s) => s.addr === st.addr);
   const key = e.key.toLowerCase();
   // By key position: on a Slovak keyboard the number row gives + ľ š č ť.
-  const n = /^Digit[1-5]$/.test(e.code) ? Number(e.code.slice(5)) - 1 : '12345'.indexOf(e.key);
+  const n = /^Digit[1-4]$/.test(e.code) ? Number(e.code.slice(5)) - 1 : '1234'.indexOf(e.key);
   if (n >= 0 && (e.key.length === 1 || /^Digit/.test(e.code))) { e.preventDefault(); return setFilter(FILTERS[n]![0]); }
   if (key === 'arrowdown' || key === 'arrowup') {
     e.preventDefault();
@@ -433,25 +439,51 @@ export function setKeys(e: KeyboardEvent) {
   if (!s) return;
   if (key === 'enter' && (e.target as Element).matches('.srow')) { e.preventDefault(); return setPick(s.addr); }
   if (key === 'c') { e.preventDefault(); return setDecide(s, 'want'); }
-  if (key === 'n') { e.preventDefault(); return setDecide(s, 'hide'); }
-  if (key === 'o' && mailRules()[s.addr]?.kind !== 'unsub') { e.preventDefault(); return void openUnsub(s.addr, 'set'); }
+  if (key === 'n' || (key === 'o' && !unwanted(mailRules()[s.addr]))) { e.preventDefault(); return setDecide(s, 'hide'); }
+  if (key === 'o') { e.preventDefault(); return optoutAct(s.addr); }
 }
-let trashedAt = 0;
-/** How many mails of each unsubscribed sender went to Trash, asked again at most once a minute while Settings shows them. */
-function loadTrashed() {
-  if (Date.now() - trashedAt < 60_000 || !Object.values(mailRules()).some((r) => r?.kind === 'unsub')) return;
-  trashedAt = Date.now();
-  connect('unsubscribe').then((r) => { S.mailTrashed = (r.trashed || {}) as Record<string, number>; render(); }).catch(() => {});
+/** O on a Nechcem sender: what the host left to Karchi. A discussion list asks in the window; a page opens. */
+function optoutAct(addr: string) {
+  const o = S.mailOptout?.[addr];
+  if (o?.state === 'group') return void openUnsub(addr, 'set');
+  if (o?.state === 'web' && o.url) window.open(o.url, '_blank', 'noopener');
+}
+let optoutAt = 0;
+/** What became of each Nechcem sender (unsubscribed how, a group, a page) and how many of its mails went to Trash,
+ *  asked again at most once a minute while Settings shows them. */
+function loadOptout() {
+  if (Date.now() - optoutAt < 60_000 || !Object.values(mailRules()).some(unwanted)) return;
+  optoutAt = Date.now();
+  connect('unsubscribe').then((r) => {
+    S.mailTrashed = (r.trashed || {}) as Record<string, number>;
+    S.mailOptout = (r.optout || {}) as NonNullable<typeof S.mailOptout>;
+    render();
+  }).catch(() => {});
+}
+/** One line under a Nechcem sender: how unsubscribing went and how many mails went to Trash since. */
+function optoutLine(s: Sender) {
+  const o = S.mailOptout?.[s.addr];
+  const n = S.mailTrashed?.[s.addr] || 0;
+  const bin = s.app === 'outlook' ? T('Odstránené položky') : T('kôš');
+  const trash = n ? T`${mailsWord(n)} → ${bin}` : T`ďalšie maily → ${bin}`;
+  const what = !o ? T('odhlásenie o chvíľu')
+    : o.state === 'sent' ? (o.how === 'mail' ? T`odhlásené mailom ${dayLabel(o.at)}` : T`odhlásené jedným klikom ${dayLabel(o.at)}`)
+    : o.state === 'group' ? T`skupina ${o.group}: Weft z nej sám neodíde (O)`
+    : o.state === 'web' ? T`odhlásiť sa dá len na ich stránke (O)`
+    : o.state === 'going' ? T('odhlasuje sa…')
+    : o.state === 'failed' ? (o.tries >= 3 ? T('odhlásenie neprešlo') : T('odhlásenie zatiaľ neprešlo, Weft to skúsi znova'))
+    : T('odhlásenie neponúkajú');
+  return `${what} · ${trash}`;
 }
 export function mailSettings() {
-  loadTrashed();
+  loadOptout();
   const st = setState(), rules = mailRules(), show = mailPrefs().show || 'new';
   const all = mailSenders();
   const list = setList();
   const opt = (v: 'new' | 'all', label: string, sub: string) => h('button', { type: 'button', 'data-focus': `mo:${v}`, class: `opt${show === v ? ' on' : ''}`, 'aria-pressed': String(show === v), onclick: () => setShow(v) }, h('b', {}, label), h('small', {}, sub));
   return h('div', { class: 'mailset' },
     h('h2', {}, T('Maily')),
-    h('p', {}, T('Gmail a Outlook po odosielateľoch: pri každej adrese povieš, či jej maily chceš v inboxe. Klávesy: ↑↓, 1–5 filtre, Enter všetky maily, C Chcem, N Nechcem, O Zrušiť odber.')),
+    h('p', {}, T('Gmail a Outlook po odosielateľoch: pri každej adrese povieš, či jej maily chceš v inboxe. Nechcem sa od nich aj odhlási, ak to ponúkajú, a čo príde potom, pôjde do koša. Klávesy: ↑↓, 1–4 filtre, Enter všetky maily, C Chcem, N Nechcem.')),
     h('h3', {}, T('Zobrazenie Maily ukazuje')),
     h('div', { class: 'opts' }, opt('new', T('Len nové'), T('čo si ešte nevidel; videné zmiznú')), opt('all', T('Všetky'), T('aj videné, sivou'))),
     h('h3', {}, T('Odosielatelia')),
@@ -467,8 +499,8 @@ export function mailSettings() {
           avatar(null, s.name, 28),
           // The Trash line goes under the address: beside the tag it would squeeze the name to nothing.
           h('span', { class: 'rmeta' }, h('b', {}, s.name), h('small', {}, s.addr),
-            rule?.kind === 'unsub' ? h('small', { class: 'strash' }, S.mailTrashed?.[s.addr] ? T`po odhlásení ${mailsWord(S.mailTrashed[s.addr]!)} → ${s.app === 'outlook' ? T('Odstránené položky') : T('kôš')}` : T('odvtedy nič neprišlo')) : null),
-          h('span', { class: `tag ${rule?.kind === 'want' ? 'ok' : rule?.kind === 'unsub' ? 'warn' : 'off'}` },
+            unwanted(rule) ? h('small', { class: 'strash' }, optoutLine(s)) : null),
+          h('span', { class: `tag ${rule?.kind === 'want' ? 'ok' : 'off'}` },
             rule ? `${KINDS[rule.kind]} ${T`od ${dayLabel(rule.since)}`}` : T('nerozhodnutý')),
           h('small', { class: 'scount' }, mailsWord(s.threads.length))),
         open ? h('div', { class: 'sopen' },
@@ -476,9 +508,12 @@ export function mailSettings() {
           !st.all && s.threads.length > 2 ? h('small', {}, T`Enter: všetky maily (${s.threads.length})`) : null,
           h('div', { class: 'sacts' },
             h('button', { type: 'button', 'data-focus': `mw:${s.addr}`, class: `ghost${rule?.kind === 'want' ? ' on' : ''}`, disabled: rule?.kind === 'want', onclick: () => setDecide(s, 'want') }, icon('check'), h('span', {}, T('Chcem')), h('kbd', {}, 'C')),
-            h('button', { type: 'button', 'data-focus': `mh:${s.addr}`, class: `ghost${rule?.kind === 'hide' ? ' on' : ''}`, disabled: rule?.kind === 'hide', onclick: () => setDecide(s, 'hide') }, icon('bell-off'), h('span', {}, T('Nechcem')), h('kbd', {}, 'N')),
-            h('button', { type: 'button', 'data-focus': `mu:${s.addr}`, class: `ghost${rule?.kind === 'unsub' ? ' on' : ''}`, disabled: rule?.kind === 'unsub', onclick: () => void openUnsub(s.addr, 'set') }, icon('trash'), h('span', {}, T('Zrušiť odber')), h('kbd', {}, 'O'))),
-            rule?.kind === 'unsub' ? h('small', {}, T('Zrušený odber sa vrátiť nedá (žiadosť už odišla); Chcem ich maily len prestane posielať do koša.')) : null,
+            h('button', { type: 'button', 'data-focus': `mh:${s.addr}`, class: `ghost${unwanted(rule) ? ' on' : ''}`, disabled: unwanted(rule), onclick: () => setDecide(s, 'hide') }, icon('bell-off'), h('span', {}, T('Nechcem')), h('kbd', {}, 'N')),
+            unwanted(rule) && S.mailOptout?.[s.addr]?.state === 'group' ? h('button', { type: 'button', 'data-focus': `mu:${s.addr}`, class: 'ghost', onclick: () => optoutAct(s.addr) }, icon('trash'), h('span', {}, T('Odísť zo skupiny')), h('kbd', {}, 'O')) : null,
+            unwanted(rule) && S.mailOptout?.[s.addr]?.state === 'web' ? h('button', { type: 'button', 'data-focus': `mu:${s.addr}`, class: 'ghost', onclick: () => optoutAct(s.addr) }, icon('link'), h('span', {}, T('Otvoriť ich stránku')), h('kbd', {}, 'O')) : null),
+            unwanted(rule) ? h('small', {}, S.mailOptout?.[s.addr]?.state === 'sent'
+              ? T('Odhlásenie sa vrátiť nedá (žiadosť už odišla); Chcem ich maily len prestane posielať do koša.')
+              : T('Chcem ich maily prestane posielať do koša a vráti ich do inboxu.')) : null,
             S.mailUnsub?.from === 'set' && S.mailUnsub.addr === s.addr ? unsubView() : null) : null);
     })),
     list.length > st.count ? h('button', { type: 'button', class: 'ghost', onclick: () => { st.count += PAGE; render(); } }, T`Ukázať ďalších (${list.length - st.count})`) : null);

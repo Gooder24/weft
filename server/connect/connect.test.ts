@@ -17,7 +17,7 @@ import { Host } from './host.ts';
 import { items, Phones } from './phone.ts';
 import { flatten } from './mail.ts';
 import { Matrix } from './matrix.ts';
-import { addrOf, offer, offerAnswer, unsubscribed } from './unsubscribe.ts';
+import { addrOf, groupOf, offer, offerAnswer, OPTOUT_GRACE, OPTOUT_STUCK, unwanted } from './unsubscribe.ts';
 
 const CSS = `\n @media screen and (max-width: 600px) {\n .email-container {\n width: 100% !important;\n }\n }\n .x { color: red }\n`;
 const mail = (subject: string, text: string, from = 'Vinted <no-reply@vinted.sk>', id = 'm1', ts = 1_800_000_000_000) =>
@@ -901,8 +901,27 @@ describe('unsubscribe', () => {
     expect(offerAnswer({ how: 'click', url: 'https://news.example/u' }, 'outlook')).toEqual({ how: 'click', site: 'news.example', net: 'outlook' });
     expect(offerAnswer({ how: 'mail', to: 'u@news.example', subject: 's', text: 't' }, 'gmail')).toEqual({ how: 'mail', site: 'news.example', net: 'gmail' });
     expect(addrOf('Týždenník <News@Kod.example>')).toBe('news@kod.example');
-    expect([...unsubscribed({ 'a@x.example': { kind: 'unsub', since: 5, unsubAt: 3 }, 'b@x.example': { kind: 'want', since: 1, unsubAt: 1 }, 'c@x.example': { kind: 'unsub', since: 7 }, bad: { kind: 'unsub', since: 1 } })])
-      .toEqual([['a@x.example', 3], ['c@x.example', 7]]);
+    // Nechcem and the older Zrušiť odber are one word: both go to Trash from when they were said (unsubscribed).
+    expect([...unwanted({ 'a@x.example': { kind: 'unsub', since: 5, unsubAt: 3, how: 'click' }, 'b@x.example': { kind: 'want', since: 1, unsubAt: 1 }, 'c@x.example': { kind: 'unsub', since: 7 },
+      'd@x.example': { kind: 'hide', since: 9, unsubAt: 2, how: 'mail' }, bad: { kind: 'hide', since: 1 } })])
+      .toEqual([['a@x.example', { at: 3, since: 5, how: 'click' }], ['c@x.example', { at: 7, since: 7, how: '' }], ['d@x.example', { at: 9, since: 9, how: '' }]]);
+  });
+
+  test('a discussion list is told from a sender\'s own list, and its name kept', () => {
+    // Google Groups, as the WCA's delegates list sends it (made-up ids).
+    const gg = '<mailto:googlegroups-manage+123+unsubscribe@googlegroups.com>, <https://groups.google.com/a/club.example/group/delegates/subscribe>';
+    expect(offer(gg, '')).toEqual({ how: 'mail', to: 'googlegroups-manage+123+unsubscribe@googlegroups.com', subject: 'unsubscribe', text: 'unsubscribe', group: 'delegates' });
+    expect(groupOf(['mailto:zvaz+unsubscribe@googlegroups.com'])).toBe('skupina');
+    expect(groupOf(['mailto:rodicia+unsubscribe@skola.example'])).toBe('skupina'); // Google Groups on an own domain
+    expect(groupOf(['https://groups.google.com/g/klub-rodicov/'])).toBe('klub-rodicov');
+    expect(groupOf(['mailto:debian-user-request@lists.example?subject=unsubscribe'])).toBe('debian-user');
+    expect(groupOf(['https://lists.example/mailman/listinfo/zbor'])).toBe('zbor');
+    expect(groupOf(['mailto:sympa@lists.example?subject=signoff%20zbor'])).toBe('skupina');
+    // A newsletter's own addresses are no group.
+    expect(groupOf(['mailto:unsubscribe@news.example', 'https://news.example/u?t=1'])).toBe('');
+    expect(groupOf(['https://substack.com/redirect/unsubscribe?x=1', 'mailto:reader-123@substack.com'])).toBe('');
+    expect(offer('<https://news.example/u>', 'List-Unsubscribe=One-Click')).toEqual({ how: 'click', url: 'https://news.example/u' });
+    expect(offerAnswer(offer(gg, ''), 'gmail')).toEqual({ how: 'mail', site: 'googlegroups.com', net: 'gmail', group: 'delegates' });
   });
 
   /** A bridge with /unsubscribe/headers (`heads` by archive id), /send/<login> and /trash; every call remembered. */
@@ -939,9 +958,10 @@ describe('unsubscribe', () => {
     expect(await h.unsubOffer('news@kod.example')).toEqual({ offer: { how: 'click', url: 'https://kod.example/u?t=1' }, net: 'gmail', login: 'ty@example.com' });
     expect(bridge.calls).toEqual([{ path: '/unsubscribe/headers', body: { id: G(2) } }]); // the newest mail
     expect(posts).toHaveLength(0); // asking sends nothing
-    expect(await h.unsubscribe('news@kod.example')).toEqual({ how: 'click', sent: true });
+    expect(await h.unsubscribe('news@kod.example')).toEqual({ how: 'click', sent: true, site: 'kod.example' });
     expect(posts).toEqual([{ url: 'https://kod.example/u?t=1', body: 'List-Unsubscribe=One-Click', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Weft' } }]);
     status = 302;
+    h.db.query('DELETE FROM optout').run(); // as if never sent: a sent one is never sent again
     expect(await h.unsubscribe('news@kod.example')).toMatchObject({ how: 'web', sent: false, url: 'https://kod.example/u?t=1' });
     expect(bridge.calls.some((c) => c.path.startsWith('/send/') || c.path === '/trash')).toBe(false);
   });
@@ -991,10 +1011,10 @@ describe('unsubscribe', () => {
     });
     const posts: string[] = [];
     const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url }, post: async (url) => { posts.push(url); return { status: 200, headers: {}, body: Buffer.from('') }; } });
-    expect(await h.unsubscribe('news@kod.example')).toEqual({ how: 'mail', sent: true });
+    expect(await h.unsubscribe('news@kod.example')).toEqual({ how: 'mail', sent: true, site: 'kod.example' });
     expect(bridge.calls.at(-1)).toEqual({ path: '/send/ty%40example.com', body: { to: 'u@kod.example', subject: 'Odhlásiť', text: 'unsubscribe' } });
-    expect(await h.unsubscribe('program@kino.example')).toEqual({ how: 'web', sent: false, url: 'https://kino.example/odber' });
-    expect(await h.unsubscribe('jan@example.com')).toEqual({ how: 'none', sent: false });
+    expect(await h.unsubscribe('program@kino.example')).toEqual({ how: 'web', sent: false, url: 'https://kino.example/odber', site: 'kino.example' });
+    expect(await h.unsubscribe('jan@example.com')).toEqual({ how: 'none', sent: false, site: '' });
     expect(await h.unsubscribe('nikto@example.com')).toMatchObject({ how: 'none', sent: false, error: expect.any(String) });
     expect(posts).toHaveLength(0);
     expect(bridge.calls.filter((c) => c.path.startsWith('/send/'))).toHaveLength(1);
@@ -1023,5 +1043,129 @@ describe('unsubscribe', () => {
     rules['news@kod.example'] = { kind: 'want', since: NOW, unsubAt: at };
     await h.unsubRound();
     expect(await h.emptyTrash()).toBe(0);
+  });
+
+  test('Nechcem unsubscribes by itself after a grace; Chcem in it sends nothing; a group or a page is only noted', async () => {
+    const said = NOW - OPTOUT_GRACE - 1000;
+    const rules: Record<string, unknown> = {
+      'news@kod.example': { kind: 'hide', since: said },
+      'jana@club.example': { kind: 'hide', since: said }, // writes through a discussion list
+      'program@kino.example': { kind: 'hide', since: said },
+      'tip@kino.example': { kind: 'hide', since: NOW - 1000 }, // just now: waits
+      'oops@kod.example': { kind: 'want', since: NOW }, // N then C: nothing
+      'old@kod.example': { kind: 'unsub', since: said, unsubAt: said, how: 'click' }, // the older window did it
+      'ziadny@example.com': { kind: 'hide', since: said },
+    };
+    const { add, host } = setup(rules);
+    add(G(1), NEWS, 'Kód #411\n x');
+    add(G(2), 'Jana <jana@club.example>', 'Stretnutie\n x');
+    add(G(3), 'Kino <program@kino.example>', 'Program\n x');
+    add(G(4), 'Kino <tip@kino.example>', 'Tip\n x');
+    add(G(5), 'Oops <oops@kod.example>', 'x\n x');
+    add(G(6), 'Starý <old@kod.example>', 'x\n x');
+    add(G(7), 'Nikto <ziadny@example.com>', 'x\n x');
+    const one = { unsubscribe: '<https://kod.example/u>', post: 'List-Unsubscribe=One-Click' };
+    const bridge = unsubBridge({
+      [G(1)]: one, [G(5)]: one, [G(6)]: one, [G(4)]: one,
+      [G(2)]: { unsubscribe: '<mailto:googlegroups-manage+1+unsubscribe@googlegroups.com>, <https://groups.google.com/a/club.example/group/delegates/subscribe>', post: '' },
+      [G(3)]: { unsubscribe: '<https://kino.example/odber>', post: '' },
+      [G(7)]: { unsubscribe: '', post: '' },
+    });
+    const posts: string[] = [];
+    const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url }, post: async (url) => { posts.push(url); return { status: 200, headers: {}, body: Buffer.from('') }; } });
+    expect(await h.optoutRound()).toBe(4);
+    expect(posts).toEqual(['https://kod.example/u']); // only news@: not the group, the page, the one just said, Chcem nor the old one
+    expect(bridge.calls.filter((c) => c.path.startsWith('/send/'))).toHaveLength(0); // the group's mailto stays unsent
+    const st = h.optoutStatus();
+    expect(Object.fromEntries(Object.entries(st).map(([a, o]) => [a, [o.state, o.how, o.group]]))).toEqual({
+      'news@kod.example': ['sent', 'click', ''], 'jana@club.example': ['group', 'mail', 'delegates'], 'program@kino.example': ['web', 'web', ''],
+      'old@kod.example': ['sent', 'click', ''], 'ziadny@example.com': ['none', 'none', ''],
+    });
+    expect(st['program@kino.example']!.url).toBe('https://kino.example/odber');
+    // Each once: the next round sends nothing again.
+    expect(await h.optoutRound()).toBe(0);
+    expect(posts).toHaveLength(1);
+    // Karchi leaves the group himself: the mailto goes from his account and it is noted as sent.
+    expect(await h.unsubscribe('jana@club.example')).toMatchObject({ how: 'mail', sent: true, group: 'delegates' });
+    expect(h.optoutStatus()['jana@club.example']!.state).toBe('sent');
+    // A Nechcem's mail after the word goes to Trash like an unsubscribed one's.
+    add(G(8), NEWS, 'Kód #412\n x', NOW);
+    expect(await h.unsubRound()).toBeGreaterThanOrEqual(1);
+  });
+
+  test('a failed unsubscribe is tried again later, at most three times; a first round takes five senders', async () => {
+    const said = NOW - OPTOUT_GRACE - 1000;
+    const rules: Record<string, unknown> = {};
+    const { add, host } = setup(rules);
+    const heads: Record<string, { unsubscribe: string; post: string }> = {};
+    for (let i = 1; i <= 7; i++) {
+      rules[`n${i}@kod.example`] = { kind: 'hide', since: said };
+      add(G(i), `N${i} <n${i}@kod.example>`, 'x\n x');
+      heads[G(i)] = { unsubscribe: '<mailto:u@kod.example>', post: '' };
+    }
+    let now = NOW;
+    const bridge = unsubBridge(heads);
+    const h = new Host({ ...host.opts, now: () => now, bridges: { gmail: bridge.url, outlook: 'http://127.0.0.1:9/_matrix/provision/v3' } });
+    expect(await h.optoutRound()).toBe(5);
+    expect(await h.optoutRound()).toBe(2);
+    expect(Object.values(h.optoutStatus()).every((o) => o.state === 'sent')).toBe(true);
+    // The account's bridge away: failed, again only 10 minutes later, given up after three.
+    rules['x@kod.example'] = { kind: 'hide', since: said };
+    const away = new Host({ ...host.opts, now: () => now, bridges: { gmail: 'http://127.0.0.1:9/_matrix/provision/v3', outlook: 'http://127.0.0.1:9/_matrix/provision/v3' } });
+    add(G(9), 'X <x@kod.example>', 'x\n x');
+    expect(await away.optoutRound()).toBe(1);
+    expect(away.optoutStatus()['x@kod.example']).toMatchObject({ state: 'failed', tries: 1 });
+    expect(await away.optoutRound()).toBe(0);
+    now += 11 * 60_000;
+    expect(await away.optoutRound()).toBe(1);
+    now += 21 * 60_000;
+    expect(await away.optoutRound()).toBe(1);
+    now += 60 * 60_000;
+    expect(await away.optoutRound()).toBe(0);
+    expect(away.optoutStatus()['x@kod.example']).toMatchObject({ state: 'failed', tries: 3 });
+  });
+
+  test('a slow round judges the grace when it read the rules; nothing goes twice, also across a restart', async () => {
+    const rules: Record<string, unknown> = {};
+    const { add, host } = setup(rules);
+    add(G(1), NEWS, 'x\n x');
+    add(G(2), 'Kino <program@kino.example>', 'x\n x');
+    const one = { unsubscribe: '<https://kod.example/u>', post: 'List-Unsubscribe=One-Click' };
+    const bridge = unsubBridge({ [G(1)]: one, [G(2)]: one });
+    let now = NOW;
+    const posts: string[] = [];
+    let slow = 0;
+    const h = new Host({ ...host.opts, now: () => now, bridges: { gmail: bridge.url, outlook: bridge.url }, post: async (url) => {
+      posts.push(url);
+      now += slow; // the page takes long: the clock passes the other word's grace meanwhile
+      return { status: 200, headers: {}, body: Buffer.from('') };
+    } });
+    // news@ said long ago, program@ 1 s short of the grace when the round reads the rules; news@'s page takes 5 s.
+    rules['news@kod.example'] = { kind: 'hide', since: NOW - OPTOUT_GRACE - 60_000 };
+    rules['program@kino.example'] = { kind: 'hide', since: NOW - OPTOUT_GRACE + 1000 };
+    slow = 5000;
+    expect(await h.optoutRound()).toBe(1);
+    expect(posts).toHaveLength(1); // program@ waits for a round that read rules after its grace
+    // Karchi pressed Chcem within the grace: the next round reads it and sends nothing.
+    rules['program@kino.example'] = { kind: 'want', since: now };
+    expect(await h.optoutRound()).toBe(0);
+    expect(posts).toHaveLength(1);
+    // Pressed twice at once (two windows): one request.
+    rules['program@kino.example'] = { kind: 'hide', since: now };
+    slow = 0;
+    const both = await Promise.all([h.unsubscribe('program@kino.example'), h.unsubscribe('program@kino.example')]);
+    expect(both.filter((d) => d.sent)).toHaveLength(1);
+    expect(posts).toHaveLength(2);
+    // Already sent: asked again, nothing leaves.
+    expect(await h.unsubscribe('program@kino.example')).toMatchObject({ sent: true });
+    expect(posts).toHaveLength(2);
+    // Stopped while a request was on its way (its row says going): never sent again, given up once stuck.
+    h.db.query("UPDATE optout SET state = 'going', at = ? WHERE addr = 'news@kod.example'").run(now);
+    const again = new Host({ ...h.opts });
+    expect(await again.unsubscribe('news@kod.example')).toMatchObject({ sent: false });
+    now += OPTOUT_STUCK + 1000;
+    expect(await again.optoutRound()).toBe(0);
+    expect(again.optoutStatus()['news@kod.example']).toMatchObject({ state: 'failed', tries: 3 });
+    expect(posts).toHaveLength(2);
   });
 });

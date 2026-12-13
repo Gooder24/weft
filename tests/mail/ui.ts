@@ -1,6 +1,7 @@
 // Maily by sender in the browser, against the made-up homeserver and archive (tests/fixtures/homeserver.ts): the inbox's
 // „Maily N“ button, one row per address, seen mail going away, Chcem bringing a sender's mail into the inbox (unread,
-// with why, archivable), Nechcem, Videné, Settings → Maily (filters, keys, Len nové / Všetky) and a reload keeping it.
+// with why, archivable), Nechcem (also O; the host unsubscribes, a group only by Odísť zo skupiny), Videné, Settings →
+// Maily (filters, keys, what became of each Nechcem, Len nové / Všetky) and a reload keeping it.
 // Not one request may leave 127.0.0.1. Screenshots go to OUT (default tests/mail/out, ignored by git).
 //   bun tests/mail/ui.ts
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -75,7 +76,8 @@ async function main() {
     ok('the next sender opens', (await sel(p)) === 'Študijné oddelenie' && !(await senders(p)).includes('Týždenník Kód'));
     // N: Nechcem.
     await key(p, 'n');
-    ok('Nechcem says what happened', !!(await text(p, '.mailflash'))[0]?.startsWith('Študijné oddelenie: nechceš.'), await text(p, '.mailflash'));
+    ok('Nechcem says it unsubscribes in 2 minutes and Trash', (await text(p, '.mailflash'))[0] === 'Študijné oddelenie: nechceš. Weft sa od nich o 2 minúty odhlási, ak to ponúkajú, a ďalšie maily pôjdu do Odstránených položiek; staré nájdeš vo vyhľadávaní. Do vtedy to zastaví Chcem v Nastaveniach → Maily.', await text(p, '.mailflash'));
+    ok('Maily offers Chcem, Nechcem and Videné only', (await text(p, '.mbar button span')).join(' | ') === 'Chcem v inboxe | Nechcem | Videné', await text(p, '.mbar button span'));
     // Ctrl+E: Videné.
     ok('Martin Novotný is next', (await sel(p)) === 'Martin Novotný');
     await key(p, 'e', 'Control');
@@ -117,13 +119,13 @@ async function main() {
     await p.click('.setnav [data-tab="mail"]');
     await p.waitForSelector('.mailset', { timeout: 5000 });
     const chips = await chipText(p);
-    ok('Settings counts the senders by word', chips.join(' | ') === 'Všetci 6 | Chcem 1 | Nechcem 1 | Odber zrušený 0 | Nerozhodnutí 4', chips);
+    ok('Settings counts the senders by word', chips.join(' | ') === 'Všetci 6 | Chcem 1 | Nechcem 1 | Nerozhodnutí 4', chips);
     // The keys work from the section's name on the left, where the click left them.
     await key(p, '2');
     ok('2 filters to Chcem', (await text(p, '.mailset .srow b')).join() === 'Týždenník Kód');
     await key(p, 'ArrowDown');
     await key(p, 'n');
-    ok('N on a wanted sender turns it to Nechcem', (await chipText(p)).join(' | ') === 'Všetci 6 | Chcem 0 | Nechcem 2 | Odber zrušený 0 | Nerozhodnutí 4', await chipText(p));
+    ok('N on a wanted sender turns it to Nechcem', (await chipText(p)).join(' | ') === 'Všetci 6 | Chcem 0 | Nechcem 2 | Nerozhodnutí 4', await chipText(p));
     // A Slovak keyboard's number row: key „š“, position Digit3.
     await p.evaluate(() => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'š', code: 'Digit3', bubbles: true, cancelable: true })));
     await sleep(250);
@@ -151,129 +153,79 @@ async function main() {
     if (head[0] !== 'Inbox') await key(p, 'Escape');
     ok('after a reload the count is the same', (await text(p, '.mailbtn'))[0] === 'Maily 1 nový', await text(p, '.mailbtn'));
 
-    // Zrušiť odber (O): the window says how the sender offers it, Enter does it, the sender is „Odber zrušený“.
+    // O is Nechcem now: no window, nothing sent from the page; the host unsubscribes by itself.
     await p.evaluate(() => { const w = window as unknown as { opened: string[] }; w.opened = []; window.open = (u?: string | URL) => { w.opened.push(String(u)); return null; }; });
     await p.click('.mailbtn');
     await p.waitForSelector('[data-key="sender:kniznica@mesto.example"]', { timeout: 5000 });
     await p.click('[data-key="sender:kniznica@mesto.example"]');
     await key(p, 'o');
-    await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    ok('O asks how: their page', !!(await text(p, '.mailunsub .muhow'))[0]?.includes('na ich stránke (mesto.example)'), await text(p, '.mailunsub .muhow'));
-    await shot('06-unsub-web');
-    await key(p, 'Enter');
-    ok('Enter opens their page in the browser', (await p.evaluate(() => (window as unknown as { opened: string[] }).opened)).join() === 'https://mesto.example/odber');
-    ok('and says what happens next', !!(await text(p, '.mailflash'))[0]?.startsWith('Mestská knižnica: ich stránka sa otvorila v prehliadači'), await text(p, '.mailflash'));
-    ok('nothing was sent for a page', demo.world.unsubscribed.length === 0, demo.world.unsubscribed);
-    await p.click('[data-key="sender:novinky@komponenty.example"]');
-    await key(p, 'o');
-    await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    ok('a mailto: Weft writes from the same Gmail', !!(await text(p, '.mailunsub .muhow'))[0]?.startsWith('Odhlásenie mailom: Weft im z tvojho Gmailu pošle krátky mail na adresu na komponenty.example'), await text(p, '.mailunsub .muhow'));
-    await key(p, 'Enter');
-    await sleep(300);
-    ok('Enter asks the host to unsubscribe', demo.world.unsubscribed.join() === 'novinky@komponenty.example', demo.world.unsubscribed);
-    ok('the note says unsubscribed, and Trash', (await text(p, '.mailflash'))[0] === 'E-shop Komponenty: odber zrušený, ďalšie maily pôjdu do koša.', await text(p, '.mailflash'));
-    await p.click('[data-key="sender:noreply@balikobox.example"]');
-    await key(p, 'o');
-    await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    ok('none offered: the button only sends to Trash', (await text(p, '.mailunsub .mufoot .primary span'))[0] === 'Posielať do koša');
-    ok('the host\'s reason says why it could not tell, instead of „they offer none“', (await text(p, '.mailunsub .muhow'))[0] === 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť. Weft im nič nepošle.' && !(await p.$('.mailunsub .muerr')), await text(p, '.mailunsub .muhow'));
-    // The window's keys stay in it: ↓ and Ctrl+E neither pick another sender nor mark this one seen.
-    await key(p, 'ArrowDown');
-    await key(p, 'e', 'Control');
-    ok('↓ and Ctrl+E inside the window stay in it', !!(await p.$('.mailunsub')) && (await text(p, '.mailsender.sel .who span'))[0] === 'Balíkobox', await text(p, '.mailsender.sel .who span'));
-    // Esc with the keys outside the window (a click on the pane's head) closes the window, not Maily.
-    await p.click('.mailhead');
-    await key(p, 'Escape');
-    ok('Esc closes the window and decides nothing', !(await p.$('.mailunsub')) && (await senders(p)).includes('Balíkobox') && (await text(p, '.boxname b'))[0] === 'Maily', await text(p, '.boxname b'));
-    // Opening a mail with the window open: Esc then closes the mail, no hidden window eats it.
-    await key(p, 'o');
-    await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    await p.click('.mailpane .mailrow');
-    await p.waitForSelector('[data-scroll=chat]', { timeout: 5000 });
-    await key(p, 'Escape');
-    ok('a mail opened over the window closes with one Esc, without the window', !(await p.$('[data-scroll=chat]')) && !(await p.$('.mailunsub')) && (await sel(p)) === 'Balíkobox', await sel(p));
-    await key(p, 'o');
-    await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    await key(p, 'Enter');
-    ok('Posielať do koša decides it, nothing sent', !(await senders(p)).includes('Balíkobox') && demo.world.unsubscribed.length === 1, await senders(p));
-    // Settings → Maily: O on the row in hand, the count of what went to Trash.
+    ok('O decides Nechcem without a window', !(await p.$('.mailunsub')) && !(await senders(p)).includes('Mestská knižnica')
+      && !!(await text(p, '.mailflash'))[0]?.startsWith('Mestská knižnica: nechceš. Weft sa od nich o 2 minúty odhlási'), await text(p, '.mailflash'));
+    ok('nothing opened or sent from the page', demo.world.unsubscribed.length === 0 && (await p.evaluate(() => (window as unknown as { opened: string[] }).opened)).length === 0);
+    await shot('06-nechcem');
+    // Settings → Maily: what became of each Nechcem sender.
     await key(p, 'Escape');
     await key(p, ',', 'Control');
     await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
     await p.click('.setnav [data-tab="mail"]');
     await p.waitForSelector('.mailset', { timeout: 5000 });
     await sleep(400);
-    ok('three unsubscribed', (await chipText(p))[3] === 'Odber zrušený 3', await chipText(p));
-    await p.click('.mailset .chip[data-f="unsub"]');
+    ok('four filters, the old Odber zrušený is Nechcem', (await chipText(p)).join(' | ') === 'Všetci 6 | Chcem 1 | Nechcem 2 | Nerozhodnutí 3', await chipText(p));
+    await key(p, '3');
     await sleep(300);
-    ok('an unsubscribed sender says how many mails went to Trash', (await text(p, '.mailset .srow .strash')).includes('po odhlásení 2 maily → kôš'), await text(p, '.mailset .srow .strash'));
+    const lines = await text(p, '.mailset .srow .strash');
+    ok('a group says Weft does not leave it by itself, and Trash', lines.includes('skupina oznamy: Weft z nej sám neodíde (O) · 2 maily → Odstránené položky'), lines);
+    ok('a page-only sender says so', lines.includes('odhlásiť sa dá len na ich stránke (O) · 2 maily → kôš'), lines);
     ok('its name and address keep their room beside the tag', (await p.$$eval('.mailset .srow .rmeta', (els) => els.map((e) => e.getBoundingClientRect().width))).every((w) => w > 200));
-    await shot('07a-settings-trashed');
-    // Esc outside the window closes only it; another sender takes it away for good.
-    await p.click('.mailset .chip[data-f="all"]');
-    await p.click('.mailset .srow[data-addr="newsletter@kod.example"]');
+    await shot('07-settings-nechcem');
+    // O on the page-only sender opens their page; nothing is sent.
+    await p.click('.mailset .srow[data-addr="kniznica@mesto.example"]');
+    ok('a page-only sender offers Otvoriť ich stránku', (await text(p, '.mailset .srowwrap.on .sacts button span')).includes('Otvoriť ich stránku'), await text(p, '.mailset .srowwrap.on .sacts button span'));
+    await key(p, 'o');
+    ok('O opens their page', (await p.evaluate(() => (window as unknown as { opened: string[] }).opened)).join() === 'https://mesto.example/odber' && demo.world.unsubscribed.length === 0);
+    // O on the group's sender asks in the window, which warns that the whole group goes.
+    await p.click('.mailset .srow[data-addr="studijne@skola.example"]');
     await key(p, 'o');
     await p.waitForSelector('.mailset .mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
+    ok('the window says the whole group goes', (await text(p, '.mailunsub .muhow'))[0] === 'Odísť zo skupiny oznamy: Weft pošle žiadosť na googlegroups.com z tvojho Outlooku. Prestanú ti chodiť maily všetkých ľudí z tej skupiny, nielen od tohto odosielateľa.', await text(p, '.mailunsub .muhow'));
+    ok('its button is Odísť zo skupiny', (await text(p, '.mailunsub .mufoot .primary span'))[0] === 'Odísť zo skupiny');
+    await shot('08-group-window');
+    // Esc outside the window closes only it; another sender takes it away for good.
     await p.click('.mailset h2');
     await key(p, 'Escape');
     ok('Esc outside the window in Settings closes the window, not Settings', !(await p.$('.mailunsub')) && !!(await p.$('.mailset')));
+    await p.click('.mailset .srow[data-addr="studijne@skola.example"]');
+    await p.click('.mailset .srow[data-addr="studijne@skola.example"]');
     await key(p, 'o');
     await p.waitForSelector('.mailset .mailunsub', { timeout: 5000 });
-    const other = await p.$eval('.mailset .srow:not([data-addr="newsletter@kod.example"])', (b) => b.getAttribute('data-addr'));
-    await p.click(`.mailset .srow[data-addr="${other}"]`);
-    await p.click('.mailset .srow[data-addr="newsletter@kod.example"]');
-    ok('another sender closes the window for good', !(await p.$('.mailunsub')) && demo.world.unsubscribed.length === 1);
-    await p.click('.mailset .chip[data-f="want"]');
-    await key(p, 'ArrowDown');
+    await p.click('.mailset .srow[data-addr="kniznica@mesto.example"]');
+    await p.click('.mailset .srow[data-addr="studijne@skola.example"]');
+    ok('another sender closes the window for good', !(await p.$('.mailunsub')) && demo.world.unsubscribed.length === 0);
     await key(p, 'o');
     await p.waitForSelector('.mailset .mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    ok('O in Settings: one click', !!(await text(p, '.mailunsub .muhow'))[0]?.startsWith('Odhlásenie jedným klikom: Weft pošle žiadosť na kod.example'), await text(p, '.mailunsub .muhow'));
-    await shot('07-settings-unsub');
     await key(p, 'Enter');
-    await sleep(400);
-    ok('Enter in Settings unsubscribes', demo.world.unsubscribed.join() === 'novinky@komponenty.example,newsletter@kod.example' && (await chipText(p))[3] === 'Odber zrušený 4', [demo.world.unsubscribed, await chipText(p)]);
+    await sleep(500);
+    ok('Enter leaves the group through the host', demo.world.unsubscribed.join() === 'studijne@skola.example', demo.world.unsubscribed);
+    await p.waitForFunction(() => [...document.querySelectorAll('.mailset .srow .strash')].some((e) => (e as HTMLElement).innerText.startsWith('odhlásené mailom')), { timeout: 5000 }).catch(() => {});
+    ok('then it says unsubscribed by mail', (await text(p, '.mailset .srow .strash')).some((t) => t.startsWith('odhlásené mailom')), await text(p, '.mailset .srow .strash'));
     ok('the keys stay in Settings → Maily', !!(await p.evaluate(() => document.activeElement?.closest('.mailset, .setnav'))));
-    await shot('08-settings-after');
-    // Chcem clicked with the window open: the window goes with its sender, Enter then unsubscribes nobody.
-    await key(p, 'Escape');
-    await p.click('.mailbtn');
-    await p.waitForSelector('.side .item.mailsender', { timeout: 5000 });
-    const last = await sel(p);
-    await key(p, 'o');
-    await p.waitForSelector('.mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    await p.click('.mbar .primary');
-    await sleep(300);
-    await key(p, 'Enter');
-    await sleep(300);
-    ok('Chcem by mouse takes the window away with its sender', !(await p.$('.mailunsub')) && demo.world.unsubscribed.length === 2, [last, demo.world.unsubscribed]);
-    // Settings → Maily: Nechcem by mouse under the window takes it away; another tab hides it and Esc then closes Settings.
-    await key(p, ',', 'Control');
-    await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
-    await p.click('.setnav [data-tab="mail"]');
-    await p.waitForSelector('.mailset', { timeout: 5000 });
+    // N on a wanted sender is Nechcem; within the host's two minutes it says so.
+    demo.world.optoutAfter = Date.now();
     await p.click('.mailset .chip[data-f="want"]');
-    const wantAddr = await p.$eval('.mailset .srow', (b) => b.getAttribute('data-addr'));
-    await p.click('.mailset .chip[data-f="all"]'); // under Všetci the decided sender stays in the list
-    await p.click(`.mailset .srow[data-addr="${wantAddr}"]`);
-    await key(p, 'o');
-    await p.waitForSelector('.mailset .mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    await p.click('.mailset .srowwrap.on .sacts button[data-focus^="mh:"]');
-    await sleep(300);
-    ok('Nechcem in Settings under the window takes it away', !(await p.$('.mailunsub')) && demo.world.unsubscribed.length === 2, demo.world.unsubscribed);
-    await p.click('.mailset .chip[data-f="hide"]');
     await key(p, 'ArrowDown');
-    await key(p, 'o');
-    await p.waitForSelector('.mailset .mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    await p.click('.setnav [data-tab="messages"]');
-    await key(p, 'Escape');
-    ok('on another Settings tab one Esc closes Settings', !(await p.$('.setnav')), await text(p, '.setnav button'));
-    await key(p, ',', 'Control');
-    await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
-    await p.click('.setnav [data-tab="mail"]');
-    await p.waitForSelector('.mailset', { timeout: 5000 });
-    await sleep(300);
-    ok('a window left behind on closing Settings does not come back', !(await p.$('.mailunsub')));
-    // In English the host's Slovak reason comes in English.
+    await key(p, 'n');
+    ok('N in Settings: Nechcem', (await chipText(p))[2] === 'Nechcem 3', await chipText(p));
+    await p.click('.mailset .chip[data-f="hide"]');
+    await sleep(500); // Settings asked the host again after the word
+    ok('a fresh Nechcem says it unsubscribes soon', (await text(p, '.mailset .srow .strash')).some((t) => t.startsWith('odhlásenie o chvíľu')), await text(p, '.mailset .srow .strash'));
+    ok('the line under each Nechcem is whole, Trash count included', (await p.$$eval('.mailset .srow .strash', (els) => els.every((e) => e.scrollWidth <= e.clientWidth + 1))), await text(p, '.mailset .srow .strash'));
+    demo.world.optoutAfter = Infinity;
+    await shot('09-settings-after');
+    // A window left open on another Settings tab: one Esc closes Settings, and the window does not come back.
+    await p.click('.mailset .srow[data-addr="studijne@skola.example"]');
+    await p.click('.mailset .srow[data-addr="studijne@skola.example"]');
+    ok('a group left already offers no window', !(await text(p, '.mailset .srowwrap.on .sacts button span')).includes('Odísť zo skupiny'));
+    // In English the group's window is English.
     await p.evaluate(() => localStorage.setItem('ep_lang', 'en'));
     await p.reload();
     await p.waitForSelector('.side .item', { timeout: 20000 });
@@ -281,17 +233,12 @@ async function main() {
     await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
     await p.click('.setnav [data-tab="mail"]');
     await p.waitForSelector('.mailset', { timeout: 5000 });
-    await p.click('.mailset .chip[data-f="all"]');
+    await sleep(500);
+    await key(p, '3');
     await sleep(300);
-    await p.waitForSelector('[data-focus="ms:noreply@balikobox.example"]', { timeout: 5000 });
-    await p.$eval('[data-focus="ms:noreply@balikobox.example"]', (e) => (e as HTMLElement).click());
-    await sleep(300);
-    await key(p, 'c'); // unsubscribed above: Chcem first, then O asks again
-    await key(p, 'o');
-    await p.waitForSelector('.mailset .mailunsub [data-focus="mu:go"]:not([disabled])', { timeout: 5000 });
-    ok('in English the reason is English', (await text(p, '.mailunsub .muhow'))[0] === 'Their mails are no longer in the mailbox, so there is no way to tell how to unsubscribe. Weft sends them nothing.', await text(p, '.mailunsub .muhow'));
-    await shot('09-en-unsub-reason');
-    await key(p, 'Escape');
+    const en = await text(p, '.mailset .srow .strash');
+    ok('in English the lines are English', en.some((t) => t.startsWith('can be unsubscribed only on their page (O)')) && en.some((t) => t.startsWith('unsubscribed by mail')), en);
+    await shot('10-en');
     await p.evaluate(() => localStorage.removeItem('ep_lang'));
     ok('nothing left 127.0.0.1', outside.length === 0, outside.slice(0, 3));
     ok('no page errors', errors.length === 0, errors.slice(0, 3));

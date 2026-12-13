@@ -1808,6 +1808,8 @@ button.prof-status:hover { background: var(--hover); }
 .mailset .rmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mailset .rmeta b, .mailset .rmeta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mailset .rmeta small, .mailset .scount { color: var(--muted); }
+/* What became of a Nechcem sender wraps: its Trash count at the end must stay in sight. */
+.mailset .rmeta small.strash { white-space: normal; overflow: visible; }
 .mailset .scount { flex: none; }
 .mailset .tag { flex: none; padding: 1px 7px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius-s); color: var(--muted); }
 .mailset .tag.ok { color: var(--notice); border-color: var(--notice); }

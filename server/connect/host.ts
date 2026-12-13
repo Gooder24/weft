@@ -10,7 +10,7 @@ import { key as phoneKey, parse as phoneItem } from './connectors/phone.ts';
 import { MARK, Outbox } from './outbox.ts';
 import type { Connector, Item, Mail, PhoneItem } from './types.ts';
 import { publicPost } from '../lib/public-net.ts';
-import { addrOf, offer, SENDERS, unsubscribed, type Offer } from './unsubscribe.ts';
+import { addrOf, offer, OPTOUT_GRACE, OPTOUT_PER_ROUND, OPTOUT_STUCK, OPTOUT_TRIES, SENDERS, unwanted, type Offer, type Optout, type OptState } from './unsubscribe.ts';
 import { fold, lateBy, lateNotice, TRACK, type TrackState } from './track.ts';
 
 const DAY = 86_400_000;
@@ -26,6 +26,8 @@ type Row = { rowid: number; id: string; ts: number; sender: string; body: string
 /** How many of a sender's newest mails unsubOffer asks a bridge about before it gives up. */
 const UNSUB_TRIES = 5;
 const GONE = 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.';
+const NO_MAIL = 'Od tejto adresy tu nie je mail, z ktorého by sa dalo zistiť, ako sa odhlásiť.';
+type Unsubscribed = { how: Offer['how']; sent: boolean; url?: string; error?: string; group?: string; site?: string };
 
 export class Host {
   readonly db: Database;
@@ -52,7 +54,9 @@ export class Host {
       CREATE TABLE IF NOT EXISTS trash (mail TEXT PRIMARY KEY, connector TEXT NOT NULL, ts INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS tracks (connector TEXT NOT NULL, thread TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (connector, thread));
-      CREATE TABLE IF NOT EXISTS links (connector TEXT NOT NULL, ref TEXT NOT NULL, thread TEXT NOT NULL, PRIMARY KEY (connector, ref, thread));`);
+      CREATE TABLE IF NOT EXISTS links (connector TEXT NOT NULL, ref TEXT NOT NULL, thread TEXT NOT NULL, PRIMARY KEY (connector, ref, thread));
+      CREATE TABLE IF NOT EXISTS optout (addr TEXT PRIMARY KEY, state TEXT NOT NULL, how TEXT NOT NULL, site TEXT NOT NULL, url TEXT NOT NULL,
+        grp TEXT NOT NULL, error TEXT NOT NULL, at INTEGER NOT NULL, tries INTEGER NOT NULL);`);
     // The phone an item came from: an answer to it goes back through the same phone (outbox.ts).
     if (!this.db.query<{ name: string }, []>('PRAGMA table_info(posted)').all().some((c) => c.name === 'device')) this.db.exec('ALTER TABLE posted ADD COLUMN device TEXT');
     this.archive = new Database(opts.archive, { readonly: true, strict: true });
@@ -172,7 +176,7 @@ export class Host {
       ORDER BY m.ts DESC LIMIT 50`).all(want);
     const theirs = rows.filter((r) => addrOf(r.sender) === want && TRASHABLE.test(r.id));
     const mails = theirs.filter((r) => !r.gone).slice(0, UNSUB_TRIES);
-    if (!mails.length) return { error: theirs.length ? GONE : 'Od tejto adresy tu nie je mail, z ktorého by sa dalo zistiť, ako sa odhlásiť.' };
+    if (!mails.length) return { error: theirs.length ? GONE : NO_MAIL };
     const str = (v: unknown) => (typeof v === 'string' ? v : '');
     let none: { offer: Offer; net: string; login: string } | null = null;
     let error = '';
@@ -191,39 +195,120 @@ export class Host {
   }
 
   /** Unsubscribes from `addr` the way it offers: a one-click POST (public addresses only, no redirect), a mail from the
-   *  same account through the bridge, or the page's address for the browser. `sent` says a request went out. */
-  async unsubscribe(addr: string): Promise<{ how: Offer['how']; sent: boolean; url?: string; error?: string }> {
+   *  same account through the bridge, or the page's address for the browser. `sent` says a request went out. A
+   *  discussion list (`group`) is left only when `leave` says Karchi asked for it („Odísť zo skupiny“); by itself the
+   *  host never ends the mail of the list's other people. What became of it is kept in `optout`. */
+  async unsubscribe(addr: string, leave = true): Promise<Unsubscribed> {
+    // Once sent, or on its way (two presses, two windows, a round meanwhile): nothing goes again.
+    const was = this.optout(addr);
+    if (was?.state === 'sent') return { how: was.how as Offer['how'], sent: true, site: was.site, ...(was.group ? { group: was.group } : {}) };
+    if (was?.state === 'going' || this.going.has(addr)) return { how: (was?.how || 'none') as Offer['how'], sent: false, error: 'Žiadosť práve odchádza.' };
+    this.going.add(addr);
+    try {
+      const done = await this.unsubscribeOnce(addr, leave);
+      this.noteOptout(addr, done);
+      return done;
+    } finally {
+      this.going.delete(addr);
+    }
+  }
+
+  private async unsubscribeOnce(addr: string, leave: boolean): Promise<Unsubscribed> {
     const got = await this.unsubOffer(addr);
     if ('error' in got) return { how: 'none', sent: false, error: got.error };
     const o = got.offer;
+    const site = o.how === 'click' || o.how === 'web' ? new URL(o.url).hostname : o.how === 'mail' ? o.to.slice(o.to.lastIndexOf('@') + 1) : '';
+    const tag = { site, ...(o.group ? { group: o.group } : {}) };
+    if (o.group && !leave) return { how: o.how, sent: false, ...tag, ...(o.how === 'click' || o.how === 'web' ? { url: o.url } : {}) };
+    // Kept before it leaves: a restart before its answer is noted must not send it again.
+    if (o.how === 'click' || o.how === 'mail') this.noteGoing(addr, o.how, site, tag.group ?? '');
     if (o.how === 'click') {
       const res = await (this.opts.post ?? publicPost)(o.url, 'List-Unsubscribe=One-Click', { headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Weft' }, timeoutMs: 20_000 })
         .catch((err: unknown) => ({ status: 0, error: err instanceof Error ? err.message : String(err) }));
       console.log(`unsubscribe: one click answered ${res.status}`);
       // RFC 8058: any 2xx is done. A redirect or an error leaves the page for the browser.
-      if (res.status >= 200 && res.status < 300) return { how: 'click', sent: true };
-      return { how: 'web', sent: false, url: o.url, error: 'Odhlásenie jedným klikom neprešlo, dokonči ho na ich stránke.' };
+      if (res.status >= 200 && res.status < 300) return { how: 'click', sent: true, ...tag };
+      return { how: 'web', sent: false, url: o.url, error: 'Odhlásenie jedným klikom neprešlo, dokonči ho na ich stránke.', ...tag };
     }
     if (o.how === 'mail') {
       const root = this.opts.bridges?.[got.net as 'gmail' | 'outlook'];
       const res = root && got.login ? await this.ownerPost(`${root}/send/${q(got.login)}`, { to: o.to, subject: o.subject, text: o.text }) : null;
       console.log(`unsubscribe: mail ${res?.status ?? 'not sent'}`);
-      if (res?.status === 200) return { how: 'mail', sent: true };
-      return { how: 'mail', sent: false, error: typeof res?.data.error === 'string' && res.data.error ? res.data.error : 'Mail s odhlásením neodišiel.' };
+      if (res?.status === 200) return { how: 'mail', sent: true, ...tag };
+      return { how: 'mail', sent: false, error: typeof res?.data.error === 'string' && res.data.error ? res.data.error : 'Mail s odhlásením neodišiel.', ...tag };
     }
-    if (o.how === 'web') return { how: 'web', sent: false, url: o.url };
-    return { how: 'none', sent: false };
+    if (o.how === 'web') return { how: 'web', sent: false, url: o.url, ...tag };
+    return { how: 'none', sent: false, ...tag };
   }
 
-  /** Every unsubscribed sender's mail that came after Karchi's „unsub“ waits for Trash (`unsub:<address>`); a sender he
-   *  wants again stops it, what has not gone yet stays. Account data is read as Karchi; returns how many were added. */
-  async unsubRound() {
+  private readonly going = new Set<string>(); // unsubscribing now, in this process
+
+  private noteGoing(addr: string, how: string, site: string, group: string) {
+    const was = this.optout(addr);
+    this.db.query(`INSERT INTO optout VALUES (?, 'going', ?, ?, '', ?, '', ?, ?) ON CONFLICT (addr) DO UPDATE SET state = 'going', how = excluded.how,
+      site = excluded.site, grp = excluded.grp, error = '', at = excluded.at`).run(addr, how, site, group, this.now(), was?.tries ?? 0);
+  }
+
+  /** Keeps what became of unsubscribing from `addr`: once sent it stays sent (a later failure, say Karchi leaving a
+   *  group that already let him go, does not undo it). */
+  private noteOptout(addr: string, d: Unsubscribed) {
+    const was = this.optout(addr);
+    if (was?.state === 'sent' && !d.sent) return;
+    const state: OptState = d.sent ? 'sent' : d.group ? 'group' : d.how === 'web' ? 'web'
+      : d.error && d.error !== GONE && d.error !== NO_MAIL ? 'failed' : 'none';
+    const tries = state === 'failed' ? (was?.state === 'failed' || was?.state === 'going' ? was.tries : 0) + 1 : 0;
+    this.db.query(`INSERT INTO optout VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (addr) DO UPDATE SET state = excluded.state, how = excluded.how,
+      site = excluded.site, url = excluded.url, grp = excluded.grp, error = excluded.error, at = excluded.at, tries = excluded.tries`)
+      .run(addr, state, d.how, d.site ?? '', d.url ?? '', d.group ?? '', d.error ?? '', this.now(), tries);
+  }
+
+  private optout(addr: string) {
+    const r = this.db.query<{ state: OptState; how: string; site: string; url: string; grp: string; error: string; at: number; tries: number }, [string]>('SELECT * FROM optout WHERE addr = ?').get(addr);
+    return r ? { state: r.state, how: r.how, site: r.site, url: r.url, group: r.grp, error: r.error, at: r.at, tries: r.tries } satisfies Optout : null;
+  }
+
+  /** Karchi's Nechcem, as account data (read as him); {} when he never decided. */
+  async senderRules(): Promise<unknown> {
     const m = this.opts.matrix;
-    const rules = await m.call('GET', `/user/${q(m.admin)}/account_data/${SENDERS}`, undefined, { user: m.admin }).catch((err) => {
+    return m.call('GET', `/user/${q(m.admin)}/account_data/${SENDERS}`, undefined, { user: m.admin }).catch((err) => {
       if (err instanceof MatrixError && err.status === 404) return {};
       throw err;
     });
-    const subs = unsubscribed(rules);
+  }
+
+  /** Nechcem unsubscribes: every address Karchi does not want, OPTOUT_GRACE after his word (Chcem meanwhile sends
+   *  nothing), is unsubscribed the way it offers, at most OPTOUT_PER_ROUND a round; a discussion list or a page only is
+   *  noted, never acted on; one that failed is tried again 10, then 20 minutes later. A Zrušiť odber of the older window is noted as it went, never sent again. Returns how many
+   *  senders it tried. */
+  async optoutRound(rules?: unknown) {
+    const subs = unwanted(rules ?? (await this.senderRules()));
+    // The grace is judged against when the rules were read, never later in a slow round: a Chcem saved within it is
+    // in what was read, or the word was not yet two minutes old then.
+    const read = this.now();
+    // On its way when the host stopped: whether it left is unknown, so it is never sent again.
+    this.db.query(`UPDATE optout SET state = 'failed', tries = ?, error = 'Nevedno, či žiadosť odišla: služba sa medzitým reštartovala.'
+      WHERE state = 'going' AND at < ?`).run(OPTOUT_TRIES, read - OPTOUT_STUCK);
+    let tried = 0;
+    for (const [addr, { since, how }] of subs) {
+      if (tried >= OPTOUT_PER_ROUND) break;
+      const was = this.optout(addr);
+      if (was && (was.state !== 'failed' || was.tries >= OPTOUT_TRIES || read - was.at < was.tries * 10 * 60_000)) continue;
+      if (how && !was) {
+        this.noteOptout(addr, how === 'click' || how === 'mail' ? { how, sent: true } : { how: how === 'web' ? 'web' : 'none', sent: false });
+        continue;
+      }
+      if (read - since < OPTOUT_GRACE) continue;
+      tried++;
+      const d = await this.unsubscribe(addr, false);
+      console.log(`nechcem: ${d.sent ? `${d.how} sent` : d.group ? 'a group, only Trash' : d.how === 'web' ? 'a page only, only Trash' : d.error ? 'not sent' : 'nothing offered, only Trash'}`);
+    }
+    return tried;
+  }
+
+  /** Every unwanted sender's mail that came after Karchi's Nechcem waits for Trash (`unsub:<address>`); a sender he
+   *  wants again stops it, what has not gone yet stays. Account data is read as Karchi; returns how many were added. */
+  async unsubRound(rules?: unknown) {
+    const subs = unwanted(rules ?? (await this.senderRules()));
     for (const { connector } of this.db.query<{ connector: string }, []>("SELECT DISTINCT connector FROM trash WHERE connector LIKE 'unsub:%' AND done = 0").all()) {
       if (!subs.has(connector.slice('unsub:'.length))) this.db.query('DELETE FROM trash WHERE connector = ? AND done = 0').run(connector);
     }
@@ -231,7 +316,7 @@ export class Host {
       FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 AND m.ts > ?`);
     const add = this.db.query('INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, ?, ?)');
     let added = 0;
-    for (const [addr, at] of subs) {
+    for (const [addr, { at }] of subs) {
       for (const r of rows.all(addr, at)) {
         if (addrOf(r.sender) === addr && TRASHABLE.test(r.id)) added += add.run(r.id, `unsub:${addr}`, r.ts).changes;
       }
@@ -239,12 +324,19 @@ export class Host {
     return added;
   }
 
-  /** How many mails of each unsubscribed sender went to Trash (Settings → Maily: „po odhlásení N mailov → kôš“). */
+  /** How many mails of each unwanted sender went to Trash (Settings → Maily: „N mailov → kôš“). */
   unsubStatus() {
     const out: Record<string, number> = {};
     for (const r of this.db.query<{ connector: string; n: number }, []>("SELECT connector, COUNT(*) AS n FROM trash WHERE connector LIKE 'unsub:%' AND done = 1 GROUP BY connector").all()) {
       out[r.connector.slice('unsub:'.length)] = r.n;
     }
+    return out;
+  }
+
+  /** What became of unsubscribing from each sender (Settings → Maily). */
+  optoutStatus() {
+    const out: Record<string, Optout> = {};
+    for (const { addr } of this.db.query<{ addr: string }, []>('SELECT addr FROM optout').all()) out[addr] = this.optout(addr)!;
     return out;
   }
 

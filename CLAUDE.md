@@ -167,15 +167,20 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   design `docs/navrhy/2026-12-inbox-zero/`): the row „Maily · N nových“ on top of the inbox or Ctrl+J „Zobraziť: Maily“
   (`BOXES`; the inbox head has no menu since 2026-12-07, its view's name leads back to Inbox) lists one row per address
   with new mail Karchi has not decided on; C „Chcem“ brings that address's new mail into the inbox (unread, archivable,
-  like a work address's, `workMailNew`), N „Nechcem“ never shows it again, Ctrl+E „Videné“ and leaving a sender whose
-  mail was in sight make it seen; an account marked „Práca: do inboxu“ stays out of it. O „Zrušiť odber“ asks the
-  connector host (`server/connect/unsubscribe.ts`, `POST /_connect/unsubscribe/offer` then `/_connect/unsubscribe`)
-  how the sender offers it, read from the List-Unsubscribe of its newest mail still in the mailbox (up to five tried) through the bridges' read-only
-  `POST …/unsubscribe/headers`: one click (RFC 8058, the host POSTs it, public addresses only, no redirect), a mail from
-  the same account (the bridge's `/send/<login>`), their page (opened in the browser) or nothing; whichever, the host
-  moves what that address sends after it to Trash (Outlook: Deleted Items) with the connectors' queue (`unsub:<address>`,
-  files too), until Chcem. Settings → Maily lists every sender (filters 1–5, C/N/O, „po odhlásení N mailov → kôš“)
-  and „Len nové / Všetky“. Account data `sk.karchi.mail.senders`, `sk.karchi.mail.seen`, `sk.karchi.mail`
+  like a work address's, `workMailNew`), N „Nechcem“ (also O; Karchi 2026-12-13 merged Zrušiť odber into it, as
+  Gmail, Superhuman, Clean Email and Inbox Zero do) never shows it again and unsubscribes, Ctrl+E „Videné“ and leaving
+  a sender whose mail was in sight make it seen; an account marked „Práca: do inboxu“ stays out of it. The connector
+  host (`server/connect/unsubscribe.ts`, `Host.optoutRound` each minute) takes every Nechcem two minutes after it
+  (Chcem meanwhile sends nothing), five senders a round, and reads how the sender offers it from the List-Unsubscribe
+  of its newest mail still in the mailbox (up to five tried) through the bridges' read-only `POST …/unsubscribe/headers`:
+  one click (RFC 8058, the host POSTs it, public addresses only, no redirect) or a mail from the same account (the
+  bridge's `/send/<login>`) go out once; a discussion list (Google Groups, Mailman, Sympa: `groupOf`) is never left by
+  itself, as that ends every member's mail, nor is a page-only one opened. What became of each is in its table `optout`
+  (`GET /_connect/unsubscribe`). Whatever the way, the host moves what that address sends after the Nechcem to Trash
+  (Outlook: Deleted Items) with the connectors' queue (`unsub:<address>`, files too), until Chcem. Settings → Maily
+  lists every sender (filters 1–4, C/N, under each Nechcem how it went and „N mailov → kôš“; O there leaves a group
+  through `POST /_connect/unsubscribe` after a window that says the whole group goes, or opens the page) and „Len nové
+  / Všetky“. Account data `sk.karchi.mail.senders`, `sk.karchi.mail.seen`, `sk.karchi.mail`
   (`app/src/mail-senders.ts`, `main/48-mail-senders.ts`); the first count takes only the week before it as new. Checks:
   `tests/mail/` (`bun test tests/mail`, `bun tests/mail/ui.ts` against the made-up archive), `bun test server/connect`
   (`unsubscribe`), the bridges' `go test` (`TestHeaders`, `TestUnsubscribeHeaders`), `overenie/outlook-odkazy/link.cjs`. „Window and notification“ also reaches a closed Weft: an empty Web Push

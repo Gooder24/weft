@@ -98,36 +98,42 @@ stane miestom, kde je všetka nová pošta od odosielateľov, o ktorých Karchi 
 | Kláves | Čo | Čo sa stane |
 |---|---|---|
 | **C** | Chcem v inboxe | jeho nové maily idú do inboxu medzi chaty (riadok s predmetom a ikonou mailu), ďalšie pôjdu rovno tam, neprečítané ako chat |
-| **N** | Nechcem | jeho maily sa už neukážu ani v inboxe, ani v Mailoch; ostanú v archíve a vo vyhľadávaní |
-| **O** | Zrušiť odber | okno so spôsobom odhlásenia (nižšie); potom ako Nechcem a navyše kôš |
+| **N** (aj **O**) | Nechcem | jeho maily sa už neukážu ani v inboxe, ani v Mailoch; Weft sa od neho odhlási (nižšie) a čo príde potom, ide do koša; staré ostanú v archíve a vo vyhľadávaní |
 | **Ctrl+E** | Videné | nič nerozhodne, len zmizne, kým nepríde niečo nové |
 
 Rozhodnutie platí pre adresu na všetkých zariadeniach. Mail v inboxe hovorí, prečo tam je („maily
 od … chceš od 2. 12.“). Adresy „Práca: do inboxu“ (`sk.karchi.work`) sú Chcem bez pýtania, ako dnes.
 
-### 3. Zrušiť odber
+### 3. Nechcem sa aj odhlási (13. 12. 2026)
 
-Okno povie, ako to prebehne, podľa toho, čo odosielateľ v hlavičke mailu ponúka (`List-Unsubscribe`):
+Pôvodne boli Nechcem (N) a Zrušiť odber (O, okno a Enter) dve voľby. Karchi ich 13. 12. spojil do jednej, ako to robia
+iné nástroje: Gmail (Spravovať odbery: odhlási a ďalšie maily pošle do spamu), Superhuman (Ctrl+U: odhlási, ďalšie do
+spamu), Clean Email (Unsubscriber: odhlási a ďalšie do koša), Inbox Zero (odhlási a ďalšie archivuje, bez odkazu
+„Block“), Leave Me Alone (odhlási a blokuje). Všetky odhlasujú len cez hlavičku `List-Unsubscribe`; stránky, kde
+treba klikať, riešia buď vôbec (Superhuman), alebo agentom s prehliadačom a modelom (gmail-ai-unsub), čo je krehké.
 
-- **jedným klikom** (`List-Unsubscribe-Post`, RFC 8058): Weft (asus) pošle žiadosť sám, Karchi nič neotvára;
-- **mailom** (`mailto:`): Weft pošle prázdny mail z toho istého účtu na adresu, ktorú uviedli;
-- **na ich stránke** (len odkaz): otvorí sa ich stránka v prehliadači, odhlásenie dokončí tam;
-- **neponúkajú**: Weft nikomu nič nepošle, tlačidlo je „Posielať do koša“.
+Nechcem teda urobí všetko naraz, bez okna. Služba konektorov na asuse ho vezme o 2 minúty (Chcem dovtedy nič nepošle)
+a podľa hlavičky najnovšieho mailu:
 
-Vo všetkých štyroch prípadoch: čo od tej adresy príde odteraz, Weft presunie v Gmaile do koša (Outlook: Odstránené
-položky). Archív Weftu si kópiu nechá, takže to nájde vo vyhľadávaní. Gmail sám po odhlásení posiela ďalšie maily
-do spamu a hovorí, že odhlásenie môže trvať pár dní; Google od hromadných odosielateľov žiada vybaviť ho do 48
-hodín. Kôš pokryje aj tie dni. Keď sa rovnaká firma ozýva z inej adresy (objednávky), okno to povie a tá adresa
-ostane.
+- **jedným klikom** (`List-Unsubscribe-Post`, RFC 8058): pošle žiadosť sama;
+- **mailom** (`mailto:`): pošle krátky mail z toho istého účtu;
+- **skupina** (Google Groups, Mailman, Sympa): neodíde, lebo by prestali chodiť maily všetkých ľudí zo skupiny, nielen
+  od tohto odosielateľa (Karchiho WCA odosielatelia píšu cez skupinu delegátov). V Nastaveniach je „Odísť zo skupiny“;
+- **len stránka**: nič neotvára; v Nastaveniach je „Otvoriť ich stránku“;
+- **neponúkajú**: nič.
+
+Vo všetkých prípadoch: čo od tej adresy príde po Nechcem, Weft presunie v Gmaile do koša (Outlook: Odstránené
+položky). Archív Weftu si kópiu nechá, takže to nájde vo vyhľadávaní. Odhlásenie môže trvať pár dní (Google od
+hromadných odosielateľov žiada vybaviť ho do 48 hodín); kôš pokryje aj tie dni.
 
 ### 4. Nastavenia → Maily
 
 - **Zobrazenie Maily ukazuje: Len nové / Všetky.** Všetky ukáže aj videné maily nerozhodnutých odosielateľov
   (sivou), napríklad keď Karchi niečo hľadá.
-- **Odosielatelia**: zoznam všetkých s filtrom Všetci / Chcem / Nechcem / Odber zrušený / Nerozhodnutí (klávesy
-  1–5), pri každom stav s dátumom a počet mailov; pri zrušenom odbere aj „po odhlásení 2 maily → kôš“. Vybraný
-  riadok ukáže najnovšie maily, Enter všetky. C / N / O rozhodnutie zmení (aj späť z Nechcem na Chcem).
-  Zrušený odber sa vrátiť nedá (žiadosť už odišla), Chcem ho len prestane posielať do koša.
+- **Odosielatelia**: zoznam všetkých s filtrom Všetci / Chcem / Nechcem / Nerozhodnutí (klávesy 1–4), pri každom
+  stav s dátumom a počet mailov; pri Nechcem aj ako odhlásenie dopadlo a „2 maily → kôš“. Vybraný riadok ukáže
+  najnovšie maily, Enter všetky. C / N rozhodnutie zmení (aj späť z Nechcem na Chcem). Odhlásenie sa vrátiť nedá
+  (žiadosť už odišla), Chcem len prestane posielať maily do koša.
 
 ### 5. Prvé spustenie
 
