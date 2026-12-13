@@ -273,7 +273,7 @@ export interface State {
   feedAbsent?: boolean; feedGone?: boolean; automationsAbsent?: boolean;
   /** EduPage: undefined unknown yet, false not offered to this account. */
   edupage?: boolean;
-  stashSel?: string | null; stashOpen?: Record<string, boolean>; stashUndo?: { room: string; item: StashItem; until: number } | null;
+  stashSel?: string | null; stashUndo?: { room: string; item: StashItem; until: number } | null;
   stashNote?: { room: string; text: string } | null; stashEdit?: { id: string; text?: string; item: StashItem } | null;
   stashing?: string | null; stashError?: { at: number; text: string } | null;
   phoneCode?: Obj | null; phones?: Obj[] | null | false; connectors?: Obj[] | null | false;

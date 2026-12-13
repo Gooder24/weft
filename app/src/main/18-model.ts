@@ -1,4 +1,5 @@
-import { T, LANG } from '../i18n.ts';
+import { T, LANG, LOCALE } from '../i18n.ts';
+import { SNOOZE, formatTime, snoozePrefs, type SnoozePrefs } from '../snooze.ts';
 import type { Ev, Thread } from '../types.ts';
 import { DAYS, DAYS_SHORT, DEFAULT_PREFS, ME_COLOR, MONTHS, OTHER_COLOR, PEOPLE, PREFS, S, SEEN, eduCut, isHeld, noticeShow } from './all.ts';
 // ------------------------------------------------------------------ model
@@ -89,7 +90,14 @@ export const dayLabel = (ts: number) => {
   return `${name} ${d.getDate()}. ${d.getMonth() + 1}.${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}`;
 };
 export const dayTitle = (ts: number) => { const s = dayLabel(ts); return s.charAt(0).toUpperCase() + s.slice(1); };
-export const timeLabel = (ts: number) => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+/** The clock as Karchi set it (Settings → Správy → Čas: 24 h, 12 h with AM/PM or the system's). */
+let snoozeMemo: { src: unknown; prefs: SnoozePrefs } | null = null;
+export const snoozeNow = (): SnoozePrefs => {
+  const src = S.account[SNOOZE];
+  if (!snoozeMemo || snoozeMemo.src !== src) snoozeMemo = { src, prefs: snoozePrefs(src) };
+  return snoozeMemo.prefs;
+};
+export const timeLabel = (ts: number) => formatTime(ts, snoozeNow().timeFormat, LOCALE);
 /** When a receipt came, short: "14:32" today, "včera 14:32", then "Po 10.11. 14:32". */
 export const seenLabel = (ts: number) => {
   const d = new Date(ts), today = new Date();

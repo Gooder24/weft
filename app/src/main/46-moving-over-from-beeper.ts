@@ -1,7 +1,7 @@
 import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
 import { icon } from '../icons.ts';
-import { BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh } from './all.ts';
+import { isMarked, snoozeSettings, workModeSetting, BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh } from './all.ts';
 // ------------------------------------------------------------------ moving over from Beeper Desktop
 // Beeper: the pieces sent (a File's slice or the desktop copy's bytes), the archive's answers and the page's state.
 type BeeperPiece = Blob | ArrayBuffer | Uint8Array | string;
@@ -355,6 +355,7 @@ export function batchSettings() {
       h('span', {}, T('Ukázať v inboxe aj reakcie a odstránené správy'),
         h('small', {}, T('Riadok chatu ukáže aj „Meno: reakcia 👍 na …“ a „Správa bola odstránená“, keď sú najnovšie, a chat sa posunie hore. Vypnuté: riadok ukazuje poslednú správu, ktorá ostala, a odstránená správa chat nespraví neprečítaným.')))),
     keptSettings(),
+    snoozeSettings(),
     S.feedAbsent ? null : workSettings(),
     ringSettings(),
     lookSettings(),
@@ -573,7 +574,8 @@ export function workSettings() {
     h('button', { class: 'ghost', onclick: () => setWork([[id]], false) }, T('Odobrať')));
   return [
     h('h3', {}, T`Práca (${people.length + groups.length + nets.length + mails.length})`),
-    h('p', { class: 'hint' }, T('Čo napíšu títo ľudia, v týchto skupinách a na týchto účtoch, uvidíš hneď, aj mimo okna na čítanie, a nový mail na tieto adresy príde do inboxu. Ľudí a skupiny pridáš pravým klikom na chat → Práca, účet a mailovú adresu v Nastaveniach → Účty.')),
+    h('p', { class: 'hint' }, T('Čo napíšu títo ľudia, v týchto skupinách a na týchto účtoch, uvidíš hneď, aj mimo okna na čítanie, a nový mail na tieto adresy príde do inboxu. Ľudí a skupiny pridáš pravým klikom na chat → Práca, účet a mailovú adresu v Nastaveniach → Účty. Na pár hodín bez značky: pravý klik → Ukázať na chvíľu.')),
+    workModeSetting(),
     nets.map(([id, w]) => row(id, appOf(id.slice(4))?.name || w.name, T('celý účet'))),
     mails.map(([id, w]) => row(id, w.name, T('každý nový mail do inboxu'))),
     groups.map(([id, w]) => { const r = S.rooms.get(id); return row(id, r ? roomTitle(r) : w.name, [T('skupina'), appOf(r?.app)?.name].filter(Boolean).join(' · ')); }),
@@ -646,14 +648,14 @@ export function workAccountToggle(app: LinkApp) {
   const id = netKey(app.id);
   return h('label', { class: 'toggle', 'data-key': `work:${id}` },
     h('span', {}, T('Práca: celý účet'), h('small', {}, T`Všetko z ${app.name} uvidíš hneď, aj mimo okna na čítanie.`)),
-    h('input', { type: 'checkbox', checked: isWork(id), onchange: (e: Event) => setWork([[id, app.name]], (e.currentTarget as HTMLInputElement).checked) }));
+    h('input', { type: 'checkbox', checked: isMarked(id), onchange: (e: Event) => setWork([[id, app.name]], (e.currentTarget as HTMLInputElement).checked) }));
 }
 /** Settings → Účty → Gmail or Outlook → an address: „Práca“ brings each of its new mails into the inbox, unread. */
 export function workMailToggle(l: Login) {
   const id = mailWorkKey(l.name || l.id);
   return h('label', { class: 'toggle', 'data-key': `work:${id}` },
     h('span', {}, T('Práca: do inboxu'), h('small', {}, T('Každý nový mail na túto adresu príde do inboxu ako neprečítaný.'))),
-    h('input', { type: 'checkbox', checked: isWork(id), onchange: (e: Event) => setWork([[id, l.name || l.id]], (e.currentTarget as HTMLInputElement).checked) }));
+    h('input', { type: 'checkbox', checked: isMarked(id), onchange: (e: Event) => setWork([[id, l.name || l.id]], (e.currentTarget as HTMLInputElement).checked) }));
 }
 /** Outlook and Teams: what Weft may do (one choice for both, bridge POST /features), what each account may do and what
  *  still waits for consent (bridge GET /consent, asked when the row opens). Signing in again asks for everything chosen;

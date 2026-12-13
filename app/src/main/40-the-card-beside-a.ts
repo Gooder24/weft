@@ -4,7 +4,7 @@ import type { EmojiOverlay } from './11-emoji.ts';
 import type { LaterOverlay } from './13-send-later.ts';
 import { LANG, LOCALE, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { BATCH_MODES, BOXES, LANGS, openEduLater, LINKS, MONTHS, RING_MODES, S, showFeed, signOutWeft, stashShortcut, switchLang, appOf, eduMenuView, appsInUse, archiveFixed, archiveGet, avatar, batchPrefs, batchTarget, bcBeta, bcData, bcKeyOf, bcView, board, callButtonTarget, callWhere, canMerge, canOpenWindow, cancelLink, chatLookView, closeOverlay, cmdInput, dmPartner, emojiView, entryOf, forwardLast, forwardPickView, gal, gifView, h, hiddenApps, highlighted, isDirect, editLast, laterView, listScroll, memberName, memberStart, menuView, mergePickView, msgMenuView, newChatView, nextUnread, nickView, norm, offered, openBroadcast, openBroadcastItem, openCall, openEmoji, openGallery, openGifs, openLater, openMail, openMergePick, openNewChat, openNewGroup, openNick, openOverlay, openProfile, openRelay, openRemind, openSearch, openWindow, personChat, prov, q, relayPickView, remindView, render, replyToLast, resultRow, ringMode, roomAvatar, sameSig, saveBatches, saveRing, searchRedrawSoon, searchSig, searchView, selectedEntry, setBox, setShowAll, stashAskView, switchVia, toggleApp, toggleArchive, toggleBoard, toggleCalendar, togglePanel, toggleRead, toggleRecording, unmergeChats, viewerView, voice, voiceShortcut, windowMinutes } from './all.ts';
+import { BATCH_MODES, BOXES, LANGS, openEduLater, LINKS, MONTHS, RING_MODES, S, showFeed, signOutWeft, stashShortcut, switchLang, appOf, eduMenuView, appsInUse, archiveFixed, archiveGet, avatar, batchPrefs, batchTarget, bcBeta, bcData, bcKeyOf, bcView, board, callButtonTarget, callWhere, canMerge, canOpenWindow, cancelLink, chatLookView, closeOverlay, cmdInput, dmPartner, emojiView, entryOf, forwardLast, forwardPickView, gal, gifView, h, hiddenApps, highlighted, isDirect, editLast, laterView, listScroll, memberName, memberStart, menuView, mergePickView, msgMenuView, newChatView, nextUnread, nickView, norm, offered, openBroadcast, openBroadcastItem, openCall, openEmoji, openGallery, openGifs, openLater, openMail, openMergePick, openNewChat, openNewGroup, openNick, openOverlay, openProfile, openRelay, openRemind, openSearch, openWindow, personChat, prov, q, relayPickView, remindView, tempView, openTemp, tempKeys, render, replyToLast, resultRow, ringMode, roomAvatar, sameSig, saveBatches, saveRing, searchRedrawSoon, searchSig, searchView, selectedEntry, setBox, setShowAll, stashAskView, switchVia, toggleApp, toggleArchive, toggleBoard, toggleCalendar, togglePanel, toggleRead, toggleRecording, unmergeChats, viewerView, voice, voiceShortcut, windowMinutes } from './all.ts';
 // ------------------------------------------------------------------ the card beside a message's picture
 
 // A click on the picture beside someone's message opens a small card out of it: what Karchi and that person wrote
@@ -179,7 +179,7 @@ export const SHORTCUTS = [
   // avoid-ai-design-ignore: CP3 — literal arrow keys in the shortcut reference.
   ['Ctrl+1 … 9', T('Prvých 9 chatov')], ['Ctrl+Tab', T('Ďalší chat (so Shift predošlý)')], ['Alt+← →', T('Späť a dopredu medzi chatmi')], ['Ctrl+↓', T('Na najnovšie správy v chate')],
   ['Ctrl+E', T('Archivovať / vrátiť')], ['Ctrl+Shift+U', T('Prečítané / neprečítané')],
-  ['Ctrl+L', T('Pripomenúť neskôr')], ['Ctrl+R', T('Odpovedať na poslednú správu')], ['Ctrl+Z', T('Upraviť svoju poslednú správu (v prázdnom poli)')], ['Ctrl+Enter', T('Odoslať a archivovať')],
+  ['Ctrl+L', T('Odložiť chat (vráti sa v zvolený čas)')], ['Ctrl+R', T('Odpovedať na poslednú správu')], ['Ctrl+Z', T('Upraviť svoju poslednú správu (v prázdnom poli)')], ['Ctrl+Enter', T('Odoslať a archivovať')],
   ['Ctrl+Shift+A', T('Nahrať hlasovku (Enter odošle, Esc zahodí)')],
   ['Ctrl+Shift+Space', T('Hlasovka: prehrať / pozastaviť (v chate prvú nevypočutú)')], ['← →', T('Na hlasovke: o 5 s späť a dopredu (Space prehrá, Ctrl+S stiahne)')],
   ['↑ ↓', T('Označiť správu v chate (↑ v prázdnom poli; ↓ za najnovšou a Esc späť do poľa)')], ['Ctrl+↑ ↓', T('Označená správa: o deň alebo dlhú pauzu (čiarky na pravom okraji chatu)')],
@@ -232,7 +232,8 @@ export function toolList(): Tool[] {
     [e?.archived ? T('Vrátiť chat z archívu') : T('Archivovať chat'), 'archive archiv hotovo', 'Ctrl+E', () => toggleArchive(e), !!e && !archiveFixed(e)],
     // An old chat or mail of the archive is never unread: no line for it.
     ...(archiveFixed(e) && !e!.unread ? [] : [[e?.unread ? T('Označiť ako prečítané') : T('Označiť ako neprečítané'), 'read unread precitane neprecitane', 'Ctrl+Shift+U', () => toggleRead(e), !!e]]),
-    [T('Pripomenúť chat neskôr'), 'remind snooze pripomienka', 'Ctrl+L', () => openRemind(e), !!e],
+    [T('Odložiť chat'), 'odlozit snooze remind pripomienka neskor', 'Ctrl+L', () => openRemind(e), !!e],
+    [T('Ukázať na chvíľu…'), 'na chvilu docasne ukazat hned temporary praca', '', () => openTemp(e), !!e && offered.windows() && tempKeys(e).length > 0],
     [T('Odložiť koncept / vziať odložený'), 'odlozit odlozene stash koncept draft neskor', 'Ctrl+S', stashShortcut, !!r],
     [T('Odpovedať na poslednú správu'), 'reply odpoved', 'Ctrl+R', replyToLast, !!r],
     [T('Upraviť svoju poslednú správu'), 'edit opravit upravit', 'Ctrl+Z', editLast, !!r],
@@ -306,7 +307,7 @@ export function overlayView(): Element | null {
   // chats), its results follow in a quiet moment, so new data never holds up typing.
   const live = (o.kind === 'search' && document.querySelector<HTMLElement & ViewNode>('#app > .veil.search')) as (HTMLElement & ViewNode) | null;
   if (live?._o === o) { if (!o.base || !sameSig((o.base as { sig: unknown[] }).sig, searchSig())) searchRedrawSoon(o); return live; }
-  const body = o.kind === 'search' ? searchView(o) : o.kind === 'new' ? newChatView(o) : o.kind === 'remind' ? remindView(o) : o.kind === 'chatlook' ? chatLookView(o) : o.kind === 'stashask' ? stashAskView(o)
+  const body = o.kind === 'search' ? searchView(o) : o.kind === 'new' ? newChatView(o) : o.kind === 'remind' ? remindView(o) : o.kind === 'chatlook' ? chatLookView(o) : o.kind === 'stashask' ? stashAskView(o) : o.kind === 'chvila' ? tempView(o)
     : o.kind === 'gif' ? gifView(o) : o.kind === 'emoji' ? emojiView(o as EmojiOverlay) : o.kind === 'later' ? laterView(o as LaterOverlay) : o.kind === 'tools' ? toolsView(o) : o.kind === 'merge' ? mergePickView(o) : o.kind === 'relay' ? relayPickView(o) : o.kind === 'forward' ? forwardPickView(o) : o.kind === 'nick' ? nickView(o) : o.kind === 'broadcast' ? bcView(o as BcOverlay)
     : [h('div', { class: 'rsec' }, T('Klávesové skratky')), h('div', { class: 'results keys', ...listScroll(o) }, SHORTCUTS.map(([k, label]) => h('div', { class: 'krow' }, h('kbd', {}, k), label)))];
   // Pickers that send the open chat's message elsewhere stand over that chat, not over the inbox beside it.

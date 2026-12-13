@@ -1,7 +1,7 @@
 import type { Content, Ev, Obj, Overlay, Room, RoomModel } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { POLL_START, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, talkOf, timelineOf, txnId, workMailUnread } from './all.ts';
+import { S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, workMailUnread } from './all.ts';
 // ------------------------------------------------------------------ forward: a message again, in another chat
 /** The content a forwarded copy carries: its text (msgtype m.text) or its file, as Matrix keeps it. */
 type FwdContent = { msgtype: string; body: string; [k: string]: unknown };
@@ -251,10 +251,9 @@ export function markRoomRead(r: Room, force = false) {
   // sees no "seen".
   const cut = roomCut(r);
   const evs = [...r.events.values()].filter((ev) => ev.type !== 'm.room.redaction' && ev.type !== 'm.room.member');
-  const talk = talkOf(r);
   let firstHeld = Infinity;
-  for (const ev of evs) if (isHeld(ev, cut, talk) && ev.origin_server_ts < firstHeld) firstHeld = ev.origin_server_ts;
-  const last = readUpTo(evs.filter((ev) => ev.event_id.startsWith('$') && ev.origin_server_ts < firstHeld), cut, talk);
+  for (const ev of evs) if (isHeld(ev, cut) && ev.origin_server_ts < firstHeld) firstHeld = ev.origin_server_ts;
+  const last = readUpTo(evs.filter((ev) => ev.event_id.startsWith('$') && ev.origin_server_ts < firstHeld), cut);
   if (!last || last.event_id === r.readSent) return;
   if (!force && (document.visibilityState !== 'visible' || !document.hasFocus())) return;
   if (!r.unread && r.receipts.get(S.userId as string) === last.event_id) return;
@@ -302,9 +301,6 @@ export async function receiptSafe(r: Room, eventId: string, cut: number) {
     from = data.end && data.end !== from ? data.end : null;
   }
   if (!reached) return false;
-  // His messages in that stretch let what came after them through, as on screen.
-  const own = seen.filter((ev) => ev.sender === S.userId && (ev.type === 'm.room.message' || ev.type === 'm.sticker' || POLL_START.includes(ev.type)) && ev.content?.['m.relates_to']?.rel_type !== 'm.replace');
-  const talk = [...new Set([...(talkOf(r) as number[]), ...own.map((ev) => ev.origin_server_ts)])].sort((a, b) => a - b);
-  return !seen.some((ev) => ev.type !== 'm.room.redaction' && ev.type !== 'm.room.member' && isHeld(ev, cut, talk));
+  return !seen.some((ev) => ev.type !== 'm.room.redaction' && ev.type !== 'm.room.member' && isHeld(ev, cut));
 }
 window.addEventListener('focus', () => S.view === 'main' && render());

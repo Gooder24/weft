@@ -4,7 +4,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, RoomModel, Thread, ViewNode } from '../types.ts';
-import { APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
+import { snoozeWhen, snoozeNow, APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
 // ------------------------------------------------------------------ view
 
 // Every view function builds a fresh tree with h(); render() then patches the live DOM to match it, so only what
@@ -298,7 +298,7 @@ export const rowMemo = new Map<string, { sig: string; el: HTMLElement & ViewNode
 export function rowSig(e: Entry, today: unknown) {
   const r = e.room;
   const t = e.thread;
-  return [today, entryDraft(e), entryFiles(e).map((f) => f.name).join(), entryStash(e).length, e.unread, e.count, e.sortTs, e.remind, e.flag, e.title, e.work, selKey() === e.key, e.app, e.lastMsg?.event_id, e.lastMsg?.pending, e.apps?.join(),
+  return [today, snoozeNow().timeFormat, entryDraft(e), entryFiles(e).map((f) => f.name).join(), entryStash(e).length, e.unread, e.count, e.sortTs, e.remind, e.flag, e.title, e.work, selKey() === e.key, e.app, e.lastMsg?.event_id, e.lastMsg?.pending, e.apps?.join(),
     // A row out of sight misses its picture arriving in place: whether it has arrived is part of what it shows.
     // The batch cut too: an edit held for the batch changes the preview when the batch comes, with no new version.
     ...(e.rooms || (r ? [r] : [])).map((r) => `${r.version}|${roomCut(r)}|${typingIn(r).length}|${workVer}|${r.pending.size}|${roomAvatar(r)}|${mediaReady(`${roomAvatar(r)}|64`)}`),
@@ -334,7 +334,7 @@ export function itemView(e: Entry) {
     h('div', { class: 'who' }, h('span', {}, e.title),
       e.apps ? h('span', { class: 'nets', title: e.apps.map((a) => appOf(a)?.name).join(', ') }, e.apps.map((a) => h('img', { src: appOf(a)?.icon, alt: appOf(a)?.name }))) : null,
       // avoid-ai-design-ignore: I2 — existing reminder symbol in the inbox.
-      e.remind && !e.flag ? h('i', { class: 'rem', title: T`Pripomenie sa ${dayLabel(e.remind)} ${timeLabel(e.remind)}` }, icon('alarm-clock')) : null,
+      e.remind && !e.flag ? h('i', { class: 'rem', title: T`Vráti sa do inboxu: ${snoozeWhen(e.remind)}` }, icon('alarm-clock')) : null,
       h('time', {}, e.sortTs ? listDate(e.sortTs) : '')),
     // The marks stand on the second line, so the name keeps the whole first one.
     h('div', { class: 'prev' }, h('span', {}, entryPreview(e)),

@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import { plain, stemOf, wordsIn } from '../words.ts';
-import { APPS, BOXES, LINKS, S, archivedEvent, avatar, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryPreview, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomModel, searchGifs, select, talkOf, targetKey, threads } from './all.ts';
+import { APPS, BOXES, LINKS, S, archivedEvent, avatar, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryPreview, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomModel, searchGifs, select, targetKey, threads } from './all.ts';
 import type { Archived } from './all.ts';
 import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow } from '../types.ts';
 // ------------------------------------------------------------------ search, new chat, menus
@@ -314,7 +314,7 @@ export function searchResults(o: Overlay): Section[] {
   const byKey = new Map(list.map((e): [string, Entry] => [e.key, e]));
   const old = oldStems(query), fits = (text: string) => old.every((s) => wordsOf(text).some((w) => w.startsWith(s)));
   for (const ev of o.server || []) {
-    if (isHeld(ev, cutOf(ev.room_id!), talkOf(S.rooms.get(ev.room_id!)))) continue;
+    if (isHeld(ev, cutOf(ev.room_id!))) continue;
     const e = ev.room_id === S.roomId ? byKey.get(S.rootOf?.get(ev.event_id) as string) : byKey.get(ev.room_id!);
     if (!e || !ev.content?.body) continue;
     const r = S.rooms.get(ev.room_id!), body = String(ev.content.body).replace(/^(> .*\n)+\n/, '');
@@ -338,7 +338,7 @@ export function searchResults(o: Overlay): Section[] {
     const e = byKey.get(ev.room_id!), r = e?.kind === 'room' ? e.room! : null;
     // A loaded message is searched above as it is now (edited, removed, held): the copy speaks for the others.
     if (!r || (r.events.has(ev.event_id) && !r.events.get(ev.event_id)!.archivePreview)) continue;
-    if (!ev.archived && isHeld(ev, cutOf(r.id), talkOf(r))) continue;
+    if (!ev.archived && isHeld(ev, cutOf(r.id))) continue;
     const says = saysNow(r, ev, text, by);
     if (says === null) continue;
     if (ev.sender.startsWith('@archive/') && !S.names.has(ev.sender)) S.names.set(ev.sender, ev.sender.slice(9)); // as archivedEvent names it

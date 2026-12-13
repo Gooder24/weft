@@ -522,7 +522,7 @@ export function clearOnOpen(e: Entry) {
   if (s.unread || due || heldIn) setEntryState(e, { unread: null, remind: null, held: heldIn ? null : s.held });
   // A draft stashed with this reminder is what brought the chat back: its list opens with that draft chosen.
   const it = due && entryStash(e).find((x) => x.remind === s.remind); // stashed with this very reminder, not a plain Ctrl+L
-  if (it) { S.stashSel = it.id; S.stashOpen = { ...S.stashOpen, [e.key]: true }; render(); }
+  if (it) { S.stashSel = it.id; render(); }
 }
 
 /** An old chat or mail only the archive has: never unread nor archived, except a work address's new mail. */

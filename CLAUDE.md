@@ -383,8 +383,14 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   newest mail is Karchi's own reply is read. Ctrl+E archives it, Ctrl+Shift+U marks it unread. Listed in Settings → Správy. Account data
   `sk.karchi.work`, `{ [user id | room id | net:<app> | mail:<address>]: { name, since?, until? } }` (`roomCut` takes a
   room's and its network's); unmarking keeps `until`, so what was seen stays seen. Check: `overenie/work-people/run.sh`.
-  Neither waits what comes in a chat after Karchi wrote there, until that midnight: the answer he asked for
-  (`talkOf` in app.js; Karchi, 2026-11-27). What waited before his message keeps waiting. Check: `overenie/talk/run.sh`.
+  Settings → Správy → Práca puts work chats in a section of the side list („Vlastná sekcia“, default), among the inbox's
+  rows, or turns marks off („Vypnutá“: they stay saved and show nothing after `workOffAt`; account data
+  `sk.karchi.sidebar` `{ work, workOffAt }`). „Na chvíľu“ (chat menu → „Ukázať na chvíľu…“, the held bar's „Tento chat na
+  chvíľu…“, Ctrl+J): a person or group shows at once until a time (1/2/4/8 h, midnight, own time), as a work entry
+  `{ temp: true, until }`, listed in the side list's section „Na chvíľu“; „Skončiť teraz“ ends it.
+  Nothing else comes out of a reading window (Karchi, 2026-12-13: „nemôže sa len tak žiadna konverzácia ukázať mimo
+  okna“): the answer in a chat Karchi just wrote to waits too (the exception of 2026-11-27 is gone; `talkOf` only counts
+  unread). Check: `features/okno-bez-vynimiek`.
   Checks: `overenie/reading-window/run.sh`.
   Sources are RSS/Atom, YouTube channels (a channel, @handle or video address is stored as the channel's feed) and X
   profiles (`x.com/<name>`, read without a login through FxTwitter's public API `api.fxtwitter.com/2/profile/<name>/statuses`).
@@ -413,10 +419,19 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   each on top of the chat's stash once (only `weft` prunes that list). Checks: `server/cli/weft.test.ts`,
   `overenie/weft-cli/sends.sh`, `mail-drafts.sh`, `wrapper.sh`, `writes.ts` (on asus: a copy of the calendar, test
   account-data keys, sends intercepted).
-- Stash („Odložené“, `app/src/stash.ts`, account data `sk.karchi.stash`): drafts kept per chat for later, the same in every
-  window and device; the message box itself stays per window. Ctrl+S (or „Odložiť“) asks when to remind: Ctrl+S
-  again or Enter only stashes the box, 1–4 are Ctrl+L's times, and the chat goes away like Ctrl+L and comes back with
-  that draft chosen (item `remind`, chat state `remind`). Ctrl+S in an empty box takes the only item or opens the list (Enter take, Ctrl+Enter send now, E edit, Alt+↑/↓ move, Delete, Ctrl+Z).
+- Stash and snooze („Odložiť“, like T3 Code's snooze; Karchi, 2026-12-13): Ctrl+L (or the chat menu's „Odložiť…“)
+  snoozes a chat, Ctrl+S with something in the box snoozes it with that draft (`app/src/stash.ts`, account data
+  `sk.karchi.stash`, the same in every window and device). Both open one list (`app/src/main/53-sidebar.ts`): his T3
+  presets 1–8 (Settings → Správy → Odložiť, up to 8, „after N minutes“ or „day + time“, copied from x270's T3), then
+  „Vlastný čas“, last 0 „Natrvalo“; Ctrl+S again picks the marked row. The chat leaves the inbox for the side list's
+  section „Odložené“ (closed by default; sections open per device, localStorage `ep_side_open`), which says when each
+  comes back, and returns then with the draft chosen (item `remind`, chat state `remind`, for good = 8.64e15). Taking,
+  sending or deleting the last draft stashed with it brings the chat back at once; so does „Vrátiť do inboxu“. Times
+  follow Settings → Správy → Čas: 24 h, 12 h (AM/PM) or the system's (`sk.karchi.snooze`
+  `{ presets, timeFormat }`, `app/src/snooze.ts`). In the chat its drafts are quiet rows: a click or Enter puts one in
+  the box, × deletes it; the keys stay (Ctrl+Enter send now, E edit, Alt+↑/↓ move, Delete, Ctrl+Z). Ctrl+S in an empty
+  box takes the only item, opens the list, or with nothing stashed snoozes the chat. Check:
+  `features/bocny-panel-odlozene`, `bun test tests/snooze`.
   Windows write only add/remove operations and apply them again until a sync shows them, so none undoes another; an
   item edited in two windows at once shows both versions. „Poslať“ (Ctrl+Enter) hands the draft to the send-later
   service as `stash-<id>`: it sends with one device and that id as the transaction id, so presses on several devices

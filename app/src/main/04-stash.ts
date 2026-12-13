@@ -4,7 +4,7 @@ import type { LaterItem } from './13-send-later.ts';
 import { STASH, applyStash, stashOf, stashHas, GONE_MS } from '../stash.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { AGENT_DRAFTS, S, hmDrafts, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel } from './all.ts';
+import { AGENT_DRAFTS, S, hmDrafts, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel, snoozeWhen, snoozeView, openRemind, entryStash } from './all.ts';
 // ------------------------------------------------------------------ stash („Odložené“, app/stash.js)
 // What Karchi stashes, and what agents draft, lives in account data on asus and shows in every window. This window
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy
@@ -181,9 +181,18 @@ export const boxFrom = new Map<string, string>(); // room id -> „Odpoveď z ch
 export const boxStash = new Map<string, string[]>(); // room id -> ids of items with files in its box: they leave the stash once it is sent or emptied
 /** The item goes into the chat's message box after what is typed there and leaves the stash. One with files stays
  *  there (hidden in this window) until the box is sent or emptied: files in a box do not survive a reload. */
+/** A draft stashed with its chat's snooze is what keeps the chat away: once the last such draft is taken, sent or
+ *  deleted, the chat is back in the inbox. */
+export function wakeWith(it: Item) {
+  const e = entryOf(it.room);
+  if (!e?.snoozed || !it.remind || e.remind !== it.remind) return;
+  if (entryStash(e).some((x) => x.id !== it.id && x.remind === it.remind)) return;
+  setChatState(e.key, { remind: null });
+}
 export function takeStashed(r: Room, it: Item) {
   if (isMailDraft(it)) return takeMailDraft(it);
   if (S.editing?.room === r.id) return;
+  wakeWith(it);
   S.stashSel = null;
   S.stashEdit = null;
   if (it.files?.length) return takeStashFiles(r, it);
@@ -251,6 +260,7 @@ export function sendStashed(r: Room, it: Item) {
   let content: Content;
   try { content = textMessage(to, it.body.trim(), 0, key); } finally { picked.delete(key); }
   if (!saveStashSends({ ...sends, [it.id]: { id: `stash-${it.id}`, room: to.id, content, at: Date.now() } })) return;
+  wakeWith(it);
   noteHeldReply(to);
   render();
   pushStashSends();
@@ -354,6 +364,7 @@ export function moveStashed(r: Room, it: Item, by: number) {
 /** Delete: gone from the stash; „Vrátiť“ (or Ctrl+Z in the list) brings it back for a while. */
 export function dropStashed(r: Room, it: Item) {
   if (!stashDo({ op: 'del', id: it.id })) return;
+  wakeWith(it);
   const list = chatStash(r);
   S.stashSel = list[0]?.id || null;
   const { twin, elsewhere, ...rest } = it;
@@ -370,36 +381,23 @@ export function undoStashDrop() {
   S.stashSel = id;
   render();
 }
-/** Ctrl+S anywhere in an open chat: a box with something in it asks when to remind (Ctrl+S or Enter again: no
- *  reminder) and goes to the stash; an empty one takes the only item, or opens the list with the keyboard on it. */
+/** Ctrl+S anywhere in an open chat: a box with something in it asks until when (Ctrl+S or Enter again: the marked
+ *  time) and goes to the stash with its chat; an empty one takes the only item, opens the list with the keyboard on
+ *  it, or with nothing stashed snoozes the chat like Ctrl+L. */
 export function stashShortcut() {
   const r = S.rooms.get(S.selected as string);
   if (!r || !liveChat(r) || S.editing || rec) return;
   if ((S.drafts.get(r.id) || '').trim() || S.attach.get(r.id)?.length) return openStashAsk(r);
   const list = chatStash(r);
   if (list.length === 1) return takeStashed(r, list[0]!);
-  if (!list.length) return;
-  S.stashOpen = { ...S.stashOpen, [keyOfRoom(r.id)]: true };
+  if (!list.length) return openRemind(entryOf(r.id)); // nothing to stash or take: the chat itself goes away, like Ctrl+L
   S.stashSel = list[0]!.id;
   render();
   document.querySelector<HTMLElement>('.stashlist')?.focus();
 }
 export const openStashAsk = (r: Room) => { if (!S.stashing) { hmDrafts.clear(); openOverlay('stashask', { room: r.id }); } };
-/** „Odložiť: …“ – only stash, or stash and remind at one of Ctrl+L's times (the same numbers). */
-export function stashAskView(o: Overlay & { custom?: string }) {
-  const r = S.rooms.get(o.room as string);
-  const choices: [string, number][] = remindChoices();
-  const go = (ts: number) => { S.overlay = null; render(); if (r) stashBox(r, ts); };
-  const own = ownTime(o, choices.length + 1, go, T('Odložiť'), choices.length + 1);
-  o.flat = [() => go(0), ...choices.map(([, ts]) => () => go(ts)), own.run];
-  return [
-    h('div', { class: 'rsec' }, T`Odložiť koncept a pripomenúť: ${entryOf(o.room)?.title || ''}`),
-    h('div', { class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay', onkeydown: whenKeys(o, own.run, 0) },
-      resultRow(o, null, 0, [h('kbd', { class: 'num' }, 'Ctrl+S'), h('div', { class: 'rmeta' }, h('b', {}, T('Len odložiť'))), h('time', {}, T('bez pripomienky'))]),
-      choices.map(([label, ts], i) => resultRow(o, null, i + 1, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, `${dayLabel(ts)} ${timeLabel(ts)}`)])),
-      own.row),
-  ];
-}
+/** „Odložiť“ with the message box: the same list as Ctrl+L's (53-sidebar.ts), the draft goes along. */
+export const stashAskView = (o: Overlay & { custom?: string }) => snoozeView(o, true);
 export function startStashEdit(it: Item) {
   S.stashSel = it.id;
   S.stashEdit = { id: it.id, text: it.body, item: it };
@@ -414,7 +412,6 @@ export function stashKey(e: Hit<KeyboardEvent>, r: Room) {
   if (e.target !== e.currentTarget && e.target.closest('button')) return; // a focused action button keeps its own keys
   const list = chatStash(r);
   if (!list.length) return;
-  keepStashOpen(r);
   const i = Math.max(0, list.findIndex((x) => x.id === S.stashSel));
   const it = list[i]!;
   const mod = e.ctrlKey || e.metaKey;
@@ -433,9 +430,8 @@ export function stashKey(e: Hit<KeyboardEvent>, r: Room) {
   if (mod && key === 'z') return done(undoStashDrop);
   if (key === 'escape') return done(() => { S.focusComposer = true; render(); });
 }
-/** Once Karchi works in the list it stays open, whatever comes on top. */
-export const keepStashOpen = (r: Room) => { const key = keyOfRoom(r.id); if (S.stashOpen?.[key] === undefined) S.stashOpen = { ...S.stashOpen, [key]: true }; };
-/** The chat's stash over its message box: „Odložené N“, open by itself when an agent's draft is on top. */
+/** The chat's stash over its message box: one quiet row per draft (Karchi, 2026-12-13: „aby tam nebolo toľko
+ *  tlačidiel“). A click or Enter puts it into the box, × deletes it; Ctrl+Enter, E and Alt+↑↓ stay on the keyboard. */
 export function stashView(r: Room) {
   if (S.editing?.room === r.id) return null; // the box holds a sent message being edited: nothing goes into it
   let list = chatStash(r);
@@ -446,18 +442,13 @@ export function stashView(r: Room) {
   const undo = S.stashUndo?.room === r.id && S.stashUndo.until > Date.now() ? S.stashUndo : null;
   const note = S.stashNote?.room === r.id ? S.stashNote.text : S.stashError ? T`Odložené sa na asus neuložili (${S.stashError.text}); skúsim to znova o minútu.` : '';
   if (!list.length && !undo && !note && S.stashing !== r.id) return null;
-  const key = keyOfRoom(r.id);
-  const open = S.stashOpen?.[key] ?? !!list[0]?.by;
   const sel = list.find((x) => x.id === S.stashSel) || list[0];
-  const toggle = () => { S.stashOpen = { ...S.stashOpen, [key]: !open }; render(); };
   return h('div', { class: 'stash', 'data-key': 'stash' },
-    list.length ? h('button', { class: 'stashhead', 'aria-expanded': String(open), title: open ? T('Skryť odložené') : T('Ukázať odložené (Ctrl+S v prázdnom poli)'), onclick: toggle },
-      icon('clipboard-note'), h('span', {}, T('Odložené')), h('b', {}, String(list.length)), icon(open ? 'arrow-down' : 'arrow-right')) : null,
-    open && list.length ? h('div', {
+    list.length ? h('div', {
       class: 'stashlist', tabindex: 0, role: 'listbox', 'aria-label': T('Odložené koncepty'),
+      title: r.archiveOnly ? T('Enter do mailu · E upraviť · Del zmazať') : T('Enter do poľa · Ctrl+Enter poslať · E upraviť · Alt+↑↓ posunúť · Del zmazať'),
       'aria-activedescendant': sel ? `stash-${sel.id}` : undefined, onkeydown: (e: Hit<KeyboardEvent>) => stashKey(e, r),
-    }, list.map((it) => stashRow(r, it, it === sel)),
-    h('small', { class: 'stashkeys' }, r.archiveOnly ? T('Enter do mailu · E upraviť · Alt+↑↓ posunúť · Del zmazať') : T('Enter vziať · Ctrl+Enter poslať · E upraviť · Alt+↑↓ posunúť · Del zmazať · Esc späť'))) : null,
+    }, list.map((it) => stashRow(r, it, it === sel))) : null,
     S.stashing === r.id ? h('div', { class: 'stashinfo' }, h('span', {}, T('Odkladám prílohy…'))) : null,
     note ? h('div', { class: 'stashinfo' }, h('span', {}, note), S.stashNote ? h('button', { class: 'ghost', title: T('Zavrieť'), onclick: () => { S.stashNote = null; render(); } }, icon('close')) : null) : null,
     undo ? h('div', { class: 'stashinfo' }, h('span', {}, T('Odložený koncept je zmazaný.')),
@@ -466,26 +457,23 @@ export function stashView(r: Room) {
 export function stashRow(r: Room, it: Item, on: boolean) {
   const editing = S.stashEdit?.id === it.id;
   const net = it.room !== r.id ? appOf(S.rooms.get(it.room)?.app)?.name : '';
+  const back = entryOf(it.room)?.remind;
   const meta = [
     it.by ? T`od ${it.by === 'agent' ? T('agenta') : it.by}` : '',
     it.twin ? T('iná verzia (upravené v dvoch oknách)') : '',
-    (it.remind as number) > Date.now() && entryOf(it.room)?.remind ? T`pripomenie sa ${dayLabel(it.remind as number)} ${timeLabel(it.remind as number)}` : '',
+    back && (it.remind as number) > Date.now() && back === it.remind ? snoozeWhen(back) : '',
     it.elsewhere ? T('medzitým zmenené v inom okne; uloží sa ako nový') : '',
     stashSends()[it.id] || laterItems().some((y) => y.id === `stash-${it.id}` && !y.sent && !y.failed) ? T('odosiela sa…') : '',
     it.relay ? T`odpoveď z chatu ${it.relay.title || 'chat'}` : '',
     it.files?.length ? T`súbory: ${it.files.length}` : '',
     net ? T`cez ${net}` : '',
-    it.at ? `${dayLabel(it.at)} ${timeLabel(it.at)}` : '',
   ].filter(Boolean).join(' · ');
   return h('div', {
     class: `stashrow${on ? ' on' : ''}${it.twin ? ' twin' : ''}`, id: `stash-${it.id}`, 'data-key': it.id, role: 'option', 'aria-selected': String(on),
+    title: isMailDraft(it) ? T('Otvoriť ako mail (Enter)') : T('Do poľa správy (Enter)'),
     onclick: (e: Hit<MouseEvent>) => {
-      keepStashOpen(r);
       if (e.target.closest('button, textarea')) return;
-      S.stashSel = it.id;
-      const list = e.currentTarget.closest<HTMLElement>('.stashlist');
-      render();
-      list?.focus();
+      takeStashed(r, it);
     },
   },
   editing ? h('textarea', {
@@ -498,15 +486,8 @@ export function stashRow(r: Room, it: Item, on: boolean) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); saveStashEdit(it, e.target.value); }
     },
   }) : h('div', { class: 'stashtext' }, it.body || (it.files || []).map((f) => f.name).join(', ')),
-  meta ? h('small', {}, meta) : null,
-  on && !editing ? h('div', { class: 'stashacts' },
-    isMailDraft(it) ? h('button', { class: 'ghost', title: T('Otvoriť ako mail, odošleš ho tam (Enter)'), onclick: () => takeMailDraft(it) }, icon('mail'), h('span', {}, T('Do mailu')))
-      : h('button', { class: 'ghost', title: T('Do poľa správy (Enter)'), onclick: () => takeStashed(r, it) }, icon('arrow-down'), h('span', {}, T('Vziať'))),
-    it.files?.length || isMailDraft(it) ? null : h('button', { class: 'ghost', title: T('Poslať hneď, pole správy ostane (Ctrl+Enter)'), onclick: () => sendStashed(r, it) }, icon('arrow-up'), h('span', {}, T('Poslať'))),
-    h('button', { class: 'ghost', title: T('Upraviť tu (E)'), onclick: () => startStashEdit(it) }, icon('pencil'), h('span', {}, T('Upraviť'))),
-    h('button', { class: 'ghost', title: T('Posunúť vyššie (Alt+↑)'), onclick: () => moveStashed(r, it, -1) }, icon('arrow-up'), h('span', {}, T('Vyššie'))),
-    h('button', { class: 'ghost', title: T('Posunúť nižšie (Alt+↓)'), onclick: () => moveStashed(r, it, 1) }, icon('arrow-down'), h('span', {}, T('Nižšie'))),
-    h('button', { class: 'ghost', title: T('Zmazať (Delete), dá sa vrátiť'), onclick: () => dropStashed(r, it) }, icon('trash'), h('span', {}, T('Zmazať')))) : null);
+  meta && !editing ? h('small', {}, meta) : null,
+  editing ? null : h('button', { class: 'ghost stashdrop', title: T('Zmazať (Delete), dá sa vrátiť'), 'aria-label': T('Zmazať odložený koncept'), onclick: () => dropStashed(r, it) }, icon('close')));
 }
 
 export const accountOut = (): Obj => readJson('ep_account_out', {});

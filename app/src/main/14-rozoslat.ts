@@ -3,7 +3,7 @@ import type { Broadcast } from '../broadcast.ts';
 import type { Content, Entry, Ev, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { LATER, S, appOf, avatar, call, closeOverlay, contentOf, dmPartner, entries, fileContent, fileSize, groupOf, groupRooms, h, highlighted, isBot, isDirect, isHeld, isRedacted, laterItems, liveChat, mergeData, mergeKey, norm, offered, openOverlay, plainBody, putAccount, q, render, roomAvatar, roomCut, roomModel, saveLater, select, talkOf, timeLabel, viaRoom } from './all.ts';
+import { LATER, S, appOf, avatar, call, closeOverlay, contentOf, dmPartner, entries, fileContent, fileSize, groupOf, groupRooms, h, highlighted, isBot, isDirect, isHeld, isRedacted, laterItems, liveChat, mergeData, mergeKey, norm, offered, openOverlay, plainBody, putAccount, q, render, roomAvatar, roomCut, roomModel, saveLater, select, timeLabel, viaRoom } from './all.ts';
 import type { LaterItem } from './all.ts';
 // ------------------------------------------------------------------ Rozoslať (beta): one message, each in their own chat
 
@@ -246,7 +246,7 @@ export function bcAnswer(t: BcTo, sent: number, event?: string): { text?: string
     const since = (event && (m.byId.get(event) || r.events.get(event))?.origin_server_ts) || sent;
     const ev = m.messages.find((x: Ev) => theirs(x, since) && !isRedacted(m, x));
     if (ev && (!best || ev.origin_server_ts < best.ts)) best = { ts: ev.origin_server_ts, text: (plainBody(contentOf(m, ev)).trim() || contentOf(m, ev).body || '…').replace(/\s+/g, ' ') };
-    if (!ev && m.held) { const cut = roomCut(r), talk = talkOf(r); held ||= [...r.events.values()].some((x) => theirs(x, since) && isHeld(x, cut, talk)); }
+    if (!ev && m.held) { const cut = roomCut(r); held ||= [...r.events.values()].some((x) => theirs(x, since) && isHeld(x, cut)); }
   }
   return best || (held ? { held } : null);
 }

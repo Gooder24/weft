@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { Child, Entry, LinkApp, Login, Overlay, StashItem } from '../types.ts';
 import { icon } from '../icons.ts';
-import { LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, remindChoices, render, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
+import { isMarked, LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeView, snoozeWhen, tempKeys, tempUntil, openTemp, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -191,20 +191,8 @@ export function newMailDrafts() {
     } }, icon('trash'))));
 }
 
-export function remindView(o: Overlay & { custom?: string }) {
-  const e = entryOf(o.key);
-  const choices = remindChoices();
-  const own = ownTime(o, choices.length + 1, (ts) => remindAt(e, ts), T('Pripomenúť'));
-  o.flat = [...choices.map(([, ts]) => () => remindAt(e, ts)), own.run];
-  if (e?.remind) o.flat.push(() => remindAt(e, null));
-  return [
-    h('div', { class: 'rsec' }, T`Pripomenúť: ${e?.title || ''}`),
-    h('div', { class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay', onkeydown: whenKeys(o, own.run) },
-      choices.map(([label, ts], i) => resultRow(o, null, i, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, `${dayLabel(ts)} ${timeLabel(ts)}`)])),
-      own.row,
-      e?.remind ? resultRow(o, null, choices.length + 1, [h('kbd', { class: 'num' }, String(choices.length + 2)), h('div', { class: 'rmeta' }, h('b', {}, T('Zrušiť pripomienku'))), h('time', {}, `${dayLabel(e.remind)} ${timeLabel(e.remind)}`)]) : null),
-  ];
-}
+/** Ctrl+L's list: „Odložiť“ (53-sidebar.ts), the same as Ctrl+S's without the draft. */
+export const remindView = (o: Overlay & { custom?: string }) => snoozeView(o, false);
 
 /** The chat menu's „Práca“: the person (one-to-one or merged chat) or the group itself, and when its whole account is
  *  work, a second item that says so and opens that account in Settings → Účty. */
@@ -212,9 +200,9 @@ export function workItem(e: Entry, item: MenuItem) {
   const rooms = entryRooms(e);
   const group = rooms.length === 1 && !rooms[0]!.archiveOnly && isNetGroup(rooms[0]!) ? rooms[0]! : null;
   const people = group ? [] : entryWorkPeople(e);
-  const net = rooms.find((r) => r.app && isWork(netKey(r.app)));
+  const net = rooms.find((r) => r.app && isMarked(netKey(r.app)));
   const app = net && appOf(net.app === 'priamo' ? 'matrix' : net.app);
-  const own = group ? isWork(group.id) : people.some(([id]) => isWork(id));
+  const own = group ? isMarked(group.id) : people.some(([id]) => isMarked(id));
   return [
     group || people.length ? item(icon('briefcase'), own ? T('Zrušiť značku Práca') : T('Práca: ukázať hneď'), null,
       () => setWork(group ? [[group.id, roomTitle(group, false)]] : people, !own)) : null,
@@ -231,8 +219,9 @@ export function menuView(o: Overlay) {
     [archiveFixed(e) && !e.unread ? null : item(icon(e.unread ? 'mail-open' : 'mail'), e.unread ? T('Označiť ako prečítané') : T('Označiť ako neprečítané'), 'Ctrl+Shift+U', () => toggleRead(e)),
       archiveFixed(e) ? null : item(icon('archive'), e.archived ? T('Vrátiť z archívu') : T('Archivovať'), 'Ctrl+E', () => toggleArchive(e))],
     // When it should come back and how loud.
-    [item(icon('bell'), T('Pripomenúť…'), 'Ctrl+L', () => openRemind(e)),
-      e.remind ? item(icon('bell-off'), T('Zrušiť pripomienku'), `${dayLabel(e.remind)} ${timeLabel(e.remind)}`, () => remindAt(e, null)) : null,
+    [item(icon('alarm-clock'), T('Odložiť…'), 'Ctrl+L', () => openRemind(e)),
+      e.snoozed ? item(icon('undo'), T('Vrátiť do inboxu'), snoozeWhen(e.remind!), () => remindAt(e, null)) : null,
+      offered.windows() && tempKeys(e).length ? item(icon('eye'), T('Ukázať na chvíľu…'), tempUntil(e) ? T`do ${timeLabel(tempUntil(e))}` : null, () => openTemp(e)) : null,
       item(icon(e.low ? 'arrow-up' : 'arrow-down'), e.low ? T('Zrušiť nízku prioritu') : T('Nízka priorita'), null, () => toggleLow(e)),
       offered.windows() ? workItem(e, item) : null],
     // What is in the chat.
