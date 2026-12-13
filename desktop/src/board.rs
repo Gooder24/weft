@@ -234,9 +234,10 @@ pub async fn board_call(app: AppHandle, window: WebviewWindow, shell: tauri::Sta
             None => json!(false),
         },
         // An address for the page's <img>, <video>, <audio> or fetch (an MP3's cover): served by `serve` below.
+        // Null for a file moved or deleted since: the page shows its name only.
         "media" => match b.file_of(&s(0), index) {
-            Some(_) => json!(media_url(&s(0), index)),
-            None => Value::Null,
+            Some(f) if f.is_file() => json!(media_url(&s(0), index)),
+            _ => Value::Null,
         },
         "show" => {
             match b.file_of(&s(0), index) {

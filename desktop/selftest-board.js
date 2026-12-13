@@ -150,6 +150,9 @@ module.exports = async function selftestBoard(t) {
       check('časť súboru (Range) pre obal MP3', part[0] === 206 && part[1] === `bytes 0-9/${mp3.length}` && part[2] === '73,68,51', JSON.stringify(part));
       const none = await run(`Promise.all([window.desktop.board.call('media', 'nič', 0), fetch('weft-board://file/ni%C4%8D/0').then((r) => r.status, () => 'refused')])`);
       check('súbor, ktorý nástenka nemá, nedostane', none[0] === null && none[1] === 404, JSON.stringify(none));
+      fs.renameSync(path.join(tmp, 'Downloads', 'Weft', 'fotka.png'), path.join(tmp, 'presunutá.png'));
+      const moved = await run(`window.desktop.board.call('media', ${JSON.stringify(item.id)}, 0)`);
+      check('súbor, ktorý Karchi medzitým presunul, adresu nedostane (ukáže sa len názov)', moved === null, JSON.stringify(moved));
     }
   } catch (err) {
     check('beh testu', false, err.stack);

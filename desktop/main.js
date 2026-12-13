@@ -1339,7 +1339,10 @@ ipcMain.handle('board', async (event, op, ...args) => {
       return !!gone;
     }
     case 'open': { const file = board.fileOf(String(a), Number(b) || 0); return file ? (await shell.openPath(file)) === '' : false; }
-    case 'media': return board.fileOf(String(a), Number(b) || 0) ? `weft-board://file/${encodeURIComponent(String(a))}/${Number(b) || 0}` : null;
+    case 'media': { // null for a file moved or deleted since: the page shows its name only
+      const file = board.fileOf(String(a), Number(b) || 0);
+      return file && fs.existsSync(file) ? `weft-board://file/${encodeURIComponent(String(a))}/${Number(b) || 0}` : null;
+    }
     case 'show': {
       const file = board.fileOf(String(a), Number(b) || 0);
       if (file) shell.showItemInFolder(file);
