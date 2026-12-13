@@ -43,6 +43,8 @@ export default async function ({ page, key }: Weft) {
 
   // An arrow row opens by Enter, stays open across tabs and closes by Enter again.
   await page.$eval('.setnav [data-tab="messages"]', (e) => (e as HTMLElement).click());
+  // Vzhľad chatov shows what each choice looks like, also „Rovnako“.
+  await until(page, () => document.querySelectorAll('.setpane .lookdemo .bubble').length === 3, 'Vzhľad chatov neukazuje ukážku správ');
   const more = '[data-root="more:windows-how"]';
   await page.waitForSelector(more, { timeout: 5000 }).catch(() => fail('Správy nemajú riadok „Ako fungujú okná na čítanie“ so šípkou'));
   const state = () => page.evaluate((sel) => ({ open: document.querySelector(sel)?.getAttribute('aria-expanded'), sub: !!document.querySelector('[data-key="sub:windows-how"]') }), more);
@@ -68,5 +70,23 @@ export default async function ({ page, key }: Weft) {
       .filter((r) => r.scrollWidth > r.clientWidth + 1).map((r) => `${r.innerText.split('\n')[0]} (${r.scrollWidth} > ${r.clientWidth})`));
     if (wide.length) fail(`karta ${tab} na úzkom okne pretečie: ${wide.slice(0, 3).join('; ')}`);
   }
+  // The close button stands beside the tabs, never over one (a click there would close Settings).
+  const under = await page.evaluate(() => {
+    const nav = document.querySelector('.setnav')!;
+    const x = document.querySelector('.panel .pclose')?.getBoundingClientRect();
+    if (!x || !x.width) return ['(Zavrieť sa neukazuje)'];
+    const hit = new Set<string>();
+    for (let left = 0; left <= nav.scrollWidth; left += 20) { // wherever the strip is scrolled
+      nav.scrollLeft = left;
+      const n = nav.getBoundingClientRect();
+      for (const b of nav.querySelectorAll<HTMLElement>('[data-tab]')) {
+        const r = b.getBoundingClientRect();
+        if (Math.min(r.right, n.right) > x.left && Math.max(r.left, n.left) < x.right && r.top < x.bottom && r.bottom > x.top) hit.add(b.innerText);
+      }
+    }
+    nav.scrollLeft = 0;
+    return [...hit];
+  });
+  if (under.length) fail(`na úzkom okne je Zavrieť nad kartou ${under.join(', ')}`);
   await page.setViewport({ width: 1366, height: 768 });
 }

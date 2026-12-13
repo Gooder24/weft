@@ -1477,10 +1477,10 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 @media (max-width: 700px) {
   .panel:has(> .settings) { display: flex; flex-direction: column; }
   .settings { flex: 1; min-height: 0; height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .setnav { flex-direction: row; overflow-x: auto; padding: 8px 48px 8px 8px; border-right: 0; border-bottom: var(--bw) solid var(--line); }
+  .setnav { flex-direction: row; overflow-x: auto; margin-right: 56px; padding: 8px; border-right: 0; }
   .setnav h2 { display: none; }
   .setnav button { flex: none; }
-  .setpane { padding: 16px; }
+  .setpane { padding: 16px; border-top: var(--bw) solid var(--line); }
 }
 
 .readers { position: relative; display: inline-flex; vertical-align: middle; cursor: default; }

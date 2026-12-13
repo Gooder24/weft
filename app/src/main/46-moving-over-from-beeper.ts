@@ -491,8 +491,8 @@ export function lookSettings() {
         color: T('Každý chat má jemne zafarbené pozadie, na každom zariadení rovnaké.'),
         both: T('K farbe má každý človek aj svoj tvar rohov správy.'),
       } as Record<string, string>)[mode as string] }),
-    mode === 'same' ? null : h('div', { class: 'set-row wide', 'data-key': 'lookdemo' }, h('div', { class: 'lookdemo tinted look-c3', 'aria-hidden': 'true' }, demo.map(([name, text], i) => {
-      const look = !name ? '' : ` tinted look-c${i}${mode === 'both' && i ? ` look-s${i}` : ''}`;
+    h('div', { class: 'set-row wide', 'data-key': 'lookdemo' }, h('div', { class: `lookdemo${mode === 'same' ? '' : ' tinted look-c3'}`, 'aria-hidden': 'true' }, demo.map(([name, text], i) => {
+      const look = mode === 'same' || !name ? '' : ` tinted look-c${i}${mode === 'both' && i ? ` look-s${i}` : ''}`;
       return h('div', { class: `msg${name ? '' : ' mine'}${look}`, 'data-key': `${mode}${i}` }, name ? h('div', { class: 'mname' }, name) : null, h('div', { class: 'mrow' }, h('div', { class: 'bubble' }, text)));
     }))),
   ];
