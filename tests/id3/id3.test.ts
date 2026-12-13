@@ -80,3 +80,8 @@ test.skipIf(!Bun.which('ffmpeg'))('the cover of a real MP3 ffmpeg tagged (2.3 an
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a mime type of megabytes (a broken tag) neither throws nor wins', () => {
+  const huge = [0, ...new Array(2_000_000).fill(0x61), 0, 3, 0, ...JPEG];
+  expect(id3Cover(tag(3, [frame3('APIC', huge)]))?.mime).toBe('image/jpeg');
+});

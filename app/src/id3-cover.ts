@@ -46,6 +46,8 @@ export function id3Cover(tag: Uint8Array): Cover | null {
   return first;
 }
 
+const latin1 = new TextDecoder('latin1');
+
 function picture(d: Uint8Array, old: boolean): { type: number; cover: Cover } | null {
   if (d.length < 4) return null;
   const enc = d[0]!;
@@ -56,7 +58,7 @@ function picture(d: Uint8Array, old: boolean): { type: number; cover: Cover } | 
   } else {
     const end = d.indexOf(0, at);
     if (end < 0) return null;
-    mime = String.fromCharCode(...d.subarray(at, end)).toLowerCase();
+    mime = latin1.decode(d.subarray(at, Math.min(end, at + 64))).toLowerCase();
     at = end + 1;
   }
   const type = d[at++] ?? 0;

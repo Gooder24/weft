@@ -347,8 +347,10 @@ fn rand_u64() -> u64 {
 /// The scheme of the board's files for the page (`serve`). Windows (WebView2) reaches a custom scheme as
 /// http://<scheme>.localhost, which Chromium counts as secure, so an https page may load it.
 pub const MEDIA_SCHEME: &str = "weft-board";
-/// A bigger answer goes in parts: a video asks for the rest by its Range, as from a web server.
+/// A bigger answer to a Range goes in parts: a video asks for the rest, as from a web server.
 const MEDIA_PART: u64 = 8 << 20;
+/// Without a Range (a picture) the whole file, up to this; a bigger one answers its first part.
+const MEDIA_WHOLE: u64 = 64 << 20;
 
 fn media_url(id: &str, index: usize) -> String {
     let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
@@ -357,6 +359,11 @@ fn media_url(id: &str, index: usize) -> String {
     } else {
         format!("{MEDIA_SCHEME}://localhost/file/{id}/{index}")
     }
+}
+
+/// The answer to a window other than the main one.
+pub fn refused() -> tauri::http::Response<Vec<u8>> {
+    tauri::http::Response::builder().status(tauri::http::StatusCode::FORBIDDEN).body(Vec::new()).unwrap()
 }
 
 /// One file the board holds (`file_of`: an arrival once whole, a sent one), by parts when asked.
@@ -392,7 +399,7 @@ pub fn serve(app: &AppHandle, req: &tauri::http::Request<Vec<u8>>) -> tauri::htt
             (start, end.min(start + MEDIA_PART - 1), true)
         }
         // A whole file only while it is small; a big one answers its first part, and the player asks on.
-        _ if size > MEDIA_PART => (0, MEDIA_PART - 1, true),
+        _ if size > MEDIA_WHOLE => (0, MEDIA_PART - 1, true),
         _ => (0, size.saturating_sub(1), false),
     };
     let mut body = vec![0u8; if size == 0 { 0 } else { (end - start + 1) as usize }];
