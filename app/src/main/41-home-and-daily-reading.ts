@@ -40,8 +40,15 @@ export const board = createBoard({
   // Contacts are the people with a Priamo chat: the board sends to them only when picked. One chip a person: with
   // several Priamo chats (a contact who started one again) the one with the newest message takes it.
   contacts: () => onePerPerson(S.rooms.values(), (r: Room) => (r.app === 'priamo' && liveChat(r) ? dmPartner(r)?.[0] : null),
-    // a message, not a reaction or an edit's echo
-    (r: Room) => { let t = 0; for (const ev of r.events.values()) if (ev.type === 'm.room.message') t = Math.max(t, ev.origin_server_ts || 0); return t; })
+    // a new message: not a reaction, not an edit of an older one
+    (r: Room) => {
+      let t = 0;
+      for (const ev of r.events.values()) {
+        const rel = (ev.content as { 'm.relates_to'?: { rel_type?: string } })['m.relates_to'];
+        if (ev.type === 'm.room.message' && rel?.rel_type !== 'm.replace') t = Math.max(t, ev.origin_server_ts || 0);
+      }
+      return t;
+    })
     .map((r) => ({ room: r.id, name: roomTitle(r) })).sort((a, b) => a.name.localeCompare(b.name, LOCALE)),
   toChat: boardToChat, keep: () => (S.userId ? `ep_board_priamo:${S.userId}` : ''),
 });
