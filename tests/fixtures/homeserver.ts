@@ -367,6 +367,16 @@ export class World {
     return removed;
   }
 
+  /** People of a chat type (GET /_demo/typing?chat=krivan&who=tomas_m,zuzka; empty `who` stops them): it comes by sync
+   *  as the bridges' typing does, and stays until the next call. */
+  typing(chat: string, who: string[]) {
+    const r = this.rooms.get(`!${chat}:${HS}`);
+    if (!r) return 0;
+    const ids = who.map((k) => [...r.members.entries()].find(([, name]) => name === PEOPLE[k]?.[1])?.[0]).filter((x): x is string => !!x);
+    this.change(r.id, 'typing', ids);
+    return ids.length;
+  }
+
   /** The sender of the message that says `text` edits it to `to` (GET /_demo/edit?text=…&to=…): the edit comes by sync. */
   edit(text: string, to: string) {
     let edited = 0;
@@ -689,6 +699,9 @@ location.replace('/');
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (path === '/_demo/paged') { world.paged = Number(u.searchParams.get('n')) || 0; return json({ paged: world.paged }); }
       if (path === '/_demo/edit') return json({ edited: world.edit(u.searchParams.get('text') || '\0', u.searchParams.get('to') || '') });
+      if (path === '/_demo/typing') return json({ typing: world.typing(u.searchParams.get('chat') || '', (u.searchParams.get('who') || '').split(',').filter(Boolean)) });
+      // weft-api's typing service: every network shows Karchi's typing (Discord's chats are never asked)
+      if (path === '/_typing/wait') { await Bun.sleep(200); return json({ state: 'shown', net: 'demo' }); }
       if (path === '/_demo/remove') return json({ removed: world.remove(u.searchParams.get('text') || '\0') });
       if (path === '/_demo/media') { const asked = world.asked; if (u.searchParams.has('reset')) world.asked = []; return json({ asked }); }
       // /demo?guest: an invited person's account, which the server gives no archive (the cookie stays with the browser's profile)

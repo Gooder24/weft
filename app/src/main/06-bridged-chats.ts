@@ -2,7 +2,7 @@ import { T, LANG } from '../i18n.ts';
 import type { Child, Content, Ev, Member, Obj, Room } from '../types.ts';
 import type { RoomSync } from './05-sync.ts';
 import type { Sent } from './03-offline.ts';
-import { AGENTS, NETWORKS, POLL_TYPES, S, SEND_STATUS, h, isBot, isPriamo, leftOutbox, retryEchoed } from './all.ts';
+import { AGENTS, NETWORKS, POLL_TYPES, S, SEND_STATUS, h, isBot, isPriamo, leftOutbox, retryEchoed, typingSeen } from './all.ts';
 // ------------------------------------------------------------------ bridged chats
 
 export function roomOf(id: string): Room {
@@ -184,7 +184,7 @@ export function updateRoom(r: Room, data: RoomSync) {
   for (const ev of tl.events || []) roomEvent(r, ev);
   if (data.unread_notifications) r.unread = data.unread_notifications.notification_count || 0;
   for (const ev of data.ephemeral?.events || []) {
-    if (ev.type === 'm.typing') r.typing = ((ev.content?.user_ids as string[] | undefined) || []).filter((u) => u !== S.userId);
+    if (ev.type === 'm.typing') typingSeen(r, ((ev.content?.user_ids as string[] | undefined) || []).filter((u) => u !== S.userId));
     if (ev.type !== 'm.receipt') continue;
     for (const [eventId, kinds] of Object.entries(ev.content || {}) as [string, ReceiptKinds][]) {
       for (const [user, receipt] of Object.entries(kinds['m.read'] || {})) {

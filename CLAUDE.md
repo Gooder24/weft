@@ -309,16 +309,19 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - Karchi's typing goes out like Beeper's (`typingNote` in app.js, Settings → Správy → Písanie, account data
   `sk.karchi.typing`): Messenger, Instagram, WhatsApp and Discord show „píše…“ (the Discord appservice needs
   `receive_ephemeral: true` for it). A 15 s pause ends it. Once the network took it, his side of the chat shows what they see: his
-  own bubble as a pill with hopping pixel dots (Weft's only running motion) and „Na Instagrame vidno, že píšeš“ in the status line over the message box (a refusal is said in words): `server/typing/` (in weft-api,
+  own bubble as a pill with hopping pixel dots (Weft's only running motion), centred under the chat's last message, whose
+  card under the mouse says „Na Instagrame vidno, že píšeš“ (a refusal is said in words there). Whoever types to him hangs
+  at the left under the last message as a pendant of faces and still dots, held 3 s past a stop so it never flickers;
+  the mouse on it names each in full with „píše 12 s“ (`typingPend` in app.js, Karchi, 2026-12-13: no status line, it
+  was unusable; both hang in the list's bottom padding from a mark of no height, so nothing moves a message; check
+  `features/pise-privesok`). `server/typing/` (in weft-api,
   127.0.0.1:29334 behind Caddy's `/_typing/`) follows the bridgev2 bridges' journal for „Sent typing event“; legacy
   Discord logs no success, so it shows nothing. Checks: `overenie/typing-out/run.sh`, `server/typing/typing.test.ts`.
 - How far Karchi's message got (`sendState`/`sendMark` in app.js), left of the time in each of his bubbles (12 px): paper plane = on its way
   to Weft's server, plane in a circle = on it but the network has not taken it, ✓ = the network took it, ✓ in a circle
   = delivered to the person's device, then the face of whoever read up to it (Messenger-like: only at the newest message
   each person read; its title says when; a person's reaction counts as reading the message it is on, as
-  people who turned read receipts off send none), and one word for the newest in the status line between the messages and
-  the message box (`chatStatus`: who is typing left, his own typing or that word right, none for seen; a line of fixed
-  height outside the scrolled list, so nothing there moves a message). Only what something says: the bridges' `com.beeper.message_send_status`
+  people who turned read receipts off send none); the mark's title says it in words (`sendWords`). Only what something says: the bridges' `com.beeper.message_send_status`
   from the room's own bridge bot (mautrix `message_status_events: true` on asus since 2026-11-27, also the guests'
   bridges; Teams, Matrix and EduPage send SUCCESS themselves), `delivered_to_users` only from WhatsApp and Messenger's
   encrypted chats and only one-to-one, read receipts. Weft's messages from before `SEND_STATUS_SINCE` have no mark.
@@ -348,8 +351,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   „Kopírovať“ (text as it reads, a poll with its answers, text marked in it), and Ctrl+C on a picked message or in the
   viewer does the same; a photo goes to the clipboard as PNG, another file (video, voice, document) only in the desktop
   shell, which writes it to its profile's `clipboard/` folder and offers it as copied files (`copy-file` in
-  `desktop/main.js`; check `SPRAVY_SELFTEST=copy`, `desktop/selftest-copy.js`, under Xvfb with xclip). The open chat's
-  status line says „Skopírované“. An older message from the archive (a mail too) has ⋯ and the menu for copying only,
+  `desktop/main.js`; check `SPRAVY_SELFTEST=copy`, `desktop/selftest-copy.js`, under Xvfb with xclip). The open chat says
+  „Skopírované“ centred under its last message (`typingPend`). An older message from the archive (a mail too) has ⋯ and the menu for copying only,
   never Upraviť or Odstrániť; an EduPage thread copies a notice or reply by its right click, and Ctrl+C its first message.
 - Forwarding any other message („Preposlať“: the bar over a message, its ⋯ menu, Ctrl+J for the newest) sends a copy
   into a picked chat as Karchi's own new message: text without the quote it answers or mentions, a file or voice

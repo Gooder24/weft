@@ -617,7 +617,7 @@ export async function typingAsk(out: TypingOut) {
   } catch { /* no answer: the line stays away */ }
 }
 // The one thing in Weft that moves on its own (Karchi, 2026-11-25: „musí vidno že sa hýbu“): the dots of his own
-// typing pill in the status line, one lifted at a time in steps, set on the element about 3× a second only while the network shows it.
+// typing pill in the chat, one lifted at a time in steps, set on the element about 3× a second only while the network shows it.
 export let dotsStep = 0, dotsTimer: ReturnType<typeof setInterval> | 0 = 0;
 export function dotsRun(on: boolean) {
   if (!on || dotsTimer) { if (!on) { clearInterval(dotsTimer); dotsTimer = 0; } return; }
@@ -626,14 +626,16 @@ export function dotsRun(on: boolean) {
     for (const el of document.querySelectorAll<HTMLElement>('.tpill')) el.dataset.step = String(dotsStep);
   }, 350);
 }
-/** The status line's right half while a network shows Karchi typing: his own bubble shrunk to the line with the
- *  desktop's three pixel dots hopping, and where it shows. A refusal is said in words only. */
+/** Karchi's typing as the network shows it, centred under the chat (typingPend): his own bubble shrunk to a pill with
+ *  the desktop's three pixel dots hopping; the mouse on it says where it shows. A refusal is said in words only. */
 export function typingMine(parts: Room[]) {
   const out = typingOut;
   if (!out?.shown || S.offline || !parts.some((x) => x.id === out.room)) return null;
-  if (out.shown === 'failed') return h('span', { class: 'w', title: out.error || null }, T`${appOf(out.app)?.name || out.app} „píše…“ neprijal`);
+  if (out.shown === 'failed') return h('span', { class: 'tword', title: out.error || null }, T`${appOf(out.app)?.name || out.app} „píše…“ neprijal`);
   const where = ({ messenger: T('Na Messengeri vidno, že píšeš'), instagram: T('Na Instagrame vidno, že píšeš'), whatsapp: T('Na WhatsAppe vidno, že píšeš') } as Record<string, string>)[out.app!] || T('Vidno, že píšeš');
-  return [h('span', { class: 'w' }, where), h('span', { class: 'tpill', 'data-step': String(dotsStep), 'aria-hidden': 'true' }, typingDots(24))];
+  return h('span', { class: 'tme', tabindex: 0, 'aria-label': where },
+    h('span', { class: 'tpill', 'data-step': String(dotsStep), 'aria-hidden': 'true' }, typingDots(24)),
+    h('span', { class: 'tpop' }, where));
 }
 export function typingStop() {
   clearTimeout(typingIdle);

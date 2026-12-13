@@ -330,6 +330,8 @@ export default {
   "Vidno, že píšeš": "They see you typing",
   "{} „píše…“ neprijal": "{} did not take “typing…”",
   "{} a {} píšu…": "{} and {} are typing…",
+  "píše {} s": "typing for {} s",
+  "píše {} min": "typing for {} min",
   "Iná reakcia": "Other reaction",
   "Odpovedať (Ctrl+R)": "Reply (Ctrl+R)",
   "Reakciu sa nepodarilo zobrať späť.": "The reaction could not be taken back.",

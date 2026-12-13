@@ -657,19 +657,31 @@ html[data-msgkeys] .msgs:has(.msg.picked) .msg:not(.picked) > .mrow:hover > .mac
 .msg.mine .reacts { align-self: flex-end; margin: 2px 0 0; }
 .react { font: inherit; font-size: 13px; color: inherit; cursor: pointer; padding: 1px 7px; border-radius: var(--radius); background: var(--soft); border: 1px solid var(--line); font-size: 13px; }
 .react.me { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
-/* One line between the messages and the message box (chatStatus): left who is typing, right what they see of Karchi
-   or one word for his newest message. Outside the scrolled list and always this tall, so it never moves a message. */
-.cstatus { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--lh); margin: 0 16px; padding: 0 2px; font-size: var(--fs); color: var(--muted); }
-.cstatus > span { min-width: 0; white-space: nowrap; overflow: hidden; }
-/* Theirs takes what is left after his own (at most 70 % while someone types), so many names typing never push out
-   what they see of him. */
-.cstatus:has(> .theirs:not(:empty)) .own { max-width: 70%; }
-.cstatus .theirs { flex: 1 1 0; text-overflow: ellipsis; }
-.cstatus .own { flex: 0 1 auto; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }
-.cstatus .w { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* His own typing as they see it: his accent bubble shrunk to the line, the dots at 1 px cells. The lifted dot
+/* „píše…“ in the chat (typingPend): a mark of no height after the last message whose pendants hang in the list's
+   bottom padding, so coming and going never moves a message. Theirs at the left edge under their pictures, his own
+   centred. One fade as a pendant comes, nothing after it; the mouse or the keys on one open its card above it. */
+.msgs { padding-bottom: 24px; }
+.tpend { flex: none; position: relative; height: 0; }
+.tpend > div { position: absolute; top: 3px; display: flex; align-items: center; height: 18px; transition: opacity .2s; }
+@starting-style { .tpend > div { opacity: 0; } }
+.tpend .theirs { left: 0; gap: 4px; outline: none; }
+.tpend .mine { left: 50%; transform: translateX(-50%); font-size: var(--fs); color: var(--muted); white-space: nowrap; }
+.tpend .faces { display: flex; }
+.tpend .faces > * { width: 16px; height: 16px; border-radius: 50%; font-size: 8px; outline: var(--bw) solid var(--card); }
+.tpend .faces > * + * { margin-left: -5px; }
+.tme { position: relative; display: flex; outline: none; }
+.tpop { display: none; position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 3; flex-direction: column; gap: 4px; padding: 6px 8px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: var(--fs); white-space: nowrap; }
+.tme .tpop { left: 50%; transform: translateX(-50%); }
+.tpend .theirs:hover .tpop, .tpend .theirs:focus-visible .tpop, .tme:hover .tpop, .tme:focus-visible .tpop { display: flex; }
+.trow { display: flex; align-items: center; gap: 6px; }
+.trow > .av { width: 20px; height: 20px; border-radius: 50%; font-size: 9px; }
+.trow img:not(.av) { width: 12px; height: 12px; }
+.trow > span { color: var(--muted); }
+.tpend .theirs:focus-visible .tpill, .tme:focus-visible .tpill { outline: var(--bw) solid var(--link); outline-offset: 1px; }
+/* His own typing as they see it: his accent bubble shrunk to a pill, the dots at 1 px cells. The lifted dot
    (data-step, set by dotsRun in app.js) jumps one grid pixel and fills: steps, never a glide. */
 .tpill { flex: none; display: inline-flex; align-items: center; height: 14px; padding: 0 4px; overflow: hidden; border-radius: 7px; background: var(--accent); color: var(--accent-text); }
+.tpill.they { background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
 .tpill svg { display: block; flex: none; width: 24px; height: 24px; }
 .tpill .core { display: none; }
 .tpill[data-step="0"] .d0, .tpill[data-step="1"] .d1, .tpill[data-step="2"] .d2 { transform: translateY(-2px); }
@@ -856,7 +868,6 @@ a.rnote.rlink { color: var(--link); text-decoration: none; }
   .shell:not(.has-sel) .detail.chat { display: none; }
   .mrow { max-width: 88%; }
   .chead, .msgs, .ccompose { padding-left: 10px; padding-right: 10px; }
-  .cstatus { margin: 0 10px; }
   .cmd { max-width: none; max-height: none; height: 100%; border-radius: 0; }
   .cmd .pclose { display: block; top: 12px; }
   .cmdinput { padding-right: 48px; }

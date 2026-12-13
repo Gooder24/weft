@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
-import { icon } from '../icons.ts';
+import { icon, typingDots } from '../icons.ts';
 import type { Content, Ev, Member, Obj, Room, RoomModel, Entry, Inbox } from '../types.ts';
-import { entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, firstName, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, setChatState, timeLabel, typingMine } from './all.ts';
+import { entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf } from './all.ts';
 // ------------------------------------------------------------------ batches
 
 /** Messages from others come when Karchi wants them: when he asks ('manual': the eye) or at the times he sets
@@ -373,29 +373,74 @@ export function heldBar(r: Room, m: RoomModel) {
     tempKeys(entryOf(r.id)).length ? h('button', { class: 'ghost', title: T('Jeho správy sa ukážu hneď, aj mimo okna, do času, ktorý vyberieš'), onclick: () => openTemp(entryOf(r.id)) }, T('Tento chat na chvíľu…')) : null);
 }
 
+// Who types: the network's stop is held 3 s (bridges stop and start again between words), so „píše…“ never flickers;
+// their message ends it at once. `typingSince` keeps when each began, for the pendant's „píše 12 s“.
+const TYPING_HOLD = 3000;
+const typingSince = new Map<string, number>(); // room\nuser -> ms the typing began
+const typingStopped = new Map<string, number>(); // room\nuser -> ms the network said it stopped
+/** A sync's m.typing for `r`: who types now (Karchi left out). */
+export function typingSeen(r: Room, ids: string[]) {
+  const now = Date.now();
+  for (const id of ids) {
+    typingStopped.delete(`${r.id}\n${id}`);
+    if (!typingSince.has(`${r.id}\n${id}`)) typingSince.set(`${r.id}\n${id}`, now);
+  }
+  for (const id of r.typing) if (!ids.includes(id)) typingStopped.set(`${r.id}\n${id}`, now);
+  if (r.typing.some((id) => !ids.includes(id))) setTimeout(renderSoon, TYPING_HOLD + 50);
+  r.typing = ids;
+}
+/** When `id` began typing in `r` (ms). */
+export const typingStart = (r: Room, id: string) => typingSince.get(`${r.id}\n${id}`) ?? Date.now();
 /** Who is typing in a chat now, as far as Karchi may see it: someone whose message would wait for a batch is
  *  not shown typing either, and offline nothing is current. */
 export function typingIn(r: Room) {
-  if (S.offline || !r.typing.length) return [];
+  if (S.offline) return [];
+  const now = Date.now();
+  const held = [...typingStopped.keys()].filter((k) => k.startsWith(`${r.id}\n`)).map((k) => k.slice(r.id.length + 1));
+  if (!r.typing.length && !held.length) return [];
   const cut = roomCut(r);
-  return r.typing.filter((sender) => !isHeld({ origin_server_ts: Date.now(), sender } as Ev, cut));
+  return [...new Set([...r.typing, ...held])].filter((id) => {
+    const k = `${r.id}\n${id}`, stop = typingStopped.get(k);
+    if (stop !== undefined && (now - stop >= TYPING_HOLD || (roomModel(r).messages.findLast((ev) => ev.sender === id)?.origin_server_ts ?? 0) >= typingStart(r, id))) {
+      typingStopped.delete(k);
+      typingSince.delete(k);
+      return false;
+    }
+    return !isHeld({ origin_server_ts: now, sender: id } as Ev, cut);
+  });
 }
-/** "píše…" for the status line's left half; in a group with names. */
-export function typingLine(parts: Room[], partner: ReturnType<typeof dmPartner>) {
-  const who = parts.flatMap((x) => typingIn(x).map((id): [Room, string] => [x, id]));
-  if (!who.length) return null;
-  const names = who.map(([x, id]) => firstName(memberName(x, id)));
-  return partner ? T('píše…') : names.length === 1 ? T`${names[0]} píše…` : T`${names.slice(0, -1).join(', ')} a ${names.at(-1)} píšu…`;
+/** „píše 12 s“: how long someone has been typing. */
+export function typingFor(since: number) {
+  const s = Math.max(1, Math.round((Date.now() - since) / 1000));
+  return s < 60 ? T`píše ${s} s` : T`píše ${Math.floor(s / 60)} min`;
 }
-/** One line of a fixed height between the messages and the message box, outside the scrolled list, so nothing in it
- *  ever moves a message: left who is typing, right what the other side sees of Karchi (his typing) or else one word
- *  for his newest message's mark (`word`: sendWords). Always there, empty too. */
-export function chatStatus(parts: Room[], partner: ReturnType<typeof dmPartner>, word?: [string, string] | null) {
-  const theirs = typingLine(parts, partner);
-  const mine = typingMine(parts);
-  return h('div', { class: 'cstatus', 'data-key': '__cstatus' },
-    h('span', { class: 'theirs', role: 'status' }, theirs),
-    h('span', { class: 'own', role: 'status', title: mine || copyNote ? null : word?.[1] || null }, copyNote || mine || word?.[0] || null));
+// The pendant's „píše 12 s“ counts on while the mouse or the keys are on it, and only then.
+let typingClock: ReturnType<typeof setInterval> | 0 = 0;
+function typingTick() {
+  const open = document.querySelector('.tpend .theirs:hover, .tpend .theirs:focus-within');
+  if (!open) { clearInterval(typingClock); typingClock = 0; return; }
+  for (const el of open.querySelectorAll<HTMLElement>('[data-since]')) el.textContent = typingFor(Number(el.dataset.since));
+}
+const typingWatch = () => { if (!typingClock) typingClock = setInterval(typingTick, 1000); };
+/** „píše…“ in the chat (Karchi, 2026-12-13: council's návrh 4, „oni píšu iba na jednej strane a ja budem v strede“):
+ *  a mark of no height after the last message, so nothing it shows ever moves a message; its pendants hang in the
+ *  list's bottom padding. Left whoever types: their faces and still dots, and the mouse on it names each in full with
+ *  how long they type. Centred Karchi's own typing as the network shows it (typingMine), or „Skopírované“. The word for
+ *  his newest message's state is gone with the old status line: the mark in the bubble says it, its title in words. */
+export function typingPend(parts: Room[]) {
+  const who = parts.flatMap((x) => typingIn(x).map((id) => ({ x, id, name: memberName(x, id), since: typingStart(x, id) })));
+  const mine = copyNote ? h('span', { class: 'tword' }, copyNote) : typingMine(parts);
+  const say = who.length === 1 ? T`${who[0]!.name} píše…` : who.length ? T`${who.slice(0, -1).map((w) => w.name).join(', ')} a ${who.at(-1)!.name} píšu…` : '';
+  return h('div', { class: 'tpend', 'data-key': '__typing' },
+    who.length ? h('div', { class: 'theirs', role: 'status', tabindex: 0, 'aria-label': say, onmouseenter: typingWatch, onfocus: typingWatch },
+      h('span', { class: 'faces' }, who.slice(0, 3).map((w) => avatar(w.x.members.get(w.id)?.avatar, w.name, 16))),
+      h('span', { class: 'tpill they', 'aria-hidden': 'true' }, typingDots(24)),
+      h('div', { class: 'tpop' }, who.map((w) => h('div', { class: 'trow' },
+        avatar(w.x.members.get(w.id)?.avatar, w.name, 20),
+        h('b', {}, w.name),
+        parts.length > 1 ? h('img', { src: appOf(w.x.app)?.icon, alt: appOf(w.x.app)?.name || '' }) : null,
+        h('span', { 'data-since': String(w.since) }, typingFor(w.since)))))) : null,
+    mine ? h('div', { class: 'mine', role: 'status' }, mine) : null);
 }
 
 /** The eye beside the search: opens one of today's windows, shows while it runs, rests once all were used. */
