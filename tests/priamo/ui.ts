@@ -381,8 +381,9 @@ logging:
     const boardFile = await until(async () => (await bodies(beaPriamo, pRoom)).includes('nastenka.txt'), 30);
     check('the board\'s file comes into Bea\'s Priamo chat', !!boardFile);
     const rows = await until(() => page.evaluate(() => {
-      const t = [...document.querySelectorAll('.board-item')].map((e) => (e as HTMLElement).innerText);
-      return t.length >= 2 && t.every((x) => x.includes('odišlo cez Priamo')) ? t : null;
+      // A plain done shows no state: the line says only to whom, its title that it went through Priamo.
+      const t = [...document.querySelectorAll('.board-item .board-by')].map((e) => ({ text: (e as HTMLElement).innerText, title: e.getAttribute('title') || '', bad: e.classList.contains('err') }));
+      return t.length >= 2 && t.every((x) => x.title.startsWith('cez Priamo') && !x.bad && !/posiela sa|neodišlo/.test(x.text)) ? t : null;
     }), 20);
     check('both stay on the board as sent through Priamo', !!rows, JSON.stringify(rows));
     check('nothing went to the shell (no device was picked)', (await page.evaluate(() => window.__shellSends)) === 0);

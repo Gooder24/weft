@@ -1698,10 +1698,13 @@ button.prof-status:hover { background: var(--hover); }
 .bclist { display: flex; align-items: center; gap: 10px; }
 .bclist small { color: var(--muted); }
 
-/* The board („Nástenka“, app/src/board.ts): send box, default devices as chips, then what went and came. */
+/* The board („Nástenka“, app/src/board.ts): send box, one row of whom it goes to, then what went and came by day.
+   An item is its content (pictures as tiles, a song with its cover, a text, a file) with one quiet line under it;
+   its buttons show for the pointer, the keyboard's choice and focus. */
 .board { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
 .board h2 { margin: 0; padding-right: 32px; font-size: var(--fs-2); font-weight: 400; }
-.board-status, .board-keys, .board-empty { margin: 0; color: var(--muted); font-size: var(--fs); line-height: var(--lh); overflow-wrap: anywhere; }
+.board-status, .board-empty { margin: 0; color: var(--muted); font-size: var(--fs); line-height: var(--lh); overflow-wrap: anywhere; }
+.board-status.err { color: var(--error); }
 .board-send { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--soft); }
 .board-send textarea { resize: vertical; min-height: 40px; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--page); color: var(--text); font-size: var(--fs); line-height: var(--lh); }
 .board-send textarea:focus { outline: 2px solid var(--link); outline-offset: -1px; }
@@ -1717,30 +1720,55 @@ button.prof-status:hover { background: var(--hover); }
 .board-to .ghost svg, .board-row .ghost svg { width: 16px; height: 16px; }
 .board-lan { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--muted); font-size: var(--fs); cursor: pointer; }
 .board-items { display: flex; flex-direction: column; gap: 2px; }
+.board-day { padding: 12px 8px 4px; color: var(--text); font-weight: 600; }
+.board-day:first-child { padding-top: 4px; }
 .board-item { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: var(--radius-s); cursor: default; }
 .board-item:hover { background: var(--hover); }
 .board-item.sel { background: var(--soft); box-shadow: inset 0 0 0 1px var(--link); }
-.board-item > svg { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--muted); }
-.board-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.board-what > small { color: var(--muted); font-size: var(--fs); }
-.board-what > small.err { color: var(--error); }
+.board-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .board-what progress { width: 100%; height: 4px; accent-color: var(--accent); }
+.board-by { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs); line-height: var(--lh); }
+.board-by svg { flex: none; width: 12px; height: 12px; }
+.board-by b { color: var(--text); font-weight: 600; }
+.board-by.err span { color: var(--error); }
 .board-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); max-height: calc(var(--lh) * 8); overflow: hidden; }
 .board-text a { color: var(--link); }
-.board-files { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
-.board-files li { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; line-height: var(--lh); }
-.board-files small { color: var(--muted); }
+.board-files { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.board-tile { display: flex; flex-direction: column; gap: 4px; max-width: min(100%, 320px); }
+.board-file { flex-basis: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.board-file > svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.board-cap { display: flex; align-items: baseline; gap: 6px; min-width: 0; line-height: var(--lh); }
+.board-tile .board-cap { width: 0; min-width: 100%; color: var(--muted); }
+.board-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-name.linkbtn { color: inherit; text-decoration: none; }
+.board-name.linkbtn:hover, .board-name.linkbtn:focus-visible { color: var(--link); text-decoration: underline; }
+.board-cap small { flex: none; color: var(--muted); }
 .board-pic { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
-.board-pic img, .board-video { display: block; max-width: min(100%, 320px); max-height: 200px; border-radius: var(--radius-s); }
-.board-audio { display: flex; align-items: center; gap: 10px; max-width: 420px; }
-.board-cover { flex: none; width: 64px; height: 64px; object-fit: cover; border-radius: var(--radius-s); }
-.board-audio audio { flex: 1; min-width: 0; height: 32px; }
-.board-acts { flex: none; display: flex; align-items: center; gap: 4px; }
-.board-acts .ghost { font-size: var(--fs); padding: 2px 6px; border-radius: var(--radius-s); }
-.board-acts .ghost:hover { background: var(--soft); color: var(--text); }
+.board-pic img, .board-video { display: block; max-width: 100%; max-height: 220px; border-radius: var(--radius-s); }
+/* Several pictures of one item: smaller, side by side. */
+.board-files:has(.board-tile ~ .board-tile) :is(.board-pic img, .board-video) { max-height: 140px; }
+/* A song: the cover beside its name and player. */
+.board-file:has(.board-audio) { display: grid; grid-template-columns: auto 1fr; row-gap: 4px; align-items: center; max-width: 480px; }
+.board-audio { display: contents; }
+.board-cover { grid-column: 1; grid-row: 1 / 3; width: 56px; height: 56px; margin-right: 10px; object-fit: cover; border-radius: var(--radius-s); }
+.board-file:has(.board-audio) .board-cap { grid-column: 2; grid-row: 1; }
+.board-audio audio { grid-column: 2; grid-row: 2; width: 100%; min-width: 0; height: 32px; }
+/* The who-and-when line, ended by the item's buttons; a long state wraps and pushes them under it. */
+.board-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; }
+.board-foot .board-by { flex: 1 1 auto; min-width: 0; }
+.board-acts { display: flex; align-items: center; gap: 4px; opacity: 0; }
+.board-item:hover .board-acts, .board-item.sel .board-acts, .board-acts:focus-within { opacity: 1; }
+@media (hover: none) { .board-acts { opacity: 1; } }
+.board-acts .ghost { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs); padding: 2px 6px; border-radius: var(--radius-s); }
+.board-acts .ghost:hover { background: var(--page); color: var(--text); }
 .board-acts svg { width: 16px; height: 16px; }
+.board-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: var(--fs); }
+.board-keys kbd { margin: 0 0 0 6px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); color: var(--text); }
+.board-keys kbd:first-child { margin-left: 0; }
 .boardpop .board-row { justify-content: flex-end; }
 .boardpop-text { max-height: calc(var(--lh) * 5); }
+.boardpop-pics { display: flex; gap: 6px; min-width: 0; }
+.boardpop-pics img { flex: 0 1 auto; min-width: 0; height: 72px; max-width: 128px; object-fit: cover; border-radius: var(--radius-s); }
 
 /* A new EduPage message: „Komu“ as chips, each pupil, class or group with its „aj rodičom“ switch; a teacher's options. */
 .eduto { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--line); }

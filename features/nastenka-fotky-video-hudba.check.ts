@@ -44,6 +44,6 @@ export default async function ({ page, key, naozaj }: Weft) {
     return vid.currentTime;
   });
   if (!(played > 0)) fail('video sa nepustí');
-  await page.evaluate(() => document.querySelector('.board-audio')!.scrollIntoView({ block: 'end' }));
+  await page.evaluate(() => document.querySelector('.board-cover')!.scrollIntoView({ block: 'end' }));
   await Bun.sleep(300); // the screenshot shows the video and the song as Karchi sees them
 }
