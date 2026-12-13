@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { Room } from '../types.ts';
-import { S, dayLabel, h, putAccount, render, roomTitle, select, timeLabel } from './all.ts';
+import { sk, S, dayLabel, h, putAccount, render, roomTitle, select, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ shipments: where a parcel is, not its mails
 
 /* A connector's chat about a parcel or an order (Objednávky, Packeta, Vinted) carries the shipment's state in the room
@@ -134,14 +134,12 @@ export function labsSettings() {
     render();
     putAccount(LABS, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
   };
-  const choice = (feed: boolean, label: string) => h('button', { type: 'button', role: 'radio', 'data-root': `labs:ship:${feed ? 'feed' : 'messages'}`,
-    'aria-checked': String(inFeed === feed), class: inFeed === feed ? 'on' : '', disabled: feed && !!S.feedAbsent, onclick: () => pick(feed) }, label);
-  return [
-    h('h3', {}, T('Zásielky')),
-    h('p', { class: 'hint' }, T('Stav objednávok a balíkov z mailov e-shopov, Packety a Vintedu: kde je, na koľko percent, čo treba od teba, či mešká a prečo. Na všetkých zariadeniach.')),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Zásielky') }, choice(true, T('Vo Feede')), choice(false, T('V Správach'))),
-    h('p', { class: 'hint' }, S.feedAbsent ? T('Tento server ti Feed neponúka, preto sú zásielky v Správach.') : inFeed
-      ? T('Nie sú v inboxe a nezvonia. Pozrieš si ich vo Feede (Ctrl+Shift+F) hore, aj bez okna na čítanie; jeho tlačidlo povie, keď ťa niektorá potrebuje. Chat zásielky nájde Ctrl+K.')
-      : T('Každá zásielka je riadok v inboxe so svojím stavom a jej chat má kartu stavu. Bežný posun ju neoznačí ako neprečítanú, to, čo treba od teba, áno.')),
-  ];
+  return sk.section(T('Zásielky'),
+    sk.choice({ label: T('Kde ich vidím'), value: inFeed ? 'feed' : 'messages', options: [['feed', T('Vo Feede')], ['messages', T('V Správach')]],
+      change: (v) => pick(v === 'feed'), disabled: (v) => v === 'feed' && !!S.feedAbsent, button: (v) => ({ 'data-root': `labs:ship:${v}` }),
+      note: S.feedAbsent ? T('Tento server ti Feed neponúka, preto sú v Správach.') : inFeed
+        ? T('Hore vo Feede, nie v inboxe a nezvonia; tlačidlo Feedu povie, keď ťa niektorá potrebuje.')
+        : T('Každá je riadok v inboxe so stavom; neprečítaná len keď treba teba.') }),
+    sk.more({ id: 'labs-ship-how', label: T('Čo zásielky ukazujú') }, () =>
+      h('p', {}, T('Stav objednávok a balíkov z mailov e-shopov, Packety a Vintedu: kde je, na koľko percent, čo treba od teba, či mešká a prečo. Na všetkých zariadeniach; chat zásielky nájde Ctrl+K.'))));
 }

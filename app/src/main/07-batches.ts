@@ -63,7 +63,7 @@ export function batchTarget() {
   return { ...batchPrefs(), ...change };
 }
 export const tomorrowYmd = () => { const d = new Date(); d.setDate(d.getDate() + 1); return calYmd(d); };
-export const BATCH_MODES = [['manual', T('Keď chcem')], ['times', T('V časoch')]];
+export const BATCH_MODES: [string, string][] = [['manual', T('Keď chcem')], ['times', T('V časoch')]];
 /** No more "Hneď": an old setting, an older Weft window or a fresh account moves to "Keď chcem" from now on. */
 export function keepBatchesHeld() {
   if (batchPrefs().mode === 'live') return saveBatches({ mode: 'manual', pending: null }, true);

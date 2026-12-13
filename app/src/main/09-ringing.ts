@@ -2,7 +2,7 @@ import type { Content, Ev, MediaInfo, Obj, Room, RoomModel } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
-import { shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, EDU_NEW, MAIL, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveEduNew, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory } from './all.ts';
+import { sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, EDU_NEW, MAIL, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveEduNew, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -138,20 +138,15 @@ export function ringView() {
     t ? h('button', { class: 'primary', onclick: () => { openCall(r); close(); } }, T`Otvoriť ${net}`) : null);
 }
 
-/** Settings → Správy → Hovory. */
-export function ringSettings() {
+/** Settings → Správy → Písanie a hovory. */
+export function ringRow() {
   const mode = ringMode();
-  return [
-    h('h3', {}, T('Hovory')),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Zvoniť pri hovore') }, RING_MODES.map(([id, label]) =>
-      h('button', { type: 'button', role: 'radio', 'aria-checked': String(mode === id), class: mode === id ? 'on' : '', onclick: () => mode !== id && saveRing(id) }, label))),
-    h('p', { class: 'hint' }, {
-      always: T('Hovor zazvoní, aj keď správy čakajú na okno na čítanie. Riadok hovoru v chate počká so správami.'),
-      held: T('Kým správy čakajú, počká s nimi aj hovor a uvidíš ho ako zmeškaný. Ľudia Práca a hovor počas okna zazvonia.'),
-      never: T('Hovor nezazvoní, v chate ostane ako riadok.'),
-    }[mode]),
-    h('p', { class: 'hint' }, T('Zvoní zatiaľ len WhatsApp: ostatné mosty hovor počas zvonenia neohlásia. Weft hovor nezdvihne, otvorí sieť.')),
-  ];
+  return sk.choice({ label: T('Hovory'), value: mode, options: RING_MODES, change: (id) => saveRing(id), wide: true,
+    note: `${{
+      always: T('Zazvoní, aj keď správy čakajú na okno.'),
+      held: T('Kým správy čakajú, počká s nimi; Práca zazvoní.'),
+      never: T('Nezazvoní, v chate ostane riadok.'),
+    }[mode]} ${T('Zvoní zatiaľ len WhatsApp.')}` });
 }
 
 export async function saveRing(ring: RingMode) {

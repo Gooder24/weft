@@ -5,7 +5,7 @@ import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import { findWhen } from '../when.ts';
 import type { CallError, Child, Ev, Room } from '../types.ts';
-import { DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
+import { sk, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ calendar
 // Weft's own calendars, kept on asus (server/calendar/ in weft-api) in Kalendarix's calendars.json layout, with all
 // Kalendarix does, no Kalendarix needed: Settings → Kalendár adds, edits and deletes calendars and categories, imports,
@@ -1266,7 +1266,7 @@ export function calEditor() {
       '–',
       dayInput({ root: '__calEndDate', get: () => ed.endDate, put: (d: string) => { ed.endDate = d; ed.error = ''; calWhenShown(); }, required: true, 'aria-label': T('Koniec') }),
       ed.allDay ? null : hmInput({ root: '__calEndTime', get: () => ed.endTime, put: (t: string) => { ed.endTime = t; ed.error = ''; calWhenShown(); }, required: true, 'aria-label': T('Čas konca') }),
-      h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: ed.allDay, onchange: set('allDay') }), T('celý deň'))),
+      h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: ed.allDay, onchange: set('allDay') }), T('celý deň'))), // ui-ignore: the event editor's own form, not Settings
     h('select', { class: 'calrepeat-kind', 'aria-label': T('Opakovanie'), onchange: (e: On<Event, HTMLInputElement>) => { set('repeat')(e); if (ed.repeat === 'WEEKLY' && !ed.byday.length) ed.byday = [weekdayIndex(ref)]; render(); } },
       CAL_REPEATS.map(([v, l]) => h('option', { value: v, selected: ed.repeat === v }, l))),
     repeat,
@@ -1562,54 +1562,47 @@ export function calendarSettings() {
     const n = (c.events || []).length;
     const asking = !keep && calNewCal.asking === c.id;
     const editing = calNewCal.editing?.id === c.id;
-    return [h('div', { class: 'calsetrow', 'data-key': c.id },
-      h('label', { class: 'bcheck' },
-        h('input', { type: 'checkbox', checked: calShown(c), 'data-focus': `shown:${c.id}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetShown(c.id, e.currentTarget.checked)) }),
-        h('i', { style: { background: Cal.calendarColor(c, cats) } }), name),
-      asking ? h('span', { class: 'calconfirm', role: 'group', 'aria-label': T`Zmazať kalendár ${name}` },
-        h('span', {}, n ? T`Zmazať aj s ${eventsWord(n)}?` : T('Zmazať?')),
+    return [sk.row({ key: c.id, cls: 'calsetrow', label: name, lead: h('i', { class: 'caldot', style: { background: Cal.calendarColor(c, cats) } }),
+      note: asking ? (n ? T`Zmazať aj s ${eventsWord(n)}?` : T('Zmazať?')) : [c.sourceUrl ? T('odber') : '', eventsCount(n), keep].filter(Boolean).join(', '),
+      control: asking ? [
         h('button', { type: 'button', class: 'ghost danger', 'data-focus': `del-yes:${c.id}`, onclick: () => calDeleteCalendar(c.id) }, T('Zmazať')),
-        h('button', { type: 'button', class: 'ghost', 'data-focus': `del-no:${c.id}`, onclick: () => calKeepCalendar(c.id) }, T('Späť')))
-        : [c.sourceUrl ? h('small', { title: c.sourceUrl }, T('odber')) : null,
-          h('button', { type: 'button', class: 'ghost', 'aria-label': T`Upraviť kalendár ${name}`, 'aria-expanded': String(editing), 'data-focus': `edit:${c.id}`, onclick: () => (editing ? calStopEditing(c.id) : calEditCalendar(c)) }, T('Upraviť')),
-          keep ? h('small', {}, keep)
-            : h('button', { type: 'button', class: 'ghost', 'aria-label': T`Zmazať kalendár ${name}`, 'data-focus': `del:${c.id}`, onclick: () => calAskDelete(c.id) }, T('Zmazať'))]),
-    editing ? calCalendarEditor(c) : null];
+        h('button', { type: 'button', class: 'ghost', 'data-focus': `del-no:${c.id}`, onclick: () => calKeepCalendar(c.id) }, T('Späť'))]
+        : [h('button', { type: 'button', class: 'ghost', 'aria-label': T`Upraviť kalendár ${name}`, 'aria-expanded': String(editing), 'data-focus': `edit:${c.id}`, onclick: () => (editing ? calStopEditing(c.id) : calEditCalendar(c)) }, T('Upraviť')),
+          keep ? null : h('button', { type: 'button', class: 'ghost', 'aria-label': T`Zmazať kalendár ${name}`, 'data-focus': `del:${c.id}`, onclick: () => calAskDelete(c.id) }, T('Zmazať')),
+          sk.switch(calShown(c), () => {}, { 'aria-label': T`Ukázať kalendár ${name}`, 'data-focus': `shown:${c.id}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetShown(c.id, e.currentTarget.checked)) })] }),
+    editing ? h('div', { class: 'set-sub', 'data-key': `${c.id}-edit` }, calCalendarEditor(c)) : null];
   };
+  const toggle = (label: string, note: string, on: boolean, focus: string, set: (on: boolean) => unknown) =>
+    sk.toggle({ label, note, on, change: () => {}, input: { 'data-focus': focus, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => set(e.currentTarget.checked)) } });
   return [
-    h('h3', {}, T('Predvolené zobrazenie')),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Kalendár sa otvorí na'), onkeydown: radioKeys }, CAL_VIEWS.map(([id, label]) =>
-      h('button', { type: 'button', role: 'radio', 'aria-checked': String(v === id), tabindex: v === id ? 0 : -1, class: v === id ? 'on' : '',
-        'data-focus': `view:${id}`, onclick: calKeepFocus(() => { if (v === id) return; cal.view = id; cal.scrolled = false; putAccount(CAL_PREFS, { ...S.account[CAL_PREFS], view: id }).catch(() => alert(T('Nastavenie sa neuložilo.'))); render(); }) }, label))),
-    h('p', { class: 'hint' }, T('Takto sa kalendár ukáže na úvodnej ploche aj na Ctrl+D.')),
-    h('h3', {}, T('Kalendáre')),
-    cals.length ? h('div', { class: 'calshown calsetlist' }, cals.map(row)) : null,
-    cal.loaded ? h('form', { class: 'calnewcal', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calAddCalendar(color); } },
-      h('input', { value: calNewCal.name, required: true, maxlength: 60, placeholder: T('Nový kalendár'), 'aria-label': T('Názov nového kalendára'),
-        oninput: (e: On<Event, HTMLInputElement>) => { calNewCal.name = e.target.value; }, 'data-root': '__calNewName' }),
-      h('div', { class: 'calaccent', role: 'radiogroup', 'aria-label': T('Farba nového kalendára'), onkeydown: radioKeys }, Cal.ACCENT_PALETTE.map((c) =>
-        h('button', { type: 'button', role: 'radio', class: color === c ? 'on' : '', title: colorName(c), 'aria-label': colorName(c), 'aria-checked': String(color === c), tabindex: color === c ? 0 : -1,
-          style: { background: c }, 'data-focus': `color:${c}`, onclick: calKeepFocus(() => { calNewCal.color = c; render(); }) }))),
-      h('button', { type: 'submit', class: 'primary', 'data-focus': 'addcal' }, T('Pridať kalendár'))) : null,
-    h('p', { class: 'hint' }, T('Odškrtnutý kalendár sa vo Wefte nekreslí a jeho udalosti ostávajú. Zmazaný zmizne aj s udalosťami.')),
+    sk.section(T('Zobrazenie'),
+      sk.choice({ label: T('Otvorí sa na'), note: T('Na úvodnej ploche aj na Ctrl+D.'), value: v, options: CAL_VIEWS.map(([id, label]): [CalView, string] => [id, label]), change: () => {}, wide: true, group: { onkeydown: radioKeys },
+        button: (id) => ({ tabindex: v === id ? 0 : -1, 'data-focus': `view:${id}`, onclick: calKeepFocus(() => { if (v === id) return; cal.view = id; cal.scrolled = false; putAccount(CAL_PREFS, { ...S.account[CAL_PREFS], view: id }).catch(() => alert(T('Nastavenie sa neuložilo.'))); render(); }) }) }),
+      toggle(T('Čas a miesto pri názve'), T('V dni a týždni pri každej udalosti, aj pri krátkej hodine.'), calDetailsOn(), 'details', (on) => calSetPrefs({ details: on })),
+      calLookSettings()),
+    sk.section(T('Kalendáre'),
+      cals.map(row),
+      cal.loaded ? sk.more({ id: 'cal-add', label: T('Pridať kalendár') }, () =>
+        h('form', { class: 'calnewcal', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calAddCalendar(color); } },
+          h('input', { value: calNewCal.name, required: true, maxlength: 60, placeholder: T('Nový kalendár'), 'aria-label': T('Názov nového kalendára'),
+            oninput: (e: On<Event, HTMLInputElement>) => { calNewCal.name = e.target.value; }, 'data-root': '__calNewName' }),
+          h('div', { class: 'calaccent', role: 'radiogroup', 'aria-label': T('Farba nového kalendára'), onkeydown: radioKeys }, Cal.ACCENT_PALETTE.map((c) =>
+            h('button', { type: 'button', role: 'radio', class: color === c ? 'on' : '', title: colorName(c), 'aria-label': colorName(c), 'aria-checked': String(color === c), tabindex: color === c ? 0 : -1,
+              style: { background: c }, 'data-focus': `color:${c}`, onclick: calKeepFocus(() => { calNewCal.color = c; render(); }) }))),
+          h('button', { type: 'submit', class: 'primary', 'data-focus': 'addcal' }, T('Pridať kalendár')))) : null),
+    sk.foot(T('Vypnutý kalendár sa vo Wefte nekreslí a jeho udalosti ostávajú. Zmazaný zmizne aj s udalosťami.')),
+    subjects.length ? [sk.section(T('Predmety v rozvrhu'), subjects.map((s) =>
+      sk.toggle({ key: s.key, label: s.name, on: !off.has(s.key), change: () => {}, lead: h('i', { class: 'caldot', style: { background: paint!.get(s.key) } }),
+        input: { 'data-focus': `subject:${s.key}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetSubject(s.key, e.currentTarget.checked)) } }))),
+    sk.foot(T('Vypnutý predmet sa v kalendári nekreslí ani nepripomína, ani keď sa supluje. Odpadnutá hodina sa nekreslí nikdy.'))] : null,
     cal.loaded ? calCategories() : null,
     cal.loaded ? calFilesSettings() : null,
-    calLookSettings(),
-    subjects.length ? h('h3', {}, T('Predmety v rozvrhu')) : null,
-    subjects.length ? h('div', { class: 'calshown' }, subjects.map((s) => h('label', { class: 'bcheck', 'data-key': s.key },
-      h('input', { type: 'checkbox', checked: !off.has(s.key), 'data-focus': `subject:${s.key}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetSubject(s.key, e.currentTarget.checked)) }),
-      h('i', { style: { background: paint!.get(s.key) } }), s.name))) : null,
-    subjects.length ? h('p', { class: 'hint' }, T('Odškrtnutý predmet sa v kalendári nekreslí ani nepripomína, ani keď sa supluje. Odpadnutá hodina sa nekreslí nikdy.')) : null,
-    h('h3', {}, T('Zobrazenie')),
-    h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: calDetailsOn(), 'data-focus': 'details', onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetPrefs({ details: e.currentTarget.checked })) }),
-      h('span', {}, T('Čas a miesto pri názve'), h('small', {}, T('V dni a týždni má každá udalosť pri názve svoj začiatok a učebňu alebo miesto, aj krátka hodina.')))),
-    h('h3', {}, T('Pripomienky')),
-    h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: calRemindOn(), 'data-focus': 'remind', onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetRemind(e.currentTarget.checked)) }),
-      h('span', {}, T('Upozorniť v čase pripomienky'), h('small', {}, T('Udalosť s pripomienkou ukáže notifikáciu na zariadení, kde Weft beží (desktopová appka beží aj so zatvoreným oknom), a klik ju otvorí. Kalendarix dáva každej udalosti pripomienku 2 hodiny vopred pre telefón, takže zapnuté pípne aj pri nich.')))),
-    'Notification' in window && Notification.permission === 'denied' ? h('p', { class: 'hint' }, T('Tento prehliadač má notifikácie Weftu zakázané.')) : null,
-    h('h3', {}, T('Návrhy zo správ')),
-    h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: calSuggestOn(), 'data-focus': 'suggest', onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetPrefs({ suggest: e.currentTarget.checked })) }),
-      h('span', {}, T('Navrhovať udalosti zo správ'), h('small', {}, T('Pod správou s termínom ponúkne „Pridať do kalendára“. Čas číta toto zariadenie; či je to naozaj plán, posúdi malý model na asuse. Text nikam inam neodchádza.')))),
+    sk.section(T('Pripomienky a návrhy'),
+      toggle(T('Upozorniť v čase pripomienky'), 'Notification' in window && Notification.permission === 'denied' ? T('Tento prehliadač má notifikácie Weftu zakázané.') : T('Notifikácia na zariadení, kde Weft beží; klik otvorí udalosť.'), calRemindOn(), 'remind', calSetRemind),
+      toggle(T('Navrhovať udalosti zo správ'), T('Pod správou s termínom ponúkne „Pridať do kalendára“.'), calSuggestOn(), 'suggest', (on) => calSetPrefs({ suggest: on })),
+      sk.more({ id: 'cal-remind-how', label: T('Ako fungujú pripomienky a návrhy') }, () => [
+        h('p', {}, T('Desktopová appka beží aj so zatvoreným oknom. Kalendarix dáva každej udalosti pripomienku 2 hodiny vopred pre telefón, takže zapnuté pípne aj pri nich.')),
+        h('p', {}, T('Čas v správe číta toto zariadenie; či je to naozaj plán, posúdi malý model na asuse. Text nikam inam neodchádza.'))])),
   ];
 }
 
@@ -1667,8 +1660,8 @@ export function calCalendarEditor(c: Cal.Cal) {
       h('button', radio('ecat:', !ed.category, T('Vlastná farba'), { class: `own${!ed.category ? ' on' : ''}`, onclick: calKeepFocus(() => { ed.category = ''; render(); }) }), T('Vlastná farba'))),
     fixed ? null : h('div', { class: 'calaccent', role: 'radiogroup', 'aria-label': T('Farba kalendára'), onkeydown: radioKeys }, colors.map((x) =>
       h('button', radio(`ecolor:${x}`, ed.color === x, colorName(x), { title: colorName(x), style: { background: x }, onclick: calKeepFocus(() => { ed.color = x; render(); }) })))),
-    h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: ed.autoAccent, 'data-focus': `eauto:${c.id}`, onchange: (e: On<Event, HTMLInputElement>) => { ed.autoAccent = e.target.checked; } }),
-      h('span', {}, T('Druhá farba podľa názvu'), h('small', {}, T('Každý názov v tomto kalendári dostane vlastnú druhú farbu (napr. každý predmet rozvrhu).')))),
+    sk.toggle({ label: T('Druhá farba podľa názvu'), note: T('Každý názov v kalendári dostane vlastnú druhú farbu (napr. každý predmet).'), on: ed.autoAccent,
+      change: (on) => { ed.autoAccent = on; }, input: { 'data-focus': `eauto:${c.id}` } }),
     h('div', { class: 'calbtns caltools' }, h('small', {}, eventsCount(c.events.length)),
       h('button', { type: 'button', class: 'ghost', onclick: () => calExportOne(c) }, T('Exportovať .ics')),
       c.sourceUrl ? h('button', { type: 'button', class: 'ghost', disabled: calFeedsBusy, 'data-focus': `erefresh:${c.id}`, onclick: () => calRefreshOne(c) }, T('Obnoviť')) : null),
@@ -1702,22 +1695,23 @@ export function calCategories() {
     [...new Set([...Cal.CATEGORY_PALETTE, current])].map((x) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(current === x), tabindex: current === x ? 0 : -1, class: current === x ? 'on' : '',
       title: colorName(x), 'aria-label': colorName(x), style: { background: x }, 'data-focus': `${prefix}${x}`, onclick: calKeepFocus(() => pick(x)) })));
   return [
-    h('h3', {}, T('Kategórie')),
-    h('p', { class: 'hint' }, T('Kalendár alebo udalosť s kategóriou má jej farbu. Okrem kategórií Kalendarixu si tu robíš vlastné.')),
-    h('div', { class: 'calcatlist' }, own.map((c) => h('div', { class: 'calcatrow', 'data-key': c.id },
-      h('button', { type: 'button', class: 'calswatch', style: { background: c.color }, 'aria-label': T`Farba kategórie ${c.name}`, 'aria-expanded': String(calCat.picking === c.id),
-        'data-focus': `catcolor:${c.id}`, onclick: calKeepFocus(() => { calCat.picking = calCat.picking === c.id ? null : c.id; render(); }) }),
-      h('input', { value: calCat.names.get(c.id) ?? c.name, 'aria-label': T`Názov kategórie ${c.name}`, 'data-focus': `catname:${c.id}`,
-        oninput: (e: On<Event, HTMLInputElement>) => calCat.names.set(c.id, e.target.value),
-        onkeydown: (e: On<KeyboardEvent, HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); rename(c); } },
-        onblur: () => setTimeout(() => { if ((document.activeElement as HTMLElement | null)?.dataset?.focus !== `catname:${c.id}`) rename(c); }) }),
-      h('button', { type: 'button', class: 'ghost', 'aria-label': T`Zmazať kategóriu ${c.name}`, 'data-focus': `catdel:${c.id}`, onclick: () => { calSave([{ op: 'delcat', id: c.id }], true); document.querySelector<HTMLElement>('.calnewcat input')?.focus(); } }, T('Zmazať')),
-      calCat.picking === c.id ? palette(c.color, T`Farba kategórie ${c.name}`, (x) => calSave([{ op: 'updcat', id: c.id, color: x }], true), `catpick:${c.id}:`) : null))),
-    h('form', { class: 'calnewcal calnewcat', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); add(); } },
-      h('input', { value: calCat.name, required: true, maxlength: 40, placeholder: T('Nová kategória'), 'aria-label': T('Názov novej kategórie'), 'data-root': '__calNewCat', oninput: (e: On<Event, HTMLInputElement>) => { calCat.name = e.target.value; } }),
-      palette(color, T('Farba novej kategórie'), (x) => { calCat.color = x; render(); }, 'catnew:'),
-      h('button', { type: 'submit', class: 'primary', 'data-focus': 'addcat-btn' }, T('Pridať kategóriu'))),
-    h('p', { class: 'hint' }, T('Zmazaná kategória nechá svojim kalendárom svoju farbu ako vlastnú.')),
+    sk.section(T('Kategórie'),
+      own.length ? null : sk.row({ label: T('Len kategórie Kalendarixu'), note: T('Kalendár alebo udalosť s kategóriou má jej farbu.') }),
+      own.map((c) => [sk.row({ key: c.id, cls: 'calcatrow',
+        lead: h('button', { type: 'button', class: 'calswatch', style: { background: c.color }, 'aria-label': T`Farba kategórie ${c.name}`, 'aria-expanded': String(calCat.picking === c.id),
+          'data-focus': `catcolor:${c.id}`, onclick: calKeepFocus(() => { calCat.picking = calCat.picking === c.id ? null : c.id; render(); }) }),
+        label: h('input', { value: calCat.names.get(c.id) ?? c.name, 'aria-label': T`Názov kategórie ${c.name}`, 'data-focus': `catname:${c.id}`,
+          oninput: (e: On<Event, HTMLInputElement>) => calCat.names.set(c.id, e.target.value),
+          onkeydown: (e: On<KeyboardEvent, HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); rename(c); } },
+          onblur: () => setTimeout(() => { if ((document.activeElement as HTMLElement | null)?.dataset?.focus !== `catname:${c.id}`) rename(c); }) }),
+        control: h('button', { type: 'button', class: 'ghost', 'aria-label': T`Zmazať kategóriu ${c.name}`, 'data-focus': `catdel:${c.id}`, onclick: () => { calSave([{ op: 'delcat', id: c.id }], true); document.querySelector<HTMLElement>('[data-root="more:cal-cat-add"]')?.focus(); } }, T('Zmazať')) }),
+        calCat.picking === c.id ? h('div', { class: 'set-sub', 'data-key': `${c.id}-pick` }, palette(c.color, T`Farba kategórie ${c.name}`, (x) => calSave([{ op: 'updcat', id: c.id, color: x }], true), `catpick:${c.id}:`)) : null]),
+      sk.more({ id: 'cal-cat-add', label: T('Pridať kategóriu') }, () =>
+        h('form', { class: 'calnewcal calnewcat', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); add(); } },
+          h('input', { value: calCat.name, required: true, maxlength: 40, placeholder: T('Nová kategória'), 'aria-label': T('Názov novej kategórie'), 'data-root': '__calNewCat', oninput: (e: On<Event, HTMLInputElement>) => { calCat.name = e.target.value; } }),
+          palette(color, T('Farba novej kategórie'), (x) => { calCat.color = x; render(); }, 'catnew:'),
+          h('button', { type: 'submit', class: 'primary', 'data-focus': 'addcat-btn' }, T('Pridať kategóriu'))))),
+    sk.foot(T('Okrem kategórií Kalendarixu si tu robíš vlastné. Zmazaná nechá svojim kalendárom svoju farbu ako vlastnú.')),
   ];
 }
 
@@ -1726,44 +1720,36 @@ export function calFilesSettings() {
   const profile = Files.phoneProfile((calPhone.profile || saved.profile)!);
   const alarm = calPhone.alarm ?? saved.alarm ?? 120;
   const chosen = calPhone.chosen || new Set((cal.doc?.calendars || []).filter(calShown).map((c) => c.id));
-  const n = calPhone.open ? calPhoneItems().length : 0;
-  return [
-    h('h3', {}, T('Súbory a odbery')),
-    h('div', { class: 'calbtns caltools' },
-      h('button', { type: 'button', class: 'ghost', onclick: calPickFiles }, T('Importovať .ics')),
-      h('button', { type: 'button', class: 'ghost', disabled: !cal.doc?.calendars.length, onclick: calExportAll }, T('Exportovať všetky kalendáre')),
-      h('button', { type: 'button', class: 'ghost', 'aria-expanded': String(calPhone.open), 'data-focus': 'phone', onclick: calKeepFocus(() => { calPhone.open = !calPhone.open; render(); }) }, T('Export do telefónu'))),
-    h('p', { class: 'hint' }, T('Importovaný súbor bude kalendárom so svojím menom. Súbor .ics sa dá pretiahnuť aj priamo na kalendár.')),
-    calPhone.open ? h('div', { class: 'calphone' },
-      h('p', { class: 'hint' }, T('Vyber rodinu telefónu; súbor dostane formát, kódovanie a dĺžky, ktoré zvláda.')),
+  const n = sk.isOpen('cal-phone') ? calPhoneItems().length : 0;
+  return sk.section(T('Súbory a odbery'),
+    sk.row({ label: T('Importovať .ics'), note: T('Bude kalendárom so svojím menom; dá sa aj pretiahnuť na kalendár.'),
+      control: h('button', { type: 'button', class: 'ghost', onclick: calPickFiles }, T('Vybrať súbor')) }),
+    sk.row({ label: T('Exportovať všetky kalendáre'), control: h('button', { type: 'button', class: 'ghost', disabled: !cal.doc?.calendars.length, onclick: calExportAll }, T('Exportovať')) }),
+    sk.row({ label: T('Odoberať z adresy'), note: calNewCal.note || T('Kalendár .ics z webu; Weft ho obnovuje každých 30 minút.'), wide: true,
+      control: h('form', { class: 'calnewcal', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calSubscribe(); } },
+        h('input', { type: 'url', value: calNewCal.url, required: true, placeholder: 'https://…/calendar.ics', 'aria-label': T('Adresa .ics kalendára na odber'), 'data-root': '__calSubUrl', oninput: (e: On<Event, HTMLInputElement>) => { calNewCal.url = e.target.value; } }),
+        h('button', { type: 'submit', class: 'primary', disabled: calNewCal.busy, 'data-focus': 'subscribe' }, calNewCal.busy ? T('Načítavam…') : T('Odoberať'))) }),
+    sk.more({ id: 'cal-phone', label: T('Export do telefónu'), note: T('Súbor pre starší telefón, vo formáte, ktorý zvládne.'), attrs: { 'data-focus': 'phone' } }, () => h('div', { class: 'calphone' },
       h('div', { class: 'calprofiles', role: 'radiogroup', 'aria-label': T('Telefón'), onkeydown: radioKeys }, Files.PHONE_PROFILES.map((p) =>
         h('button', { type: 'button', role: 'radio', 'aria-checked': String(p.id === profile.id), tabindex: p.id === profile.id ? 0 : -1, class: p.id === profile.id ? 'on' : '', 'data-focus': `profile:${p.id}`,
           onclick: calKeepFocus(() => { calPhone.profile = p.id; render(); }) }, h('b', {}, p.name), h('small', {}, p.examples), h('small', {}, `${p.format} · ${p.charset}`)))),
-      h('div', { class: 'calshown', role: 'group', 'aria-label': T('Kalendáre do telefónu') }, (cal.doc?.calendars || []).map((c) => h('label', { class: 'bcheck' },
-        h('input', { type: 'checkbox', checked: chosen.has(c.id), 'data-focus': `pcal:${c.id}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => { const next = new Set(chosen); if (e.currentTarget.checked) next.add(c.id); else next.delete(c.id); calPhone.chosen = next; render(); }) }),
-        c.name))),
+      h('div', { class: 'calshown', role: 'group', 'aria-label': T('Kalendáre do telefónu') }, (cal.doc?.calendars || []).map((c) =>
+        sk.toggle({ label: c.name || T('Bez názvu'), on: chosen.has(c.id), change: () => {}, input: { 'data-focus': `pcal:${c.id}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => { const next = new Set(chosen); if (e.currentTarget.checked) next.add(c.id); else next.delete(c.id); calPhone.chosen = next; render(); }) } }))),
       h('label', { class: 'calfield' }, T('Rozsah '), h('select', { onchange: (e: On<Event, HTMLSelectElement>) => { calPhone.range = e.target.value as 'upcoming' | 'all'; render(); } },
         h('option', { value: 'upcoming', selected: calPhone.range === 'upcoming' }, T('Od dnes ďalej')), h('option', { value: 'all', selected: calPhone.range === 'all' }, T('Všetko')))),
       profile.alarm ? h('label', { class: 'calfield' }, T('Pripomienka, keď udalosť žiadnu nemá '), h('select', { onchange: (e: On<Event, HTMLSelectElement>) => { calPhone.alarm = e.target.value === '' ? '' : +e.target.value; render(); } },
         h('option', { value: '', selected: alarm === '' }, T('Žiadna')), CAL_ALARMS.map(([m, label]) => h('option', { value: String(m), selected: alarm === m }, label)))) : null,
       h('div', { class: 'calbtns' }, h('small', {}, `${eventsCount(n)} · gammu/${profile.script}.sh`),
-        h('button', { type: 'button', class: 'primary', disabled: !n, onclick: calPhoneExport }, T('Stiahnuť súbor pre telefón')))) : null,
-    h('form', { class: 'calnewcal', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calSubscribe(); } },
-      h('input', { type: 'url', value: calNewCal.url, required: true, placeholder: 'https://…/calendar.ics', 'aria-label': T('Adresa .ics kalendára na odber'), 'data-root': '__calSubUrl', oninput: (e: On<Event, HTMLInputElement>) => { calNewCal.url = e.target.value; } }),
-      h('button', { type: 'submit', class: 'primary', disabled: calNewCal.busy, 'data-focus': 'subscribe' }, calNewCal.busy ? T('Načítavam…') : T('Odoberať z adresy'))),
-    calNewCal.note ? h('p', { class: 'hint', role: 'status' }, calNewCal.note) : null,
-  ];
+        h('button', { type: 'button', class: 'primary', disabled: !n, onclick: calPhoneExport }, T('Stiahnuť súbor pre telefón'))))));
 }
 
 export function calLookSettings() {
   const accent = calAccentFills();
   const sample = (fill: string, stripe: string) => h('span', { class: 'caldual-sample', style: { background: fill, color: inkOn(fill), borderLeft: `6px solid ${stripe}` } }, T('Matematika'));
-  return [
-    h('h3', {}, T('Dvojfarebné udalosti')),
-    h('div', { class: 'caldual', role: 'radiogroup', 'aria-label': T('Dvojfarebné udalosti'), onkeydown: radioKeys }, ([['category', '#4fae6b', '#7fb3ff', T('Výplň farbou kategórie, pásik druhej farby')], ['accent', '#7fb3ff', '#4fae6b', T('Výplň druhou farbou, pásik kategórie')]] as [CalDual, string, string, string][]).map(([mode, fill, stripe, label]) =>
+  return sk.row({ label: T('Dvojfarebné udalosti'), note: T('Ktorá farba je výplň a ktorá pásik.'), wide: true,
+    control: h('div', { class: 'caldual', role: 'radiogroup', 'aria-label': T('Dvojfarebné udalosti'), onkeydown: radioKeys }, ([['category', '#4fae6b', '#7fb3ff', T('Výplň farbou kategórie, pásik druhej farby')], ['accent', '#7fb3ff', '#4fae6b', T('Výplň druhou farbou, pásik kategórie')]] as [CalDual, string, string, string][]).map(([mode, fill, stripe, label]) =>
       h('button', { type: 'button', role: 'radio', 'aria-checked': String(accent === (mode === 'accent')), tabindex: accent === (mode === 'accent') ? 0 : -1, class: accent === (mode === 'accent') ? 'on' : '', 'data-focus': `dual:${mode}`,
-        onclick: calKeepFocus(() => calSetPrefs({ dualFill: mode })) }, sample(fill, stripe), h('small', {}, label)))),
-  ];
+        onclick: calKeepFocus(() => calSetPrefs({ dualFill: mode })) }, sample(fill, stripe), h('small', {}, label)))) });
 }
 
 // ---- suggestions from messages (like iMessage): app/when.js reads a message's text on this device, and a time it

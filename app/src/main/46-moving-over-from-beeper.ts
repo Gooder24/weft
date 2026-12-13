@@ -1,7 +1,7 @@
 import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
 import { icon } from '../icons.ts';
-import { isMarked, snoozeSettings, BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, ringSettings, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh } from './all.ts';
+import { isMarked, sk, ringRow, timeFormatRow, snoozeSettings, BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh } from './all.ts';
 // ------------------------------------------------------------------ moving over from Beeper Desktop
 // Beeper: the pieces sent (a File's slice or the desktop copy's bytes), the archive's answers and the page's state.
 type BeeperPiece = Blob | ArrayBuffer | Uint8Array | string;
@@ -200,12 +200,10 @@ export function beeperSettings() {
       const m = bp.media;
       const withMedia = bp.withMedia && (m?.files.length as number) > 0;
       // Photos and files: a switch once some were found, else where to find them (a browser) or that Beeper has none.
-      const media = !wanted.length ? null : m?.files.length ? h('label', { class: 'bcheck' },
-        h('input', { type: 'checkbox', checked: bp.withMedia, onchange: (e: Event) => bpSet({ withMedia: (e.target as HTMLInputElement).checked }) }),
-        h('span', {}, T`Aj fotky a súbory: ${bpCount(m.files.length)}, ${fileSize(m.bytes)}`,
-          h('small', {}, m.files.length < m.wanted
-            ? T`Beeper má uložené ${bpCount(m.files.length)} z ${bpCount(m.wanted)}; pri ostatných bude vo Wefte napísané, čo tam bolo.`
-            : T('Beeper ich má uložené všetky.'))))
+      const media = !wanted.length ? null : m?.files.length ? sk.toggle({ label: T`Aj fotky a súbory: ${bpCount(m.files.length)}, ${fileSize(m.bytes)}`, on: bp.withMedia, change: (on) => bpSet({ withMedia: on }),
+        note: m.files.length < m.wanted
+          ? T`Beeper má uložené ${bpCount(m.files.length)} z ${bpCount(m.wanted)}; pri ostatných bude vo Wefte napísané, čo tam bolo.`
+          : T('Beeper ich má uložené všetky.') })
         : desktop ? h('p', { class: 'hint' }, T('Fotky a súbory týchto správ Beeper uložené nemá; vo Wefte bude pri správe napísané, čo tam bolo.'))
           : [h('button', { class: 'ghost bppick', type: 'button', onclick: opens }, icon('images'), T('Pridať fotky a súbory')),
             h('input', { type: 'file', webkitdirectory: true, hidden: true, onchange: (e: Event) => { const files = (e.target as HTMLInputElement).files; beeperPickMedia(files!); (e.target as HTMLInputElement).value = ''; } }),
@@ -225,11 +223,11 @@ export function beeperSettings() {
       h('button', { class: 'ghost', type: 'button', onclick: () => bpSet({ phase: 'idle', report: null }) }, T('Zavrieť'))],
     error: () => [h('p', { class: 'hint warn' }, bp.error), h('button', { class: 'primary', type: 'button', onclick: beeperCancel }, T('Skúsiť znova'))],
   } as Record<string, () => Child>)[bp.phase]!();
-  return [
-    h('h3', {}, T('Prejsť z Beeperu')),
-    h('p', { class: 'hint' }, T('Prenesie históriu chatov z Beeper Desktopu do Weftu. Najprv ukáže, čo pribudne; v Beeperi nič nezmení. Siete pripoj vo Wefte vyššie, prihlásenia sa z Beeperu neprenášajú.')),
-    h('div', { class: 'bpmove' }, body),
-  ];
+  if (bp.phase !== 'idle') sk.open('beeper'); // a move under way stays in sight
+  return sk.section(T('Prejsť z Beeperu'),
+    sk.more({ id: 'beeper', label: T('Preniesť históriu z Beeper Desktopu'), note: T('Najprv ukáže, čo pribudne; v Beeperi nič nezmení.') }, () => [
+      h('p', {}, T('Siete pripoj vo Wefte vyššie, prihlásenia sa z Beeperu neprenášajú.')),
+      h('div', { class: 'bpmove' }, body)]));
 }
 
 
@@ -271,11 +269,7 @@ export function switchLang(lang: string) {
   location.reload();
 }
 export function langSetting() {
-  return [
-    h('h3', {}, T('Jazyk')),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Jazyk') }, LANGS.map(([id, label]) =>
-      h('button', { type: 'button', role: 'radio', lang: id, 'aria-checked': String(LANG === id), class: LANG === id ? 'on' : '', onclick: () => switchLang(id) }, label))),
-  ];
+  return sk.choice({ label: T('Jazyk'), note: T('Len na tomto zariadení.'), value: LANG, options: LANGS, change: switchLang, button: (id) => ({ lang: id }) });
 }
 /** Settings → Správy → Správy v zariadení: how many chats the device holds whole (main/03-offline.ts) and what Weft's
  *  data take on it. The size is asked when the section is drawn, at most every 10 s. */
@@ -296,19 +290,15 @@ export function keptSettings() {
     : whole < all ? (kept.running ? T`Sťahujem staré správy: ${whole} z ${all} chatov je v zariadení celých.` : T`V zariadení je celých ${whole} z ${all} chatov, zvyšok sa stiahne sám.`)
       : T`Všetkých ${all} chatov je v zariadení celých. Staré správy sa čítajú odtiaľto, nie zo servera.`;
   const f = filesCount();
-  const fstate = !filesOn() ? T('Vypnuté: fotka, video či súbor príde zo servera, keď ho otvoríš. Zapnutie ich stiahne všetky, vypnutie ich zo zariadenia zmaže.')
+  const fstate = !filesOn() ? T('Vypnuté: súbor príde zo servera, keď ho otvoríš. Zapnutie ich stiahne všetky.')
     : files.full ? T`Miesto v zariadení nestačí na všetky súbory: hotových je ${f.done} z ${f.all} chatov. Sťahovanie stojí, kým sa miesto neuvoľní.`
       : f.done < f.all ? (files.running ? T`Sťahujem: hotových je ${f.done} z ${f.all} chatov.` : T`Hotových je ${f.done} z ${f.all} chatov, zvyšok sa stiahne sám.`)
         : T`Súbory všetkých ${f.all} chatov sú v zariadení a otvárajú sa odtiaľto, nie zo servera.`;
   const missed = filesOn() && files.missed && !files.running ? T`Server nevydal ${files.missed} z nich, skúsim ich znova o hodinu.` : '';
-  return [
-    h('h3', {}, T('Správy v zariadení')),
-    h('p', { class: 'hint', 'data-kept': `${whole}/${all}`, 'data-search': deviceHoldsAll() ? 'device' : 'server' }, [state, size, search].filter(Boolean).join(' ')),
-    h('label', { class: 'bcheck' },
-      h('input', { type: 'checkbox', checked: filesOn(), onchange: (e: Event) => setFilesOn((e.target as HTMLInputElement).checked) }),
-      h('span', {}, T('Držať v zariadení aj fotky, videá a súbory'),
-        h('small', { 'data-files': filesOn() ? `${f.done}/${f.all}` : 'off' }, [fstate, missed].filter(Boolean).join(' ')))),
-  ];
+  return sk.section(T('Správy v zariadení'),
+    sk.row({ label: T('Staré správy'), note: [state, size, search].filter(Boolean).join(' '), noteAttrs: { 'data-kept': `${whole}/${all}`, 'data-search': deviceHoldsAll() ? 'device' : 'server' } }),
+    sk.toggle({ label: T('Držať v zariadení aj fotky, videá a súbory'), on: filesOn(), change: setFilesOn,
+      note: [fstate, missed].filter(Boolean).join(' '), noteAttrs: { 'data-files': filesOn() ? `${f.done}/${f.all}` : 'off' } }));
 }
 export function batchSettings() {
   const now = batchPrefs();
@@ -318,54 +308,41 @@ export function batchSettings() {
   const setPolicy = (patch: { count?: number; minutes?: number }) => feed.setPolicy({ count: plan.count, minutes: plan.minutes, ...patch });
   const minutes = plan.minutes;
   const left = windowsLeft() ? T`ešte ${windowsWord(windowsLeft())}` : T('už žiadne');
-  const line = {
-    manual: h('p', { class: 'bline' }, T`Správy počkajú, kým klikneš na oko vedľa lupy. Potom ${minutes} minút chodia hneď.`),
-    times: h('p', { class: 'bline' }, T('Správy prídu o'), ...timeInputs('settings'), timesValid(b) ? T`a ${minutes} minút potom chodia hneď.` : T('Zadaj aspoň jeden čas.')),
-  }[b.mode];
   const modeNow = `${BATCH_MODES.find(([id]) => id === now.mode)?.[1] || ''}${now.mode === 'times' ? ` (${now.times.filter(Boolean).join(', ')})` : ''}${now.edupage && !b.edupage ? T(', EduPage počká') : ''}`;
+  const saved = (p: Promise<unknown>) => { p.catch(() => alert(T('Nastavenie sa neuložilo.'))); render(); };
   return [
-    langSetting(),
-    S.feedAbsent ? null : [h('h3', {}, T('Nové správy')),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Nové správy') }, BATCH_MODES.map(([id, label]) =>
-      h('button', { type: 'button', role: 'radio', 'aria-checked': String(b.mode === id), class: b.mode === id ? 'on' : '', onclick: () => b.mode !== id && saveBatches({ mode: id }) }, label))),
-    line,
-    now.pending ? h('p', { class: 'hint bnext' }, T`Platí od zajtra, dnes ešte ${modeNow}.`) : null,
-    h('p', { class: 'bline' }, T('Okná na čítanie:'),
-      h('select', { 'aria-label': T('Počet okien denne'), onchange: (e: Event) => setPolicy({ count: Number((e.target as HTMLSelectElement).value) }) },
-        WINDOW_COUNTS.map((n) => h('option', { value: n, selected: plan.count === n }, `${n}×`))),
-      T('denne po'),
-      h('select', { 'aria-label': T('Dĺžka okna'), onchange: (e: Event) => setPolicy({ minutes: Number((e.target as HTMLSelectElement).value) }) },
-        WINDOW_LENGTHS.map((n) => h('option', { value: n, selected: plan.minutes === n }, `${n} min`)))),
-    h('p', { class: 'hint' }, policy?.next ? T`Platí od zajtra, dnes ešte ${policy.count}× po ${policy.minutes} min (${left}). Nové okná budú o polnoci.`
-      : T`Dnes ${left}, nové budú o polnoci. Oko otvorí nové správy spolu s feedom; ďalšie kliknutie počas okna čas nepredĺži. Zmena počtu, dĺžky, režimu aj časov platí od zajtra.`),
-    h('label', { class: 'bcheck' },
-      h('input', { type: 'checkbox', checked: feedOpensMessages(), onchange: (e: Event) => saveBatches({ feedMessages: (e.target as HTMLInputElement).checked ? undefined : false }) }),
-      h('span', {}, T('Feed otvorí aj nové správy'),
-        h('small', {}, T('Vypnuté: feed (Ctrl+Shift+F) otvorí okno len pre seba a správy počkajú na oko. Oko počas takého okna ukáže aj správy, nové okno to nezoberie. Každé okno sa počíta do denného počtu.')))),
-    h('label', { class: 'bcheck' },
-      h('input', { type: 'checkbox', checked: !!b.edupage, onchange: (e: Event) => saveBatches({ edupage: (e.target as HTMLInputElement).checked }) }),
-      h('span', {}, T('Aj EduPage počká'), h('small', {}, T('Inak ju vidíš hneď, aj na hodine.'))))],
-    h('h3', {}, T('Písanie')),
-    h('label', { class: 'bcheck' },
-      h('input', { type: 'checkbox', checked: typingOn(), onchange: (e: Event) => { if (!(e.target as HTMLInputElement).checked) typingStop(); putAccount(TYPING, { send: (e.target as HTMLInputElement).checked }).catch(() => alert(T('Nastavenie sa neuložilo.'))); render(); } }),
-      h('span', {}, T('Ukázať ľuďom, že píšem'), h('small', {}, T('Messenger, Instagram, WhatsApp a Discord uvidia „píše…“, kým píšeš správu.')))),
-    h('h3', {}, T('Inbox')),
-    h('label', { class: 'bcheck' },
-      h('input', { type: 'checkbox', checked: inboxExtras(), onchange: (e: Event) => { putAccount(INBOX_EXTRAS, { show: (e.target as HTMLInputElement).checked }).catch(() => alert(T('Nastavenie sa neuložilo.'))); render(); } }),
-      h('span', {}, T('Ukázať v inboxe aj reakcie a odstránené správy'),
-        h('small', {}, T('Riadok chatu ukáže aj „Meno: reakcia 👍 na …“ a „Správa bola odstránená“, keď sú najnovšie, a chat sa posunie hore. Vypnuté: riadok ukazuje poslednú správu, ktorá ostala, a odstránená správa chat nespraví neprečítaným.')))),
-    keptSettings(),
+    S.feedAbsent ? null : sk.section(T('Nové správy'),
+      sk.choice({ label: T('Kedy prídu'), value: b.mode, options: BATCH_MODES, change: (id) => saveBatches({ mode: id }),
+        note: now.pending ? T`Platí od zajtra, dnes ešte ${modeNow}.` : b.mode === 'manual' ? T`Čakajú, kým klikneš na oko. Potom ${minutes} min chodia hneď.` : T`V týchto časoch a ${minutes} min potom.` }),
+      b.mode === 'times' ? sk.row({ label: T('Časy'), note: timesValid(b) ? null : T('Zadaj aspoň jeden čas.'), control: timeInputs('settings') }) : null,
+      sk.row({ label: T('Okná na čítanie'), note: policy?.next ? T`Od zajtra; dnes ešte ${policy.count}× po ${policy.minutes} min (${left}).` : T`Dnes ${left}, nové o polnoci.`,
+        control: [
+          h('select', { 'aria-label': T('Počet okien denne'), onchange: (e: Event) => setPolicy({ count: Number((e.target as HTMLSelectElement).value) }) },
+            WINDOW_COUNTS.map((n) => h('option', { value: n, selected: plan.count === n }, `${n}×`))),
+          h('select', { 'aria-label': T('Dĺžka okna'), onchange: (e: Event) => setPolicy({ minutes: Number((e.target as HTMLSelectElement).value) }) },
+            WINDOW_LENGTHS.map((n) => h('option', { value: n, selected: plan.minutes === n }, `${n} min`)))] }),
+      sk.toggle({ label: T('Feed otvorí aj nové správy'), on: feedOpensMessages(), change: (on) => saveBatches({ feedMessages: on ? undefined : false }),
+        note: feedOpensMessages() ? T('Jedno okno pre feed aj správy.') : T('Feed má vlastné okno, správy čakajú na oko.') }),
+      sk.toggle({ label: T('Aj EduPage počká'), on: !!b.edupage, change: (on) => saveBatches({ edupage: on }), note: b.edupage ? T('EduPage príde s ostatnými správami.') : T('EduPage vidíš hneď, aj na hodine.') }),
+      sk.more({ id: 'windows-how', label: T('Ako fungujú okná na čítanie') }, () => [
+        h('p', {}, T('Oko vedľa lupy otvorí nové správy spolu s feedom; ďalšie kliknutie počas okna čas nepredĺži. Zmena počtu, dĺžky, režimu aj časov platí od zajtra.')),
+        h('p', {}, T('Keď feed (Ctrl+Shift+F) neotvára správy, otvorí okno len pre seba a správy počkajú na oko. Oko počas takého okna ukáže aj správy, nové okno to nezoberie. Každé okno sa počíta do denného počtu.'))])),
+    sk.section(T('Inbox'),
+      sk.toggle({ label: T('Ukázať v inboxe aj reakcie a odstránené správy'), on: inboxExtras(), change: (on) => saved(putAccount(INBOX_EXTRAS, { show: on })),
+        note: inboxExtras() ? T('Najnovšia reakcia či odstránenie posunie chat hore.') : T('Riadok ukazuje poslednú správu, ktorá ostala.') }),
+      S.feedAbsent ? null : workSettings(),
+      sk.toggle({ label: T('Automaticky spájať chaty rovnakých ľudí'), on: mergeData().auto !== false,
+        change: (on) => { saveMerges({ ...mergeData(), auto: on ? null : false }); autoMergeSoon(); },
+        note: T('Rovnaké celé meno na viacerých sieťach; zdrobneniny len navrhne.') }),
+      mergeSuggestions()),
     snoozeSettings(),
-    S.feedAbsent ? null : workSettings(),
-    ringSettings(),
-    lookSettings(),
+    sk.section(T('Písanie a hovory'),
+      sk.toggle({ label: T('Ukázať ľuďom, že píšem'), on: typingOn(), change: (on) => { if (!on) typingStop(); saved(putAccount(TYPING, { send: on })); },
+        note: T('Messenger, Instagram, WhatsApp a Discord uvidia „píše…“.') }),
+      ringRow()),
+    sk.section(T('Vzhľad a jazyk'), langSetting(), timeFormatRow(), lookSettings()),
+    keptSettings(),
     bcSettings(),
-    h('h3', {}, T('Spojené chaty')),
-    h('label', { class: 'bcheck' },
-      h('input', { type: 'checkbox', checked: mergeData().auto !== false, onchange: (e: Event) => { saveMerges({ ...mergeData(), auto: (e.target as HTMLInputElement).checked ? null : false }); autoMergeSoon(); } }),
-      h('span', {}, T('Automaticky spájať chaty rovnakých ľudí'),
-        h('small', {}, T('Rovnaké celé meno na viacerých sieťach (aj so stredným menom), na každej len raz, alebo človek z mapy ľudí. Zdrobneniny a samotné krstné mená len navrhuje. Rozpojené chaty sa znova nespoja, vypnutie nechá spojené tak, ako sú.')))),
-    mergeSuggestions(),
   ];
 }
 
@@ -508,18 +485,16 @@ export function lookSettings() {
   const mode = lookMode();
   const demo: [string, string][] = [['Ema', T('Ideš zajtra?')], ['Peter', T('Jasné, o piatej.')], ['', T('Ja prídem neskôr.')]];
   return [
-    h('h3', {}, T('Vzhľad chatov')),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Vzhľad chatov') }, LOOK_MODES.map(([id, label]) =>
-      h('button', { type: 'button', role: 'radio', 'aria-checked': String(mode === id), class: mode === id ? 'on' : '', onclick: () => mode !== id && saveLook({ ...lookData(), mode: id === 'same' ? undefined : id }) }, label))),
-    h('p', { class: 'hint' }, ({
-      same: T('Všetky chaty a správy vyzerajú rovnako. Jednému chatu dáš farbu v jeho menu (Farba chatu…).'),
-      color: T('Každý chat má jemne zafarbené pozadie, na každom zariadení rovnaké. Človek má v skupine farbu svojho chatu s tebou, ostatní voľnú.'),
-      both: T('K farbe má každý človek aj svoj tvar rohov správy, takže sa rozoznajú aj vo väčšej skupine.'),
-    } as Record<string, string>)[mode as string]),
-    h('div', { class: `lookdemo${mode === 'same' ? '' : ' tinted look-c3'}`, 'aria-hidden': 'true' }, demo.map(([name, text], i) => {
-      const look = mode === 'same' || !name ? '' : ` tinted look-c${i}${mode === 'both' && i ? ` look-s${i}` : ''}`;
+    sk.choice({ label: T('Vzhľad chatov'), value: mode as string, options: LOOK_MODES, change: (id) => saveLook({ ...lookData(), mode: id === 'same' ? undefined : id }),
+      note: ({
+        same: T('Všetky rovnako; jednému chatu dáš farbu v jeho menu.'),
+        color: T('Každý chat má jemne zafarbené pozadie, na každom zariadení rovnaké.'),
+        both: T('K farbe má každý človek aj svoj tvar rohov správy.'),
+      } as Record<string, string>)[mode as string] }),
+    mode === 'same' ? null : h('div', { class: 'set-row wide', 'data-key': 'lookdemo' }, h('div', { class: 'lookdemo tinted look-c3', 'aria-hidden': 'true' }, demo.map(([name, text], i) => {
+      const look = !name ? '' : ` tinted look-c${i}${mode === 'both' && i ? ` look-s${i}` : ''}`;
       return h('div', { class: `msg${name ? '' : ' mine'}${look}`, 'data-key': `${mode}${i}` }, name ? h('div', { class: 'mname' }, name) : null, h('div', { class: 'mrow' }, h('div', { class: 'bubble' }, text)));
-    })),
+    }))),
   ];
 }
 /** The profile's „Vzhľad“: Karchi picks this person's colour (their chat's too) and shape, or leaves them automatic. */
@@ -569,16 +544,15 @@ export const workApp = (id: string) => [...S.rooms.values()].find((r) => r.app &
 export function workSettings() {
   const byName = (a: WorkEntry, b: WorkEntry) => a[1].name.localeCompare(b[1].name, 'sk');
   const people = (workPeople() as WorkEntry[]).sort(byName), groups = (workRooms() as WorkEntry[]).sort(byName), nets = (workNets() as WorkEntry[]).sort(byName), mails = (workMails() as WorkEntry[]).sort(byName);
-  const row = (id: string, name: string, sub: string) => h('div', { class: 'acct', 'data-key': id },
-    h('span', {}, name, h('small', {}, sub)),
-    h('button', { class: 'ghost', onclick: () => setWork([[id]], false) }, T('Odobrať')));
+  const row = (id: string, name: string, sub: string) => sk.row({ key: id, label: name, note: sub, control: h('button', { class: 'ghost', onclick: () => setWork([[id]], false) }, T('Odobrať')) });
+  const all = people.length + groups.length + nets.length + mails.length;
   return [
-    h('h3', {}, T`Práca (${people.length + groups.length + nets.length + mails.length})`),
-    h('p', { class: 'hint' }, T('Čo napíšu títo ľudia, v týchto skupinách a na týchto účtoch, uvidíš hneď, aj mimo okna na čítanie, a nový mail na tieto adresy príde do inboxu. Ľudí a skupiny pridáš pravým klikom na chat → Práca, účet a mailovú adresu v Nastaveniach → Účty. Na pár hodín bez značky: pravý klik → Ukázať na chvíľu.')),
-    nets.map(([id, w]) => row(id, appOf(id.slice(4))?.name || w.name, T('celý účet'))),
-    mails.map(([id, w]) => row(id, w.name, T('každý nový mail do inboxu'))),
-    groups.map(([id, w]) => { const r = S.rooms.get(id); return row(id, r ? roomTitle(r) : w.name, [T('skupina'), appOf(r?.app)?.name].filter(Boolean).join(' · ')); }),
-    people.map(([id, w]) => row(id, nickOf(id) || w.name, appOf(workApp(id))?.name || '')),
+    sk.more({ id: 'work-list', label: T`V Práci: ${all}`, note: T('Ich správy vidíš hneď, aj mimo okna na čítanie.') }, () => [
+      h('p', {}, T('Ľudí a skupiny pridáš pravým klikom na chat → Práca, účet a mailovú adresu v Nastaveniach → Účty. Na pár hodín bez značky: pravý klik → Ukázať na chvíľu.')),
+      nets.map(([id, w]) => row(id, appOf(id.slice(4))?.name || w.name, T('celý účet'))),
+      mails.map(([id, w]) => row(id, w.name, T('každý nový mail do inboxu'))),
+      groups.map(([id, w]) => { const r = S.rooms.get(id); return row(id, r ? roomTitle(r) : w.name, [T('skupina'), appOf(r?.app)?.name].filter(Boolean).join(', ')); }),
+      people.map(([id, w]) => row(id, nickOf(id) || w.name, appOf(workApp(id))?.name || ''))]),
   ];
 }
 
@@ -595,13 +569,10 @@ export function mergeSuggestions() {
     const rooms = g ? g.rooms.map((id) => S.rooms.get(id)).filter(Boolean) as Room[] : [r];
     return `${g ? mergedTitle(g, rooms) : roomTitle(r)} (${rooms.map((x) => appOf(x.app)?.name).join(', ')})`;
   };
-  return [
-    h('h3', {}, T`Možno ten istý človek (${pairs.size})`),
-    [...pairs.entries()].map(([key, [g, r, x]]) => h('div', { class: 'acct', 'data-key': key },
-      h('span', {}, side(r, g), h('small', {}, `+ ${side(x)}`)),
+  return sk.more({ id: 'merge-pairs', label: T`Možno ten istý človek: ${pairs.size}`, note: T('Spoj ich, alebo povedz nie a znova ich neponúkne.') }, () =>
+    [...pairs.entries()].map(([key, [g, r, x]]) => sk.row({ key, label: side(r, g), note: `+ ${side(x)}`, control: [
       h('button', { class: 'ghost', onclick: () => mergeChats([...(g ? g.rooms : [r.id]), x.id]) }, T('Spojiť')),
-      h('button', { class: 'ghost', title: T('Neponúkať znova'), onclick: () => dismissHint(r.id, x.id) }, T('Nie')))),
-  ];
+      h('button', { class: 'ghost', title: T('Neponúkať znova'), onclick: () => dismissHint(r.id, x.id) }, T('Nie'))] })));
 }
 
 /** What is wrong with a login, after its name: the bridge's own words when it has them. */
@@ -624,37 +595,37 @@ export function appAccounts(app: LinkApp, logins: Login[]) {
     : (logins.length < 5 ? T`${logins.length} účty` : T`${logins.length} účtov`) + (down ? ` · ${T`odpojené: ${down}`}` : '');
   return [
     openableAcct(app.id, app.icon, appLabel(app), sub),
-    open ? h('div', { class: 'acctopts' },
-      logins.map((l) => h('div', { class: 'subacct', 'data-key': `${app.id}:${l.id}` },
-        h('span', {}, l.name, linkStatus(l) ? h('small', {}, linkStatus(l).slice(3)) : null),
-        app.id === 'gmail' || app.id === 'outlook' ? codeModeSelect(l, app.id) : null,
-        MAIL_APPS.includes(app.id) ? workMailToggle(l) : null,
-        h('div', { class: 'row' }, signedOut(l) ? h('button', { class: 'primary', type: 'button', onclick: () => signInAgain(app, l) }, T('Znova prihlásiť')) : null,
-          h('button', { class: 'ghost danger', type: 'button', onclick: () => unlink(app, l, l.name) }, T('Odhlásiť'))))),
+    open ? h('div', { class: 'set-sub acctopts', 'data-key': `sub:${app.id}` },
+      logins.map((l) => [sk.row({ key: `${app.id}:${l.id}`, cls: 'subacct', label: l.name, note: linkStatus(l) ? linkStatus(l).slice(3) : null,
+        control: [signedOut(l) ? h('button', { class: 'primary', type: 'button', onclick: () => signInAgain(app, l) }, T('Znova prihlásiť')) : null,
+          h('button', { class: 'ghost danger', type: 'button', onclick: () => unlink(app, l, l.name) }, T('Odhlásiť'))] }),
+        app.id === 'gmail' || app.id === 'outlook' ? codeModeRow(l, app.id) : null,
+        MAIL_APPS.includes(app.id) ? workMailToggle(l) : null]),
       logins.length ? workAccountToggle(app) : null,
       app.id === 'discord' ? discordServers() : null,
       app.flow === 'microsoft' ? microsoftFeatures(app) : null,
-      !logins.length ? h('button', { class: 'primary', type: 'button', onclick: () => startLink(app) }, T('Pripojiť'))
-        : app.multi ? h('button', { class: 'primary', type: 'button', onclick: () => startLink(app) }, T('Pridať ďalší účet'))
-        : h('p', { class: 'hint' }, T`${app.name} vo Wefte vie zatiaľ len jeden účet.`)) : null,
+      !logins.length ? sk.row({ label: T('Žiadny účet'), control: h('button', { class: 'primary', type: 'button', onclick: () => startLink(app) }, T('Pripojiť')) })
+        : app.multi ? sk.row({ label: T('Ďalší účet'), control: h('button', { class: 'primary', type: 'button', onclick: () => startLink(app) }, T('Pridať ďalší účet')) })
+        : sk.row({ label: T`${app.name} vo Wefte vie zatiaľ len jeden účet.` })) : null,
   ];
 }
+/** Gmail and Outlook: what one-time codes and sign-in links from this address do. */
+const codeModeRow = (l: Login, app: string) => {
+  const select = codeModeSelect(l, app);
+  return select ? sk.row({ label: T('Overovacie kódy'), note: T('Keď príde kód alebo prihlasovací odkaz.'), control: select }) : null;
+};
 
 /** Settings → Účty → a chat network: „Práca“ for the whole account, so every chat of it shows at once, also outside
  *  the reading window. Gmail and Outlook mark each address instead (workMailToggle). */
 export function workAccountToggle(app: LinkApp) {
   if (!offered.windows() || ['gmail', 'outlook'].includes(app.id)) return null;
   const id = netKey(app.id);
-  return h('label', { class: 'toggle', 'data-key': `work:${id}` },
-    h('span', {}, T('Práca: celý účet'), h('small', {}, T`Všetko z ${app.name} uvidíš hneď, aj mimo okna na čítanie.`)),
-    h('input', { type: 'checkbox', checked: isMarked(id), onchange: (e: Event) => setWork([[id, app.name]], (e.currentTarget as HTMLInputElement).checked) }));
+  return sk.toggle({ key: `work:${id}`, label: T('Práca: celý účet'), note: T`Všetko z ${app.name} uvidíš hneď, aj mimo okna na čítanie.`, on: isMarked(id), change: (on) => setWork([[id, app.name]], on) });
 }
 /** Settings → Účty → Gmail or Outlook → an address: „Práca“ brings each of its new mails into the inbox, unread. */
 export function workMailToggle(l: Login) {
   const id = mailWorkKey(l.name || l.id);
-  return h('label', { class: 'toggle', 'data-key': `work:${id}` },
-    h('span', {}, T('Práca: do inboxu'), h('small', {}, T('Každý nový mail na túto adresu príde do inboxu ako neprečítaný.'))),
-    h('input', { type: 'checkbox', checked: isMarked(id), onchange: (e: Event) => setWork([[id, l.name || l.id]], (e.currentTarget as HTMLInputElement).checked) }));
+  return sk.toggle({ key: `work:${id}`, label: T('Práca: do inboxu'), note: T('Každý nový mail na túto adresu príde do inboxu ako neprečítaný.'), on: isMarked(id), change: (on) => setWork([[id, l.name || l.id]], on) });
 }
 /** Outlook and Teams: what Weft may do (one choice for both, bridge POST /features), what each account may do and what
  *  still waits for consent (bridge GET /consent, asked when the row opens). Signing in again asks for everything chosen;
@@ -678,9 +649,9 @@ export function microsoftFeatures(app: LinkApp) {
       .then(() => { if (S.panel === 'settings') render(); });
   }
   let r = all[app.id];
-  if (r === 'loading') return h('p', { class: 'hint' }, T('Zisťujem, čo Microsoft Weftu dovolil…'));
-  if (!r) return h('p', { class: 'hint' }, T('Most Microsoftu neodpovedá.'), ' ',
-    h('button', { class: 'linkbtn', type: 'button', onclick: () => { delete all[app.id]; render(); } }, T('Skontrolovať znova')));
+  if (r === 'loading') return sk.row({ label: T('Čo smie Weft'), note: T('Zisťujem, čo Microsoft Weftu dovolil…') });
+  if (!r) return sk.row({ label: T('Čo smie Weft'), note: T('Most Microsoftu neodpovedá.'),
+    control: h('button', { class: 'ghost', type: 'button', onclick: () => { delete all[app.id]; render(); } }, T('Skontrolovať znova')) });
   // An account signed out since the bridge answered is no longer listed.
   const here = new Set((S.links[app.id] || []).map((l) => l.id));
   r = { ...r, logins: (r.logins || []).filter((l) => here.has(l.id)) };
@@ -717,22 +688,20 @@ export function microsoftFeatures(app: LinkApp) {
     catch { prompt(T('Odkaz pre správcu:'), (r as MsConsent).admin_url); }
   };
   return [
-    h('h4', {}, T('Čo smie Weft')),
-    r.failed ? h('p', { class: 'hint' }, T('Most Microsoftu neodpovedá, výber sa možno neuložil.'), ' ',
-      h('button', { class: 'linkbtn', type: 'button', onclick: () => { delete all[app.id]; render(); } }, T('Skontrolovať znova'))) : null,
-    h('p', { class: 'hint' }, T('Platí pre Outlook aj Teams. Prihlásenie a odkaz pre správcu pýtajú len zaškrtnuté; vypnuté Weft nepoužije.')),
-    h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: true, disabled: true }), T('pošta, chaty a súbory (vždy)')),
-    (r.choices || []).map((c) => h('label', { class: 'bcheck', 'data-key': `feat:${c.id}` },
-      h('input', { type: 'checkbox', checked: isOn(c), 'data-focus': `feat:${c.id}`, onchange: (e: Event) => choose(e, c.id) }),
-      h('span', {}, MS_FEATURES[c.id] || c.name, c.admin ? h('small', {}, T('povolí len správca')) : c.work ? h('small', {}, T('len pracovný alebo školský účet')) : null))),
-    r.logins.length ? h('h4', {}, T('Funkcie Microsoftu')) : null,
-    (r.logins || []).map((l) => h('p', { class: 'hint', 'data-key': `ms:${l.id}` }, l.error ? `${l.name}: ${l.error}`
-      : l.missing?.length ? T`${l.name}: čaká na súhlas: ${[...new Set(l.missing.map((m) => MS_FEATURES[m.feature] || m.what))].join(', ')}` : T`${l.name}: všetko vybrané je povolené`,
-      waiting.length > 1 && l.missing?.length ? [' ', h('button', { class: 'linkbtn', type: 'button', disabled: saving, onclick: () => askAll(l.id) }, T('Povoliť vybrané'))] : null)),
-    waiting.length ? h('p', { class: 'hint' }, T('Povoliť vybrané ťa prihlási znova a Microsoft sa spýta na všetko zaškrtnuté naraz. Ak to škola alebo firma nedovolí, jej správca to povolí pre všetkých jedným odkazom.')) : null,
-    waiting.length ? h('div', { class: 'row' },
-      waiting.length === 1 ? h('button', { class: 'primary', type: 'button', disabled: saving, onclick: () => askAll(waiting[0]!.id) }, T('Povoliť vybrané')) : null,
-      h('button', { class: 'ghost', type: 'button', disabled: saving, onclick: copy }, T('Kopírovať odkaz pre správcu')),
-      h('button', { class: 'ghost', type: 'button', onclick: () => { delete all[app.id]; render(); } }, T('Skontrolovať znova'))) : null,
+    sk.more({ id: `ms-features:${app.id}`, label: T('Čo smie Weft'), note: waiting.length ? T`Čaká na súhlas: ${waiting.map((l) => l.name).join(', ')}` : T('Platí pre Outlook aj Teams.') }, () => [
+      r.failed ? h('p', {}, T('Most Microsoftu neodpovedá, výber sa možno neuložil.'), ' ',
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => { delete all[app.id]; render(); } }, T('Skontrolovať znova'))) : null,
+      h('p', {}, T('Prihlásenie a odkaz pre správcu pýtajú len zapnuté; vypnuté Weft nepoužije.')),
+      sk.toggle({ label: T('pošta, chaty a súbory'), note: T('vždy'), on: true, disabled: true, change: () => {} }),
+      (r.choices || []).map((c) => sk.toggle({ key: `feat:${c.id}`, label: MS_FEATURES[c.id] || c.name, note: c.admin ? T('povolí len správca') : c.work ? T('len pracovný alebo školský účet') : null,
+        on: isOn(c), change: () => {}, input: { 'data-focus': `feat:${c.id}`, onchange: (e: Event) => choose(e, c.id) } })),
+      (r.logins || []).map((l) => sk.row({ key: `ms:${l.id}`, label: l.name, note: l.error ? l.error
+        : l.missing?.length ? T`čaká na súhlas: ${[...new Set(l.missing.map((m) => MS_FEATURES[m.feature] || m.what))].join(', ')}` : T('všetko vybrané je povolené'),
+        control: waiting.length > 1 && l.missing?.length ? h('button', { class: 'ghost', type: 'button', disabled: saving, onclick: () => askAll(l.id) }, T('Povoliť vybrané')) : null })),
+      waiting.length ? h('p', {}, T('Povoliť vybrané ťa prihlási znova a Microsoft sa spýta na všetko zapnuté naraz. Ak to škola alebo firma nedovolí, jej správca to povolí pre všetkých jedným odkazom.')) : null,
+      waiting.length ? h('div', { class: 'row' },
+        waiting.length === 1 ? h('button', { class: 'primary', type: 'button', disabled: saving, onclick: () => askAll(waiting[0]!.id) }, T('Povoliť vybrané')) : null,
+        h('button', { class: 'ghost', type: 'button', disabled: saving, onclick: copy }, T('Kopírovať odkaz pre správcu')),
+        h('button', { class: 'ghost', type: 'button', onclick: () => { delete all[app.id]; render(); } }, T('Skontrolovať znova'))) : null]),
   ];
 }

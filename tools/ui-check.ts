@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Weft's look check (DESIGN.md): colours only as tokens, no shadows, no endless animation, every icon from
-// app/src/icons.ts at 24 or 48 px, and the language check (tools/i18n-check.ts). Prints what breaks a rule and exits 1.
+// app/src/icons.ts at 24 or 48 px, Settings' rows only from app/src/set-kit.ts (no checkbox rows of their own), and the
+// language check (tools/i18n-check.ts). Prints what breaks a rule and exits 1.
 // A deliberate exception carries `/* brand */` (a network's own colour) or `ui-ignore: <why>` on its line.
 // Usage: bun tools/ui-check.ts
 import { join } from 'node:path';
@@ -51,6 +52,7 @@ for (const rel of files) {
     if (line.includes('<svg') || /createElementNS\([^)]*svg/u.test(line)) bad.push(`${where}:${n}: an own <svg>; icons come from icons.js (icon(name))`);
     if (/\}, '[⌀-✒✔-➿\u{1F300}-\u{1FAFF}]️?'\)/u.test(line)) bad.push(`${where}:${n}: an emoji or symbol as an icon; use icon(name)`);
     if (!COMMENT.test(line) && ICON_VAR.test(line)) bad.push(`${where}:${n}: a variable named icon hides icon() from icons.js`);
+    if (/class: ['`](bcheck|toggle)\b/u.test(line)) bad.push(`${where}:${n}: a row of its own; Settings and forms build rows with app/src/set-kit.ts (sk.toggle, sk.row)`);
     for (const m of line.matchAll(ICON_CALL)) {
       if (!names.has(m[1]!)) bad.push(`${where}:${n}: no icon ${repr(m[1]!)} in icons.js`);
       if (m[2] && m[2] !== '24' && m[2] !== '48') bad.push(`${where}:${n}: icon size ${m[2]} (only 24 or 48)`);

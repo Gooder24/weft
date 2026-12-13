@@ -288,7 +288,7 @@ async function main(): Promise<void> {
     await p.evaluate(() => window.__dbg.togglePanel('settings')); await sleep(500);
     ok('settings panel open', !!(await p.$('.panel')));
     const pane = () => p.evaluate(() => [document.querySelector<HTMLElement>('.setnav [aria-selected="true"]')?.dataset.tab, document.querySelector('.setpane h3')?.textContent]);
-    ok('settings opens on Správy', JSON.stringify(await pane()) === JSON.stringify(['messages', 'Jazyk']), await pane());
+    ok('settings opens on Správy', JSON.stringify(await pane()) === JSON.stringify(['messages', 'Nové správy']), await pane());
     await p.locator('.setnav [data-tab="feed"]').click(); await sleep(300);
     ok('settings tab click shows Feed', JSON.stringify(await pane()) === JSON.stringify(['feed', 'Instagram']), await pane());
     await p.keyboard.press('ArrowDown'); await sleep(300);

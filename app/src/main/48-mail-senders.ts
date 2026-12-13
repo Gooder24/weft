@@ -1,7 +1,7 @@
 import type { Room } from '../types.ts';
 import { LANG, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
+import { sk, MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
 import { MAIL_PREFS, SEEN_MAIL, SENDERS, decideRule, forgetSeen, groupSenders, isFresh, markSeen, newSince, rawCount, rawSenders, wanted } from '../mail-senders.ts';
 import type { Kind, Prefs, Rule, Rules, Seen, Sender, Thread } from '../mail-senders.ts';
 // ------------------------------------------------------------------ Maily by sender (docs/navrhy/2026-12-inbox-zero)
@@ -480,16 +480,17 @@ export function mailSettings() {
   const st = setState(), rules = mailRules(), show = mailPrefs().show || 'new';
   const all = mailSenders();
   const list = setList();
-  const opt = (v: 'new' | 'all', label: string, sub: string) => h('button', { type: 'button', 'data-focus': `mo:${v}`, class: `opt${show === v ? ' on' : ''}`, 'aria-pressed': String(show === v), onclick: () => setShow(v) }, h('b', {}, label), h('small', {}, sub));
   return h('div', { class: 'mailset' },
-    h('h2', {}, T('Maily')),
-    h('p', {}, T('Gmail a Outlook po odosielateľoch: pri každej adrese povieš, či jej maily chceš v inboxe. Nechcem sa od nich aj odhlási, ak to ponúkajú, a čo príde potom, pôjde do koša. Klávesy: ↑↓, 1–4 filtre, Enter všetky maily, C Chcem, N Nechcem.')),
-    h('h3', {}, T('Zobrazenie Maily ukazuje')),
-    h('div', { class: 'opts' }, opt('new', T('Len nové'), T('čo si ešte nevidel; videné zmiznú')), opt('all', T('Všetky'), T('aj videné, sivou'))),
-    h('h3', {}, T('Odosielatelia')),
-    h('div', { class: 'chips' }, FILTERS.map(([f, label], i) => h('button', { type: 'button', class: `chip${st.filter === f ? ' on' : ''}`, 'data-f': f, 'data-focus': `mf:${f}`, 'aria-pressed': String(st.filter === f), onclick: () => setFilter(f) },
-      `${label} ${all.filter((s) => fits(f, rules[s.addr])).length}`, h('kbd', {}, String(i + 1))))),
-    list.length ? null : h('p', {}, T('Nikto taký.')),
+    sk.section(T('Zobrazenie'),
+      sk.choice({ label: T('Maily ukazujú'), value: show, options: [['new', T('Len nové')], ['all', T('Všetky')]], change: setShow,
+        note: show === 'new' ? T('Čo si ešte nevidel; videné zmiznú.') : T('Aj videné, sivou.'), button: (v) => ({ 'data-focus': `mo:${v}` }) }),
+      sk.more({ id: 'mail-how', label: T('Ako fungujú Maily') }, () => [
+        h('p', {}, T('Gmail a Outlook po odosielateľoch: pri každej adrese povieš, či jej maily chceš v inboxe. Nechcem sa od nich aj odhlási, ak to ponúkajú, a čo príde potom, pôjde do koša.')),
+        h('p', {}, T('Klávesy: ↑↓ odosielateľ, 1–4 filtre, Enter všetky maily, C Chcem, N Nechcem.'))])),
+    sk.section(T('Odosielatelia'),
+      h('div', { class: 'set-row wide' }, h('div', { class: 'chips' }, FILTERS.map(([f, label], i) => h('button', { type: 'button', class: `chip${st.filter === f ? ' on' : ''}`, 'data-f': f, 'data-focus': `mf:${f}`, 'aria-pressed': String(st.filter === f), onclick: () => setFilter(f) },
+        `${label} ${all.filter((s) => fits(f, rules[s.addr])).length}`, h('kbd', {}, String(i + 1)))))),
+      list.length ? null : sk.row({ label: T('Nikto taký.') }),
     h('div', { class: 'slist' }, list.slice(0, st.count).map((s) => {
       const rule = rules[s.addr];
       const open = st.addr === s.addr;
@@ -516,5 +517,5 @@ export function mailSettings() {
               : T('Chcem ich maily prestane posielať do koša a vráti ich do inboxu.')) : null,
             S.mailUnsub?.from === 'set' && S.mailUnsub.addr === s.addr ? unsubView() : null) : null);
     })),
-    list.length > st.count ? h('button', { type: 'button', class: 'ghost', onclick: () => { st.count += PAGE; render(); } }, T`Ukázať ďalších (${list.length - st.count})`) : null);
+    list.length > st.count ? h('button', { type: 'button', class: 'set-row set-more', onclick: () => { st.count += PAGE; render(); } }, h('span', { class: 'set-text' }, h('span', { class: 'set-label' }, T`Ukázať ďalších (${list.length - st.count})`))) : null));
 }

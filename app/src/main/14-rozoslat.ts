@@ -3,7 +3,7 @@ import type { Broadcast } from '../broadcast.ts';
 import type { Content, Entry, Ev, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { LATER, S, appOf, avatar, call, closeOverlay, contentOf, dmPartner, entries, fileContent, fileSize, groupOf, groupRooms, h, highlighted, isBot, isDirect, isHeld, isRedacted, laterItems, liveChat, mergeData, mergeKey, norm, offered, openOverlay, plainBody, putAccount, q, render, roomAvatar, roomCut, roomModel, saveLater, select, timeLabel, viaRoom } from './all.ts';
+import { sk, LATER, S, appOf, avatar, call, closeOverlay, contentOf, dmPartner, entries, fileContent, fileSize, groupOf, groupRooms, h, highlighted, isBot, isDirect, isHeld, isRedacted, laterItems, liveChat, mergeData, mergeKey, norm, offered, openOverlay, plainBody, putAccount, q, render, roomAvatar, roomCut, roomModel, saveLater, select, timeLabel, viaRoom } from './all.ts';
 import type { LaterItem } from './all.ts';
 // ------------------------------------------------------------------ Rozoslať (beta): one message, each in their own chat
 
@@ -504,14 +504,9 @@ export function bcKey(e: KeyboardEvent): boolean {
 export function bcSettings() {
   if (!offered.later()) return null;
   const lists = bcData().lists || [];
-  return [
-    h('h3', {}, T('Rozoslať')),
-    h('label', { class: 'bcheck' },
-      h('input', { type: 'checkbox', checked: bcBeta(), 'data-focus': 'bcbeta', onchange: (e: Event) => { const on = (e.currentTarget as HTMLInputElement).checked; saveBroadcast((d) => ({ ...d, beta: on || undefined })); } }),
-      h('span', {}, T('Rozoslať viacerým (beta)'),
-        h('small', {}, T('Jedna správa viacerým ľuďom, každému do jeho vlastného chatu s jeho oslovením, odoslaná jedným potvrdením a postupne. Ctrl+J → Rozoslať… alebo menu chatu. Platí na všetkých zariadeniach.')))),
-    bcBeta() && lists.length ? h('div', { class: 'bclists' }, lists.map((l) => h('div', { class: 'bclist', 'data-key': l.id },
-      h('span', {}, l.name, ' ', h('small', {}, T`${l.people.length} ľudí`)),
-      h('button', { class: 'ghost danger', 'data-focus': `bclist:${l.id}`, onclick: () => bcDropList(l.id) }, T('Zmazať zoznam'))))) : null,
-  ];
+  return sk.section(T('Rozoslať'),
+    sk.toggle({ label: T('Rozoslať viacerým (beta)'), on: bcBeta(), input: { 'data-focus': 'bcbeta' }, change: (on) => saveBroadcast((d) => ({ ...d, beta: on || undefined })),
+      note: T('Jedna správa viacerým, každému do jeho chatu: Ctrl+J → Rozoslať…') }),
+    bcBeta() ? lists.map((l) => sk.row({ key: l.id, label: l.name, note: T`${l.people.length} ľudí`,
+      control: h('button', { class: 'ghost danger', 'data-focus': `bclist:${l.id}`, onclick: () => bcDropList(l.id) }, T('Zmazať zoznam')) })) : null);
 }

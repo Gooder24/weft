@@ -137,7 +137,7 @@ async function main() {
     ok('C turns it back to Chcem', (await chipText(p))[1] === 'Chcem 1', await chipText(p));
     await shot('05-settings');
     // Všetky: Maily lists seen senders too.
-    await p.click('.mailset .opt:nth-child(2)');
+    await p.click('.mailset [data-focus="mo:all"]');
     await key(p, 'Escape');
     await p.click('.mailbtn');
     await p.waitForSelector('.side .item.mailsender', { timeout: 5000 });
@@ -191,7 +191,7 @@ async function main() {
     ok('its button is Odísť zo skupiny', (await text(p, '.mailunsub .mufoot .primary span'))[0] === 'Odísť zo skupiny');
     await shot('08-group-window');
     // Esc outside the window closes only it; another sender takes it away for good.
-    await p.click('.mailset h2');
+    await p.click('.mailset .set-sec > h3');
     await key(p, 'Escape');
     ok('Esc outside the window in Settings closes the window, not Settings', !(await p.$('.mailunsub')) && !!(await p.$('.mailset')));
     await p.click('.mailset .srow[data-addr="studijne@skola.example"]');

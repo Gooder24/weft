@@ -4,6 +4,7 @@
 // storage) gives back a used one.
 import { T, LOCALE } from './i18n.ts';
 import { icon } from './icons.ts';
+import { setKit } from './set-kit.ts';
 import type { CallError, Child, H, Kv } from './types.ts';
 
 type Source = { id: string; url: string; name: string; category?: string };
@@ -39,6 +40,7 @@ const PAGE = 120;
 /** What the feed service answers a refused setting with. */
 type SettingsError = CallError & { status: number; details?: { field?: string; invalidIndices?: number[] } };
 export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, schedule, close, isOpen = () => false, readingWindow, onWindow, windowsLeft, feedOnly }: Deps) {
+  const sk = setKit(h, () => refresh());
   const state: {
     doc: FeedDoc | null; busy: boolean; error: string; open: string | null; addUrl: string; addName: string; addCat: string;
     catDraft: Record<string, string>; reader: string | null; sel: string | null; limit: number;
@@ -679,53 +681,54 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     const c = cfg();
     const hidden = Object.entries(c.hiddenStories);
     const unfollowed = (state.doc?.users || []).filter((u) => u.following === false);
+    const ig = !!state.doc?.instagramConnected;
+    const busy = state.busy || offline();
     return [
       state.error ? h('p', { class: 'err', role: 'status' }, state.error) : null,
-      h('h3', {}, 'Instagram'),
-      h('p', { class: 'hint' }, state.doc?.instagramConnected ? T('Instagram je pripojený pre feed a stories.') : T('Prihlásenie v Účtoch pripája správy. Feed a stories pripojíš tu.')),
-      h('div', { class: 'row' },
-        h('button', { class: 'primary', disabled: state.busy || offline() || !window.desktop?.collect || state.doc?.instagramPaused, onclick: connectInstagram }, state.busy ? T('Pripájam…') : state.doc?.instagramConnected ? T('Znova prihlásiť feed') : T('Pripojiť Instagram')),
-        state.doc?.instagramConnected ? h('button', { class: 'ghost', disabled: state.busy || offline(), onclick: disconnectInstagram }, T('Odpojiť')) : null),
-      !window.desktop?.collect ? h('p', { class: 'hint' }, state.doc?.instagramConnected ? T('Znova prihlásiť sa dá len v desktopovej appke Weft.') : T('Instagram pripojíš v desktopovej appke Weft. Potom feed uvidíš aj tu.')) : null,
-      h('h3', {}, T('RSS, YouTube a X')),
-      c.sources.length ? c.sources.map((s) => h('div', { class: 'feed-source', 'data-feed-source': s.id }, h('span', {}, s.name || s.url),
-        // A draft per row and a data-root keep focus and typing through a re-render (a sync); Enter or leaving saves.
-        h('input', { class: 'feed-source-cat', value: state.catDraft[s.id] ?? s.category ?? '', placeholder: T('Kategória'), 'aria-label': T`Kategória zdroja ${s.name || s.url}`, list: 'feed-topics', 'data-root': `__feedCat:${s.id}`, 'data-focus': `cat:${s.id}`,
-          oninput: (e: InputEvent) => { state.catDraft[s.id] = (e.target as HTMLInputElement).value; },
-          onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') saveCategory(s.id, e.target as HTMLElement); },
-          onblur: (e: FocusEvent) => saveCategory(s.id, e.target as HTMLElement) }),
-        h('button', { class: 'ghost danger', 'data-focus': `del:${s.id}`, onclick: () => configure({ sources: cfg().sources.filter((x) => x.id !== s.id) }) }, T('Odstrániť'))))
-        : h('p', { class: 'hint' }, T('Zatiaľ žiadny zdroj.')),
-      h('datalist', { id: 'feed-topics' }, topics().map((t) => h('option', { value: t }))),
-      h('form', { class: 'feed-add', onsubmit: (e: SubmitEvent) => { e.preventDefault(); if (!state.addUrl.trim()) return; const s = { id: state.addUrl, url: state.addUrl.trim(), name: state.addName.trim(), category: state.addCat.trim() }; state.addUrl = ''; state.addName = ''; state.addCat = ''; configure({ sources: [...c.sources, s] }); } },
-        h('input', { value: state.addUrl, required: true, placeholder: T('RSS, kanál YouTube alebo profil na X'), 'aria-label': T('Adresa zdroja'), 'data-root': '__feedUrl', oninput: (e: InputEvent) => { state.addUrl = (e.target as HTMLInputElement).value; } }),
-        h('input', { value: state.addName, placeholder: T('Názov (nepovinné)'), 'aria-label': T('Názov zdroja'), 'data-root': '__feedName', oninput: (e: InputEvent) => { state.addName = (e.target as HTMLInputElement).value; } }),
-        h('input', { value: state.addCat, placeholder: T('Kategória (nepovinné)'), 'aria-label': T('Kategória nového zdroja'), list: 'feed-topics', 'data-root': '__feedCat', oninput: (e: InputEvent) => { state.addCat = (e.target as HTMLInputElement).value; } }),
-        h('button', { class: 'primary', type: 'submit' }, T('Pridať zdroj'))),
-      h('p', { class: 'hint' }, T('Napríklad youtube.com/@theo, odkaz na video z kanála, x.com/theo alebo adresa RSS. Videá YouTube sú iba textové; X sa číta bez prihlásenia. Obnoviť ich načíta znova najskôr po 10 minútach, Instagram raz denne.')),
-      h('h3', {}, T('YouTube odbery (hromadný import)')),
-      h('p', { class: 'hint' }, T('Na takeout.google.com vyber iba YouTube → odbery a z archívu vlož alebo nahraj súbor subscriptions.csv:')),
-      h('textarea', { rows: 4, placeholder: T('Vlož sem obsah subscriptions.csv…'), 'aria-label': T('Odbery YouTube'), oninput: (e: InputEvent) => { state._opml = (e.target as HTMLTextAreaElement).value; } }),
-      h('div', { class: 'row' },
-        h('button', { class: 'ghost', disabled: state.busy || offline(), onclick: () => { if (state._opml) importOpml(state._opml); } }, T('Importovať z textu')),
-        // A real button, so the keyboard reaches it; it opens the hidden file input right after it.
-        h('button', { class: 'ghost', type: 'button', disabled: state.busy || offline(), onclick: (e: MouseEvent) => ((e.currentTarget as Element).nextElementSibling as HTMLElement | null)?.click() }, T('Nahrať súbor')),
-        h('input', { type: 'file', accept: '.csv,.opml,.xml,.txt', hidden: true, 'aria-label': T('Nahrať súbor'), onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files && (e.target as HTMLInputElement).files![0]; if (!f) return; const r = new FileReader(); r.onload = () => importOpml(r.result as string); r.readAsText(f); (e.target as HTMLInputElement).value = ''; } })),
-      h('h3', {}, T('AI novinky (modely a firmy)')),
-      h('p', { class: 'hint' }, T('Pridá predvolené zdroje: OpenAI, Google DeepMind, Google AI, Hugging Face, The Verge, TechCrunch, MIT Tech Review, Simon Willison, Ars Technica.')),
-      h('button', { class: 'ghost', disabled: state.busy || offline(), onclick: addAiNews }, T('Pridať AI novinky')),
-      h('h3', {}, T('Open-source platby')),
-      h('p', { class: 'hint' }, T('Pridá zdroje v kategórii Open-source platby: GNU Taler, Tropic Square (TROPIC01), lowRISC (OpenTitan), Bolt Card, LNbits Boltcards, Flipper, Flipper One na Kickstarteri a Chameleon Ultra.')),
-      h('button', { class: 'ghost', disabled: state.busy || offline(), onclick: () => addPreset(PAYMENT_SOURCES, PAYMENTS_TOPIC) }, T('Pridať open-source platby')),
-      h('h3', {}, T('Skryté stories')),
-      hidden.length ? hidden.map(([id, name]) => h('div', { class: 'feed-source' }, h('span', {}, `@${name}`),
-        h('button', { class: 'ghost', onclick: () => hide({ user: id }, false) }, T('Znova zobrazovať')))) : h('p', { class: 'hint' }, T('Žiadne. Účet skryješ pri jeho story; skrytie platí iba vo Wefte.')),
-      unfollowed.length ? [h('h3', {}, T('Zrušené sledovanie')),
-        unfollowed.map((u) => h('div', { class: 'feed-source' }, h('a', { href: `https://www.instagram.com/${encodeURIComponent(u.username)}/`, target: '_blank', rel: 'noopener noreferrer' }, T`@${u.username} na Instagrame`))),
-        h('p', { class: 'hint' }, T('Znova sledovať účet môžeš na jeho profile.'))] : null,
-      h('h3', {}, T('Ako funguje')),
-      h('p', { class: 'hint' }, T`Feed sa otvára spolu s novými správami v oknách na čítanie. Koľko ich je denne a ako dlho trvajú, nastavíš v Nastavenia → Správy (platí od zajtra). Odchodom sa okno nezavrie a ďalšie kliknutie ho nepredĺži. Stories sa neoznačujú za videné.`),
-      h('p', { class: 'hint' }, T('Pripojenie a odpojenie feedu nemení prihlásenie správ. Instagram môže príspevky obmedziť; vtedy ostanú dostupné stories.')),
+      sk.section('Instagram',
+        sk.row({ label: ig ? T('Pripojený pre feed a stories') : T('Nepripojený'),
+          note: !window.desktop?.collect ? (ig ? T('Znova prihlásiť sa dá len v desktopovej appke Weft.') : T('Pripojíš ho v desktopovej appke Weft.')) : T('Správy pripája prihlásenie v Účtoch, toto len feed.'),
+          control: [
+            h('button', { class: 'primary', disabled: state.busy || offline() || !window.desktop?.collect || state.doc?.instagramPaused, onclick: connectInstagram }, state.busy ? T('Pripájam…') : ig ? T('Znova prihlásiť') : T('Pripojiť')),
+            ig ? h('button', { class: 'ghost', disabled: busy, onclick: disconnectInstagram }, T('Odpojiť')) : null] }),
+        sk.more({ id: 'feed-how', label: T('Ako funguje Feed') }, () => [
+          h('p', {}, T`Feed sa otvára spolu s novými správami v oknách na čítanie. Koľko ich je denne a ako dlho trvajú, nastavíš v Nastavenia → Správy (platí od zajtra). Odchodom sa okno nezavrie a ďalšie kliknutie ho nepredĺži. Stories sa neoznačujú za videné.`),
+          h('p', {}, T('Pripojenie a odpojenie feedu nemení prihlásenie správ. Instagram môže príspevky obmedziť; vtedy ostanú dostupné stories.'))])),
+      sk.section(T('Zdroje'),
+        c.sources.length ? c.sources.map((s) => sk.row({ key: s.id, cls: 'feed-source', attrs: { 'data-feed-source': s.id }, label: s.name || s.url, note: s.name ? s.url : null,
+          control: [
+            // A draft per row and a data-root keep focus and typing through a re-render (a sync); Enter or leaving saves.
+            h('input', { class: 'feed-source-cat', value: state.catDraft[s.id] ?? s.category ?? '', placeholder: T('Kategória'), 'aria-label': T`Kategória zdroja ${s.name || s.url}`, list: 'feed-topics', 'data-root': `__feedCat:${s.id}`, 'data-focus': `cat:${s.id}`,
+              oninput: (e: InputEvent) => { state.catDraft[s.id] = (e.target as HTMLInputElement).value; },
+              onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') saveCategory(s.id, e.target as HTMLElement); },
+              onblur: (e: FocusEvent) => saveCategory(s.id, e.target as HTMLElement) }),
+            h('button', { class: 'ghost danger', 'data-focus': `del:${s.id}`, onclick: () => configure({ sources: cfg().sources.filter((x) => x.id !== s.id) }) }, T('Odstrániť'))] }))
+          : sk.row({ label: T('Zatiaľ žiadny zdroj.') }),
+        h('datalist', { id: 'feed-topics' }, topics().map((t) => h('option', { value: t }))),
+        sk.more({ id: 'feed-add', label: T('Pridať zdroj'), note: T('RSS, kanál YouTube alebo profil na X.') }, () => [
+          h('form', { class: 'feed-add', onsubmit: (e: SubmitEvent) => { e.preventDefault(); if (!state.addUrl.trim()) return; const s = { id: state.addUrl, url: state.addUrl.trim(), name: state.addName.trim(), category: state.addCat.trim() }; state.addUrl = ''; state.addName = ''; state.addCat = ''; configure({ sources: [...c.sources, s] }); } },
+            h('input', { value: state.addUrl, required: true, placeholder: T('RSS, kanál YouTube alebo profil na X'), 'aria-label': T('Adresa zdroja'), 'data-root': '__feedUrl', oninput: (e: InputEvent) => { state.addUrl = (e.target as HTMLInputElement).value; } }),
+            h('input', { value: state.addName, placeholder: T('Názov (nepovinné)'), 'aria-label': T('Názov zdroja'), 'data-root': '__feedName', oninput: (e: InputEvent) => { state.addName = (e.target as HTMLInputElement).value; } }),
+            h('input', { value: state.addCat, placeholder: T('Kategória (nepovinné)'), 'aria-label': T('Kategória nového zdroja'), list: 'feed-topics', 'data-root': '__feedCat', oninput: (e: InputEvent) => { state.addCat = (e.target as HTMLInputElement).value; } }),
+            h('button', { class: 'primary', type: 'submit' }, T('Pridať zdroj'))),
+          h('p', {}, T('Napríklad youtube.com/@theo, odkaz na video z kanála, x.com/theo alebo adresa RSS. Videá YouTube sú iba textové; X sa číta bez prihlásenia. Obnoviť ich načíta znova najskôr po 10 minútach, Instagram raz denne.'))]),
+        sk.more({ id: 'feed-bulk', label: T('Pridať hromadne'), note: T('Odbery YouTube, AI novinky, open-source platby.') }, () => [
+          sk.row({ label: T('YouTube odbery'), note: T('Z takeout.google.com: iba YouTube → odbery, súbor subscriptions.csv.'), wide: true, control: [
+            h('textarea', { rows: 3, placeholder: T('Vlož sem obsah subscriptions.csv…'), 'aria-label': T('Odbery YouTube'), oninput: (e: InputEvent) => { state._opml = (e.target as HTMLTextAreaElement).value; } }),
+            h('button', { class: 'ghost', disabled: busy, onclick: () => { if (state._opml) importOpml(state._opml); } }, T('Importovať z textu')),
+            // A real button, so the keyboard reaches it; it opens the hidden file input right after it.
+            h('button', { class: 'ghost', type: 'button', disabled: busy, onclick: (e: MouseEvent) => ((e.currentTarget as Element).nextElementSibling as HTMLElement | null)?.click() }, T('Nahrať súbor')),
+            h('input', { type: 'file', accept: '.csv,.opml,.xml,.txt', hidden: true, 'aria-label': T('Nahrať súbor'), onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files && (e.target as HTMLInputElement).files![0]; if (!f) return; const r = new FileReader(); r.onload = () => importOpml(r.result as string); r.readAsText(f); (e.target as HTMLInputElement).value = ''; } })] }),
+          sk.row({ label: T('AI novinky'), note: T('OpenAI, Google DeepMind, Hugging Face, The Verge, Simon Willison a ďalší.'),
+            control: h('button', { class: 'ghost', disabled: busy, onclick: addAiNews }, T('Pridať')) }),
+          sk.row({ label: T('Open-source platby'), note: T('GNU Taler, Tropic Square, lowRISC, Bolt Card, Flipper a ďalší, v kategórii Open-source platby.'),
+            control: h('button', { class: 'ghost', disabled: busy, onclick: () => addPreset(PAYMENT_SOURCES, PAYMENTS_TOPIC) }, T('Pridať')) })])),
+      sk.section(T('Skryté stories'),
+        hidden.length ? hidden.map(([id, name]) => sk.row({ key: id, label: `@${name}`, control: h('button', { class: 'ghost', onclick: () => hide({ user: id }, false) }, T('Znova zobrazovať')) }))
+          : sk.row({ label: T('Žiadne'), note: T('Účet skryješ pri jeho story; skrytie platí iba vo Wefte.') })),
+      unfollowed.length ? [sk.section(T('Zrušené sledovanie'), unfollowed.map((u) => sk.row({ key: u.username,
+        label: h('a', { href: `https://www.instagram.com/${encodeURIComponent(u.username)}/`, target: '_blank', rel: 'noopener noreferrer' }, T`@${u.username} na Instagrame`) }))),
+        sk.foot(T('Znova sledovať účet môžeš na jeho profile.'))] : null,
     ];
   }
   function clear() { leave(); generation++; flushing = null; queue.length = 0; for (const m of media.values()) if (m.url) URL.revokeObjectURL(m.url); media.clear(); state.doc = null; state.open = null; state.busy = false; state.error = ''; }

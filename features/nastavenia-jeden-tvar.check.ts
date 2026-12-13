@@ -1,0 +1,61 @@
+import { fail, until, type Weft } from './weft.ts';
+
+// Every tab of Settings is built from app/src/set-kit.ts: sections over cards of rows, a row's note short, details
+// behind an arrow row that the keyboard opens and closes. Each tab's whole pane is kept as features/out/nastavenia-<tab>.png.
+const NOTE_MAX = 140; // about two lines in the pane; a note says one thing
+
+export default async function ({ page, key }: Weft) {
+  await key('Control+,');
+  await page.waitForSelector('.setnav [data-tab]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
+  const tabs = await page.$$eval('.setnav [data-tab]', (b) => b.map((x) => x.getAttribute('data-tab')!));
+  if (tabs.length < 6) fail(`Nastavenia majú len karty ${tabs.join(', ')}`);
+  for (const tab of tabs) {
+    await page.$eval(`.setnav [data-tab="${tab}"]`, (e) => (e as HTMLElement).click()); // Settings is drawn whole on each render
+    await until(page, () => !!document.querySelector('.setpane .set-sec .set-row'), `karta ${tab} nemá ani jeden riadok`);
+    await Bun.sleep(400); // what the tab asks a service for (connectors, phones) comes in
+    const odd = await page.evaluate((max) => {
+      const pane = document.querySelector('.setpane')!;
+      const out: string[] = [];
+      const top = pane.querySelector(':scope > .mailset') || pane;
+      for (const el of top.children) if (!el.matches('.set-sec, .set-foot, .err, .mailset')) out.push(`mimo sekcie: ${el.tagName.toLowerCase()}.${el.className} „${(el as HTMLElement).innerText.slice(0, 50)}“`);
+      for (const card of pane.querySelectorAll('.set-card')) {
+        for (const el of card.children) if (!el.matches('.set-row, .set-sub, .slist, datalist')) out.push(`v karte niečo iné ako riadok: ${el.tagName.toLowerCase()}.${el.className}`);
+      }
+      for (const el of pane.querySelectorAll('label.bcheck, label.toggle, .setpane > p.hint, .set-card > p')) out.push(`starý tvar: ${el.tagName.toLowerCase()}.${el.className}`);
+      for (const n of pane.querySelectorAll('.set-note')) {
+        const t = (n as HTMLElement).innerText.trim();
+        if (t.length > max) out.push(`dlhá poznámka (${t.length}): „${t.slice(0, 60)}…“`);
+      }
+      return out;
+    }, NOTE_MAX);
+    if (odd.length) fail(`karta ${tab}: ${odd.slice(0, 4).join('; ')}`);
+    const height = await page.evaluate(() => {
+      (document.querySelector('.settings') as HTMLElement).style.height = 'auto';
+      (document.querySelector('.setpane') as HTMLElement).style.overflow = 'visible';
+      return document.querySelector('.settings')!.getBoundingClientRect().height;
+    });
+    await page.setViewport({ width: 1100, height: Math.ceil(Math.min(7000, height + 120)) });
+    await Bun.sleep(200);
+    await (await page.$('.panel:has(> .settings)'))!.screenshot({ path: `${import.meta.dir}/out/nastavenia-${tab}.png` });
+    await page.evaluate(() => { (document.querySelector('.settings') as HTMLElement).style.height = ''; (document.querySelector('.setpane') as HTMLElement).style.overflow = ''; });
+    await page.setViewport({ width: 1366, height: 768 });
+  }
+
+  // An arrow row opens by Enter, stays open across tabs and closes by Enter again.
+  await page.$eval('.setnav [data-tab="messages"]', (e) => (e as HTMLElement).click());
+  const more = '[data-root="more:windows-how"]';
+  await page.waitForSelector(more, { timeout: 5000 }).catch(() => fail('Správy nemajú riadok „Ako fungujú okná na čítanie“ so šípkou'));
+  const state = () => page.evaluate((sel) => ({ open: document.querySelector(sel)?.getAttribute('aria-expanded'), sub: !!document.querySelector('[data-key="sub:windows-how"]') }), more);
+  if ((await state()).sub) fail('podrobnosti sú rozbalené bez toho, aby som ich chcel');
+  await page.focus(more);
+  await key('Enter');
+  await until(page, () => document.querySelector('[data-root="more:windows-how"]')?.getAttribute('aria-expanded') === 'true' && !!document.querySelector('[data-key="sub:windows-how"]'), 'Enter riadok so šípkou nerozbalí');
+  await page.$eval('.setnav [data-tab="feed"]', (e) => (e as HTMLElement).click());
+  await page.$eval('.setnav [data-tab="messages"]', (e) => (e as HTMLElement).click());
+  await until(page, () => !!document.querySelector('[data-key="sub:windows-how"]'), 'po prepnutí karty sa rozbalený riadok zbalil');
+  await page.focus(more);
+  await key('Enter');
+  await until(page, () => document.querySelector('[data-root="more:windows-how"]')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('[data-key="sub:windows-how"]'), 'druhý Enter riadok nezbalí');
+  const s = await state();
+  if (s.open !== 'false') fail('riadok so šípkou nehovorí, že je zbalený');
+}

@@ -1,6 +1,7 @@
 import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
+import { setKit } from '../set-kit.ts';
 import type { IconName } from '../icons.ts';
 import type { ApiError } from './01-api.ts';
 import type { CallError, Child, Ev, LinkApp, LinkAgain, LinkField, LinkFlow, LinkStep, Login, Obj, Room } from '../types.ts';
@@ -341,6 +342,9 @@ export function linkView(): HTMLElement {
   other);
 }
 
+/** The shape every pane of Settings is built in (app/src/set-kit.ts). */
+export const sk = setKit(h, () => render());
+
 // Settings: one section at a time, chosen on the left (on a phone, tabs along the top). Arrow keys move
 // between sections; a disconnected account shows on its section's name.
 export const SET_TABS_ALL: [string, string][] = [['messages', T('Správy')], ['mail', T('Maily')], ['edupage', 'EduPage'], ['calendar', T('Kalendár')], ['feed', 'Feed'], ['accounts', T('Účty')], ['access', T('Prístupnosť')], ['labs', 'Labs']];
@@ -434,41 +438,34 @@ export function eduSettings() {
   const hiddenIn = (id: string) => count((ev) => noticeFact(ev)?.subject === id && !subjectMine(id));
   const forOthers = count((ev) => noticeFact(ev)?.others);
   return [
-    h('h3', {}, T('Typy oznamov')),
-    h('p', { class: 'hint' }, T('Potichu: oznam je v inboxe, ale nesvieti ako nový. Klik na značku zmení jej farbu a tvar.')),
-    h('div', { class: 'ekinds' }, kinds.map((kind) => {
+    sk.section(T('Typy oznamov'), kinds.map((kind) => {
       const rule = kindRule(kind);
       const n = count((ev) => kindOfEv(ev) === kind);
       const open = S.eduKindOpen === kind;
       return [
-        h('div', { class: `ekind${open ? ' open' : ''}`, 'data-key': kind },
-          h('button', { type: 'button', class: 'ekmark', title: T('Farba a značka'), 'aria-expanded': String(open),
+        sk.choice({ key: kind, cls: `ekind${open ? ' open' : ''}`, label: EDU_KINDS[kind]![0], note: `${(KIND_HINTS[kind] || '').replace(/\.$/, '') === EDU_KINDS[kind]![0] ? '' : KIND_HINTS[kind] || ''}${n ? ` ${T`Prišlo: ${n}.`}` : ''}`.trim(),
+          lead: h('button', { type: 'button', class: 'ekmark', title: T('Farba a značka'), 'aria-expanded': String(open),
             onclick: () => { S.eduKindOpen = open ? null : kind; render(); } }, kindIcon(kind, kindPreview(kind, notices))),
-          h('span', {}, EDU_KINDS[kind]![0], h('small', {}, `${KIND_HINTS[kind] || ''}${n ? ` · ${n}` : ''}`)),
-          h('div', { class: 'seg', role: 'radiogroup', 'aria-label': EDU_KINDS[kind]![0] }, SHOW_MODES.map(([id, label]) =>
-            h('button', { type: 'button', role: 'radio', 'aria-checked': String(rule.show === id), class: rule.show === id ? 'on' : '',
-              onclick: () => { if (rule.show !== id) setKindRule(kind, { show: id }); } }, label)))),
-        open ? eduKindEditor(kind) : null,
+          value: rule.show, options: SHOW_MODES, change: (id) => setKindRule(kind, { show: id }) }),
+        open ? h('div', { class: 'set-sub', 'data-key': `${kind}-sub` }, eduKindEditor(kind)) : null,
       ];
     })),
-    h('h3', {}, T('Moje predmety')),
-    h('p', { class: 'hint' }, facts
-      ? T('Weft to zistí z EduPage sám: tvoj rozvrh, tvoje známky, keď ťa EduPage menuje medzi žiakmi alebo píše tvojej skupine predmetu. Oznamy predmetu, ktorý nie je tvoj, sa skryjú a jeho testy nejdú do kalendára. Tu to len opravíš. Farby sú z kalendára (EduPage rozvrh).')
-      : T('EduPage ešte neposlal, ktoré predmety sú tvoje; dovtedy sa ukazuje všetko.')),
-    h('div', { class: 'esubjects' }, subjects.map((s) => {
-      const said = typeof rules.subjects?.[s.id] === 'boolean';
-      const hidden = hiddenIn(s.id);
-      const why = s.why?.length ? s.why.map((w) => WHY[w] || w).join(', ') : T('EduPage o ňom nič tvoje nehovorí');
-      return h('label', { class: 'bcheck esubj', 'data-key': s.id },
-        h('input', { type: 'checkbox', checked: subjectMine(s.id), onchange: (e: Event) => setSubjectMine(s, (e.currentTarget as HTMLInputElement).checked) }),
-        h('i', { style: { background: subjectColor(s.id) || 'var(--line-strong)' } }),
-        h('span', {}, s.name, h('small', {}, [why, said ? T('nastavené ručne') : '', hidden ? T`skrytých oznamov: ${hidden}` : ''].filter(Boolean).join(' · '))));
-    })),
-    h('h3', {}, T('Iní žiaci')),
-    h('label', { class: 'toggle' },
-      h('span', {}, T('Ukázať aj oznamy pre iných žiakov a skupiny'),
-        h('small', {}, T`EduPage pri nich vymenúva žiakov alebo skupinu bez teba, alebo opravnú písomku pre spolužiakov.${forOthers ? T` Takých je ${forOthers}.` : ''}`)),
-      h('input', { type: 'checkbox', checked: !!rules.others, onchange: (e: Event) => putRules({ ...eduRules(), others: (e.currentTarget as HTMLInputElement).checked }) })),
+    sk.foot(T('Potichu: oznam je v inboxe, ale nesvieti ako nový. Klik na značku zmení jej farbu a tvar.')),
+    sk.section(T('Moje predmety'),
+      facts ? null : sk.row({ label: T('Zatiaľ všetky'), note: T('EduPage ešte neposlal, ktoré predmety sú tvoje; dovtedy sa ukazuje všetko.') }),
+      subjects.map((s) => {
+        const said = typeof rules.subjects?.[s.id] === 'boolean';
+        const hidden = hiddenIn(s.id);
+        const why = s.why?.length ? s.why.map((w) => WHY[w] || w).join(', ') : T('EduPage o ňom nič tvoje nehovorí');
+        return sk.toggle({ key: s.id, cls: 'esubj', label: s.name, on: subjectMine(s.id), change: (on) => setSubjectMine(s, on),
+          lead: h('i', { class: 'esubj-dot', style: { background: subjectColor(s.id) || 'var(--line-strong)' } }),
+          note: [why, said ? T('nastavené ručne') : '', hidden ? T`skrytých oznamov: ${hidden}` : ''].filter(Boolean).join(', ') });
+      }),
+      facts ? sk.more({ id: 'edu-subjects-how', label: T('Ako Weft zistí moje predmety') }, () =>
+        h('p', {}, T('Weft to zistí z EduPage sám: tvoj rozvrh, tvoje známky, keď ťa EduPage menuje medzi žiakmi alebo píše tvojej skupine predmetu. Oznamy predmetu, ktorý nie je tvoj, sa skryjú a jeho testy nejdú do kalendára. Tu to len opravíš. Farby sú z kalendára (EduPage rozvrh).'))) : null),
+    sk.section(T('Iní žiaci'),
+      sk.toggle({ label: T('Ukázať aj oznamy pre iných žiakov a skupiny'), on: !!rules.others, change: (on) => putRules({ ...eduRules(), others: on }),
+        note: T`Keď EduPage menuje žiakov či skupinu bez teba.${forOthers ? T` Takých je ${forOthers}.` : ''}` })),
   ];
 }
 
@@ -523,55 +520,48 @@ export function discordServers() {
   const list: Guild[] = Array.isArray(S.discordServers) ? [...(S.discordServers as Guild[])].sort((a, b) => a.name.localeCompare(b.name, 'sk')) : [];
   const off = serversOff();
   return [
-    h('h4', {}, T('Servery')),
-    S.discordServers === null ? h('p', { class: 'hint' }, T('Most Discordu neodpovedá.')) : !Array.isArray(S.discordServers) ? h('p', { class: 'hint' }, T('Zisťujem…')) : null,
-    list.length ? h('div', { class: 'calshown' }, list.map((g) => h('label', { class: 'bcheck', 'data-key': g.id },
-      h('input', { type: 'checkbox', 'data-root': `dcserver:${g.id}`, checked: g.bridging_mode !== 'nothing' && !(g.id in off), disabled: S.serverBusy === g.id,
-        onchange: (e: Event) => setServerShown(g, (e.currentTarget as HTMLInputElement).checked) }),
-      g.name, S.serverBusy === g.id ? h('small', {}, T(' · pripájam…')) : null))) : null,
-    list.length ? h('p', { class: 'hint' }, T('Zapnutý server má vo Wefte svoje kanály a chodia z neho nové správy; staršie než zapnutie tu nebudú. Vypnutý sa neukazuje vo Wefte ani vo weft.')) : null,
+    S.discordServers === null ? sk.row({ label: T('Servery'), note: T('Most Discordu neodpovedá.') }) : !Array.isArray(S.discordServers) ? sk.row({ label: T('Servery'), note: T('Zisťujem…') }) : null,
+    list.map((g) => sk.toggle({ key: g.id, label: g.name, note: S.serverBusy === g.id ? T('pripájam…') : T('server'), on: g.bridging_mode !== 'nothing' && !(g.id in off),
+      disabled: S.serverBusy === g.id, change: (on) => setServerShown(g, on), input: { 'data-root': `dcserver:${g.id}` } })),
+    list.length ? h('p', {}, T('Zapnutý server má vo Wefte svoje kanály a chodia z neho nové správy; staršie než zapnutie tu nebudú. Vypnutý sa neukazuje vo Wefte ani vo weft.')) : null,
   ];
 }
 
 /** An account row that opens its options below it (`S.acctOpen`), by click, Enter or Space; it keeps the keyboard. */
 export function openableAcct(id: string, src: string, name: string, sub: string) {
   const open = S.acctOpen === id;
-  return h('div', {
-    class: `acct click${open ? ' open' : ''}`, role: 'button', tabindex: 0, 'aria-expanded': String(open), 'data-key': `acct:${id}`, 'data-root': `acct:${id}`,
+  return h('button', {
+    type: 'button', class: `set-row set-more acct click${open ? ' open' : ''}`, 'aria-expanded': String(open), 'data-key': `acct:${id}`, 'data-root': `acct:${id}`,
     onclick: () => { S.acctOpen = open ? null : id; render(); },
-    onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); (e.currentTarget as HTMLElement).click(); } },
   },
-    h('img', { class: 'appicon', src, alt: '' }),
-    h('span', {}, name, h('small', {}, sub)),
-    h('span', { class: 'chev' }, open ? '▾' : '▸'));
+    h('span', { class: 'set-lead' }, h('img', { class: 'appicon', src, alt: '' })),
+    h('span', { class: 'set-text' }, h('span', { class: 'set-label' }, name), sub ? h('small', { class: 'set-note' }, sub) : null),
+    icon('chevron-right'));
 }
 
 export function accountSettings() {
   const login = S.logins[0];
   return [
-    h('h3', {}, T('Pripojené účty')),
-    S.edupage === false ? null : openableAcct('edupage', '/edupage.png', 'EduPage', login ? login.name + (eduState(login) ? ` · ${eduState(login)}` : '') : T('nepripojené')),
-    S.acctOpen === 'edupage' && S.edupage !== false ? h('div', { class: 'acctopts' },
-      h('button', { class: 'ghost', type: 'button', onclick: () => settingsTab('edupage') }, T('Oznamy a predmety…')),
-      login ? h('button', { class: 'ghost danger', onclick: edupageLogout }, T('Odhlásiť EduPage')) : null) : null,
-    LINKS.map((app) => {
-      const logins = S.links[app.id];
-      if (S.linksAbsent.has(app.id)) return null;
-      // Outlook and Teams open even before the first account, so what Weft may do can be chosen before signing in.
-      if (logins?.length || (logins && app.flow === 'microsoft')) return appAccounts(app, logins);
-      return h('div', { class: 'acct', 'data-key': `acct:${app.id}` }, h('img', { class: 'appicon', src: app.icon, alt: '' }),
-        h('span', {}, appLabel(app), h('small', {},
-          logins === undefined ? T('zisťujem…') : logins === null ? T('most neodpovedá') : T('nepripojené'))),
-        logins === null ? null : h('button', { class: 'primary', onclick: () => startLink(app) }, T('Pripojiť')));
-    }),
+    sk.section(T('Siete'),
+      S.edupage === false ? null : openableAcct('edupage', '/edupage.png', 'EduPage', login ? login.name + (eduState(login) ? `, ${eduState(login)}` : '') : T('nepripojené')),
+      S.acctOpen === 'edupage' && S.edupage !== false ? h('div', { class: 'set-sub', 'data-key': 'sub:edupage' },
+        sk.row({ label: T('Oznamy a predmety'), note: T('Čo ide do inboxu a ktoré predmety sú tvoje.'), control: h('button', { class: 'ghost', type: 'button', onclick: () => settingsTab('edupage') }, T('Otvoriť')) }),
+        login ? sk.row({ label: login.name, control: h('button', { class: 'ghost danger', onclick: edupageLogout }, T('Odhlásiť EduPage')) }) : null) : null,
+      LINKS.map((app) => {
+        const logins = S.links[app.id];
+        if (S.linksAbsent.has(app.id)) return null;
+        // Outlook and Teams open even before the first account, so what Weft may do can be chosen before signing in.
+        if (logins?.length || (logins && app.flow === 'microsoft')) return appAccounts(app, logins);
+        return sk.row({ key: `acct:${app.id}`, cls: 'acct', lead: h('img', { class: 'appicon', src: app.icon, alt: '' }), label: appLabel(app),
+          note: logins === undefined ? T('zisťujem…') : logins === null ? T('most neodpovedá') : T('nepripojené'),
+          control: logins === null ? null : h('button', { class: 'primary', onclick: () => startLink(app) }, T('Pripojiť')) });
+      })),
     connectorSettings(),
     phoneSettings(),
     callSettings(),
     beeperSettings(),
-    h('h3', {}, T('Weft na tomto zariadení')),
-    h('div', { class: 'acct', 'data-key': 'acct:weft' },
-      h('span', {}, T('Prihlásený'), h('small', {}, S.userId || '')),
-      h('button', { class: 'ghost danger', type: 'button', onclick: signOutWeft }, T('Odhlásiť sa z Weftu'))),
+    sk.section(T('Weft na tomto zariadení'),
+      sk.row({ key: 'acct:weft', label: T('Prihlásený'), note: S.userId || '', control: h('button', { class: 'ghost danger', type: 'button', onclick: signOutWeft }, T('Odhlásiť sa z Weftu')) })),
   ];
 }
 
@@ -597,9 +587,8 @@ export function connectorSettings() {
   const state = S.connectors;
   if (state === false) return null;
   return [
-    h('h3', {}, T('Z mailov')),
-    h('p', { class: 'hint' }, T('Weft číta len maily, ktoré ti tieto služby už posielajú, a robí z nich chaty. Nikam sa neprihlasuje ani nič neposiela, takže ti účet nemôžu zablokovať.')),
-    CONNECTORS.filter((c) => !c.phone).map(connectorRow),
+    sk.section(T('Z mailov'), CONNECTORS.filter((c) => !c.phone).map(connectorRow)),
+    sk.foot(T('Weft číta len maily, ktoré ti tieto služby už posielajú, a robí z nich chaty. Nikam sa neprihlasuje, takže ti účet nezablokujú.')),
   ];
 }
 export function connectorRow(c: Connector) {
@@ -612,16 +601,12 @@ export function connectorRow(c: Connector) {
     : st.last ? T`Posledný mail: ${seenLabel(st.last as number)}.` : T('Zatiaľ žiadny mail.');
   const what = state === undefined ? T('zisťujem…') : !st ? T('služba neodpovedá')
     : st.on ? `${T`${c.about} Chatov: ${st.chats}, správ: ${st.items}.`}${last ? ` ${last}` : ''}` : c.phone ? T('Vypnuté: čo telefón pošle, zahodí, chaty ostávajú.') : T('Vypnuté: nové maily nečíta, chaty ostávajú.');
-  const row = h('label', { class: 'toggle', 'data-key': `connector:${c.id}` },
-    h('img', { class: 'appicon', src: c.icon, alt: '' }),
-    h('span', {}, c.name, h('small', {}, what)),
-    h('input', { type: 'checkbox', checked: !!st?.on, disabled: !st, onchange: (e: Event) => loadConnectors({ id: c.id, on: (e.currentTarget as HTMLInputElement).checked }) }));
+  const row = sk.toggle({ key: `connector:${c.id}`, lead: h('img', { class: 'appicon', src: c.icon, alt: '' }), label: c.name, note: what,
+    on: !!st?.on, disabled: !st, change: (on) => loadConnectors({ id: c.id, on }) });
   if (!st?.on || typeof st.trash !== 'boolean') return row; // the phone's connectors have no mail
-  return [row, h('label', { class: 'toggle', 'data-key': `connector-trash:${c.id}` },
-    h('span', {}, T`${c.name}: mazať maily`, h('small', {}, st.trash
-      ? T`Mail, ktorý je už v chate, presunie do Koša v Gmaile či Outlooku. Mail s prílohou ostane. Presunuté: ${st.trashed}.`
-      : T('Maily ostávajú v schránke.'))),
-    h('input', { type: 'checkbox', checked: st.trash, onchange: (e: Event) => loadConnectors({ id: c.id, trash: (e.currentTarget as HTMLInputElement).checked }) }))];
+  return [row, h('div', { class: 'set-sub', 'data-key': `connector-sub:${c.id}` }, sk.toggle({ key: `connector-trash:${c.id}`, label: T('Mazať maily'),
+    note: st.trash ? T`Mail, ktorý je už v chate, ide do Koša; s prílohou ostane. Presunuté: ${st.trashed}.` : null,
+    on: st.trash, change: (trash) => loadConnectors({ id: c.id, trash }) }))];
 }
 
 /* Settings → Účty → „Telefón“: Karchi's phones with Weft Telefón (android/), which send SMS and the notifications of
@@ -653,24 +638,23 @@ export function phoneSettings() {
   const when = (ts?: number) => ts ? seenLabel(ts) : T('ešte nič');
   // The phone reaches Weft on the address its certificate names (PHONE_URL on asus), not a tunnel or name this window uses.
   const base = (code && code.address) || location.origin;
-  return [
-    h('h3', {}, T('Telefón (beta)')),
-    h('p', { class: 'hint' }, T('Appka Weft Telefón (Android 8 a novší, s Tailscale) posiela SMS a notifikácie appiek, ktoré si v nej vyberieš. Číta len to, čo už máš v telefóne, takže ti žiadny účet nezablokujú.')),
-    h('p', { class: 'hint' }, T('Keď v nej zapneš „Posielať z Weftu“, odpíšeš odtiaľto: v chate SMS ako SMS, v chate appky na konkrétnu správu cez jej notifikáciu. Beta: zatiaľ neodskúšané na skutočnom telefóne.')),
-    phones === undefined ? h('p', { class: 'hint' }, T('zisťujem…')) : phones === null ? h('p', { class: 'hint' }, T('služba neodpovedá'))
-      : (phones as PhoneRow[]).map((p) => h('div', { class: 'acct', 'data-key': `phone:${p.id}` },
-        h('img', { class: 'appicon', src: '/phone.svg', alt: '' }),
-        h('span', {}, p.name, h('small', {}, T`Naposledy: ${when(p.seen)} · správ: ${p.items}`)),
-        h('button', { class: 'ghost danger', type: 'button', onclick: () => { if (confirm(T`Odpojiť ${p.name}? Prestane posielať; chaty ostanú.`)) loadPhones({ remove: p.id }); } }, T('Odpojiť')))),
-    code ? h('div', { class: 'phonecode', 'data-key': 'phone:code' },
+  return sk.section(T('Telefón (beta)'),
+    phones === undefined ? sk.row({ label: T('Telefóny'), note: T('zisťujem…') }) : phones === null ? sk.row({ label: T('Telefóny'), note: T('služba neodpovedá') })
+      : (phones as PhoneRow[]).map((p) => sk.row({ key: `phone:${p.id}`, cls: 'acct', lead: h('img', { class: 'appicon', src: '/phone.svg', alt: '' }), label: p.name,
+        note: T`Naposledy: ${when(p.seen)}, správ: ${p.items}`,
+        control: h('button', { class: 'ghost danger', type: 'button', onclick: () => { if (confirm(T`Odpojiť ${p.name}? Prestane posielať; chaty ostanú.`)) loadPhones({ remove: p.id }); } }, T('Odpojiť')) })),
+    phones === null ? null : sk.row({ key: 'phone:add', label: code ? T('Kód pre nový telefón') : T('Pridať telefón'), note: T('Appka Weft Telefón, Android 8 a novší, s Tailscale.'),
+      control: h('button', { class: 'primary', type: 'button', onclick: () => loadPhones({ code: true }) }, code ? T('Nový kód') : T('Pridať telefón')) }),
+    code ? h('div', { class: 'set-sub phonecode', 'data-key': 'phone:code' },
       h('p', {}, T('V appke Weft Telefón zadaj:')),
       h('p', {}, T('Adresa'), ' ', h('code', {}, base)),
       h('p', {}, T('Kód'), ' ', h('code', { class: 'big' }, code.code)),
       h('small', {}, T`Platí do ${timeLabel(code.expires)}, len pre jeden telefón. Keď sa telefón spojí, objaví sa tu.`),
       h('p', {}, T('Appku si stiahneš v telefóne z tejto adresy:'), ' ', h('code', {}, `${base}/_connect/phone/weft-telefon.apk`))) : null,
-    phones === null ? null : h('button', { class: 'primary', type: 'button', 'data-key': 'phone:add', onclick: () => loadPhones({ code: true }) }, code ? T('Nový kód') : T('Pridať telefón')),
     CONNECTORS.filter((c) => c.phone).map(connectorRow),
-  ];
+    sk.more({ id: 'phone-how', label: T('Čo appka Weft Telefón robí') }, () => [
+      h('p', {}, T('Appka Weft Telefón (Android 8 a novší, s Tailscale) posiela SMS a notifikácie appiek, ktoré si v nej vyberieš. Číta len to, čo už máš v telefóne, takže ti žiadny účet nezablokujú.')),
+      h('p', {}, T('Keď v nej zapneš „Posielať z Weftu“, odpíšeš odtiaľto: v chate SMS ako SMS, v chate appky na konkrétnu správu cez jej notifikáciu. Beta: zatiaľ neodskúšané na skutočnom telefóne.'))]));
 }
 
 /** Settings → Prístupnosť: where a person's profile opens (this device only; Weft's window only in the desktop app). */
@@ -679,16 +663,13 @@ export function accessSettings() {
   const inWeft = can && localStorage.getItem(BROWSER_PREF) === 'weft';
   const pick = (weft: boolean) => { if (weft) localStorage.setItem(BROWSER_PREF, 'weft'); else localStorage.removeItem(BROWSER_PREF); render(); };
   // data-root: the panel is drawn anew on each change, and the choice keeps the keyboard.
-  const choice = (weft: boolean, label: string) => h('button', { type: 'button', role: 'radio', 'data-root': `browser:${weft ? 'weft' : 'external'}`, 'aria-checked': String(inWeft === weft), class: inWeft === weft ? 'on' : '',
-    disabled: weft && !can, onclick: () => pick(weft) }, label);
-  return [
-    h('h3', {}, T('Prehliadač')),
-    h('p', { class: 'hint' }, T('Kde sa otvorí profil človeka na Instagrame alebo Facebooku (Ctrl+N → Hľadať mimo kontaktov). Len na tomto zariadení.')),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Prehliadač') }, choice(false, T('Externý prehliadač')), choice(true, T('Vo Wefte'))),
-    h('p', { class: 'hint' }, !can ? T('Vo Wefte to ide len v aplikácii Weft na počítači.')
-      : inWeft ? T('Okno Weftu ukáže len meno a tlačidlo Sledovať alebo Pridať priateľa; nič iné sa v ňom otvoriť nedá. Ide cez asus, takže ho blokovanie stránky na tomto počítači nezastaví. Prihlásenie zdieľa s oknom hovorov.')
-      : T('Profil sa otvorí celý v tvojom prehliadači.')),
-  ];
+  return sk.section(T('Prehliadač'),
+    sk.choice({ label: T('Profil na Instagrame a Facebooku'), value: inWeft ? 'weft' : 'external', options: [['external', T('Externý prehliadač')], ['weft', T('Vo Wefte')]],
+      change: (v) => pick(v === 'weft'), disabled: (v) => v === 'weft' && !can, button: (v) => ({ 'data-root': `browser:${v}` }), wide: true,
+      note: !can ? T('Vo Wefte to ide len v appke Weft na počítači. Len na tomto zariadení.')
+        : inWeft ? T('Okno Weftu ukáže len meno a Sledovať či Pridať priateľa. Len na tomto zariadení.') : T('Profil sa otvorí celý v tvojom prehliadači. Len na tomto zariadení.') }),
+    inWeft ? sk.more({ id: 'browser-how', label: T('Ako funguje okno Weftu') }, () =>
+      h('p', {}, T('Nič iné sa v ňom otvoriť nedá. Ide cez asus, takže ho blokovanie stránky na tomto počítači nezastaví. Prihlásenie zdieľa s oknom hovorov. Otvára ho Ctrl+N → Hľadať mimo kontaktov.'))) : null);
 }
 
 /** The way out of the desktop shell's call windows: their own logins (never the bridges') are forgotten at once. */
@@ -696,19 +677,15 @@ export function callSettings() {
   if (!window.desktop?.forgetCalls) return null;
   const nets = window.desktop.callNetworks || [];
   const names = nets.filter(callWindow).map((id) => appOf(id)?.name || id).join(', ');
-  return [
-    h('h3', {}, T('Okno hovorov')),
-    h('p', { class: 'hint' }, T`Hovor cez ${names} beží v okne Weftu s vlastným prihlásením; most ostáva prihlásený zvlášť.`),
-    nets.includes('discord') ? h('label', { class: 'toggle' },
-      h('span', {}, T('Discord v okne hovoru (beta)'),
-        h('small', {}, T('Telefón v DM otvorí chat v okne Weftu a okno samo stlačí hovor; v skupinovom DM zazvoní celej skupine. Keď je ten chat v okne už otvorený, zavoláš v ňom sám, a klik na iný DM bežiaci hovor zloží. Discord automatizáciu účtu zakazuje: riziko je malé, nie nulové. Len na tomto zariadení.'))),
-      h('input', { type: 'checkbox', checked: discordBeta(), onchange: (e: Event) => {
-        if ((e.currentTarget as HTMLInputElement).checked) localStorage.setItem(DISCORD_BETA, '1'); else localStorage.removeItem(DISCORD_BETA);
-        render();
-      } })) : null,
-    h('button', { class: 'ghost danger', type: 'button', onclick: async () => {
-      if (!confirm(T('Zavrieť okno hovorov a odhlásiť ho?'))) return;
-      try { await window.desktop!.forgetCalls(); alert(T('Okno hovorov je odhlásené.')); } catch { alert(T('Odhlásenie okna hovorov sa nepodarilo.')); }
-    } }, T('Odhlásiť okno hovorov')),
-  ];
+  return sk.section(T('Okno hovorov'),
+    nets.includes('discord') ? sk.toggle({ label: T('Discord v okne hovoru (beta)'), on: discordBeta(),
+      change: (on) => { if (on) localStorage.setItem(DISCORD_BETA, '1'); else localStorage.removeItem(DISCORD_BETA); render(); },
+      note: T('Discord automatizáciu účtu zakazuje: riziko je malé, nie nulové. Len na tomto zariadení.') }) : null,
+    nets.includes('discord') ? sk.more({ id: 'calls-discord-how', label: T('Ako volá Discord v okne') }, () =>
+      h('p', {}, T('Telefón v DM otvorí chat v okne Weftu a okno samo stlačí hovor; v skupinovom DM zazvoní celej skupine. Keď je ten chat v okne už otvorený, zavoláš v ňom sám, a klik na iný DM bežiaci hovor zloží.'))) : null,
+    sk.row({ label: T('Prihlásenie okna hovorov'), note: T`Hovor cez ${names} má vlastné prihlásenie; most ostáva prihlásený zvlášť.`,
+      control: h('button', { class: 'ghost danger', type: 'button', onclick: async () => {
+        if (!confirm(T('Zavrieť okno hovorov a odhlásiť ho?'))) return;
+        try { await window.desktop!.forgetCalls(); alert(T('Okno hovorov je odhlásené.')); } catch { alert(T('Odhlásenie okna hovorov sa nepodarilo.')); }
+      } }, T('Odhlásiť')) }));
 }

@@ -55,6 +55,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`--accent` is a fill with `--accent-text` on it, `--link` the accent as text), no other colours, no shadows.
   Every button, row, icon and text follows `DESIGN.md` (icons only from `app/src/icons.ts`, pixelarticons at 24 px;
   texts Slovak in `T()` with English in `app/src/i18n-en.ts`, Settings → Správy → Jazyk); `bun tools/ui-check.ts` checks it.
+  Settings have one shape, like Beeper's (Karchi, 2026-12-13: „štruktúra a pravidlá, nech každý to nemá inak“): every pane
+  builds with `app/src/set-kit.ts` (`sk`): sections over cards of rows, a row its name with one short note and its
+  control at the right (a switch, segments, a select or a button), what is not needed all the time behind an arrow row
+  that opens under it (`sk.more`). Check: `features/nastavenia-jeden-tvar`; ui-check refuses rows of their own.
 - Invited people use Karchi's server through Weft.exe (`desktop/`, built by `.github/workflows/windows-app.yml` into the
   release `windows`; the repository variable `WEFT_SERVER` is the address it opens). They make an account with the
   invitation code, the homeserver's registration token (`registration_token_file` in asus `tuwunel.toml`). They reach

@@ -2,7 +2,7 @@ import type { Entry, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { FOREVER, MAX_MINUTES, MAX_PRESETS, SNOOZE, SNOOZE_DAYS, minutesLabel, presetTime, type SnoozeDay, type SnoozePreset } from '../snooze.ts';
-import { S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
+import { sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
 // ------------------------------------------------------------------ the side list like T3 Code's sidebar
 // Karchi, 2026-12-13: „stashed funguje ako snoozed a ukazuje v T3 code v tom sidebare a človek to vie rozbaliť“. Under
 // the inbox's rows, at the bottom like T3's Working / Snoozed, stand two sections that open and close: „Na chvíľu“
@@ -191,15 +191,17 @@ export function snoozeSettings() {
         h('input', { type: 'time', value: x.time, 'aria-label': T('Čas'), onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value; if (/^\d\d:\d\d$/.test(v)) set(i, { ...x, time: v }); } })),
     h('small', {}, presetLabel(x)),
     h('button', { class: 'ghost', title: T('Odobrať'), 'aria-label': T('Odobrať'), onclick: () => set(i, null) }, icon('close')));
-  return [
-    h('h3', {}, T('Odložiť')),
-    h('p', { class: 'hint' }, T('Ctrl+L odloží chat, Ctrl+S koncept s chatom. Chat počká v sekcii Odložené a vráti sa do inboxu v čase, ktorý vyberieš. Na konci ponuky je Vlastný čas a Natrvalo.')),
-    p.presets.map(row),
-    p.presets.length < MAX_PRESETS ? h('button', { class: 'ghost', onclick: () => saveSnooze({ presets: [...p.presets, { kind: 'after', minutes: 60 }] }) }, icon('plus'), h('span', {}, T('Pridať čas'))) : null,
-    h('h3', {}, T('Čas')),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T('Čas') }, (['24-hour', '12-hour', 'locale'] as const).map((f) =>
-      h('button', { type: 'button', role: 'radio', 'aria-checked': String(p.timeFormat === f), class: p.timeFormat === f ? 'on' : '', onclick: () => saveSnooze({ timeFormat: f }) }, fmtLabel(f)))),
-  ];
+  const list = p.presets.map(presetLabel).join(', ');
+  return sk.section(T('Odložiť'),
+    sk.more({ id: 'snooze-times', label: T`Časy na Ctrl+L a Ctrl+S: ${p.presets.length}`, note: list }, () => [
+      h('p', {}, T('Ctrl+L odloží chat, Ctrl+S koncept s chatom. Chat počká v Odložených a vráti sa v čase, ktorý vyberieš. Na konci ponuky je Vlastný čas a Natrvalo.')),
+      p.presets.map(row),
+      p.presets.length < MAX_PRESETS ? h('button', { class: 'ghost', onclick: () => saveSnooze({ presets: [...p.presets, { kind: 'after', minutes: 60 }] }) }, icon('plus'), h('span', {}, T('Pridať čas'))) : null]));
+}
+/** Settings → Správy → Vzhľad a jazyk: how times read. */
+export function timeFormatRow() {
+  const p = snoozeNow();
+  return sk.choice({ label: T('Čas'), value: p.timeFormat, options: (['24-hour', '12-hour', 'locale'] as const).map((f): [typeof f, string] => [f, fmtLabel(f)]), change: (f) => saveSnooze({ timeFormat: f }) });
 }
 /** The time a room is shown at once „Na chvíľu“ for its group (for search and lists that ask by room). */
 export const roomTemp = (r: Room, now = Date.now()) => tempWork(now).find(([k]) => k === r.id)?.[1] || 0;

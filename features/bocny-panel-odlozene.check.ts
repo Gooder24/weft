@@ -74,8 +74,14 @@ export default async function ({ page, key, openChat }: Weft) {
   await key('Control+,');
   await until(page, () => [...document.querySelectorAll<HTMLElement>('button')].some((e) => e.innerText.trim() === 'Správy'), 'Nastavenia nemajú kartu Správy');
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button')].find((e) => e.innerText.trim() === 'Správy')!.click());
-  await until(page, () => [...document.querySelectorAll<HTMLElement>('h3')].some((e) => e.innerText.trim() === 'Odložiť') && document.querySelectorAll('.snzrow').length === 8,
-    'Nastavenia → Správy nemajú Odložiť s ôsmimi časmi');
+  await until(page, () => [...document.querySelectorAll<HTMLElement>('h3')].some((e) => e.innerText.trim() === 'Odložiť') && !!document.querySelector('[data-root="more:snooze-times"]'),
+    'Nastavenia → Správy nemajú Odložiť');
+  // The times open under their row (Settings shows the rest on purpose only).
+  if ((await page.$eval('[data-root="more:snooze-times"]', (e) => e.getAttribute('aria-expanded'))) !== 'true') {
+    await page.focus('[data-root="more:snooze-times"]');
+    await key('Enter');
+  }
+  await until(page, () => document.querySelectorAll('.snzrow').length === 8, 'Odložiť sa nerozbalí na osem časov');
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('h3')].find((e) => e.innerText.trim() === 'Odložiť')!.scrollIntoView({ block: 'start' }));
   await Bun.sleep(200);
   await page.screenshot({ path: 'features/out/bocny-panel-odlozene-nastavenia.png' });
