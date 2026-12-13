@@ -19,11 +19,12 @@ const dir = process.platform === 'win32' ? path.join(process.env.APPDATA, 'Beepe
 const leftover = path.join(tmp, 'weft-beeper-old'); fs.mkdirSync(leftover); fs.writeFileSync(path.join(leftover, 'index.db'), 'old');
 const handlers = {}, ready = [];
 const fake = new Proxy({}, { get: () => fakeFn });
-function fakeFn() { return fake; }
+// Called or read, it is fake again (session.fromPartition(…).protocol.handle(…)); never a promise.
+const fakeFn = new Proxy(function fakeFn() { return fake; }, { get: (t, k) => (k === 'then' ? undefined : k in t ? t[k] : fakeFn) });
 const app = { on: () => {}, whenReady: () => ({ then: (f) => ready.push(f) }), requestSingleInstanceLock: () => true, commandLine: { appendSwitch() {} },
   getPath: () => home, setName() {}, quit() {}, setAppUserModelId() {} };
 const electron = { app: new Proxy(app, { get: (t, k) => (k in t ? t[k] : () => fake) }), ipcMain: { handle: (n, f) => { handlers[n] = f; }, on: () => {} },
-  BrowserWindow: function () { return fake; }, dialog: fake, session: fake, shell: fake };
+  BrowserWindow: function () { return fake; }, dialog: fake, protocol: fake, session: fake, shell: fake };
 const load = Module._load;
 Module._load = function (req, ...rest) { return req === 'electron' ? electron : load.call(this, req, ...rest); };
 
