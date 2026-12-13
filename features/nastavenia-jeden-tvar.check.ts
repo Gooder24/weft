@@ -58,4 +58,15 @@ export default async function ({ page, key }: Weft) {
   await until(page, () => document.querySelector('[data-root="more:windows-how"]')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('[data-key="sub:windows-how"]'), 'druhý Enter riadok nezbalí');
   const s = await state();
   if (s.open !== 'false') fail('riadok so šípkou nehovorí, že je zbalený');
+
+  // On a narrow window (560 px) nothing sticks out of its row.
+  await page.setViewport({ width: 560, height: 900 });
+  for (const tab of tabs) {
+    await page.$eval(`.setnav [data-tab="${tab}"]`, (e) => (e as HTMLElement).click());
+    await Bun.sleep(300);
+    const wide = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.setpane .set-row')]
+      .filter((r) => r.scrollWidth > r.clientWidth + 1).map((r) => `${r.innerText.split('\n')[0]} (${r.scrollWidth} > ${r.clientWidth})`));
+    if (wide.length) fail(`karta ${tab} na úzkom okne pretečie: ${wide.slice(0, 3).join('; ')}`);
+  }
+  await page.setViewport({ width: 1366, height: 768 });
 }

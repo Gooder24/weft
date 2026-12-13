@@ -1898,7 +1898,7 @@ button.prof-status:hover { background: var(--hover); }
 .mailwhy { margin-bottom: 0; }
 /* Settings → Maily: its senders are rows of the Odosielatelia card. */
 .mailset { display: flex; flex-direction: column; }
-.mailset .chips { padding: 0; }
+.mailset .chips { flex: 1; min-width: 0; flex-wrap: wrap; padding: 0; }
 .mailset .chip kbd { margin-left: 6px; }
 .mailset .slist { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-top: 1px solid var(--line); }
 .mailset .srowwrap { border-radius: var(--radius); }
