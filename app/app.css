@@ -980,9 +980,10 @@ button.boxname { cursor: pointer; }
 .look-c3 { --who: var(--info); }
 .look-s1 { --corners: var(--radius-l) var(--radius-l) var(--radius-l) var(--bw); }
 .look-s2 { --corners: var(--radius-s); }
-.msg.tinted .mname { color: var(--who); }
+.msg.tinted .mname { color: var(--who-text, var(--who)); } /* --who-text: a colour of Karchi's own made readable (54-look-custom.ts) */
 .msg.tinted .bubble:not(.sticker) { outline: var(--bw) solid var(--who); outline-offset: calc(-1 * var(--bw)); }
-.msg[class*='look-s'] .bubble:not(.sticker) { border-radius: var(--corners); }
+.msg[class*='look-s'] .bubble:not(.sticker) { border-radius: var(--corners); corner-shape: var(--corner-shape, round); }
+.look-s3 { --corners: 8px; --corner-shape: bevel; } /* the octagon, only picked */
 .msgs.tinted, .lookdemo.tinted { background: color-mix(in srgb, var(--who) 9%, var(--card)); }
 /* Light: over the white panel, so names and muted text keep 4.5:1 on every tint. */
 @media (prefers-color-scheme: light) { .msgs.tinted, .lookdemo.tinted { background: color-mix(in srgb, var(--who) 9%, var(--panel)); } }
@@ -994,6 +995,56 @@ button.boxname { cursor: pointer; }
 .swatch.shape { width: 14px; border: var(--bw) solid currentColor; border-radius: 5px; background: none; }
 .swatch.shape.look-s1 { border-radius: 5px 5px 5px 0; }
 .swatch.shape.look-s2 { border-radius: 1px; }
+.swatch.shape.look-s3 { border-radius: 4px; corner-shape: bevel; }
+/* A person's look of Karchi's own (54-look-custom.ts): colour pickers, shapes, the chat's background. */
+.lookbg { --chatbg: var(--card); --chatveil: color-mix(in srgb, var(--card) 55%, transparent); --pat: color-mix(in srgb, var(--who, var(--line-strong)) 35%, transparent); background-color: var(--chatbg); }
+@media (prefers-color-scheme: light) { .lookbg { --chatbg: var(--panel); --chatveil: color-mix(in srgb, var(--panel) 60%, transparent); } }
+.lookbg.lookbg-p1 { background: radial-gradient(var(--pat) 1.5px, transparent 2px) 0 0 / 16px 16px, var(--chatbg); }
+.lookbg.lookbg-p2 { background: repeating-linear-gradient(45deg, var(--pat) 0 2px, transparent 2px 12px), var(--chatbg); }
+.lookbg.lookbg-p3 { background: linear-gradient(var(--pat) 1px, transparent 1px) 0 0 / 20px 20px, linear-gradient(90deg, var(--pat) 1px, transparent 1px) 0 0 / 20px 20px, var(--chatbg); }
+.lookbg.lookbg-p4 { background: repeating-conic-gradient(color-mix(in srgb, var(--pat) 50%, transparent) 0 25%, transparent 0 50%) 0 0 / 24px 24px, var(--chatbg); }
+.lookbg.lookbg-p5 { background: linear-gradient(135deg, var(--pat) 25%, transparent 25%) -8px 0 / 16px 16px, linear-gradient(225deg, var(--pat) 25%, transparent 25%) -8px 0 / 16px 16px, linear-gradient(315deg, var(--pat) 25%, transparent 25%) 0 0 / 16px 16px, linear-gradient(45deg, var(--pat) 25%, transparent 25%) 0 0 / 16px 16px, var(--chatbg); }
+.lookbg.lookbg-p6 { background: radial-gradient(circle at 0 0, transparent 9px, var(--pat) 10px, var(--pat) 11px, transparent 12px) 0 0 / 20px 20px, var(--chatbg); }
+.profile .prof-sec h4 + .seg { margin-top: 2px; }
+.lookcolor { display: flex; flex-direction: column; gap: 8px; }
+.lookrow { display: flex; align-items: center; gap: 8px; }
+.swatch.big { width: 22px; height: 22px; border-radius: var(--radius-s); }
+.lookways { display: flex; flex-direction: column; gap: 6px; }
+.lookpalette { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+.lookchip { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: var(--bw) solid var(--line); border-radius: var(--radius-s); background: var(--soft); cursor: pointer; }
+.lookchip.on { border-color: var(--text); }
+.lookchip .swatch { width: 18px; height: 18px; }
+.lookslider { display: flex; align-items: center; gap: 8px; }
+.lookslider > span:first-child { flex: none; width: 72px; color: var(--muted); }
+.lookslider input[type=range] { flex: 1; min-width: 0; height: 12px; margin: 0; border-radius: var(--radius-s); appearance: none; background: var(--soft); accent-color: var(--accent); }
+.lookslider input[type=range]::-webkit-slider-thumb { appearance: none; width: 14px; height: 18px; border: var(--bw) solid var(--text); border-radius: 4px; background: var(--card); cursor: pointer; }
+.lookslider input.lookhue { background: linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta, red); } /* ui-ignore: the hue track shows every hue */
+.lookval { flex: none; width: 44px; text-align: right; color: var(--muted); }
+.lookcode { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lookcode label:first-child { display: flex; align-items: center; gap: 8px; }
+.lookhex { width: 84px; padding: 5px 8px; border: var(--bw) solid var(--line); border-radius: var(--radius-s); background: var(--card); color: var(--text); font: inherit; }
+.looksys { position: relative; display: inline-flex; align-items: center; padding: 5px 8px; border: var(--bw) solid var(--line); border-radius: var(--radius-s); }
+.looksys input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.lookcode button.ghost { padding: 5px 8px; border: var(--bw) solid var(--line); border-radius: var(--radius-s); }
+.lookwheel { position: relative; width: 168px; height: 168px; border-radius: 50%; touch-action: none; cursor: crosshair;
+  background: radial-gradient(circle closest-side, white, transparent), conic-gradient(from 90deg, red, yellow, lime, cyan, blue, magenta, red); } /* ui-ignore: a colour wheel shows every hue */
+.lookdot { position: absolute; width: 12px; height: 12px; margin: -8px 0 0 -8px; border: var(--bw) solid var(--card); border-radius: 50%; outline: var(--bw) solid var(--text); pointer-events: none; }
+.lookpatterns { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.lookpat { display: flex; flex-direction: column; gap: 4px; padding: 4px; border: var(--bw) solid var(--line); border-radius: var(--radius-s); background: none; color: var(--text); font: inherit; font-size: var(--fs); cursor: pointer; }
+.lookpat.on { border-color: var(--text); }
+.lookpatbox { display: block; height: 36px; border-radius: 4px; }
+.lookphoto { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 5px 8px; border: var(--bw) solid var(--line); border-radius: var(--radius-s); color: var(--text); }
+.lookphoto[hidden] { display: none; }
+.lookphoto .icon { width: 16px; height: 16px; }
+.lookprev { padding: 12px; }
+.prof-pics { display: flex; gap: 8px; flex: none; }
+.prof-pic { position: relative; padding: 0; border: var(--bw) solid transparent; border-radius: 50%; background: none; cursor: zoom-in; }
+.prof-pic.on { border-color: var(--text); }
+.prof-pic .av { width: 56px; height: 56px; }
+.prof-pic .badge { right: -4px; bottom: -4px; }
+.prof-big { display: block; padding: 0; border: 0; background: none; cursor: zoom-out; align-self: flex-start; }
+.prof-big img { display: block; max-width: 100%; max-height: 320px; border-radius: var(--radius); }
+.prof-bigwait { padding: 24px; color: var(--muted); }
 .form .bline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 0 2px; color: var(--text); font-size: var(--fs); }
 .form .bline input { width: 62px; padding: 4px 6px; border-radius: var(--radius-s); text-align: center; }
 .form .bcheck { flex-direction: row; align-items: center; gap: 8px; padding: 8px 0 4px; color: var(--text); font-size: var(--fs); }

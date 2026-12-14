@@ -135,20 +135,22 @@ export function profileWait(got: ProfileEntry | undefined) {
   return h('p', { class: 'muted' }, got?.error || T('Načítavam…'));
 }
 
+// Only what WhatsApp gave shows (Karchi, 2026-12-14): its „about“ text and statuses of the last day; a person who
+// hides them or has none, a bridge that did not answer, has no section at all.
 export function waProfile(p: PersonPart, who: Member) {
   const got = profileCache.get(`whatsapp:${p.id}`);
   // A status may come under the person's LID while the chat has their phone number, or the other way round.
   const server = p.user.slice(p.user.indexOf(':'));
   const senders = [p.user, ...(got?.data?.ids || []).map((id) => `@whatsapp_${id}${server}`)];
   const posts = statusPosts(senders);
+  // WhatsApp gives a single space for a person without an about text.
+  const about = got?.data?.about?.trim();
+  if (!about && !posts.length) return null;
   return h('section', { class: 'prof-sec', 'data-key': `wa:${p.id}` },
     h('h3', {}, h('img', { src: appOf('whatsapp')?.icon, alt: '' }), 'WhatsApp'),
-    // WhatsApp gives a single space for a person without an about text.
-    profileWait(got) || (got!.data!.about?.trim() ? h('p', { class: 'prof-about' }, got!.data!.about!.trim()) : h('p', { class: 'muted' }, T('Nemá text „o mne“ alebo ho skrýva.'))),
-    got?.error && got.data ? h('p', { class: 'muted' }, got.error) : null,
-    h('h4', {}, T('Statusy za posledný deň')),
-    posts.length ? h('div', { class: 'prof-statuses' }, posts.map((ev) => statusPost(ev, senders, who))) : h('p', { class: 'muted' }, T('Žiadne.')),
-    h('p', { class: 'muted' }, T('Pozeranie statusov sa neukáže ako „videné“.')));
+    about ? h('p', { class: 'prof-about' }, about) : null,
+    posts.length ? [h('h4', {}, T('Statusy za posledný deň')), h('div', { class: 'prof-statuses' }, posts.map((ev) => statusPost(ev, senders, who))),
+      h('p', { class: 'muted' }, T('Pozeranie statusov sa neukáže ako „videné“.'))] : null);
 }
 
 export const presenceWord = (status: string): string => ({ online: T('Online'), idle: T('Nečinný'), dnd: T('Nerušiť'), offline: T('Offline'), invisible: T('Offline') } as Record<string, string>)[status] || status;
@@ -185,9 +187,10 @@ export function discordProfile(p: PersonPart) {
   const servers = d?.mutual_servers || [];
   const named = servers.filter((g) => g.name);
   const colour = d?.theme_colors?.[0] ?? d?.accent_color;
+  if (!d) return null; // loading, or Discord did not give it: nothing to show
   return h('section', { class: 'prof-sec', 'data-key': `dc:${p.id}` },
     h('h3', {}, h('img', { src: appOf('discord')?.icon, alt: '' }), 'Discord'),
-    profileWait(got) || [
+    [
       // The person's own banner or colour, as on their Discord profile.
       d.banner ? h('img', { class: 'prof-banner', src: d.banner, alt: '' }) : colour != null ? h('div', { class: 'prof-banner', style: { background: colorHex(colour) } }) : null,
       h('p', {}, h('b', {}, d.display_name || d.username), ` @${d.username}`, d.pronouns ? ` · ${d.pronouns}` : ''),
@@ -204,7 +207,6 @@ export function discordProfile(p: PersonPart) {
           return h('li', {}, h('span', { class: 'muted' }, `${accountName(a.type)}: `),
             link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, a.name) : a.name, a.verified ? ` ${T('(overený)')}` : '');
         }))] : null,
-      got!.error ? h('p', { class: 'muted' }, got!.error) : null,
     ]);
 }
 
@@ -217,16 +219,29 @@ export function profileView() {
   const parts = (e ? profileParts(e) : partOf(r!, who.user)).sort((x, y) => ((y.room.id === S.selected) as unknown as number) - ((x.room.id === S.selected) as unknown as number));
   parts.forEach(loadProfile); // a data older than PROFILE_FRESH is asked again while the panel is open
   const title = e ? e.title : memberName(r, who.user!);
-  const pic = e ? roomAvatar(e.rooms?.find(roomAvatar) || e.room!) : r!.members.get(who.user!)?.avatar;
-  // Networks that tell nothing more about a person (Messenger, Instagram, EduPage…) are named, not left out silently.
-  const apps = [...new Set((e ? e.rooms || [e.room!] : [r!]).map((x) => x.app))];
-  const bare = apps.filter((a) => !parts.some((p) => p.app === a)).map(appOf).filter(Boolean);
+  // A merged chat's person has a picture on each network (Karchi, 2026-12-14: „aby som videl všetky jeho
+  // profilovky“): each once, with its network's mark; a click shows it large.
+  const rooms = e ? e.rooms || [e.room!] : [r!];
+  const pics = e ? rooms.map((x) => [x.app || '', roomAvatar(x)]).filter(([, m], i, all) => m && all.findIndex(([, n]) => n === m) === i)
+    : [[r!.app || '', r!.members.get(who.user!)?.avatar || '']];
+  const pic = pics[0]?.[1] || '';
+  const apps = [...new Set(rooms.map((x) => x.app))];
   const lookUser = e ? entryPeople(e)[0]?.[0] : who.user;
+  if (bigPic && !pics.some(([, m]) => m === bigPic)) bigPic = null;
   return h('div', { class: 'profile' },
-    h('div', { class: 'prof-head' }, avatar(pic!, title, 64), h('div', {}, h('h2', {}, title),
-      h('p', { class: 'prof-nets' }, apps.map(appOf).filter(Boolean).map((a) => h('span', {}, h('img', { src: a!.icon, alt: '' }), a!.name))))),
-    lookUser ? lookPicker(lookUser) : null,
-    parts.map((p) => (p.app === 'whatsapp' ? waProfile(p, { name: title, avatar: pic }) : discordProfile(p))),
-    bare.length ? h('section', { class: 'prof-sec', 'data-key': 'bare' },
-      h('p', { class: 'muted' }, T`${bare.map((a) => a!.name).join(', ')}: o človeku len meno a fotka.`)) : null);
+    h('div', { class: 'prof-head' },
+      pics.length > 1 ? h('div', { class: 'prof-pics', 'data-key': 'pics' }, pics.map(([app, mxc]) => {
+        const net = appOf(app);
+        return h('button', { type: 'button', class: `prof-pic${bigPic === mxc ? ' on' : ''}`, 'data-key': mxc, title: T`Fotka na ${net?.name || app}`, 'aria-pressed': String(bigPic === mxc),
+          onclick: () => { bigPic = bigPic === mxc ? null : mxc!; render(); } },
+        avatar(mxc, title, 64), net ? h('img', { class: 'badge', src: net.icon, alt: net.name }) : null);
+      })) : avatar(pic, title, 64),
+      h('div', {}, h('h2', {}, title),
+        h('p', { class: 'prof-nets' }, apps.map(appOf).filter(Boolean).map((a) => h('span', {}, h('img', { src: a!.icon, alt: '' }), a!.name))))),
+    bigPic ? h('button', { type: 'button', class: 'prof-big', 'data-key': `big:${bigPic}`, title: T('Zavrieť'), onclick: () => { bigPic = null; render(); } },
+      mediaInPlace(bigPic, 0, (url) => h('img', { src: url, alt: '' }), () => h('div', { class: 'prof-bigwait' }, T('Načítavam…')))) : null,
+    lookUser ? lookPicker(lookUser, title) : null,
+    parts.map((p) => (p.app === 'whatsapp' ? waProfile(p, { name: title, avatar: pic }) : discordProfile(p))));
 }
+/** The picture of a merged person shown large in their profile (a click on it again closes it). */
+let bigPic: string | null = null;

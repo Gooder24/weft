@@ -1,7 +1,8 @@
 import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
+import type { LookPerson } from './all.ts';
 import { icon } from '../icons.ts';
-import { isMarked, sk, ringRow, timeFormatRow, snoozeSettings, BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh } from './all.ts';
+import { isMarked, sk, ringRow, timeFormatRow, snoozeSettings, BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, isWork, mailUnsent, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh, lookSheet, bgClass, lookClassesOf, hexClass, lookShapeClass } from './all.ts';
 // ------------------------------------------------------------------ moving over from Beeper Desktop
 // Beeper: the pieces sent (a File's slice or the desktop copy's bytes), the archive's answers and the page's state.
 type BeeperPiece = Blob | ArrayBuffer | Uint8Array | string;
@@ -16,10 +17,10 @@ type BeeperMedia = { wanted: number; bytes: number; files: BeeperFile[] };
 type BeeperState = { phase: string; progress: number; report: BeeperReply | null; upload: string | null | undefined; error: string; run: number; media: BeeperMedia | null; withMedia: boolean };
 type MergeGroup = NonNullable<ReturnType<typeof groupOf>>;
 type MergePair = [ReturnType<typeof groupOf>, Room, ReturnType<typeof mergeHints>[number]];
-type LookPerson = { color?: number | null; shape?: number | null };
 type LookData = { mode?: string; people?: Record<string, LookPerson> };
-/** A person's look in a room: colour and shape, and where it stands in the placement (roomLooks). */
-type Look = { color: number; shape: number; pickedColor: boolean; pickedShape: boolean; fixedColor: boolean; pick: number; pickColor: number; pickShape: number; slot: number | null };
+/** A person's look in a room: colour and shape, and where it stands in the placement (roomLooks). hex: a colour of
+ *  Karchi's own (54-look-custom.ts), radius: corners of his own; such a look is never moved by the placement. */
+type Look = { color: number; hex?: string; shape: number; radius?: number | null; pickedColor: boolean; pickedShape: boolean; fixedColor: boolean; pick: number; pickColor: number; pickShape: number; slot: number | null };
 type LookKeys = { idx: ReturnType<typeof mergeIndex> | null; sig: string; channels: unknown; map: Map<string, string>; dm: Set<string> };
 type LookMemo = { data: LookData; keys: LookKeys; version: number; size: number; looks: Map<string, string> };
 type MsChoice = { id: string; name: string; on: boolean; admin?: boolean; work?: boolean };
@@ -406,11 +407,18 @@ export function lookOf(key: string): Look {
   const p = lookData().people?.[key] || {};
   const n = lookSlots();
   const s = n ? lookHash(key) % n : 0;
-  return { color: p.color ?? (n ? s % LOOK_COLORS.length : null), shape: p.shape ?? (lookMode() === 'both' ? Math.floor(s / LOOK_COLORS.length) : null), pickedColor: p.color != null, pickedShape: p.shape != null } as Look;
+  const hex = typeof p.color === 'string' ? p.color : undefined;
+  return { color: (hex ? null : p.color) ?? (n ? s % LOOK_COLORS.length : null), hex, shape: p.shape ?? (lookMode() === 'both' ? Math.floor(s / LOOK_COLORS.length) : null), radius: p.radius ?? null, pickedColor: p.color != null, pickedShape: p.shape != null } as Look;
 }
-/** The classes of a chat's message area: its tint, none while chats look alike. */
-export const chatTint = (r: Room) => { const c = lookOf(chatLookKey(r)).color; return c == null ? '' : ` tinted look-c${c}`; };
-export const lookClasses = (l: Look) => `${l.color != null ? ` tinted look-c${l.color}` : ''}${l.shape ? ` look-s${l.shape}` : ''}`;
+/** The classes of a chat's message area: its tint (none while chats look alike) and its background of Karchi's own. */
+export const chatTint = (r: Room) => {
+  const key = chatLookKey(r);
+  lookSheet();
+  return `${lookClassesOf(key).tint}${bgClass(lookData().people?.[key]?.bg)}`;
+};
+export const lookClasses = (l: Look) => `${l.hex ? ` tinted ${hexClass(l.hex)}` : l.color != null ? ` tinted look-c${l.color}` : ''}${lookShapeClass(l)}`;
+/** A look of Karchi's own the placement leaves as it is: his colour, the octagon, his corners. */
+const ownLook = (l: Look) => !!l.hex || l.radius != null || (l.shape ?? 0) >= LOOK_SHAPES.length;
 export const lookMemo = new Map<string, LookMemo>(); // room id -> { data, keys, version, size, looks: Map(user -> class names) }
 /** The classes of a person's look in a room ('' for Karchi and while all look alike). */
 export function lookClass(r: Room, user: string) {
@@ -422,7 +430,7 @@ export function lookClass(r: Room, user: string) {
     memo = { data, keys, version: r.version, size: r.members.size, looks: roomLooks(r) };
     lookMemo.set(r.id, memo);
   }
-  if (!memo.looks.has(user)) memo.looks.set(user, lookClasses(lookOf(lookKey(user))));
+  if (!memo.looks.has(user)) { lookSheet(); memo.looks.set(user, lookClasses(lookOf(lookKey(user)))); }
   return memo.looks.get(user);
 }
 /** The looks of a group's people now in it (bridge bots too: they write). Who has a chat with Karchi wears its
@@ -438,7 +446,8 @@ export function roomLooks(r: Room) {
   const joined = [...r.members].filter(([id, m]) => m.membership === 'join' && id !== S.userId).map(([id]) => id).sort();
   if (!n || dmPartner(r) || joined.length > n) return looks;
   const { dm } = lookIndex();
-  const all = joined.map((id): [string, Look] => { const l = lookOf(lookKey(id)); l.fixedColor = l.pickedColor || dm.has(id); return [id, l]; });
+  const all = joined.map((id): [string, Look] => { const l = lookOf(lookKey(id)); l.fixedColor = l.pickedColor || dm.has(id); return [id, l]; })
+    .filter(([id, l]) => !ownLook(l) || (looks.set(id, lookClasses(l)), false));
   const slotOf = (l: Look): number => (both ? l.color + C * l.shape : l.color);
   const taken = new Set<number>();
   const colors = new Set<number>();
@@ -496,21 +505,6 @@ export function lookSettings() {
       return h('div', { class: `msg${name ? '' : ' mine'}${look}`, 'data-key': `${mode}${i}` }, name ? h('div', { class: 'mname' }, name) : null, h('div', { class: 'mrow' }, h('div', { class: 'bubble' }, text)));
     }))),
   ];
-}
-/** The profile's „Vzhľad“: Karchi picks this person's colour (their chat's too) and shape, or leaves them automatic. */
-export function lookPicker(user: string) {
-  const key = lookKey(user);
-  const mine = lookData().people?.[key] || {};
-  const row = (label: string, field: keyof LookPerson, names: string[], mark: (v: number) => string) => h('div', { class: 'seg lookpick', role: 'radiogroup', 'aria-label': label },
-    [null, ...names.keys()].map((v) => h('button', {
-      type: 'button', role: 'radio', 'aria-checked': String((mine[field] ?? null) === v), class: (mine[field] ?? null) === v ? 'on' : '',
-      onclick: () => setLook(key, { [field]: v }),
-    }, v == null ? T('Automaticky') : [h('i', { class: mark(v) }), names[v]])));
-  return h('section', { class: 'prof-sec', 'data-key': 'look' },
-    h('h3', {}, T('Vzhľad')),
-    row(T('Farba'), 'color', LOOK_COLORS, (v) => `swatch look-c${v}`),
-    row(T('Tvar'), 'shape', LOOK_SHAPES, (v) => `swatch shape look-s${v}`),
-    h('p', { class: 'muted' }, T('Farba platí pre váš chat aj pre jeho správy v skupinách, na každom zariadení. Vybraná sa ukáže, aj keď ostatné vyzerajú rovnako.')));
 }
 /** Chat menu → Farba chatu…: the chat's colour, by number key or arrows. */
 export function openChatLook(e?: { room?: Room; key: string }) {

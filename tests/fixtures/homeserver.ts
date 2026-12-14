@@ -238,7 +238,13 @@ const LOGINS: Record<string, Json[]> = {
 // The files of the made-up messages: a 1×1 PNG for every picture, a few bytes for the rest.
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)).buffer as ArrayBuffer;
 const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
-const FILES: [string, ArrayBuffer, string][] = [['foto1', PNG, 'image/png'], ['video1', bytes('video'), 'video/mp4'], ['video1t', PNG, 'image/png'],
+// Profile pictures: Tomáš has one on Messenger and another on WhatsApp (his merged chat's profile shows both).
+const png = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer as ArrayBuffer;
+const AVATARS: Record<string, string> = { [`@facebook_100001:${HS}`]: `mxc://${HS}/av-tomas-m`, [`@whatsapp_421900111222:${HS}`]: `mxc://${HS}/av-tomas-w` };
+const FILES: [string, ArrayBuffer, string][] = [
+  ['av-tomas-m', png('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGNwyzuBFTEMLQkA/mRfATt6QYoAAAAASUVORK5CYII='), 'image/png'],
+  ['av-tomas-w', png('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO4U2GDFTEMLQkAOxFkASW8RxQAAAAASUVORK5CYII='), 'image/png'],
+  ['foto1', PNG, 'image/png'], ['video1', bytes('video'), 'video/mp4'], ['video1t', PNG, 'image/png'],
   ['hlas1', bytes('hlas'), 'audio/ogg'], ['subor1', bytes('trasa'), 'application/gpx+xml']];
 const ARCHIVE_FILES: Record<string, [ArrayBuffer, string]> = { 7001: [PNG, 'image/png'], 7002: [bytes('%PDF-1.4'), 'application/pdf'], 7003: [bytes('stary'), 'application/octet-stream'], 7004: [PNG, 'image/png'] };
 /** Pictures the archive can make no thumbnail of (too large to decode there): the whole file comes, `?w=` answers 415. */
@@ -296,7 +302,7 @@ export class World {
     const r: Room = { id: rid, state: [], timeline: [], members: new Map(), receipts: new Map() };
     r.state.push(this.event(rid, creator, created, 'm.room.create', { creator, room_version: '10' }, ''));
     for (const [uid, display] of [[ME, 'Ty'] as [string, string], ...members]) {
-      r.state.push(this.event(rid, uid, created, 'm.room.member', { membership: 'join', displayname: display }, uid));
+      r.state.push(this.event(rid, uid, created, 'm.room.member', { membership: 'join', displayname: display, ...AVATARS[uid] ? { avatar_url: AVATARS[uid] } : {} }, uid));
       r.members.set(uid, display);
     }
     if (name) r.state.push(this.event(rid, creator, created, 'm.room.name', { name }, ''));

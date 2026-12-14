@@ -287,13 +287,22 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   bubble's corners. A one-to-one chat's colour is its person's (a merged chat's its group's), a group's its own, all
   from ids, so every device agrees. In a group a person with a chat with Karchi wears its colour; two of the same
   colour get different shapes when one is free, and the others share out the rest, colours before shapes (up to 12).
-  Chat menu → „Farba chatu…“ and the profile's „Vzhľad“ pick colours (and the shape), shown in every mode. Account
-  data `sk.karchi.people.look` (`{ mode, people: { user | merge:<id> | room id: { color, shape } } }`; `lookClass`
-  and `chatTint` in app.js; the class is part of bubbleKept's `sig`). Check: `overenie/ludia-vzhlad/run.sh`.
-- A person's profile (their picture in the inbox, the chat's head or beside a group message, or chat menu → „Profil“;
-  each network of a merged chat; on networks without one only name, picture and networks): WhatsApp's „about“ text and the
-  person's statuses of the last day, Discord's bio, pronouns, banner or colour, activity, mutual servers and connected
-  accounts. The bridges answer it through their provisioning APIs, patched (`server/bridges/whatsapp-weft-profile.patch`
+  Chat menu → „Farba chatu…“ and the profile's „Vzhľad“ pick colours (and the shape), shown in every mode. In the
+  profile each is „Automaticky“ or his own (Karchi, 2026-12-14): a colour from the palette, by sliders (hue, saturation,
+  lightness), as a #hex code, on a colour wheel, by the system's picker or eyedropper (kept as `#rrggbb`, a name in it
+  made readable on the theme by `--who-text`); a shape Oblá, Cíp, Hranatá or Osemuholník (`corner-shape: bevel`) with
+  „Rohy“; and the chat's background, always, also while chats look alike: a colour, one of six patterns or a photo
+  uploaded to the homeserver. A drag restyles only what shows it and saves when let go (the profile panel is replaced
+  whole by each render). `app/src/main/54-look-custom.ts` writes the rules of his own colours, corners and photos into
+  `<style id="look-custom">`; such a look is never moved by a group's placement. Account data `sk.karchi.people.look`
+  (`{ mode, people: { user | merge:<id> | room id: { color: n | '#rrggbb', shape, radius, bg: { kind: color | pattern
+  | photo, value } } } }`; `lookClass` and `chatTint` in app.js; the class is part of bubbleKept's `sig`). Checks:
+  `features/vzhlad-vlastny`, `overenie/ludia-vzhlad/run.sh`.
+- A person's profile (their picture in the inbox, the chat's head or beside a group message, or chat menu → „Profil“):
+  a merged person's picture of each network, each once with its network's mark, a click shows it large (Karchi,
+  2026-12-14; check `features/profil-vsetky-fotky`); WhatsApp's „about“ text and the person's statuses of the last day,
+  Discord's bio, pronouns, banner or colour, activity, mutual servers and connected accounts, each section only when the
+  network gave something (no empty lines: about is often hidden, statuses come rarely). The bridges answer it through their provisioning APIs, patched (`server/bridges/whatsapp-weft-profile.patch`
   with `whatsmeow-status-stanza.patch`, which lets statuses into the status room, and `discord-weft-profile.patch`;
   build notes in each patch). The WhatsApp status room is no chat and never gets a receipt, so looking is never
   „videné“. Check: `overenie/profil-ludi/run.sh`.
