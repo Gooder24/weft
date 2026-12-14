@@ -43,8 +43,12 @@ let pending = null; // the one login window that may be open: { win, reject }
 
 // Login windows go out through asus (an SSH SOCKS tunnel): the bridges run on asus, so Meta sees the login come from
 // where the session is used. SPRAVY_LOGIN_VIA= (empty) turns it off; without the tunnel the window goes direct.
-// The installed app (Weft.exe on someone else's PC) has no way to asus, so it goes direct unless told otherwise.
-const LOGIN_VIA = process.env.SPRAVY_LOGIN_VIA ?? (app.isPackaged ? '' : 'asus');
+// The app built for someone else's PC (Weft.exe: packaged, and server.json when the build names a server) has no way
+// to asus, so it goes direct unless told otherwise. Arch's /usr/bin/electron calls every app packaged
+// (ELECTRON_FORCE_IS_PACKAGED=true), so that alone is not one: it made Karchi's x270 shell go direct and open
+// blocked links in the browser.
+const BUILT_FOR_OTHERS = fs.existsSync(path.join(__dirname, 'server.json')) || (app.isPackaged && !process.env.ELECTRON_FORCE_IS_PACKAGED);
+const LOGIN_VIA = process.env.SPRAVY_LOGIN_VIA ?? (BUILT_FOR_OTHERS ? '' : 'asus');
 const tunnels = new Set(); // ssh children of open login windows, stopped when the app quits
 
 const freePort = () => new Promise((resolve, reject) => {

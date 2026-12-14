@@ -254,6 +254,7 @@ module.exports = async function selftestLink(t) {
     // YouTube: the video is the link (its v), its time is not; another video is not.
     await t.openOutside('http://tube.test/watch?v=A');
     await until(async () => at() === 'tube.test/watch?v=A' && await run('!!document.querySelector("#video")'));
+    await sleep(300); // drawn, so the click lands
     await click('#time');
     await sleep(800);
     check('čas vo videu ostane', at() === 'tube.test/watch?v=A&t=42', at());
