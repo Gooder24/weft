@@ -180,6 +180,9 @@ export async function openDirect(r: Room) {
   render();
   try {
     const room = igThreadOf(r) ? await igThreadRoom(r) : await whatsappRoom(r);
+    // Switching before the sync brought the live chat would draw „Otváram chat…“ in place of the box Karchi is
+    // typing in, and his next letters would go nowhere: the old chat stays until the live one is here.
+    for (const end = Date.now() + 30e3; Date.now() < end && !(S.rooms.has(room) && isChat(S.rooms.get(room)!));) await new Promise((ok) => setTimeout(ok, 200));
     const linked = await linkArchived(r.id, room);
     if (r.sendOnOpen) {
       r.sendOnOpen = false;
@@ -305,9 +308,12 @@ export async function linkArchived(id: string, room: string): Promise<string> {
   else if (!res.ok) throw new Error(body.error || T`archív odpovedal ${res.status}`);
   const live = S.rooms.get(room);
   if (live) { live.historyDone = false; live.archiveRetry = 0; }
-  // What Karchi began writing in the old chat goes on in the live one (an empty box there takes it whole).
+  // What Karchi began writing in the old chat goes on in the live one. A draft the live chat had already stays above
+  // it, and then nothing goes by itself (a waiting Enter): he sees both and sends what he means.
   const draft = S.drafts.get(id);
-  if (draft?.trim() && !(S.drafts.get(room) || '').trim()) setDraft(room, draft);
+  const had = (S.drafts.get(room) || '').trim();
+  if (draft?.trim()) setDraft(room, had ? `${S.drafts.get(room)}\n${draft}` : draft);
+  if (draft?.trim() && had) { const old = S.rooms.get(id); if (old) old.sendOnOpen = false; }
   if (draft !== undefined) deleteDraft(id);
   const files = S.attach.get(id);
   if (files?.length) { S.attach.set(room, [...(S.attach.get(room) || []), ...files]); S.attach.delete(id); }

@@ -262,6 +262,8 @@ export class World {
   asked: string[] = [];
   /** Old chats linked to a live room (POST /_archive/chats/link): chat → room. */
   linked = new Map<string, string>();
+  /** How long a room the bridge opens takes to come by sync (GET /_demo/joinlag?ms=…), as on a busy homeserver. */
+  joinLag = 0;
   calendar = { version: 1, doc: calendarDoc() };
   writes = 0;
   /** As a real homeserver: the first sync brings only each room's newest `paged` messages and the older ones come by
@@ -405,7 +407,7 @@ export class World {
     if (!this.rooms.has(OLD_IG_ROOM)) {
       this.room(OLD_IG_ROOM, `@instagrambot:${HS}`, [[OLD_IG.person, OLD_IG.title]], undefined,
         { bridgebot: `@instagrambot:${HS}`, protocol: { id: 'instagramgo', displayname: 'Instagram' }, channel: { id: OLD_IG.person, displayname: OLD_IG.title } });
-      this.change(OLD_IG_ROOM, 'join', null);
+      setTimeout(() => this.change(OLD_IG_ROOM, 'join', null), this.joinLag);
     }
     return OLD_IG_ROOM;
   }
@@ -731,6 +733,7 @@ location.replace('/');
       if (path === '/_demo/typing') return json({ typing: world.typing(u.searchParams.get('chat') || '', (u.searchParams.get('who') || '').split(',').filter(Boolean)) });
       // weft-api's typing service: every network shows Karchi's typing (Discord's chats are never asked)
       if (path === '/_typing/wait') { await Bun.sleep(200); return json({ state: 'shown', net: 'demo' }); }
+      if (path === '/_demo/joinlag') { world.joinLag = Number(u.searchParams.get('ms')) || 0; return json({ joinLag: world.joinLag }); }
       if (path === '/_demo/remove') return json({ removed: world.remove(u.searchParams.get('text') || '\0') });
       if (path === '/_demo/media') { const asked = world.asked; if (u.searchParams.has('reset')) world.asked = []; return json({ asked }); }
       // /demo?guest: an invited person's account, which the server gives no archive (the cookie stays with the browser's profile)
