@@ -71,7 +71,7 @@ export function chatRail(t: ChatTimeline): Child {
   railItems.forEach((x, k) => { const m = sums[railMarkOf(k, n, marks)]!; m.n += x.n; if (m.a < 0) m.a = k; m.b = k; });
   const most = Math.max(...sums.map((m) => m.n));
   const chevron = (dir: 'prev' | 'next') => h('button', { class: `rnav ${dir}${dir === 'prev' && busy ? ' busy' : ''}`, type: 'button', tabindex: -1, 'data-dir': dir,
-    onclick: railStep, onpointerenter: railNavCard, onpointerleave: railLeave, onmousedown: (e: MouseEvent) => e.preventDefault() }, icon(dir === 'prev' ? 'chevron-up' : 'chevron-down'));
+    onclick: railStep, onpointerenter: railNavCard, onpointermove: railNavCard, onpointerleave: railLeave, onmousedown: (e: MouseEvent) => e.preventDefault() }, icon(dir === 'prev' ? 'chevron-up' : 'chevron-down'));
   const el = h('div', { class: 'crail', 'aria-hidden': 'true', onwheel: railWheel },
     chevron('prev'),
     n ? h('div', { class: 'rstrip', style: { height: `${Math.max(1, (n - 1) * RAIL_SPACING)}px` }, onpointerdown: railDown, onpointermove: railMove, onpointerup: railUp, onpointercancel: railLeave, onpointerleave: railLeave, onlostpointercapture: railLost },
@@ -213,6 +213,7 @@ export function railWheel(e: WheelEvent & { currentTarget: HTMLElement }) {
 /** What a chevron does, in its card; a mouse only (a tapped finger never leaves it, the card would stay). */
 export function railNavCard(e: PointerEvent & { currentTarget: HTMLElement }) {
   if (e.pointerType !== 'mouse' || e.buttons) return; // a mouse held down elsewhere (selecting text) passes over it, as in T3
+  if (e.type === 'pointermove' && e.currentTarget.classList.contains('lit')) return; // already shown; a button let go over it shows it
   railPtr = { more: e.currentTarget.dataset.dir as 'prev' | 'next' };
   navCard(e.currentTarget);
 }

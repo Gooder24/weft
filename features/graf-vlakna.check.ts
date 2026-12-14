@@ -95,6 +95,10 @@ export default async function ({ page, openChat }: Weft) {
   const woke = await page.evaluate(() => ({ card: document.querySelector('.crail .rcard')!.classList.contains('on'), op: getComputedStyle(document.querySelector('.crail .rnav.prev')!).opacity }));
   await page.mouse.up();
   if (woke.card || woke.op !== '0') fail('myš držaná odinakiaľ (označovanie textu) zobudí šípku a kartu');
+  // Let go over the chevron, then moved: now it shows, with its card.
+  await page.mouse.move(up.x, up.y + 2);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.crail .rnav.prev')!).opacity === '1' && document.querySelector('.crail .rcard')!.classList.contains('on'), { timeout: 2000 })
+    .catch(() => fail('po pustení tlačidla nad šípkou sa šípka pod myšou neukáže'));
   await page.mouse.move(5, 5);
 
   // A window made short, without scrolling: neighbouring strips merge at once, none closer than 5 px.
