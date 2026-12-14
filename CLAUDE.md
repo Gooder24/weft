@@ -314,7 +314,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   confirms; whom WhatsApp would not add gets the bridge's invitation in their chat only on a second yes. Check:
   `overenie/whatsapp-skupina/run.sh` (the bridge faked). Following on Instagram and friend requests on Facebook have
   no bridge API (a ban risk): the profile link (a typed @username, a person found on Messenger) opens the page in the
-  system's browser, or with Settings → Prístupnosť → Prehliadač „Vo Wefte“ (per device, desktop app only) in the
+  system's browser, or with Settings → Prístupnosť → „Odkazy a profily“ „Vo Wefte“ (the default; per device, desktop app only) in the
   shell's follow window (`FOLLOW_NETS` in `desktop/main.js`): only the name and the follow / add-friend button, the
   rest hidden and unclickable, locked to the profile, out through asus and with the call window's login like a call
   window. Discord friends stay in Discord. Checks: `overenie/sledovat/` (`run.sh` the app, `selftest.sh` the window
@@ -326,8 +326,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   shell's link window out through asus like a call window (Instagram's and Facebook's with the call window's login,
   others in `call-link`), else in the browser as before. The window keeps to that link: its own load may redirect
   (t.co, youtu.be), and signing in and Google's cookie choice pass; a click elsewhere goes to the browser when that does
-  not block it, and nowhere when it does. Settings → Prístupnosť → „Zablokované odkazy“ → „V prehliadači“ (localStorage
-  `ep_link_window`) turns it off. Not in the Tauri shell yet. Check: `SPRAVY_SELFTEST=link` (`desktop/selftest-link.js`;
+  not block it, and nowhere when it does. Settings → Prístupnosť → „Odkazy a profily“ → „V prehliadači“ (localStorage
+  `ep_browser`, the same choice as the follow window's) turns it off. Not in the Tauri shell yet. Check: `SPRAVY_SELFTEST=link` (`desktop/selftest-link.js`;
   its header names `link-notunnel`, `link-real` on x270's own files and `link-live`, the real sites through asus).
 - Karchi's typing goes out like Beeper's (`typingNote` in app.js, Settings → Správy → Písanie, account data
   `sk.karchi.typing`): Messenger, Instagram, WhatsApp and Discord show „píše…“ (the Discord appservice needs

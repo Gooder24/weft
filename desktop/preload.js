@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('desktop', {
   followNetworks: ipcRenderer.sendSync('follow-networks'),
   follow: (spec) => ipcRenderer.invoke('follow', spec),
   // The link window (main.js openOutside): a link this computer blocks opens in it, through asus. Settings ask only
-  // whether this shell has it; the choice is the page's localStorage ep_link_window.
+  // whether this shell has it; the choice is the page's localStorage ep_browser.
   linkWindow: true,
   // „Prejsť z Beeperu“ (main.js): a copy of Beeper Desktop's index.db and the cached files asked for, read in pieces;
   // beeperDone deletes the copy.

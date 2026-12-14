@@ -287,14 +287,14 @@ module.exports = async function selftestLink(t) {
     const priv = await until(async () => at() === 'gram.test/private/' && await run('!!document.querySelector("#private")'));
     check('po prihlásení späť na odkaz, nie na feed', priv, at());
 
-    // Settings → Prístupnosť → „Zablokované odkazy“ → „V prehliadači“: the browser, as before.
-    await main.webContents.executeJavaScript(`localStorage.setItem('ep_link_window', 'browser')`);
+    // Settings → Prístupnosť → „Odkazy a profily“ → „V prehliadači“: the browser, as before.
+    await main.webContents.executeJavaScript(`localStorage.setItem('ep_browser', 'browser')`);
     external.length = 0;
     const shown = at();
     await click('#blocked', main.webContents);
     await until(() => external.length);
     check('„V prehliadači“: blokovaný odkaz ide do prehliadača, okno sa nezmení', external[0] === 'http://gram.test/reel/abc/?igsh=track' && at() === shown, `${external.join(' ')} ${at()}`);
-    await main.webContents.executeJavaScript(`localStorage.removeItem('ep_link_window')`);
+    await main.webContents.executeJavaScript(`localStorage.removeItem('ep_browser')`);
 
     // The tunnel falling: the window says so, never goes direct.
     const linkWin = win();

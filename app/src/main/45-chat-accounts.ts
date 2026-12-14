@@ -5,7 +5,7 @@ import { setKit } from '../set-kit.ts';
 import type { IconName } from '../icons.ts';
 import type { ApiError } from './01-api.ts';
 import type { CallError, Child, Ev, LinkApp, LinkAgain, LinkField, LinkFlow, LinkStep, Login, Obj, Room } from '../types.ts';
-import { show, labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
+import { show, labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, weftBrowser, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ chat accounts
 
 type EduRules = ReturnType<typeof eduRules>;
@@ -679,27 +679,22 @@ export function phoneSettings() {
       h('p', {}, T('Keď v nej zapneš „Posielať z Weftu“, odpíšeš odtiaľto: v chate SMS ako SMS, v chate appky na konkrétnu správu cez jej notifikáciu. Beta: zatiaľ neodskúšané na skutočnom telefóne.'))]));
 }
 
-/** Settings → Prístupnosť: where a person's profile opens, and links this computer blocks (this device only; Weft's
- *  windows only in the desktop app). The shell reads LINK_PREF itself (desktop/main.js linkWanted). */
-const LINK_PREF = 'ep_link_window';
+/** Settings → Prístupnosť: where links this computer blocks and a person's profile open (this device only; Weft's
+ *  windows only in the desktop app). One choice for both, BROWSER_PREF; the shell reads it too (desktop/main.js linkWanted). */
 export function accessSettings() {
   const can = canFollowWindow();
-  const inWeft = can && localStorage.getItem(BROWSER_PREF) === 'weft';
-  const pick = (weft: boolean) => { if (weft) localStorage.setItem(BROWSER_PREF, 'weft'); else localStorage.removeItem(BROWSER_PREF); render(); };
-  const linksInWeft = localStorage.getItem(LINK_PREF) !== 'browser';
+  const inWeft = can && weftBrowser();
+  const pick = (weft: boolean) => { if (weft) localStorage.removeItem(BROWSER_PREF); else localStorage.setItem(BROWSER_PREF, 'browser'); render(); };
   // data-root: the panel is drawn anew on each change, and the choice keeps the keyboard.
   return sk.section(T('Prehliadač'),
-    window.desktop?.linkWindow ? sk.choice({ label: T('Zablokované odkazy'), value: linksInWeft ? 'weft' : 'browser', options: [['weft', T('Vo Wefte')], ['browser', T('V prehliadači')]],
-      change: (v) => { if (v === 'browser') localStorage.setItem(LINK_PREF, 'browser'); else localStorage.removeItem(LINK_PREF); render(); },
-      button: (v) => ({ 'data-root': `links:${v}` }), wide: true,
-      note: linksInWeft ? T('Odkaz, ktorý tento počítač blokuje, sa otvorí v okne Weftu cez asus, len tá stránka. Len na tomto zariadení.')
-        : T('Blokovaný odkaz ostane blokovaný v tvojom prehliadači. Len na tomto zariadení.') }) : null,
-    sk.choice({ label: T('Profil na Instagrame a Facebooku'), value: inWeft ? 'weft' : 'external', options: [['external', T('Externý prehliadač')], ['weft', T('Vo Wefte')]],
+    sk.choice({ label: T('Odkazy a profily'), value: inWeft ? 'weft' : 'browser', options: [['weft', T('Vo Wefte')], ['browser', T('V prehliadači')]],
       change: (v) => pick(v === 'weft'), disabled: (v) => v === 'weft' && !can, button: (v) => ({ 'data-root': `browser:${v}` }), wide: true,
       note: !can ? T('Vo Wefte to ide len v appke Weft na počítači. Len na tomto zariadení.')
-        : inWeft ? T('Okno Weftu ukáže len meno a Sledovať či Pridať priateľa. Len na tomto zariadení.') : T('Profil sa otvorí celý v tvojom prehliadači. Len na tomto zariadení.') }),
-    inWeft ? sk.more({ id: 'browser-how', label: T('Ako funguje okno Weftu') }, () =>
-      h('p', {}, T('Nič iné sa v ňom otvoriť nedá. Ide cez asus, takže ho blokovanie stránky na tomto počítači nezastaví. Prihlásenie zdieľa s oknom hovorov. Otvára ho Ctrl+N → Hľadať mimo kontaktov.'))) : null);
+        : inWeft ? T('Blokovaný odkaz a profil otvorí okno Weftu cez asus, len tú stránku. Len na tomto zariadení.')
+          : T('Odkazy aj profily idú do tvojho prehliadača, blokované ostanú blokované. Len na tomto zariadení.') }),
+    inWeft ? sk.more({ id: 'browser-how', label: T('Ako funguje okno Weftu') }, () => [
+      h('p', {}, T('Odkaz, ktorý tento počítač blokuje (Instagram, YouTube, Facebook, X), sa otvorí v okne, ktoré ide cez asus a ukáže len tú stránku. Klik inam ide do prehliadača, ak ho neblokuje, inak nikam.')),
+      h('p', {}, T('Profil z Ctrl+N → Hľadať mimo kontaktov ukáže len meno a Sledovať či Pridať priateľa. Prihlásenie zdieľajú s oknom hovorov.'))]) : null);
 }
 
 /** The way out of the desktop shell's call windows: their own logins (never the bridges') are forgotten at once. */

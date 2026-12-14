@@ -1072,12 +1072,12 @@ ipcMain.handle('follow', (event, spec) => {
 // hour counts. The window shows that link only: its own load may move anywhere (t.co, youtu.be, l.facebook.com, a
 // sign-in and back) and signing in is allowed; a page a click leads to opens in the browser when that does not block
 // it, and nowhere when it does. Instagram's and Facebook's links share that network's call-window login, others have a
-// profile of their own (call-link). Settings → Prístupnosť → „Zablokované odkazy“ → „V prehliadači“ (the app's
-// localStorage ep_link_window = 'browser') sends them to the browser as before.
+// profile of their own (call-link). Settings → Prístupnosť → „Odkazy a profily“ → „V prehliadači“ (the app's
+// localStorage ep_browser = 'browser', which the follow window obeys too) sends them to the browser as before.
 const HOSTS_FILE = process.env.SPRAVY_HOSTS || '/etc/hosts'; // the self-test points both elsewhere
 const POLICY_DIRS = (process.env.SPRAVY_POLICIES ?? '/etc/chromium/policies/managed').split(':').filter(Boolean);
 const LINK_ROUTE = 'link';
-const LINK_PREF = 'ep_link_window';
+const LINK_PREF = 'ep_browser';
 let external = (url) => shell.openExternal(url).catch(() => {}); // the self-test watches it
 
 /** Names /etc/hosts sends to this machine or nowhere, except this machine's own. */
@@ -1288,7 +1288,7 @@ async function openLink(url) {
   entry.loadAt = Date.now();
   await win.loadURL(entry.url, { userAgent: CHROME_UA }).catch(() => {});
 }
-/** Settings → Prístupnosť → „Zablokované odkazy“ (the app's own localStorage): unless „V prehliadači“, the window. */
+/** Settings → Prístupnosť → „Odkazy a profily“ (the app's own localStorage): unless „V prehliadači“, the window. */
 async function linkWanted() {
   if (!main || main.isDestroyed()) return true;
   try { return (await main.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(LINK_PREF)})`)) !== 'browser'; } catch { return true; }

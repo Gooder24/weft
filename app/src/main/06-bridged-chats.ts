@@ -110,11 +110,13 @@ export function callButtonTarget(r: Room) {
   if (window.desktop && ['messenger', 'instagram'].includes(t.network) && !callWindow(t.network)) return null;
   return t;
 }
-// Settings → Prístupnosť → Prehliadač, per device: a person's profile on Instagram or Facebook opens in the system's
-// browser (default) or in the desktop app's follow window, which shows only the follow / add-friend button.
+// Settings → Prístupnosť → Prehliadač → „Odkazy a profily“, per device: in the desktop app a person's profile on
+// Instagram or Facebook opens in the follow window (only the follow / add-friend button) and a link this computer
+// blocks in the link window (desktop/main.js, which reads the same key), unless „V prehliadači“ ('browser').
 export const BROWSER_PREF = 'ep_browser';
+export const weftBrowser = () => localStorage.getItem(BROWSER_PREF) !== 'browser';
 export const canFollowWindow = () => !!window.desktop?.follow;
-export const followWindow = (network: string) => canFollowWindow() && (window.desktop!.followNetworks || []).includes(network) && localStorage.getItem(BROWSER_PREF) === 'weft';
+export const followWindow = (network: string) => canFollowWindow() && (window.desktop!.followNetworks || []).includes(network) && weftBrowser();
 /** A link to a person's profile (`who`: an Instagram username, a Facebook profile id), named for where it goes. */
 export function profileLink(network: string, who: string, href: string, attrs: Obj, external: Child, inWeft: Child) {
   // A middle click (auxclick) goes the same way as a click.
