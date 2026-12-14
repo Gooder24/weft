@@ -1728,7 +1728,7 @@ button.prof-status:hover { background: var(--hover); }
 .crail { position: absolute; right: 6px; top: 96px; bottom: 96px; z-index: 2; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; width: 24px; pointer-events: none; }
 .crail > * { pointer-events: auto; }
 .rnav { flex: none; width: 24px; height: 24px; margin: 6px 0; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius); background: none; color: var(--text); cursor: pointer; opacity: 0; transition: opacity 150ms; }
-.rnav:hover, .rnav.busy { opacity: 1; }
+.rnav.lit, .rnav.busy { opacity: 1; }
 .rnav:disabled { color: var(--line-strong); cursor: default; }
 .rnav.busy { color: var(--line-strong); cursor: progress; }
 .rstrip { position: relative; flex: 0 1 auto; width: 24px; min-height: 0; cursor: pointer; touch-action: none; user-select: none; }

@@ -83,4 +83,27 @@ export default async function ({ page, openChat }: Weft) {
     .catch(() => fail('pri najnovších správach dolná šípka stále niekam vedie'));
   await page.mouse.move(mid.x, mid.y);
   await new Promise((ok) => setTimeout(ok, 300));
+
+  // A mouse held down elsewhere (selecting text) passes over the chevrons without waking them.
+  await page.mouse.move(5, 5);
+  const up = await page.$eval('.crail .rnav.prev', (e) => { const a = e.getBoundingClientRect(); return { x: a.left + a.width / 2, y: a.top + a.height / 2 }; });
+  const from = await page.$eval('[data-scroll=chat] .msg[data-event] .bubble', (e) => { const a = e.getBoundingClientRect(); return { x: a.left + 10, y: a.top + 8 }; });
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(up.x, up.y, { steps: 8 });
+  await new Promise((ok) => setTimeout(ok, 250));
+  const woke = await page.evaluate(() => ({ card: document.querySelector('.crail .rcard')!.classList.contains('on'), op: getComputedStyle(document.querySelector('.crail .rnav.prev')!).opacity }));
+  await page.mouse.up();
+  if (woke.card || woke.op !== '0') fail('myš držaná odinakiaľ (označovanie textu) zobudí šípku a kartu');
+  await page.mouse.move(5, 5);
+
+  // A window made short, without scrolling: neighbouring strips merge at once, none closer than 5 px.
+  await page.setViewport({ width: 1366, height: 300 });
+  await page.waitForFunction(() => {
+    const ys = [...document.querySelectorAll('.crail .rtick')].map((e) => e.getBoundingClientRect().top);
+    return ys.length >= 2 && ys.every((y, i) => i === 0 || y - ys[i - 1]! >= 4.5);
+  }, { timeout: 3000 }).catch(() => fail('po zmenšení okna sú čiarky natlačené na sebe, susedné sa nezlúčili'));
+  await page.setViewport({ width: 1366, height: 768 });
+  await page.waitForFunction((n) => document.querySelectorAll('.crail .rtick').length === n, { timeout: 3000 }, ticks.length)
+    .catch(() => fail('po zväčšení okna ostali čiarky zlúčené, hoci je miesto pre každú'));
 }

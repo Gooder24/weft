@@ -144,6 +144,7 @@ export function railLeave(e: PointerEvent & { currentTarget: HTMLElement }) {
   if (e.type === 'pointerleave' && e.currentTarget.hasPointerCapture?.(e.pointerId)) return; // a drag goes on outside it
   const rail = e.currentTarget.closest<HTMLElement>('.crail')!;
   rail.querySelector(':scope > .rcard')?.classList.remove('on');
+  e.currentTarget.classList.remove('lit');
   for (const tick of rail.querySelectorAll('.rtick[data-near]')) tick.removeAttribute('data-near');
   railAt = -1;
   railPtr = null;
@@ -211,12 +212,13 @@ export function railWheel(e: WheelEvent & { currentTarget: HTMLElement }) {
 }
 /** What a chevron does, in its card; a mouse only (a tapped finger never leaves it, the card would stay). */
 export function railNavCard(e: PointerEvent & { currentTarget: HTMLElement }) {
-  if (e.pointerType !== 'mouse') return;
+  if (e.pointerType !== 'mouse' || e.buttons) return; // a mouse held down elsewhere (selecting text) passes over it, as in T3
   railPtr = { more: e.currentTarget.dataset.dir as 'prev' | 'next' };
   navCard(e.currentTarget);
 }
 export const railOlderNext = () => railCur === 0 || (railCur === null && !railItems.length);
 export function navCard(b: HTMLElement) {
+  b.classList.add('lit'); // shown under the pointer, as T3's hover shows it
   const prev = b.dataset.dir === 'prev';
   const more = prev && railOlderNext() && b.closest('.crail')!.querySelector('.rnav.prev:not([disabled])');
   const a = b.getBoundingClientRect();
@@ -332,10 +334,13 @@ export function railMark(box: HTMLElement) {
     // only over the part it rested on (another chat's rail may have its chevron or strip elsewhere).
     const under = railPtr?.more ? rail.querySelector<HTMLElement>(`:scope > .rnav.${railPtr.more}`) : strip;
     if (railPtr && !(under && (under === railDrag || under.matches(':hover')))) railPtr = null;
-    if (!railPtr || rail.querySelector(':scope > .rcard.on')) return;
-    if (railPtr.more) navCard(under!); else railRest(strip!, railIndex(strip!, railPtr.y!), false);
+    if (!railPtr) return;
+    // A chevron's card says again what it does now (at the first block loaded it loads older history).
+    if (railPtr.more) navCard(under!); else if (!rail.querySelector(':scope > .rcard.on')) railRest(strip!, railIndex(strip!, railPtr.y!), false);
   });
 }
+// A window resized (Karchi's tiling desktop does it often) may fit another number of strips: measured again at once.
+addEventListener('resize', () => { const box = document.querySelector<HTMLElement>('[data-scroll=chat]'); if (box) railMark(box); });
 
 // The keyboard's message (Beeper's): ↑ in an empty message box picks the newest, ↑ ↓ move by one, Ctrl+↑ ↓ by blocks,
 // → to Karchi's previous message, ← to the previous one of someone else; R answers it, F forwards it, E edits his own,
