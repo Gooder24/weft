@@ -21,6 +21,13 @@ const text = (p: Page, sel: string) => p.$$eval(sel, (els) => els.map((e) => (e 
 const senders = (p: Page) => p.$$eval('.side .item.mailsender', (els) => els.map((e) => (e.querySelector('.who span') as HTMLElement).innerText));
 const sel = (p: Page) => p.$eval('.side .item.mailsender.sel .who span', (e) => (e as HTMLElement).innerText).catch(() => '');
 // A filter chip's words without its key.
+/** Settings → Účty → Maily, a page of its own inside Účty. */
+async function openMailSettings(p: Page) {
+  await p.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 5000 });
+  await p.click('.setnav [data-tab="accounts"]');
+  await p.waitForSelector('[data-root="page:mail"]', { timeout: 5000 });
+  await p.click('[data-root="page:mail"]');
+}
 const chipText = (p: Page) => p.$$eval('.mailset .chip', (els) => els.map((e) => (e.firstChild?.textContent || '').trim()));
 const key = async (p: Page, k: KeyInput, mod?: KeyInput) => { if (mod) await p.keyboard.down(mod); await p.keyboard.press(k); if (mod) await p.keyboard.up(mod); await sleep(250); };
 
@@ -115,8 +122,7 @@ async function main() {
 
     // Settings → Maily: filters by key, C/N on the row in hand.
     await key(p, ',', 'Control');
-    await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
-    await p.click('.setnav [data-tab="mail"]');
+    await openMailSettings(p);
     await p.waitForSelector('.mailset', { timeout: 5000 });
     const chips = await chipText(p);
     ok('Settings counts the senders by word', chips.join(' | ') === 'Všetci 6 | Chcem 1 | Nechcem 1 | Nerozhodnutí 4', chips);
@@ -166,8 +172,7 @@ async function main() {
     // Settings → Maily: what became of each Nechcem sender.
     await key(p, 'Escape');
     await key(p, ',', 'Control');
-    await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
-    await p.click('.setnav [data-tab="mail"]');
+    await openMailSettings(p);
     await p.waitForSelector('.mailset', { timeout: 5000 });
     await sleep(400);
     ok('four filters, the old Odber zrušený is Nechcem', (await chipText(p)).join(' | ') === 'Všetci 6 | Chcem 1 | Nechcem 2 | Nerozhodnutí 3', await chipText(p));
@@ -230,8 +235,7 @@ async function main() {
     await p.reload();
     await p.waitForSelector('.side .item', { timeout: 20000 });
     await key(p, ',', 'Control');
-    await p.waitForSelector('.setnav [data-tab="mail"]', { timeout: 5000 });
-    await p.click('.setnav [data-tab="mail"]');
+    await openMailSettings(p);
     await p.waitForSelector('.mailset', { timeout: 5000 });
     await sleep(500);
     await key(p, '3');

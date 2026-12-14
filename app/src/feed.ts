@@ -695,14 +695,15 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
           h('p', {}, T`Feed sa otvára spolu s novými správami v oknách na čítanie. Koľko ich je denne a ako dlho trvajú, nastavíš v Nastavenia → Správy (platí od zajtra). Odchodom sa okno nezavrie a ďalšie kliknutie ho nepredĺži. Stories sa neoznačujú za videné.`),
           h('p', {}, T('Pripojenie a odpojenie feedu nemení prihlásenie správ. Instagram môže príspevky obmedziť; vtedy ostanú dostupné stories.'))])),
       sk.section(T('Zdroje'),
-        c.sources.length ? c.sources.map((s) => sk.row({ key: s.id, cls: 'feed-source', attrs: { 'data-feed-source': s.id }, label: s.name || s.url, note: s.name ? s.url : null,
+        c.sources.length ? sk.list('feed-sources', c.sources.map((s) => sk.row({ key: s.id, cls: 'feed-source', attrs: { 'data-feed-source': s.id }, label: s.name || s.url,
+          note: s.name ? s.url : null, noteAttrs: { class: 'set-note one-line', title: s.url },
           control: [
             // A draft per row and a data-root keep focus and typing through a re-render (a sync); Enter or leaving saves.
             h('input', { class: 'feed-source-cat', value: state.catDraft[s.id] ?? s.category ?? '', placeholder: T('Kategória'), 'aria-label': T`Kategória zdroja ${s.name || s.url}`, list: 'feed-topics', 'data-root': `__feedCat:${s.id}`, 'data-focus': `cat:${s.id}`,
               oninput: (e: InputEvent) => { state.catDraft[s.id] = (e.target as HTMLInputElement).value; },
               onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') saveCategory(s.id, e.target as HTMLElement); },
               onblur: (e: FocusEvent) => saveCategory(s.id, e.target as HTMLElement) }),
-            h('button', { class: 'ghost danger', 'data-focus': `del:${s.id}`, onclick: () => configure({ sources: cfg().sources.filter((x) => x.id !== s.id) }) }, T('Odstrániť'))] }))
+            h('button', { class: 'ghost danger', 'data-focus': `del:${s.id}`, onclick: () => configure({ sources: cfg().sources.filter((x) => x.id !== s.id) }) }, T('Odstrániť'))] })))
           : sk.row({ label: T('Zatiaľ žiadny zdroj.') }),
         h('datalist', { id: 'feed-topics' }, topics().map((t) => h('option', { value: t }))),
         sk.more({ id: 'feed-add', label: T('Pridať zdroj'), note: T('RSS, kanál YouTube alebo profil na X.') }, () => [
@@ -724,10 +725,10 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
           sk.row({ label: T('Open-source platby'), note: T('GNU Taler, Tropic Square, lowRISC, Bolt Card, Flipper a ďalší, v kategórii Open-source platby.'),
             control: h('button', { class: 'ghost', disabled: busy, onclick: () => addPreset(PAYMENT_SOURCES, PAYMENTS_TOPIC) }, T('Pridať')) })])),
       sk.section(T('Skryté stories'),
-        hidden.length ? hidden.map(([id, name]) => sk.row({ key: id, label: `@${name}`, control: h('button', { class: 'ghost', onclick: () => hide({ user: id }, false) }, T('Znova zobrazovať')) }))
+        hidden.length ? sk.list('feed-hidden', hidden.map(([id, name]) => sk.row({ key: id, label: `@${name}`, control: h('button', { class: 'ghost', onclick: () => hide({ user: id }, false) }, T('Znova zobrazovať')) })))
           : sk.row({ label: T('Žiadne'), note: T('Účet skryješ pri jeho story; skrytie platí iba vo Wefte.') })),
-      unfollowed.length ? [sk.section(T('Zrušené sledovanie'), unfollowed.map((u) => sk.row({ key: u.username,
-        label: h('a', { href: `https://www.instagram.com/${encodeURIComponent(u.username)}/`, target: '_blank', rel: 'noopener noreferrer' }, T`@${u.username} na Instagrame`) }))),
+      unfollowed.length ? [sk.section(T('Zrušené sledovanie'), sk.list('feed-unfollowed', unfollowed.map((u) => sk.row({ key: u.username,
+        label: h('a', { href: `https://www.instagram.com/${encodeURIComponent(u.username)}/`, target: '_blank', rel: 'noopener noreferrer' }, T`@${u.username} na Instagrame`) })))),
         sk.foot(T('Znova sledovať účet môžeš na jeho profile.'))] : null,
     ];
   }

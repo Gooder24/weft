@@ -1581,7 +1581,7 @@ export function calendarSettings() {
       toggle(T('Čas a miesto pri názve'), T('V dni a týždni pri každej udalosti, aj pri krátkej hodine.'), calDetailsOn(), 'details', (on) => calSetPrefs({ details: on })),
       calLookSettings()),
     sk.section(T('Kalendáre'),
-      cals.map(row),
+      sk.list('calendars', cals.map(row)),
       cal.loaded ? sk.more({ id: 'cal-add', label: T('Pridať kalendár') }, () =>
         h('form', { class: 'calnewcal', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calAddCalendar(color); } },
           h('input', { value: calNewCal.name, required: true, maxlength: 60, placeholder: T('Nový kalendár'), 'aria-label': T('Názov nového kalendára'),
@@ -1591,9 +1591,9 @@ export function calendarSettings() {
               style: { background: c }, 'data-focus': `color:${c}`, onclick: calKeepFocus(() => { calNewCal.color = c; render(); }) }))),
           h('button', { type: 'submit', class: 'primary', 'data-focus': 'addcal' }, T('Pridať kalendár')))) : null),
     sk.foot(T('Vypnutý kalendár sa vo Wefte nekreslí a jeho udalosti ostávajú. Zmazaný zmizne aj s udalosťami.')),
-    subjects.length ? [sk.section(T('Predmety v rozvrhu'), subjects.map((s) =>
+    subjects.length ? [sk.section(T('Predmety v rozvrhu'), sk.list('cal-subjects', subjects.map((s) =>
       sk.toggle({ key: s.key, label: s.name, on: !off.has(s.key), change: () => {}, lead: h('i', { class: 'caldot', style: { background: paint!.get(s.key) } }),
-        input: { 'data-focus': `subject:${s.key}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetSubject(s.key, e.currentTarget.checked)) } }))),
+        input: { 'data-focus': `subject:${s.key}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetSubject(s.key, e.currentTarget.checked)) } })))),
     sk.foot(T('Vypnutý predmet sa v kalendári nekreslí ani nepripomína, ani keď sa supluje. Odpadnutá hodina sa nekreslí nikdy.'))] : null,
     cal.loaded ? calCategories() : null,
     cal.loaded ? calFilesSettings() : null,
@@ -1697,7 +1697,7 @@ export function calCategories() {
   return [
     sk.section(T('Kategórie'),
       own.length ? null : sk.row({ label: T('Len kategórie Kalendarixu'), note: T('Kalendár alebo udalosť s kategóriou má jej farbu.') }),
-      own.map((c) => [sk.row({ key: c.id, cls: 'calcatrow',
+      sk.list('cal-cats', own.map((c) => [sk.row({ key: c.id, cls: 'calcatrow',
         lead: h('button', { type: 'button', class: 'calswatch', style: { background: c.color }, 'aria-label': T`Farba kategórie ${c.name}`, 'aria-expanded': String(calCat.picking === c.id),
           'data-focus': `catcolor:${c.id}`, onclick: calKeepFocus(() => { calCat.picking = calCat.picking === c.id ? null : c.id; render(); }) }),
         label: h('input', { value: calCat.names.get(c.id) ?? c.name, 'aria-label': T`Názov kategórie ${c.name}`, 'data-focus': `catname:${c.id}`,
@@ -1705,7 +1705,7 @@ export function calCategories() {
           onkeydown: (e: On<KeyboardEvent, HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); rename(c); } },
           onblur: () => setTimeout(() => { if ((document.activeElement as HTMLElement | null)?.dataset?.focus !== `catname:${c.id}`) rename(c); }) }),
         control: h('button', { type: 'button', class: 'ghost', 'aria-label': T`Zmazať kategóriu ${c.name}`, 'data-focus': `catdel:${c.id}`, onclick: () => { calSave([{ op: 'delcat', id: c.id }], true); document.querySelector<HTMLElement>('[data-root="more:cal-cat-add"]')?.focus(); } }, T('Zmazať')) }),
-        calCat.picking === c.id ? h('div', { class: 'set-sub', 'data-key': `${c.id}-pick` }, palette(c.color, T`Farba kategórie ${c.name}`, (x) => calSave([{ op: 'updcat', id: c.id, color: x }], true), `catpick:${c.id}:`)) : null]),
+        calCat.picking === c.id ? h('div', { class: 'set-sub', 'data-key': `${c.id}-pick` }, palette(c.color, T`Farba kategórie ${c.name}`, (x) => calSave([{ op: 'updcat', id: c.id, color: x }], true), `catpick:${c.id}:`)) : null])),
       sk.more({ id: 'cal-cat-add', label: T('Pridať kategóriu') }, () =>
         h('form', { class: 'calnewcal calnewcat', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); add(); } },
           h('input', { value: calCat.name, required: true, maxlength: 40, placeholder: T('Nová kategória'), 'aria-label': T('Názov novej kategórie'), 'data-root': '__calNewCat', oninput: (e: On<Event, HTMLInputElement>) => { calCat.name = e.target.value; } }),

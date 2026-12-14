@@ -570,9 +570,9 @@ export function mergeSuggestions() {
     return `${g ? mergedTitle(g, rooms) : roomTitle(r)} (${rooms.map((x) => appOf(x.app)?.name).join(', ')})`;
   };
   return sk.more({ id: 'merge-pairs', label: T`Možno ten istý človek: ${pairs.size}`, note: T('Spoj ich, alebo povedz nie a znova ich neponúkne.') }, () =>
-    [...pairs.entries()].map(([key, [g, r, x]]) => sk.row({ key, label: side(r, g), note: `+ ${side(x)}`, control: [
+    sk.list('merge-pairs', [...pairs.entries()].map(([key, [g, r, x]]) => sk.row({ key, label: side(r, g), note: `+ ${side(x)}`, control: [
       h('button', { class: 'ghost', onclick: () => mergeChats([...(g ? g.rooms : [r.id]), x.id]) }, T('Spojiť')),
-      h('button', { class: 'ghost', title: T('Neponúkať znova'), onclick: () => dismissHint(r.id, x.id) }, T('Nie'))] })));
+      h('button', { class: 'ghost', title: T('Neponúkať znova'), onclick: () => dismissHint(r.id, x.id) }, T('Nie'))] }))));
 }
 
 /** What is wrong with a login, after its name: the bridge's own words when it has them. */

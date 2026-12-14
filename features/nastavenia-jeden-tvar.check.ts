@@ -9,15 +9,26 @@ export default async function ({ page, key }: Weft) {
   await page.waitForSelector('.setnav [data-tab]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
   const tabs = await page.$$eval('.setnav [data-tab]', (b) => b.map((x) => x.getAttribute('data-tab')!));
   if (tabs.length < 6) fail(`Nastavenia majú len karty ${tabs.join(', ')}`);
-  for (const tab of tabs) {
-    await page.$eval(`.setnav [data-tab="${tab}"]`, (e) => (e as HTMLElement).click()); // Settings is drawn whole on each render
+  if (tabs.includes('edupage') || tabs.includes('mail')) fail('EduPage a Maily sú v ľavom menu, nie stránky v Účtoch');
+  // EduPage and Maily are pages of Účty: its row opens them, „‹ Účty“ goes back.
+  const open = async (tab: string) => {
+    if (tab === 'edupage' || tab === 'mail') {
+      await page.$eval('.setnav [data-tab="accounts"]', (e) => (e as HTMLElement).click());
+      await page.waitForSelector(`[data-root="page:${tab}"]`, { timeout: 5000 }).catch(() => fail(`Účty nemajú riadok, ktorý otvorí stránku ${tab}`));
+      await page.$eval(`[data-root="page:${tab}"]`, (e) => (e as HTMLElement).click());
+      await until(page, () => !!document.querySelector('.setpane .set-page [data-root="set-back"]'), `stránka ${tab} nemá cestu späť do Účtov`);
+      if ((await page.$eval('.setnav [aria-selected="true"]', (e) => e.getAttribute('data-tab'))) !== 'accounts') fail(`na stránke ${tab} menu neukazuje Účty`);
+    } else await page.$eval(`.setnav [data-tab="${tab}"]`, (e) => (e as HTMLElement).click()); // Settings is drawn whole on each render
+  };
+  for (const tab of [...tabs, 'edupage', 'mail']) {
+    await open(tab);
     await until(page, () => !!document.querySelector('.setpane .set-sec .set-row'), `karta ${tab} nemá ani jeden riadok`);
     await Bun.sleep(400); // what the tab asks a service for (connectors, phones) comes in
     const odd = await page.evaluate((max) => {
       const pane = document.querySelector('.setpane')!;
       const out: string[] = [];
       const top = pane.querySelector(':scope > .mailset') || pane;
-      for (const el of top.children) if (!el.matches('.set-sec, .set-foot, .err, .mailset')) out.push(`mimo sekcie: ${el.tagName.toLowerCase()}.${el.className} „${(el as HTMLElement).innerText.slice(0, 50)}“`);
+      for (const el of top.children) if (!el.matches('.set-sec, .set-foot, .err, .mailset, .set-page')) out.push(`mimo sekcie: ${el.tagName.toLowerCase()}.${el.className} „${(el as HTMLElement).innerText.slice(0, 50)}“`);
       for (const card of pane.querySelectorAll('.set-card')) {
         for (const el of card.children) if (!el.matches('.set-row, .set-sub, .slist, datalist')) out.push(`v karte niečo iné ako riadok: ${el.tagName.toLowerCase()}.${el.className}`);
       }
@@ -41,6 +52,19 @@ export default async function ({ page, key }: Weft) {
     await page.setViewport({ width: 1366, height: 768 });
   }
 
+  // A long list shows its first rows and opens and closes the rest: EduPage's 18 kinds of notices.
+  await open('edupage');
+  const kinds = () => page.evaluate(() => document.querySelectorAll('.setpane .ekind').length);
+  if (await kinds() !== 5) fail(`EduPage ukazuje ${await kinds()} typov oznamov namiesto prvých 5`);
+  await page.focus('[data-root="all:edu-kinds"]');
+  await key('Enter');
+  await until(page, () => document.querySelectorAll('.setpane .ekind').length > 5 && /menej/.test((document.querySelector('[data-root="all:edu-kinds"]') as HTMLElement).innerText), '„Ukázať všetky“ zoznam nerozbalí');
+  await page.focus('[data-root="all:edu-kinds"]');
+  await key('Enter');
+  await until(page, () => document.querySelectorAll('.setpane .ekind').length === 5, '„Ukázať menej“ zoznam nezbalí');
+  await page.$eval('[data-root="set-back"]', (e) => (e as HTMLElement).click());
+  await until(page, () => !!document.querySelector('[data-root="page:edupage"]'), '„‹ Účty“ sa nevráti do Účtov');
+
   // An arrow row opens by Enter, stays open across tabs and closes by Enter again.
   await page.$eval('.setnav [data-tab="messages"]', (e) => (e as HTMLElement).click());
   // Vzhľad chatov shows what each choice looks like, also „Rovnako“.
@@ -63,8 +87,8 @@ export default async function ({ page, key }: Weft) {
 
   // On a narrow window (560 px) nothing sticks out of its row.
   await page.setViewport({ width: 560, height: 900 });
-  for (const tab of tabs) {
-    await page.$eval(`.setnav [data-tab="${tab}"]`, (e) => (e as HTMLElement).click());
+  for (const tab of [...tabs, 'edupage', 'mail']) {
+    await open(tab);
     await Bun.sleep(300);
     const wide = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.setpane .set-row')]
       .filter((r) => r.scrollWidth > r.clientWidth + 1).map((r) => `${r.innerText.split('\n')[0]} (${r.scrollWidth} > ${r.clientWidth})`));

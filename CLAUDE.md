@@ -58,7 +58,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Settings have one shape, like Beeper's (Karchi, 2026-12-13: „štruktúra a pravidlá, nech každý to nemá inak“): every pane
   builds with `app/src/set-kit.ts` (`sk`): sections over cards of rows, a row its name with one short note and its
   control at the right (a switch, segments, a select or a button), what is not needed all the time behind an arrow row
-  that opens under it (`sk.more`). Check: `features/nastavenia-jeden-tvar`; ui-check refuses rows of their own.
+  that opens under it (`sk.more`), a list longer than 7 its first 5 rows and „Ukázať všetky (N)“ (`sk.list`; Karchi,
+  2026-12-14). EduPage and Maily are pages of their own inside Účty (`SET_PAGES`: not in the menu, their row in Účty opens
+  them, „‹ Účty“ back; Karchi, 2026-12-14). Check: `features/nastavenia-jeden-tvar`; ui-check refuses rows of their own.
 - Invited people use Karchi's server through Weft.exe (`desktop/`, built by `.github/workflows/windows-app.yml` into the
   release `windows`; the repository variable `WEFT_SERVER` is the address it opens). They make an account with the
   invitation code, the homeserver's registration token (`registration_token_file` in asus `tuwunel.toml`). They reach

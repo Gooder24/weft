@@ -8,8 +8,11 @@
 //   (`more`): a click, Enter or Space opens it under the row and closes it again. What is open stays open through
 //   renders and tabs while the window lives.
 // - A list a tab is about (accounts, senders, calendars) is rows of the same card; its buttons sit at their right.
+//   A long one (Karchi, 2026-12-14: „keď je toho veľa tak nech sa to bude môcť expandovať a zmenšiť“) shows its
+//   first rows and one row „Ukázať všetky (N)“ that opens the rest, „Ukázať menej“ closes them (`list`).
 // - One sentence that belongs to a whole section goes under its card (`foot`).
 // Every view of Settings builds with these; `bun tools/ui-check.ts` refuses the old shapes in its panes.
+import { T } from './i18n.ts';
 import { icon } from './icons.ts';
 import type { Child, H } from './types.ts';
 
@@ -58,6 +61,17 @@ export function setKit(h: H, render: () => void) {
         }, lead(r), text(r), icon('chevron-right')),
         open ? h('div', { class: 'set-sub', 'data-key': `sub:${r.id}` }, body()) : null,
       ];
+    },
+    /** A long list: its first `show` items (an item may be a row with what opens under it) and one row that shows
+     *  the rest or hides it again; `id` names it for the whole window. Up to show + 2 items all show. */
+    list: (id: string, items: Child[], show = 5) => {
+      const all = items.filter((x) => x != null && x !== false);
+      if (all.length <= show + 2) return all;
+      const open = opened.has(`list:${id}`);
+      return [open ? all : all.slice(0, show), h('button', {
+        type: 'button', class: `set-row set-more set-all${open ? ' open' : ''}`, 'aria-expanded': String(open), 'data-key': `all:${id}`, 'data-root': `all:${id}`,
+        onclick: () => { if (open) opened.delete(`list:${id}`); else opened.add(`list:${id}`); render(); },
+      }, h('span', { class: 'set-text' }, h('span', { class: 'set-label' }, open ? T('Ukázať menej') : T`Ukázať všetky (${all.length})`)), icon('chevron-right'))];
     },
     foot: (t: Child) => h('p', { class: 'set-foot' }, t),
     isOpen: (id: string) => opened.has(id),

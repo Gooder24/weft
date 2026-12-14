@@ -5,7 +5,7 @@ import { setKit } from '../set-kit.ts';
 import type { IconName } from '../icons.ts';
 import type { ApiError } from './01-api.ts';
 import type { CallError, Child, Ev, LinkApp, LinkAgain, LinkField, LinkFlow, LinkStep, Login, Obj, Room } from '../types.ts';
-import { labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
+import { show, labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ chat accounts
 
 type EduRules = ReturnType<typeof eduRules>;
@@ -348,32 +348,43 @@ export const sk = setKit(h, () => render());
 // Settings: one section at a time, chosen on the left (on a phone, tabs along the top). Arrow keys move
 // between sections; a disconnected account shows on its section's name.
 export const SET_TABS_ALL: [string, string][] = [['messages', T('Správy')], ['mail', T('Maily')], ['edupage', 'EduPage'], ['calendar', T('Kalendár')], ['feed', 'Feed'], ['accounts', T('Účty')], ['access', T('Prístupnosť')], ['labs', 'Labs']];
+/** Pages of their own inside Účty (Karchi, 2026-12-14: „nech edupage je stránka sama osebe ale v accounts aj mail“):
+ *  not in the menu, reached from their row in Účty, with „‹ Účty“ back; the menu shows Účty meanwhile. */
+export const SET_PAGES: Record<string, string> = { edupage: 'accounts', mail: 'accounts' };
 export function settingsTab(id: string) {
   S.setTab = id;
   render();
-  document.querySelector<HTMLElement>(`.setnav [data-tab="${id}"]`)?.focus();
+  const nav = SET_PAGES[id] ? null : document.querySelector<HTMLElement>(`.setnav [data-tab="${id}"]`);
+  (nav || document.querySelector<HTMLElement>('.setpane [data-root="set-back"]'))?.focus();
 }
 export function settingsView(): HTMLElement {
   // Tabs of services this server does not offer this account stay out.
   const tabs = SET_TABS_ALL.filter(([id]) => !(id === 'mail' && !offered.mail()) && !(id === 'edupage' && S.edupage === false) && !(id === 'calendar' && cal.absent) && !(id === 'feed' && S.feedAbsent));
   const tab = tabs.some(([id]) => id === S.setTab) ? S.setTab : 'messages';
+  const menu = tabs.filter(([id]) => !SET_PAGES[id]);
+  const here = SET_PAGES[tab] || tab;
   const down = downAccounts();
   const pane = ({ messages: batchSettings, mail: mailSettings, edupage: eduSettings, calendar: calendarSettings, feed: feed.settings, accounts: accountSettings, access: accessSettings, labs: labsSettings } as Record<string, () => Child>)[tab]!();
   const move = (ev: KeyboardEvent) => {
     const step = ({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 } as Record<string, number>)[ev.key];
     if (!step) return;
     ev.preventDefault();
-    const i = tabs.findIndex(([id]) => id === tab);
-    settingsTab(tabs[(i + step + tabs.length) % tabs.length]![0]);
+    const i = menu.findIndex(([id]) => id === here);
+    settingsTab(menu[(i + step + menu.length) % menu.length]![0]);
   };
+  const title = tabs.find(([id]) => id === tab)![1];
   return h('div', { class: 'settings', ...(tab === 'mail' ? { onkeydown: setKeys } : {}) },
     h('div', { class: 'setnav', role: 'tablist', 'aria-label': T('Nastavenia'), 'aria-orientation': 'vertical', onkeydown: move },
       h('h2', {}, T('Nastavenia')),
-      tabs.map(([id, label]) => h('button', {
-        type: 'button', role: 'tab', 'data-tab': id, 'aria-selected': String(id === tab), tabindex: id === tab ? 0 : -1,
-        class: id === tab ? 'on' : '', onclick: () => settingsTab(id),
+      menu.map(([id, label]) => h('button', {
+        type: 'button', role: 'tab', 'data-tab': id, 'aria-selected': String(id === here), tabindex: id === here ? 0 : -1,
+        class: id === here ? 'on' : '', onclick: () => settingsTab(id),
       }, h('span', {}, label), id === 'accounts' && down.length ? h('small', { class: 'setwarn' }, T`odpojené: ${down.length}`) : null))),
-    h('div', { class: 'form inpanel setpane', 'data-scroll': `settings:${tab}`, role: 'tabpanel', 'aria-label': tabs.find(([id]) => id === tab)![1] }, pane));
+    h('div', { class: 'form inpanel setpane', 'data-scroll': `settings:${tab}`, role: 'tabpanel', 'aria-label': title },
+      SET_PAGES[tab] ? h('div', { class: 'set-page', 'data-key': `page:${tab}` },
+        h('button', { type: 'button', class: 'ghost set-back', 'data-root': 'set-back', onclick: () => settingsTab(SET_PAGES[tab]!) }, icon('chevron-left'), h('span', {}, tabs.find(([id]) => id === SET_PAGES[tab])![1])),
+        h('h2', {}, title)) : null,
+      pane));
 }
 
 // Settings → EduPage: how each type of school notice is made and shown, and which subjects are Karchi's. The bridge
@@ -437,8 +448,14 @@ export function eduSettings() {
   const subjects: EduSubject[] = facts?.subjects || [];
   const hiddenIn = (id: string) => count((ev) => noticeFact(ev)?.subject === id && !subjectMine(id));
   const forOthers = count((ev) => noticeFact(ev)?.others);
+  const login = S.logins[0];
   return [
-    sk.section(T('Typy oznamov'), kinds.map((kind) => {
+    sk.section(T('Účet'), login
+      ? sk.row({ lead: h('img', { class: 'appicon', src: '/edupage.png', alt: '' }), label: login.name, note: eduState(login) || T('pripojené'),
+        control: h('button', { class: 'ghost danger', onclick: edupageLogout }, T('Odhlásiť EduPage')) })
+      : sk.row({ lead: h('img', { class: 'appicon', src: '/edupage.png', alt: '' }), label: 'EduPage', note: T('nepripojené'),
+        control: h('button', { class: 'primary', type: 'button', onclick: () => { S.panel = null; show('connect'); } }, T('Pripojiť')) })),
+    sk.section(T('Typy oznamov'), sk.list('edu-kinds', kinds.map((kind) => {
       const rule = kindRule(kind);
       const n = count((ev) => kindOfEv(ev) === kind);
       const open = S.eduKindOpen === kind;
@@ -449,18 +466,18 @@ export function eduSettings() {
           value: rule.show, options: SHOW_MODES, change: (id) => setKindRule(kind, { show: id }) }),
         open ? h('div', { class: 'set-sub', 'data-key': `${kind}-sub` }, eduKindEditor(kind)) : null,
       ];
-    })),
+    }))),
     sk.foot(T('Potichu: oznam je v inboxe, ale nesvieti ako nový. Klik na značku zmení jej farbu a tvar.')),
     sk.section(T('Moje predmety'),
       facts ? null : sk.row({ label: T('Zatiaľ všetky'), note: T('EduPage ešte neposlal, ktoré predmety sú tvoje; dovtedy sa ukazuje všetko.') }),
-      subjects.map((s) => {
+      sk.list('edu-subjects', subjects.map((s) => {
         const said = typeof rules.subjects?.[s.id] === 'boolean';
         const hidden = hiddenIn(s.id);
         const why = s.why?.length ? s.why.map((w) => WHY[w] || w).join(', ') : T('EduPage o ňom nič tvoje nehovorí');
         return sk.toggle({ key: s.id, cls: 'esubj', label: s.name, on: subjectMine(s.id), change: (on) => setSubjectMine(s, on),
           lead: h('i', { class: 'esubj-dot', style: { background: subjectColor(s.id) || 'var(--line-strong)' } }),
           note: [why, said ? T('nastavené ručne') : '', hidden ? T`skrytých oznamov: ${hidden}` : ''].filter(Boolean).join(', ') });
-      }),
+      })),
       facts ? sk.more({ id: 'edu-subjects-how', label: T('Ako Weft zistí moje predmety') }, () =>
         h('p', {}, T('Weft to zistí z EduPage sám: tvoj rozvrh, tvoje známky, keď ťa EduPage menuje medzi žiakmi alebo píše tvojej skupine predmetu. Oznamy predmetu, ktorý nie je tvoj, sa skryjú a jeho testy nejdú do kalendára. Tu to len opravíš. Farby sú z kalendára (EduPage rozvrh).'))) : null),
     sk.section(T('Iní žiaci'),
@@ -521,8 +538,8 @@ export function discordServers() {
   const off = serversOff();
   return [
     S.discordServers === null ? sk.row({ label: T('Servery'), note: T('Most Discordu neodpovedá.') }) : !Array.isArray(S.discordServers) ? sk.row({ label: T('Servery'), note: T('Zisťujem…') }) : null,
-    list.map((g) => sk.toggle({ key: g.id, label: g.name, note: S.serverBusy === g.id ? T('pripájam…') : T('server'), on: g.bridging_mode !== 'nothing' && !(g.id in off),
-      disabled: S.serverBusy === g.id, change: (on) => setServerShown(g, on), input: { 'data-root': `dcserver:${g.id}` } })),
+    sk.list('discord-servers', list.map((g) => sk.toggle({ key: g.id, label: g.name, note: S.serverBusy === g.id ? T('pripájam…') : T('server'), on: g.bridging_mode !== 'nothing' && !(g.id in off),
+      disabled: S.serverBusy === g.id, change: (on) => setServerShown(g, on), input: { 'data-root': `dcserver:${g.id}` } }))),
     list.length ? h('p', {}, T('Zapnutý server má vo Wefte svoje kanály a chodia z neho nové správy; staršie než zapnutie tu nebudú. Vypnutý sa neukazuje vo Wefte ani vo weft.')) : null,
   ];
 }
@@ -539,14 +556,17 @@ export function openableAcct(id: string, src: string, name: string, sub: string)
     icon('chevron-right'));
 }
 
+/** A row of Účty that opens a page of its own (SET_PAGES). */
+export const pageRow = (id: string, lead: Child, name: string, sub: string) => h('button', {
+  type: 'button', class: 'set-row set-more set-page-row', 'data-key': `page:${id}`, 'data-root': `page:${id}`, onclick: () => settingsTab(id),
+}, h('span', { class: 'set-lead' }, lead), h('span', { class: 'set-text' }, h('span', { class: 'set-label' }, name), sub ? h('small', { class: 'set-note' }, sub) : null), icon('chevron-right'));
+
 export function accountSettings() {
   const login = S.logins[0];
   return [
     sk.section(T('Siete'),
-      S.edupage === false ? null : openableAcct('edupage', '/edupage.png', 'EduPage', login ? login.name + (eduState(login) ? `, ${eduState(login)}` : '') : T('nepripojené')),
-      S.acctOpen === 'edupage' && S.edupage !== false ? h('div', { class: 'set-sub', 'data-key': 'sub:edupage' },
-        sk.row({ label: T('Oznamy a predmety'), note: T('Čo ide do inboxu a ktoré predmety sú tvoje.'), control: h('button', { class: 'ghost', type: 'button', onclick: () => settingsTab('edupage') }, T('Otvoriť')) }),
-        login ? sk.row({ label: login.name, control: h('button', { class: 'ghost danger', onclick: edupageLogout }, T('Odhlásiť EduPage')) }) : null) : null,
+      S.edupage === false ? null : pageRow('edupage', h('img', { class: 'appicon', src: '/edupage.png', alt: '' }), 'EduPage',
+        login ? login.name + (eduState(login) ? `, ${eduState(login)}` : '') : T('nepripojené')),
       LINKS.map((app) => {
         const logins = S.links[app.id];
         if (S.linksAbsent.has(app.id)) return null;
@@ -556,6 +576,7 @@ export function accountSettings() {
           note: logins === undefined ? T('zisťujem…') : logins === null ? T('most neodpovedá') : T('nepripojené'),
           control: logins === null ? null : h('button', { class: 'primary', onclick: () => startLink(app) }, T('Pripojiť')) });
       })),
+    offered.mail() ? sk.section(T('Maily'), pageRow('mail', icon('mail'), T('Maily podľa odosielateľov'), T('Gmail a Outlook: koho maily chceš v inboxe.'))) : null,
     connectorSettings(),
     phoneSettings(),
     callSettings(),
@@ -600,8 +621,9 @@ export function connectorRow(c: Connector) {
   const last = c.phone || !st ? '' : down ? T`${down}: treba sa znova prihlásiť, nové maily neprídu.`
     : st.last ? T`Posledný mail: ${seenLabel(st.last as number)}.` : T('Zatiaľ žiadny mail.');
   const what = state === undefined ? T('zisťujem…') : !st ? T('služba neodpovedá')
-    : st.on ? `${T`${c.about} Chatov: ${st.chats}, správ: ${st.items}.`}${last ? ` ${last}` : ''}` : c.phone ? T('Vypnuté: čo telefón pošle, zahodí, chaty ostávajú.') : T('Vypnuté: nové maily nečíta, chaty ostávajú.');
-  const row = sk.toggle({ key: `connector:${c.id}`, lead: h('img', { class: 'appicon', src: c.icon, alt: '' }), label: c.name, note: what,
+    : st.on ? `${T`Chatov: ${st.chats}, správ: ${st.items}.`}${last ? ` ${last}` : ''}` : c.phone ? T('Vypnuté: čo telefón pošle, zahodí, chaty ostávajú.') : T('Vypnuté: nové maily nečíta, chaty ostávajú.');
+  // What it does is its title: the line under it says how it stands.
+  const row = sk.toggle({ key: `connector:${c.id}`, lead: h('img', { class: 'appicon', src: c.icon, alt: '' }), label: c.name, note: what, attrs: { title: c.about },
     on: !!st?.on, disabled: !st, change: (on) => loadConnectors({ id: c.id, on }) });
   if (!st?.on || typeof st.trash !== 'boolean') return row; // the phone's connectors have no mail
   return [row, h('div', { class: 'set-sub', 'data-key': `connector-sub:${c.id}` }, sk.toggle({ key: `connector-trash:${c.id}`, label: T('Mazať maily'),
