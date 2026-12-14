@@ -93,15 +93,16 @@ function openMain() {
       app.quit();
     }
   });
-  // Links in messages open in the normal browser; the app window only ever shows the app.
+  // Links in messages open in the normal browser, or in the link window when this computer blocks them (openOutside);
+  // the app window only ever shows the app.
   main.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) shell.openExternal(url);
+    if (/^https?:/.test(url)) openOutside(url);
     return { action: 'deny' };
   });
   main.webContents.on('will-navigate', (event, url) => {
     if (new URL(url).origin !== APP_ORIGIN) {
       event.preventDefault();
-      if (/^https?:/.test(url)) shell.openExternal(url);
+      if (/^https?:/.test(url)) openOutside(url);
     }
   });
   // Closing the window (Super+W, ✕) quits Weft with its call, follow and login windows, like Ctrl+Q.
@@ -430,8 +431,10 @@ function lockSession(network) {
   ses.setProxy(callProxy(NO_ROUTE)).catch(() => {});
   // Camera and microphone (and fullscreen for video) only for the network's own pages, decided by the address of the
   // frame that asks; a request without one is refused. Everything else (notifications, location, screen) is refused.
+  // The link window's own profile (LINK_ROUTE, no call) may only go fullscreen, for a video.
   const may = (url, permission) => {
     if (!['media', 'fullscreen'].includes(permission) || !url) return false;
+    if (network === LINK_ROUTE) return permission === 'fullscreen';
     try { return CALL_NETS[network].media.includes(new URL(url).origin); } catch { return false; }
   };
   ses.setPermissionRequestHandler((_contents, permission, done, details) => {
@@ -750,8 +753,10 @@ function callLost(network, t) {
   const chat = entry && !entry.win.isDestroyed() ? entry.win : null;
   // A follow window on this session stays and says so, like the chat window.
   const follow = [...follows].filter(([n, f]) => FOLLOW_NETS[n].session === network && !f.win.isDestroyed()).map(([, f]) => f);
-  for (const w of callWindows(network)) if (w !== chat && !follow.some((f) => f.win === w)) w.destroy(); // the call's popups, also without a chat window
+  for (const w of callWindows(network)) if (w !== chat && !follow.some((f) => f.win === w) && w !== linkOpen?.win) w.destroy(); // the call's popups, also without a chat window
   for (const f of follow) { f.dead = true; showCallError(f.win.webContents, 'Spojenie cez asus spadlo, okno prestalo fungovať. Klikni na odkaz vo Wefte znova.'); }
+  const link = linkOpen && linkOpen.route === network && !linkOpen.win.isDestroyed() ? linkOpen : null;
+  if (link) { link.dead = true; showCallError(link.win.webContents, 'Spojenie cez asus spadlo, odkaz sa ďalej nenačíta. Klikni naň vo Wefte znova.'); }
   if (!chat) return;
   entry.dead = true;
   showCallError(chat.webContents, `Spojenie cez asus spadlo, ${CALL_NETS[network].name} v okne prestal fungovať. Klikni na hovor vo Wefte znova.`);
@@ -850,7 +855,7 @@ async function openCall(network, id) {
 /** The way out: closes every call window (the call's popups too) and forgets their logins. */
 async function forgetCalls() {
   calls.clear();
-  for (const network of Object.keys(CALL_NETS)) {
+  for (const network of [...Object.keys(CALL_NETS), LINK_ROUTE]) {
     for (const w of callWindows(network)) w.destroy();
     const ses = callSession(network);
     await ses.clearStorageData();
@@ -1056,6 +1061,239 @@ ipcMain.handle('follow', (event, spec) => {
   if (!fromApp(event)) throw new Error('Not allowed');
   return openFollow(spec?.network, spec?.who);
 });
+
+// ------------------------------------------------------------------ link window
+// A link Weft opens (a friend's reel, post or video, a link card, Feed's original) that this computer blocks opens in
+// a window of the shell that goes out through asus, so the block does not stop it (Karchi, 2026-12-14: „linky čo mi
+// kamoši pošlú vedieť otvoriť … aj napriek všetkým blokátorom“); every other link goes to the browser as before.
+// Blocked is what the system's browser would refuse: a name /etc/hosts sends to this machine or nowhere (x270's block of
+// Facebook and X), or an address the Chromium policy (/etc/chromium/policies/managed, which Helium reads too) blocks
+// and does not allow (Instagram, YouTube outside its hour, Vinted). Both are read again at each click, so YouTube's
+// hour counts. The window shows that link only: its own load may move anywhere (t.co, youtu.be, l.facebook.com, a
+// sign-in and back) and signing in is allowed; a page a click leads to opens in the browser when that does not block
+// it, and nowhere when it does. Instagram's and Facebook's links share that network's call-window login, others have a
+// profile of their own (call-link). Settings → Prístupnosť → „Zablokované odkazy“ → „V prehliadači“ (the app's
+// localStorage ep_link_window = 'browser') sends them to the browser as before.
+const HOSTS_FILE = process.env.SPRAVY_HOSTS || '/etc/hosts'; // the self-test points both elsewhere
+const POLICY_DIRS = (process.env.SPRAVY_POLICIES ?? '/etc/chromium/policies/managed').split(':').filter(Boolean);
+const LINK_ROUTE = 'link';
+const LINK_PREF = 'ep_link_window';
+let external = (url) => shell.openExternal(url).catch(() => {}); // the self-test watches it
+
+/** Names /etc/hosts sends to this machine or nowhere, except this machine's own. */
+function hostsBlocked() {
+  const names = new Set();
+  let text = '';
+  try { text = fs.readFileSync(HOSTS_FILE, 'utf8'); } catch {}
+  for (const line of text.split('\n')) {
+    const [addr, ...rest] = line.replace(/#.*/, '').trim().split(/\s+/);
+    if (!/^(0\.0\.0\.0|127(\.\d{1,3}){3}|::1?)$/.test(addr || '')) continue;
+    for (const n of rest) names.add(n.toLowerCase().replace(/\.$/, ''));
+  }
+  for (const own of ['localhost', os.hostname().toLowerCase()]) names.delete(own);
+  return names;
+}
+/** URLBlocklist and URLAllowlist of every managed policy file. */
+function policyLists() {
+  const block = [];
+  const allow = [];
+  for (const dir of POLICY_DIRS) {
+    let files = [];
+    try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch {}
+    for (const f of files) {
+      try {
+        const p = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+        if (Array.isArray(p.URLBlocklist)) block.push(...p.URLBlocklist);
+        if (Array.isArray(p.URLAllowlist)) allow.push(...p.URLAllowlist);
+      } catch {}
+    }
+  }
+  return { block, allow };
+}
+/** Does one filter of Chromium's URLBlocklist format ([scheme://][.]host[:port][/path], or `*`) take `u`? A host takes
+ *  its subdomains too, a leading dot only itself. */
+function filterTakes(filter, u) {
+  let f = String(filter).trim().toLowerCase();
+  if (!f) return false;
+  if (f === '*') return true;
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/.exec(f);
+  if (scheme) {
+    if (`${scheme[1]}:` !== u.protocol) return false;
+    f = scheme[2];
+  }
+  const cut = f.search(/[/?@]/);
+  let host = (cut < 0 ? f : f.slice(0, cut)).replace(/:\d+$/, '');
+  const pathPart = cut < 0 ? '' : f.slice(cut).replace(/[?@].*$/, '');
+  const exact = host.startsWith('.');
+  if (exact) host = host.slice(1);
+  const h = u.hostname.toLowerCase().replace(/\.$/, '');
+  if (host && host !== '*' && h !== host && (exact || !h.endsWith(`.${host}`))) return false;
+  return !pathPart || u.pathname.toLowerCase().startsWith(pathPart);
+}
+/** Would the system's browser refuse this address? */
+function blockedHere(url) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  if (hostsBlocked().has(u.hostname.toLowerCase().replace(/\.$/, ''))) return true;
+  const { block, allow } = policyLists();
+  return block.some((f) => filterTakes(f, u)) && !allow.some((f) => filterTakes(f, u));
+}
+// Which profile a link opens in: Instagram's and Facebook's share the call window's login (signed in once for both).
+const ROUTE_HOSTS = { instagram: ['instagram.com', 'instagr.am', 'ig.me'], messenger: ['facebook.com', 'fb.com', 'fb.me', 'fb.watch', 'messenger.com', 'm.me'] };
+function linkRoute(url) {
+  let h = '';
+  try { h = new URL(url).hostname.toLowerCase(); } catch {}
+  for (const [route, hosts] of Object.entries(ROUTE_HOSTS)) if (hosts.some((d) => h === d || h.endsWith(`.${d}`))) return route;
+  return LINK_ROUTE;
+}
+/** The address behind a network's own exit page (a link clicked in a post goes through it), or the address itself. */
+function unwrap(url) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase();
+    const inner = (/^lm?\.(facebook|instagram)\.com$/.test(h) && u.searchParams.get('u'))
+      || (/(^|\.)youtube\.com$/.test(h) && u.pathname === '/redirect' && u.searchParams.get('q'))
+      || (/(^|\.)google\.[a-z.]+$/.test(h) && u.pathname === '/url' && (u.searchParams.get('q') || u.searchParams.get('url')));
+    if (inner && /^https?:\/\//i.test(inner)) return inner;
+  } catch {}
+  return url;
+}
+/** Signing in, which the window allows on the way to the link: Meta's and Instagram's, X's, Google's for YouTube, and
+ *  Google's cookie choice (YouTube's „Reject all“ goes through it). (`let`: the self-test adds its stand-in's.) */
+let linkSignIn = (u) => META_AUTH(u)
+  || (u.origin === 'https://www.instagram.com' && /^\/(accounts\/(login|onetap|two_factor)|challenge|two_factor|auth_platform)(\/|$)/.test(u.pathname))
+  || (/^https:\/\/(www\.)?(x|twitter)\.com$/.test(u.origin) && /^\/(i\/flow\/|login(\/|$)|account\/access)/.test(u.pathname))
+  || ['https://accounts.google.com', 'https://accounts.youtube.com', 'https://consent.youtube.com', 'https://consent.google.com'].includes(u.origin)
+  || (u.origin === 'https://www.youtube.com' && /^\/signin(\/|$)/.test(u.pathname));
+// The query parameters that name what a page shows (YouTube's video, Facebook's post or profile); the rest is tracking.
+const LINK_PARAMS = ['v', 'id', 'story_fbid', 'fbid'];
+function linkKey(url) {
+  try {
+    const u = new URL(url);
+    const keep = LINK_PARAMS.filter((k) => u.searchParams.has(k)).map((k) => `${k}=${u.searchParams.get(k)}`).join('&');
+    return `${u.origin}${u.pathname.replace(/\/$/, '')}${keep ? `?${keep}` : ''}`;
+  } catch { return ''; }
+}
+// The one link window: { win, url, route, places, touched, bounces, bounceAt, ready, dead }. `places` are the link's
+// own addresses (linkKey: where its own load went); `touched` is set once Karchi pressed anything in the window, after
+// which a new address is no longer the link's own.
+let linkOpen = null;
+
+function lockLink(contents, entry) {
+  const parse = (url) => { try { return new URL(url); } catch { return null; } };
+  // The link, or a page under it (a post's photo: /status/1/photo/1), never everything under a site's root.
+  const home = (url) => {
+    const k = linkKey(url);
+    if (!k) return false;
+    for (const p of entry.places) {
+      if (k === p) return true;
+      const at = parse(p);
+      if (at && at.pathname.length > 1 && !at.search && k.startsWith(`${p}/`)) return true;
+    }
+    return false;
+  };
+  const signIn = (url) => { const u = parse(url); return !!u && linkSignIn(u); };
+  // Before Karchi touched the window every move is the link's own load (a redirect, a page sending on by script).
+  const own = (url) => {
+    if (entry.touched || !/^https?:/.test(url)) return false;
+    entry.places.add(linkKey(url));
+    return true;
+  };
+  const where = (url) => { const u = parse(url); return u ? `${u.host}${u.pathname}` : '?'; };
+  // Another page: the browser, unless it blocks that too; then nowhere.
+  const away = (url) => {
+    const to = unwrap(url);
+    if (home(to)) return;
+    if (/^https?:/.test(to) && !blockedHere(to)) { logLogin(`link window sent ${parse(to)?.host} to the browser`); external(to); }
+    else logLogin(`link window refused ${where(to)}`);
+  };
+  // Refused before it left: the page stays as it was. Gone elsewhere: the link again, as its own load.
+  const back = () => {
+    if (home(contents.getURL())) return;
+    entry.bounces = Date.now() - entry.bounceAt < 10000 ? entry.bounces + 1 : 1;
+    entry.bounceAt = Date.now();
+    if (entry.bounces > 10) { showCallError(contents, 'Stránka stále odchádza z odkazu. Zavri okno a skús znova.'); return; }
+    entry.touched = false;
+    contents.loadURL(entry.url, { userAgent: CHROME_UA }).catch(() => {});
+  };
+  contents.on('input-event', (_e, input) => { if (['mouseDown', 'rawKeyDown', 'keyDown', 'touchStart', 'gestureTapDown'].includes(input.type)) entry.touched = true; });
+  // From a sign-in page, the network's next page (its feed) is refused and the window loads the link again.
+  contents.on('will-navigate', (event, url) => {
+    if (home(url) || signIn(url) || own(url)) return;
+    event.preventDefault();
+    away(url);
+    back();
+  });
+  contents.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
+    if (!isMainFrame || home(url) || signIn(url) || own(url)) return;
+    event.preventDefault();
+    away(url);
+    back();
+  });
+  // In-page moves cannot be stopped: the window goes back to the link.
+  contents.on('did-navigate-in-page', (_e, url, isMainFrame) => { if (isMainFrame && !home(url) && !signIn(url) && !own(url)) back(); });
+  // Signed in, a network goes to its start page (the feed): the window goes back to the link.
+  contents.on('did-navigate', (_e, url) => { if (!url.startsWith('data:') && url !== 'about:blank' && !home(url) && !signIn(url) && !own(url)) back(); });
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) away(url);
+    return { action: 'deny' };
+  });
+}
+
+/** Opens (or turns) the link window to one address. */
+async function openLink(url) {
+  let u = null;
+  try { u = new URL(url); } catch {}
+  if (!u || !/^https?:$/.test(u.protocol)) throw new Error('Tento odkaz sa v okne Weftu otvoriť nedá.');
+  const route = linkRoute(url);
+  const open = linkOpen;
+  if (open && !open.win.isDestroyed() && !open.dead && open.route === route) {
+    Object.assign(open, { url, places: new Set([linkKey(url)]), touched: false, bounces: 0 });
+    if (open.ready) open.win.webContents.loadURL(url, { userAgent: CHROME_UA }).catch(() => {});
+    open.win.show();
+    open.win.focus();
+    return;
+  }
+  if (open && !open.win.isDestroyed()) open.win.destroy();
+  const ses = lockSession(route);
+  const win = new BrowserWindow({
+    width: 1000, height: 760, title: 'Odkaz · Weft', autoHideMenuBar: true,
+    webPreferences: { session: ses, contextIsolation: true, sandbox: true }, // no preload: the page gets no window.desktop
+  });
+  const entry = { win, url, route, places: new Set([linkKey(url)]), touched: false, bounces: 0, bounceAt: 0, ready: false, dead: false };
+  win.removeMenu(); // no menu (Alt): its developer tools would undo the lock
+  linkOpen = entry;
+  lockLink(win.webContents, entry);
+  win.on('closed', () => { if (linkOpen === entry) linkOpen = null; });
+  const up = await callTunnel(route);
+  if (win.isDestroyed()) return;
+  if (!up) {
+    entry.dead = true;
+    showCallError(win.webContents, 'Tento počítač odkaz blokuje, preto ide cez asus, a tunel na asus sa nepodaril. Skús to znova, keď asus beží.');
+    return;
+  }
+  await win.loadURL('about:blank').catch(() => {});
+  if (win.isDestroyed() || entry.dead) return;
+  await presentAs(win.webContents, CHROME_UA);
+  if (win.isDestroyed() || entry.dead) return;
+  entry.ready = true;
+  await win.loadURL(entry.url, { userAgent: CHROME_UA }).catch(() => {});
+}
+/** Settings → Prístupnosť → „Zablokované odkazy“ (the app's own localStorage): unless „V prehliadači“, the window. */
+async function linkWanted() {
+  if (!main || main.isDestroyed()) return true;
+  try { return (await main.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(LINK_PREF)})`)) !== 'browser'; } catch { return true; }
+}
+/** A link the app opens: the link window when this computer blocks it, else the browser. Without a way to asus
+ *  (Weft.exe on another PC) always the browser. */
+async function openOutside(url) {
+  if (LOGIN_VIA && blockedHere(url) && await linkWanted()) {
+    logLogin(`link window for ${(() => { try { return new URL(url).host; } catch { return '?'; } })()}`);
+    return openLink(url).catch((err) => logLogin(`link window failed: ${err.message}`));
+  }
+  external(url);
+}
 
 // „Prejsť z Beeperu“ (app.js beeperMove): Beeper Desktop's data folder on this computer. Its index.db (with the -wal
 // beside it) is copied while Beeper is closed, and the app sends the copy to the archive piece by piece, then the
@@ -1372,6 +1610,10 @@ app.whenReady().then(() => {
   }
   if (process.env.SPRAVY_SELFTEST?.startsWith('follow')) {
     return require('./selftest-follow.js')({ APP_URL, APP_ORIGIN, FOLLOW_NETS, follows, openFollow, callSession, callWindows, forgetCalls, fromApp, tunnels, setMain: (w) => { main = w; } });
+  }
+  if (process.env.SPRAVY_SELFTEST?.startsWith('link')) {
+    return require('./selftest-link.js')({ APP_URL, blockedHere, linkRoute, unwrap, linkSignIn, openLink, openOutside, getLink: () => linkOpen, callSession, callWindows, forgetCalls, tunnels, openMain, getMain: () => main,
+      setExternal: (fn) => { external = fn; }, setSignIn: (fn) => { linkSignIn = fn; } });
   }
   if (process.env.SPRAVY_SELFTEST === 'copy') return require('./selftest-copy.js')({ APP_URL, openMain, getMain: () => main });
   if (process.env.SPRAVY_SELFTEST === 'board') {

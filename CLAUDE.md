@@ -319,6 +319,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   rest hidden and unclickable, locked to the profile, out through asus and with the call window's login like a call
   window. Discord friends stay in Discord. Checks: `overenie/sledovat/` (`run.sh` the app, `selftest.sh` the window
   against stand-ins).
+- Links this computer blocks (Karchi, 2026-12-14: „linky čo mi kamoši pošlú vedieť otvoriť … aj napriek všetkým
+  blokátorom“): in the desktop app every link Weft opens goes through `openOutside` in `desktop/main.js`. When the
+  system's browser would refuse it (a name `/etc/hosts` sends to loopback or 0.0.0.0, or Chromium's managed policy
+  `URLBlocklist` without an `URLAllowlist` over it, read again at each click, so YouTube's hour counts) it opens in the
+  shell's link window out through asus like a call window (Instagram's and Facebook's with the call window's login,
+  others in `call-link`), else in the browser as before. The window keeps to that link: its own load may redirect
+  (t.co, youtu.be), and signing in and Google's cookie choice pass; a click elsewhere goes to the browser when that does
+  not block it, and nowhere when it does. Settings → Prístupnosť → „Zablokované odkazy“ → „V prehliadači“ (localStorage
+  `ep_link_window`) turns it off. Not in the Tauri shell yet. Check: `SPRAVY_SELFTEST=link` (`desktop/selftest-link.js`;
+  its header names `link-notunnel`, `link-real` on x270's own files and `link-live`, the real sites through asus).
 - Karchi's typing goes out like Beeper's (`typingNote` in app.js, Settings → Správy → Písanie, account data
   `sk.karchi.typing`): Messenger, Instagram, WhatsApp and Discord show „píše…“ (the Discord appservice needs
   `receive_ephemeral: true` for it). A 15 s pause ends it. Once the network took it, his side of the chat shows what they see: his

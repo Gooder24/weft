@@ -1,0 +1,297 @@
+// Self-test of the link window (main.js openOutside, openLink): links this computer blocks open in a window through
+// asus, others in the browser. Modes:
+//   SPRAVY_SELFTEST=link            the rules on made-up files, then the window against stand-in sites
+//   SPRAVY_SELFTEST=link-notunnel   with SPRAVY_LOGIN_VIA=nowhere: the window says why and never goes direct
+//   SPRAVY_SELFTEST=link-real       only the rules, on this computer's own /etc/hosts and browser policy (run it on
+//                                   x270, or with SPRAVY_HOSTS and SPRAVY_POLICIES pointing at copies of its files)
+//   SPRAVY_SELFTEST=link-live       the real sites through the real tunnel to asus, in a throwaway profile (no login):
+//                                   each address of SPRAVY_LINK_URLS (space separated) opened, a screenshot of each into
+//                                   SPRAVY_LINK_SHOT (named 1.png, 2.png…), and where it ended; then a real click on
+//                                   the cookie dialog's „Reject“ (1b.png), which must leave the window on the link
+// `link` and `link-notunnel` need SPRAVY_HOSTS=<dir>/hosts and SPRAVY_POLICIES=<dir>/policies in a throwaway <dir>
+// (the test writes them) and bun on PATH: the tunnel is desktop/tests/fixtures/fake-ssh.ts standing in for ssh, which
+// sends every connection to the test's own server, so nothing leaves the machine. Clicks are real mouse events.
+// Prints PASS/FAIL lines, exits 1 on any FAIL. Under Xvfb with a throwaway profile:
+//   XDG_CONFIG_HOME=$d XDG_CACHE_HOME=$d SPRAVY_HOSTS=$d/hosts SPRAVY_POLICIES=$d/policies SPRAVY_URL=http://127.0.0.1:18452/ \
+//     SPRAVY_SELFTEST=link electron --no-sandbox desktop
+const { app, BrowserWindow } = require('electron');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+module.exports = async function selftestLink(t) {
+  let fails = 0;
+  const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `: ${detail}` : ''}`); };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn, ms = 10000) => { for (let i = 0; i < ms / 100; i++) { try { if (await fn()) return true; } catch {} await sleep(100); } return false; };
+  const mode = process.env.SPRAVY_SELFTEST;
+  const finish = () => { console.log(fails ? `FAILED ${fails}` : 'ALL PASS'); app.exit(fails ? 1 : 0); };
+
+  if (mode === 'link-real') {
+    // x270's blocks (2026-12-14): /etc/hosts sends Facebook and X nowhere, Helium's policy blocks Instagram, YouTube
+    // (outside 18:00–19:00) and Vinted. The hour is read from the files as they are now.
+    const youtubeHour = fs.readdirSync(process.env.SPRAVY_POLICIES || '/etc/chromium/policies/managed').includes('karchi-youtube.json');
+    const blocked = ['https://www.instagram.com/reel/abc/?igsh=x', 'https://instagram.com/p/x', 'https://www.facebook.com/share/r/1/', 'https://facebook.com/x',
+      'https://m.facebook.com/story.php?story_fbid=1&id=2', 'https://fb.me/abc', 'https://x.com/user/status/1', 'https://twitter.com/u/status/1', 'https://t.co/abc', 'https://www.vinted.sk/items/1'];
+    const youtube = ['https://www.youtube.com/watch?v=abc', 'https://youtu.be/abc', 'https://m.youtube.com/shorts/abc'];
+    const open = ['https://www.tiktok.com/@a/video/1', 'https://example.com/', 'https://en.wikipedia.org/wiki/Weft', 'http://localhost:8080/', 'https://github.com/x'];
+    check('tento počítač blokuje Instagram, Facebook, X, t.co, Vinted', blocked.every(t.blockedHere), blocked.filter((u) => !t.blockedHere(u)).join(' '));
+    check(`YouTube ${youtubeHour ? 'v jeho hodine nie' : 'mimo jeho hodiny áno'}`, youtube.every((u) => t.blockedHere(u) === !youtubeHour), youtube.filter((u) => t.blockedHere(u) === youtubeHour).join(' '));
+    check('TikTok, Wikipédia, GitHub, localhost nie', !open.some(t.blockedHere), open.filter(t.blockedHere).join(' '));
+    return finish();
+  }
+
+  if (mode === 'link-live') {
+    const urls = (process.env.SPRAVY_LINK_URLS || '').split(/\s+/).filter(Boolean);
+    try {
+      for (const [i, url] of urls.entries()) {
+        await t.openLink(url);
+        const w = t.getLink().win;
+        await until(async () => !w.webContents.isLoading() && w.webContents.getURL() !== 'about:blank', 30000);
+        await sleep(8000); // the page's own scripts draw it
+        const where = w.webContents.getURL();
+        if (process.env.SPRAVY_LINK_SHOT) fs.writeFileSync(`${process.env.SPRAVY_LINK_SHOT}/${i + 1}.png`, (await w.webContents.capturePage()).toPNG());
+        const route = await t.callSession(t.linkRoute(url)).resolveProxy(url);
+        check(`${url} sa načíta cez tunel`, /^https:/.test(where) && /SOCKS/.test(route), `${where.replace(/\?.*/, '')} · ${w.webContents.getTitle()} · ${route}`);
+        // The cookie dialog: its „Reject“ (or „Decline“), pressed like a mouse; the window must stay on the link.
+        const box = await w.webContents.executeJavaScript(`(() => {
+          const words = ['reject all', 'reject the use of cookies', 'decline optional cookies', 'refuse non-essential cookies', 'only allow essential cookies'];
+          for (const b of document.querySelectorAll('button, [role=button]')) {
+            const t = (b.getAttribute('aria-label') || b.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+            if (!words.some((x) => t.startsWith(x))) continue;
+            const r = b.getBoundingClientRect();
+            if (r.width < 4 || r.height < 4) continue;
+            return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), t };
+          }
+          return null;
+        })()`, true);
+        if (!box) { console.log(`     (${url}: no cookie dialog)`); continue; }
+        w.webContents.sendInputEvent({ type: 'mouseMove', x: box.x, y: box.y });
+        w.webContents.sendInputEvent({ type: 'mouseDown', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+        await sleep(60);
+        w.webContents.sendInputEvent({ type: 'mouseUp', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+        await sleep(8000);
+        if (process.env.SPRAVY_LINK_SHOT) fs.writeFileSync(`${process.env.SPRAVY_LINK_SHOT}/${i + 1}b.png`, (await w.webContents.capturePage()).toPNG());
+        const after = w.webContents.getURL();
+        check(`${url}: „${box.t}“ a okno ostane na odkaze`, after.replace(/[?#].*/, '') === where.replace(/[?#].*/, ''), after.replace(/\?.*/, ''));
+      }
+    } catch (err) { check('beh testu', false, err.stack); }
+    for (const w of BrowserWindow.getAllWindows()) w.destroy();
+    return finish();
+  }
+
+  const hostsFile = process.env.SPRAVY_HOSTS;
+  const policies = process.env.SPRAVY_POLICIES;
+  if (!hostsFile || !policies || hostsFile.startsWith('/etc') || policies.startsWith('/etc')) {
+    check('SPRAVY_HOSTS a SPRAVY_POLICIES do dočasného priečinka', false, 'test ich prepisuje');
+    return finish();
+  }
+  // Made-up blocks like x270's: hosts sends book.test and short.test nowhere, the policy blocks gram.test and tube.test.
+  fs.writeFileSync(hostsFile, '127.0.0.1 localhost\n::1 localhost\n100.64.0.9 own.test # a name of the tailnet, no block\n'
+    + '# block\n127.0.0.1 book.test\n::1 book.test\n0.0.0.0 short.test\n127.0.0.1 facebook.com\n');
+  fs.mkdirSync(policies, { recursive: true });
+  const policy = (name, body) => fs.writeFileSync(path.join(policies, name), JSON.stringify(body));
+  policy('karchi.json', { URLBlocklist: ['gram.test', 'tube.test', 'gram://*', 'chrome-extension://abc', '.exact.test', 'paths.test/only'], DeveloperToolsAvailability: 1 });
+  policy('other.json', { AlwaysOpenPdfExternally: true });
+
+  // The rules.
+  const b = t.blockedHere;
+  check('hosts: meno poslané na 127.0.0.1/0.0.0.0 je blokované, localhost a meno inde nie',
+    b('http://book.test/x') && b('https://short.test/') && b('https://facebook.com/x') && !b('http://localhost:1/') && !b('http://own.test/') && !b('https://www.facebook.com/') /* hosts: only that name */);
+  check('politika: doména aj jej subdomény, s bodkou len ona, cesta len pod ňou',
+    b('http://gram.test/reel/1/') && b('https://www.gram.test/') && b('http://exact.test/') && !b('http://sub.exact.test/') && b('http://paths.test/only/x') && !b('http://paths.test/other') && !b('http://gram.test.evil.net/'));
+  check('iné adresy a schémy nie', !b('http://free.test/') && !b('mailto:x@gram.test') && !b('not a url') && !b('http://notgram.test/'));
+  policy('karchi-youtube.json', { URLAllowlist: ['tube.test'] });
+  const inHour = !b('http://tube.test/watch?v=A');
+  fs.unlinkSync(path.join(policies, 'karchi-youtube.json'));
+  check('povolenie (hodina YouTube) platí hneď a po ňom blok znova', inHour && b('http://tube.test/watch?v=A'));
+  check('Instagram a Facebook idú s prihlásením okna hovorov, ostatné vlastným profilom',
+    t.linkRoute('https://www.instagram.com/reel/1/') === 'instagram' && t.linkRoute('https://fb.watch/x') === 'messenger' && t.linkRoute('https://www.facebook.com/x') === 'messenger'
+    && t.linkRoute('https://youtu.be/x') === 'link' && t.linkRoute('https://instagram.com.evil.net/') === 'link');
+  check('výstupná stránka siete: adresa za ňou',
+    t.unwrap('https://l.instagram.com/?u=https%3A%2F%2Fexample.com%2Fa&e=1') === 'https://example.com/a' && t.unwrap('https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2F') === 'https://example.com/'
+    && t.unwrap('https://www.youtube.com/redirect?q=https%3A%2F%2Fexample.com%2Fb') === 'https://example.com/b' && t.unwrap('https://l.instagram.com/?u=javascript%3Aalert(1)') === 'https://l.instagram.com/?u=javascript%3Aalert(1)');
+  const si = (u) => t.linkSignIn(new URL(u));
+  check('prihlásenie: Instagram, Facebook, X, Google áno; feed a iné stránky nie',
+    ['https://www.instagram.com/accounts/login/?next=/reel/1/', 'https://www.facebook.com/login.php', 'https://x.com/i/flow/login', 'https://accounts.google.com/v3/signin/x', 'https://www.youtube.com/signin?x=1'].every(si)
+    && !['https://www.instagram.com/', 'https://www.instagram.com/explore/', 'https://x.com/home', 'https://www.facebook.com/', 'https://www.youtube.com/', 'https://x.com.evil.net/i/flow/login', 'http://x.com/i/flow/login'].some(si));
+  // The stand-in's sign-in page counts as one.
+  t.setSignIn((u) => t.linkSignIn(u) || (u.host === 'gram.test' && u.pathname.startsWith('/accounts/login/')));
+  let refused = '';
+  try { await t.openLink('javascript:alert(1)'); } catch (err) { refused = err.message; }
+  check('nie http(s): odmietnuté, žiadne okno', !!refused && !t.getLink());
+
+  // Stand-ins: every connection of the window's tunnel comes here (fake ssh); the host name picks the site.
+  const port = Number(new URL(t.APP_URL).port);
+  const hits = [];
+  const external = [];
+  t.setExternal((url) => external.push(url));
+  const page = (body) => `<!doctype html><meta charset="utf-8"><title>test</title><body style="margin:0;font:14px sans-serif">${body}</body>`;
+  const big = (id, label, extra = '') => `<a id="${id}" ${extra} style="display:block;width:300px;height:40px;margin:8px;background:#ccc">${label}</a>`;
+  const server = http.createServer((q, r) => {
+    const host = (q.headers.host || '').replace(/:\d+$/, '');
+    const u = new URL(q.url, 'http://x');
+    hits.push(`${host}${u.pathname}${u.search}`);
+    r.setHeader('content-type', 'text/html; charset=utf-8');
+    if (host === '127.0.0.1') {
+      // The app: a friend's messages with links, opened like Weft's (target=_blank).
+      return r.end(page(big('blocked', 'reel', 'href="http://gram.test/reel/abc/?igsh=track" target="_blank" rel="noreferrer"')
+        + big('free', 'článok', 'href="http://free.test/clanok" target="_blank" rel="noreferrer"')));
+    }
+    if (host === 'gram.test') {
+      if (u.pathname === '/reel/abc/') {
+        return r.end(page(`<h1 id="reel">reel abc</h1>${big('explore', 'explore', 'href="/explore/"')}${big('out', 'článok', 'href="http://free.test/z-reelu"')}
+          ${big('other', 'blokované inde', 'href="http://tube.test/watch?v=Z"')}${big('push', 'ďalší reel', 'href="#" onclick="history.pushState({}, \'\', \'/reels/other/\'); return false"')}
+          ${big('pop', 'nové okno', 'href="#" onclick="window.open(\'http://free.test/okno\'); return false"')}
+          ${big('pop2', 'nové okno blokované', 'href="#" onclick="window.open(\'http://tube.test/okno\'); return false"')}
+          <script>window.alive = 1</script>`));
+      }
+      if (u.pathname === '/private/') {
+        if (!/signed=1/.test(q.headers.cookie || '')) { r.writeHead(302, { location: '/accounts/login/?next=/private/' }); return r.end(); }
+        return r.end(page('<h1 id="private">private reel</h1>'));
+      }
+      if (u.pathname === '/accounts/login/') return r.end(page(big('login', 'Log in', 'href="#" onclick="document.cookie=\'signed=1; Path=/\'; location.href=\'/\'; return false"')));
+      return r.end(page(`gram feed ${u.pathname}`));
+    }
+    if (host === 'short.test') { r.writeHead(302, { location: 'http://book.test/story.php?story_fbid=5&id=7&tracking=1' }); return r.end(); }
+    if (host === 'book.test') {
+      if (u.pathname === '/story.php') return r.end(page(`<h1 id="story">story</h1>`));
+      if (u.pathname === '/u/status/1' || u.pathname.startsWith('/u/status/1/')) return r.end(page(`<h1 id="post">post</h1>${big('photo', 'fotka', 'href="#" onclick="history.pushState({}, \'\', \'/u/status/1/photo/1\'); return false"')}`));
+      return r.end(page(`book ${u.pathname}`));
+    }
+    if (host === 'tube.test') {
+      return r.end(page(`<h1 id="video">video ${u.searchParams.get('v')}</h1>
+        ${big('time', 'čas', 'href="#" onclick="history.replaceState({}, \'\', \'/watch?v=A&t=42\'); return false"')}
+        ${big('next', 'ďalšie video', 'href="#" onclick="history.pushState({}, \'\', \'/watch?v=B\'); return false"')}`));
+    }
+    return r.end(page(`${host} ${u.pathname}`));
+  });
+  await new Promise((res) => server.listen(port, '127.0.0.1', res));
+  // fake ssh: an `ssh` first on PATH that runs fake-ssh.ts with bun, sending every connection to this server.
+  const bin = path.join(path.dirname(hostsFile), 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\nexec bun ${JSON.stringify(path.join(__dirname, 'tests/fixtures/fake-ssh.ts'))} "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  process.env.FAKE_SSH_HTTP = String(port);
+  process.env.FAKE_SSH_TLS = String(port);
+
+  const win = () => t.getLink()?.win;
+  const wc = () => win().webContents;
+  const run = (code) => wc().executeJavaScript(code, true);
+  const at = () => { try { const u = new URL(wc().getURL()); return u.protocol === 'data:' ? 'data:' : `${u.host}${u.pathname}${u.search}`; } catch { return ''; } };
+  const clickAt = async (contents, x, y) => {
+    contents.sendInputEvent({ type: 'mouseMove', x, y });
+    contents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    await sleep(60);
+    contents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+  };
+  const centre = (contents, sel) => contents.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`, true);
+  const click = async (sel, contents = wc()) => { const c = await centre(contents, sel); await clickAt(contents, c.x, c.y); };
+  const route = async (s) => {
+    const r = await t.callSession(s).resolveProxy('http://gram.test/');
+    return /DIRECT/.test(r) ? 'priamo' : /127\.0\.0\.1:9\b/.test(r) ? 'nikam' : /SOCKS/.test(r) ? 'tunel' : r;
+  };
+  const shot = async (name) => { if (process.env.SPRAVY_LINK_SHOT) fs.writeFileSync(`${process.env.SPRAVY_LINK_SHOT}/${name}.png`, (await wc().capturePage()).toPNG()); };
+
+  try {
+    if (mode === 'link-notunnel') {
+      await t.openOutside('http://gram.test/reel/abc/');
+      await until(() => win() && at() === 'data:', 15000);
+      const text = win() && at() === 'data:' ? await run('document.body.innerText') : '';
+      check('bez tunela: okno povie prečo, nikdy priamo', /tunel na asus sa nepodaril/.test(text) && (await route('link')) === 'nikam' && !hits.length && !external.length, `${at()} ${await route('link')} ${hits.join(' ')}`);
+      return;
+    }
+    // From the app: a real click on a blocked link in a message opens the window; a free one goes to the browser.
+    t.openMain();
+    const main = t.getMain();
+    await until(async () => !main.webContents.isLoading() && await main.webContents.executeJavaScript('!!document.querySelector("#blocked")'));
+    await sleep(500); // drawn, so the click lands
+    await click('#free', main.webContents);
+    await until(() => external.length);
+    check('neblokovaný odkaz zo správy ide do prehliadača, žiadne okno', external[0] === 'http://free.test/clanok' && !t.getLink(), external.join(' '));
+    await click('#blocked', main.webContents);
+    const up = await until(async () => win() && at() === 'gram.test/reel/abc/?igsh=track' && await run('!!document.querySelector("#reel")'));
+    check('blokovaný odkaz zo správy sa otvorí v okne Weftu a načíta sa', up, at());
+    check('okno ide cez tunel na asus, nikdy priamo', (await route('link')) === 'tunel', await route('link'));
+    await shot('okno-odkaz');
+
+    // In the window: the site's other pages never open; a link to a free site goes to the browser.
+    external.length = 0;
+    await click('#explore');
+    await sleep(800);
+    check('iná stránka zablokovanej siete sa neotvorí, okno ostane', at() === 'gram.test/reel/abc/?igsh=track' && (await run('window.alive')) === 1 && !hits.includes('gram.test/explore/'), at());
+    await click('#out');
+    await until(() => external.length);
+    check('odkaz z reelu na neblokovanú stránku ide do prehliadača', external.includes('http://free.test/z-reelu') && at().startsWith('gram.test/reel/abc/'), external.join(' '));
+    await click('#other');
+    await sleep(800);
+    check('odkaz z reelu na inú blokovanú stránku nikam', !external.some((u) => u.includes('tube.test')) && !hits.some((h) => h.startsWith('tube.test')) && at().startsWith('gram.test/reel/abc/'));
+    const before = BrowserWindow.getAllWindows().length;
+    external.length = 0;
+    await click('#pop');
+    await sleep(800);
+    await click('#pop2');
+    await sleep(800);
+    check('nové okno: neblokované do prehliadača, blokované nikam', BrowserWindow.getAllWindows().length === before && external.join(' ') === 'http://free.test/okno', external.join(' '));
+    await click('#push');
+    const home = await until(async () => at() === 'gram.test/reel/abc/?igsh=track' && await run('!!document.querySelector("#reel")') && hits.filter((h) => h.startsWith('gram.test/reel/abc/')).length >= 2);
+    check('presun v stránke na ďalší reel: okno sa vráti na odkaz', home && !hits.includes('gram.test/reels/other/'), at());
+
+    // A redirecting link (t.co, fb.me): where its own load lands is the link; its page under it too.
+    await t.openOutside('http://short.test/abc');
+    const landed = await until(async () => at() === 'book.test/story.php?story_fbid=5&id=7&tracking=1' && await run('!!document.querySelector("#story")'));
+    check('presmerovaný odkaz: okno ostane tam, kam viedol', landed && t.getLink().win === win(), at());
+    await t.openOutside('http://book.test/u/status/1');
+    await until(async () => at() === 'book.test/u/status/1' && await run('!!document.querySelector("#post")'));
+    await click('#photo');
+    await sleep(800);
+    check('podstránka príspevku (/status/1/photo/1) ostane', at() === 'book.test/u/status/1/photo/1', at());
+
+    // YouTube: the video is the link (its v), its time is not; another video is not.
+    await t.openOutside('http://tube.test/watch?v=A');
+    await until(async () => at() === 'tube.test/watch?v=A' && await run('!!document.querySelector("#video")'));
+    await click('#time');
+    await sleep(800);
+    check('čas vo videu ostane', at() === 'tube.test/watch?v=A&t=42', at());
+    const loads = hits.filter((h) => h === 'tube.test/watch?v=A').length;
+    await click('#next');
+    const backA = await until(async () => at() === 'tube.test/watch?v=A' && hits.filter((h) => h === 'tube.test/watch?v=A').length > loads);
+    check('ďalšie video: okno sa vráti na poslané', backA, at());
+
+    // Signed out: the link's own load goes to sign in; after it the window goes back to the link, not the feed.
+    await t.openOutside('http://gram.test/private/');
+    await until(() => at().startsWith('gram.test/accounts/login/'));
+    await click('#login');
+    const priv = await until(async () => at() === 'gram.test/private/' && await run('!!document.querySelector("#private")'));
+    check('po prihlásení späť na odkaz, nie na feed', priv, at());
+
+    // Settings → Prístupnosť → „Zablokované odkazy“ → „V prehliadači“: the browser, as before.
+    await main.webContents.executeJavaScript(`localStorage.setItem('ep_link_window', 'browser')`);
+    external.length = 0;
+    const shown = at();
+    await click('#blocked', main.webContents);
+    await until(() => external.length);
+    check('„V prehliadači“: blokovaný odkaz ide do prehliadača, okno sa nezmení', external[0] === 'http://gram.test/reel/abc/?igsh=track' && at() === shown, `${external.join(' ')} ${at()}`);
+    await main.webContents.executeJavaScript(`localStorage.removeItem('ep_link_window')`);
+
+    // The tunnel falling: the window says so, never goes direct.
+    const linkWin = win();
+    for (const child of t.tunnels) child.kill();
+    const fell = await until(() => at() === 'data:', 5000);
+    const fellText = fell ? await run('document.body.innerText') : '';
+    check('tunel spadne: okno to povie, nikdy priamo', fell && win() === linkWin && /spadlo/.test(fellText) && (await route('link')) === 'nikam', `${at()} ${fellText}`);
+    await t.openOutside('http://gram.test/reel/abc/');
+    const again = await until(async () => win() && win() !== linkWin && at() === 'gram.test/reel/abc/' && (await route('link')) === 'tunel');
+    check('ďalší klik postaví okno znova', again, at());
+
+    await t.forgetCalls();
+    await sleep(300);
+    check('„Odhlásiť okno hovorov“ zavrie aj okno s odkazom', !t.getLink() && !t.callWindows('link').length);
+  } catch (err) {
+    check('beh testu', false, err.stack);
+  } finally {
+    server.close();
+    for (const w of BrowserWindow.getAllWindows()) w.destroy();
+    finish();
+  }
+};

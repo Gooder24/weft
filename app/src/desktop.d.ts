@@ -11,6 +11,8 @@ interface DesktopBridge {
   forgetCalls(): Promise<void>;
   followNetworks: string[];
   follow(spec: { network: string; who: string }): Promise<void>;
+  /** The shell opens links this computer blocks in its own window through asus (main.js openOutside); absent in older shells. */
+  linkWindow?: boolean;
   beeperFind(): Promise<{ files: Record<string, number> } | null>;
   beeperPiece(name: string, offset: number, length: number): Promise<Uint8Array>;
   beeperMedia(ids: string[]): Promise<Record<string, number>>;

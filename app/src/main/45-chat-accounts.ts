@@ -679,13 +679,21 @@ export function phoneSettings() {
       h('p', {}, T('Keď v nej zapneš „Posielať z Weftu“, odpíšeš odtiaľto: v chate SMS ako SMS, v chate appky na konkrétnu správu cez jej notifikáciu. Beta: zatiaľ neodskúšané na skutočnom telefóne.'))]));
 }
 
-/** Settings → Prístupnosť: where a person's profile opens (this device only; Weft's window only in the desktop app). */
+/** Settings → Prístupnosť: where a person's profile opens, and links this computer blocks (this device only; Weft's
+ *  windows only in the desktop app). The shell reads LINK_PREF itself (desktop/main.js linkWanted). */
+const LINK_PREF = 'ep_link_window';
 export function accessSettings() {
   const can = canFollowWindow();
   const inWeft = can && localStorage.getItem(BROWSER_PREF) === 'weft';
   const pick = (weft: boolean) => { if (weft) localStorage.setItem(BROWSER_PREF, 'weft'); else localStorage.removeItem(BROWSER_PREF); render(); };
+  const linksInWeft = localStorage.getItem(LINK_PREF) !== 'browser';
   // data-root: the panel is drawn anew on each change, and the choice keeps the keyboard.
   return sk.section(T('Prehliadač'),
+    window.desktop?.linkWindow ? sk.choice({ label: T('Zablokované odkazy'), value: linksInWeft ? 'weft' : 'browser', options: [['weft', T('Vo Wefte')], ['browser', T('V prehliadači')]],
+      change: (v) => { if (v === 'browser') localStorage.setItem(LINK_PREF, 'browser'); else localStorage.removeItem(LINK_PREF); render(); },
+      button: (v) => ({ 'data-root': `links:${v}` }), wide: true,
+      note: linksInWeft ? T('Odkaz, ktorý tento počítač blokuje, sa otvorí v okne Weftu cez asus, len tá stránka. Len na tomto zariadení.')
+        : T('Blokovaný odkaz ostane blokovaný v tvojom prehliadači. Len na tomto zariadení.') }) : null,
     sk.choice({ label: T('Profil na Instagrame a Facebooku'), value: inWeft ? 'weft' : 'external', options: [['external', T('Externý prehliadač')], ['weft', T('Vo Wefte')]],
       change: (v) => pick(v === 'weft'), disabled: (v) => v === 'weft' && !can, button: (v) => ({ 'data-root': `browser:${v}` }), wide: true,
       note: !can ? T('Vo Wefte to ide len v appke Weft na počítači. Len na tomto zariadení.')
