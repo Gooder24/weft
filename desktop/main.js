@@ -1136,15 +1136,16 @@ function filterTakes(filter, u) {
   if (host && host !== '*' && h !== host && (exact || !h.endsWith(`.${host}`))) return false;
   return !pathPart || u.pathname.toLowerCase().startsWith(pathPart);
 }
-/** Would the system's browser refuse this address? */
-function blockedHere(url) {
+/** What makes the system's browser refuse this address ('/etc/hosts', 'browser policy'), or '' when nothing does. */
+function blockReason(url) {
   let u;
-  try { u = new URL(url); } catch { return false; }
-  if (!/^https?:$/.test(u.protocol)) return false;
-  if (hostsBlocked().has(u.hostname.toLowerCase().replace(/\.$/, ''))) return true;
+  try { u = new URL(url); } catch { return ''; }
+  if (!/^https?:$/.test(u.protocol)) return '';
+  if (hostsBlocked().has(u.hostname.toLowerCase().replace(/\.$/, ''))) return '/etc/hosts';
   const { block, allow } = policyLists();
-  return block.some((f) => filterTakes(f, u)) && !allow.some((f) => filterTakes(f, u));
+  return block.some((f) => filterTakes(f, u)) && !allow.some((f) => filterTakes(f, u)) ? 'browser policy' : '';
 }
+const blockedHere = (url) => !!blockReason(url);
 // Which profile a link opens in: Instagram's and Facebook's share the call window's login (signed in once for both).
 const ROUTE_HOSTS = { instagram: ['instagram.com', 'instagr.am', 'ig.me'], messenger: ['facebook.com', 'fb.com', 'fb.me', 'fb.watch', 'messenger.com', 'm.me'] };
 function linkRoute(url) {
@@ -1283,6 +1284,7 @@ async function openLink(url) {
   if (win.isDestroyed()) return;
   if (!up) {
     entry.dead = true;
+    logLogin(`link window: no tunnel to asus for ${u.host}`);
     showCallError(win.webContents, 'Tento počítač odkaz blokuje, preto ide cez asus, a tunel na asus sa nepodaril. Skús to znova, keď asus beží.');
     return;
   }
@@ -1304,10 +1306,10 @@ async function linkWanted() {
 async function openOutside(url) {
   // Each way out goes to login.log with its reason (host only), so a link that went the wrong way shows why.
   const host = (() => { try { return new URL(url).host; } catch { return '?'; } })();
-  const blocked = blockedHere(url);
-  const wanted = blocked && await linkWanted();
+  const blocked = blockReason(url);
+  const wanted = !!blocked && await linkWanted();
   if (LOGIN_VIA && wanted) {
-    logLogin(`link window for ${host}`);
+    logLogin(`link window for ${host} (blocked by ${blocked})`);
     return openLink(url).catch((err) => logLogin(`link window failed: ${err.message}`));
   }
   logLogin(`link to the browser: ${host} (${!blocked ? 'not blocked here' : !wanted ? 'Odkazy a profily: V prehliadači' : 'no way to asus'})`);
