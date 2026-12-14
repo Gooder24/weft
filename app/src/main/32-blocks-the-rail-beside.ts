@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
+import { fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
 // A chat falls into blocks: each day, and within a day whatever comes after an hour of silence. A block starts under
@@ -26,75 +26,119 @@ export function blocksOf(msgs: Ev[]): [number, boolean][] {
 export const startsBlock = (msgs: Ev[], i: number): boolean => i === 0 || dayOf(msgs[i]!.origin_server_ts) !== dayOf(msgs[i - 1]!.origin_server_ts)
   || msgs[i]!.origin_server_ts - msgs[i - 1]!.origin_server_ts >= BLOCK_GAP;
 
-/** The rail (T3 Code's outline): one tick per block of the loaded chat, evenly spaced, a day's longer. The pointer
- *  anywhere on it rests on the nearest tick, which grows with its neighbours and shows its day, time and first
- *  message; a click (or a finger let go, which felt each tick pass) brings that message under the header. No pick:
- *  the keys stay for typing. The ticks of the blocks in view are lit (railMark), the wheel over it scrolls the chat,
- *  and the arrow on top loads older history while the server has more. */
+/** The rail: T3 Code's minimap (TimelineMinimap in pingdotgg/t3code), mirrored to the chat's right edge. One strip
+ *  per block of the loaded chat, evenly spaced; a rail too short for every block puts neighbours on one strip, and the
+ *  pointer still picks single blocks. A strip is as long as its block was busy (Karchi, 2026-12-14: „vyššie, keď sa
+ *  tam bavili viacej“): resting, it shows how many messages the block has, and under the pointer it grows with its
+ *  neighbours (T3's fisheye) while the card beside it shows the block's time, first message and its last answer. A
+ *  click (or a finger let go, which felt each block pass) brings that message under the header. The strips of the
+ *  blocks in view are lit (railMark), the wheel over it scrolls the chat, and the chevrons above and below it (seen
+ *  under the pointer) go to the previous and next block; at the first one loaded the upper one loads older history
+ *  while the server has more. No pick: the keys stay for typing (Ctrl+↑ ↓ step by blocks). */
 export let railMemo: { sig: string; el: HTMLElement | null; holder?: Holder } = { sig: '', el: null };
-export let railAt = -1; // the tick the pointer or finger rests on
-export let railPtr: { y?: number; more?: boolean } | null = null; // where the pointer rests on the rail ({ y } on the strip, { more } on the arrow), for a rebuilt rail
+export let railAt = -1; // the block the pointer or finger rests on
+export let railPtr: { y?: number; more?: 'prev' | 'next' } | null = null; // where the pointer rests on the rail ({ y } on the strip, { more } on a chevron), for a rebuilt rail
 export let railDrag: HTMLElement | null = null; // the strip a finger or the held mouse drags: its rail is not rebuilt until let go
+export let railH = 0; // the strip's measured height, which sets how many strips fit
+/** The blocks the rail was built for: each one's first message, whether it starts a day, and its message count. */
+export let railItems: { id: string; day: boolean; n: number }[] = [];
+export let railCur: number | null = null; // the block being read: the first one starting in view, else the one the view is in
+export let railEnd = false; // the chat is at its newest message: no next block
+const RAIL_SPACING = 8; // T3's item spacing
+const RAIL_MIN_SPACING = 5; // strips 2 px tall closer than this merge into one bar
+/** Strips that fit the measured strip; past that, neighbouring blocks share one (T3's resolveTimelineMinimapMarkCount). */
+export const railMarks = (n: number, height: number) => (height <= 0 ? n : Math.min(n, Math.max(2, Math.floor(height / RAIL_MIN_SPACING) + 1)));
+/** The strip nearest block `k`'s own place on the rail. */
+export const railMarkOf = (k: number, n: number, marks: number) => (marks >= n || n < 2 ? k : Math.round((k / (n - 1)) * (marks - 1)));
+/** A strip's resting length (a share of its full 24 px) by how many messages its blocks hold, against the chat's
+ *  busiest: a few messages about T3's resting third, the busiest 85 %, on a square root so one long talk does not
+ *  flatten the rest. */
+export const railRest0 = (count: number, most: number) => 0.15 + 0.7 * Math.sqrt(Math.min(1, count / Math.max(4, most)));
 export function chatRail(t: ChatTimeline): Child {
   const list = blocksOf(t.msgs);
   const more = t.parts.some((x) => !x.historyDone);
   const busy = t.parts.some((x) => x.loading);
   if (list.length < 2 && !more) return null;
-  // Rebuilt only when its ticks or its arrow change, not for every message or receipt.
-  const sig = `${more}${busy}${list.map(([i, day]) => (day ? '+' : '-') + t.msgs[i]!.event_id).join('')}`;
+  const n = list.length;
+  const marks = railMarks(n, railH);
+  // Rebuilt only when its blocks, their sizes, its strips or its chevron change, not for every receipt.
+  const sig = `${more}${busy}${marks}${list.map(([i, day], k) => (day ? '+' : '-') + t.msgs[i]!.event_id + ((list[k + 1]?.[0] ?? t.msgs.length) - i)).join('')}`;
   const kept = railMemo.el?.isConnected && railMemo.holder === t.holder;
   if (kept && (railMemo.sig === sig || railMemo.el!.contains(railDrag))) return ref(railMemo.el!);
   railAt = -1;
-  const step = list.length > 1 ? 100 / (list.length - 1) : 0;
+  railItems = list.map(([i, day], k) => ({ id: t.msgs[i]!.event_id, day, n: (list[k + 1]?.[0] ?? t.msgs.length) - i }));
+  const sums = Array.from({ length: marks }, () => ({ n: 0, a: -1, b: -1 }));
+  railItems.forEach((x, k) => { const m = sums[railMarkOf(k, n, marks)]!; m.n += x.n; if (m.a < 0) m.a = k; m.b = k; });
+  const most = Math.max(...sums.map((m) => m.n));
+  const chevron = (dir: 'prev' | 'next') => h('button', { class: `rnav ${dir}${dir === 'prev' && busy ? ' busy' : ''}`, type: 'button', tabindex: -1, 'data-dir': dir,
+    onclick: railStep, onpointerenter: railNavCard, onpointerleave: railLeave, onmousedown: (e: MouseEvent) => e.preventDefault() }, icon(dir === 'prev' ? 'chevron-up' : 'chevron-down'));
   const el = h('div', { class: 'crail', 'aria-hidden': 'true', onwheel: railWheel },
-    more ? h('button', { class: `rmore${busy ? ' busy' : ''}`, type: 'button', tabindex: -1, onclick: railOlder, onpointerenter: railMoreCard, onpointerleave: railLeave }, icon('arrow-up')) : null,
-    list.length ? h('div', { class: 'rstrip', style: { height: `${(list.length - 1) * 8 + 12}px` }, onpointerdown: railDown, onpointermove: railMove, onpointerup: railUp, onpointercancel: railLeave, onpointerleave: railLeave, onlostpointercapture: railLost },
-      list.map(([i, day], k) => h('span', { class: `rtick${day ? ' day' : ''}`, 'data-key': t.msgs[i]!.event_id, style: { top: `calc(6px + (100% - 12px) * ${(k * step / 100).toFixed(5)})` } }))) : null,
+    chevron('prev'),
+    n ? h('div', { class: 'rstrip', style: { height: `${Math.max(1, (n - 1) * RAIL_SPACING)}px` }, onpointerdown: railDown, onpointermove: railMove, onpointerup: railUp, onpointercancel: railLeave, onpointerleave: railLeave, onlostpointercapture: railLost },
+      sums.map((m, j) => {
+        const tick = h('span', { class: 'rtick', 'data-key': railItems[m.a]?.id, 'data-a': m.a, 'data-b': m.b, style: { top: `${marks > 1 ? (j / (marks - 1)) * 100 : 0}%` } });
+        tick.style.setProperty('--w', railRest0(m.n, most).toFixed(3));
+        return tick;
+      })) : null,
+    chevron('next'),
     h('div', { class: 'rcard' }));
   railMemo = { sig, el, holder: t.holder };
   el._live = (live: HTMLElement) => { if (railMemo.el === el) railMemo.el = live; };
   return el;
 }
-/** The tick nearest to the pointer: the strip's height spread evenly over its ticks. */
+/** The block nearest to the pointer: the strip's height spread evenly over the blocks (not its strips). */
 export function railIndex(strip: HTMLElement, y: number): number {
-  const n = strip.children.length;
+  const n = railItems.length;
   const a = strip.getBoundingClientRect();
-  const span = a.height - 12;
-  if (n < 2 || span <= 0) return 0;
-  return Math.max(0, Math.min(n - 1, Math.round(((y - a.top - 6) / span) * (n - 1))));
+  if (n < 2 || a.height <= 0) return 0;
+  return Math.max(0, Math.min(n - 1, Math.round(Math.max(0, Math.min(1, (y - a.top) / a.height)) * (n - 1))));
 }
 export function railRest(strip: HTMLElement, k: number, touch: boolean) {
   if (k === railAt) return;
   const ticks = strip.children;
+  const n = railItems.length;
   const from = railAt;
-  for (let d = -2; d <= 2; d++) ticks[railAt + d]?.removeAttribute('data-near');
+  const markOf = (j: number) => railMarkOf(j, n, ticks.length);
+  if (railAt >= 0) for (let d = -2; d <= 2; d++) ticks[markOf(railAt) + d]?.removeAttribute('data-near');
   railAt = k;
-  for (let d = -2; d <= 2; d++) ticks[k + d]?.setAttribute('data-near', Math.abs(d) as unknown as string);
-  const tick = ticks[k] as HTMLElement;
-  // A buzz for each tick the finger passed (a day's longer), however fast it went: one pulse, or a pattern of them.
+  for (let d = -2; d <= 2; d++) ticks[markOf(k) + d]?.setAttribute('data-near', Math.abs(d) as unknown as string);
+  // A buzz for each block the finger passed (a day's longer), however fast it went: one pulse, or a pattern of them.
   if (touch) {
     const passed: number[] = [];
     const dir = from < 0 ? 0 : Math.sign(k - from);
-    for (let j = from < 0 ? k : from + dir; passed.length < 8; j += dir) { passed.push(ticks[j]!.classList.contains('day') ? 12 : 5); if (j === k) break; }
+    for (let j = from < 0 ? k : from + dir; passed.length < 8; j += dir) { passed.push(railItems[j]?.day ? 12 : 5); if (j === k) break; }
     navigator.vibrate?.(passed.length === 1 ? passed[0]! : passed.flatMap((ms, j) => (j ? [20, ms] : [ms])));
   }
   const r = S.rooms.get(S.selected!);
   const t = r && timelineOf(r);
-  const ev = t?.msgs.find((x) => x.event_id === tick.dataset.key);
-  if (!ev) return;
-  const er = t!.roomOf(ev);
-  const who = ev.sender === S.userId ? T('Ty') : firstName(memberName(er, ev.sender));
-  railCard(strip.parentNode as HTMLElement, tick, [h('b', {}, `${dayTitle(ev.origin_server_ts)} ${timeLabel(ev.origin_server_ts)}`),
-    h('span', {}, `${who}: ${messageSummary(roomModel(er), ev).slice(0, 160)}`)]);
+  const item = railItems[k];
+  const i = t && item ? t.msgs.findIndex((x) => x.event_id === item.id) : -1;
+  if (i < 0) return;
+  const ev = t!.msgs[i]!;
+  const said = (x: Ev) => {
+    const er = t!.roomOf(x);
+    return `${x.sender === S.userId ? T('Ty') : firstName(memberName(er, x.sender))}: ${messageSummary(roomModel(er), x).slice(0, 300)}`;
+  };
+  // T3's card: the turn's message on one line and its final answer under it; here the block's first message and its
+  // last one from someone else (or its last one), with the block's time and size over them.
+  const end = i + item!.n;
+  let answer: Ev | undefined;
+  for (let j = end - 1; j > i; j--) if (t!.msgs[j]!.sender !== ev.sender) { answer = t!.msgs[j]; break; }
+  answer ||= item!.n > 1 ? t!.msgs[end - 1] : undefined;
+  const y = strip.getBoundingClientRect();
+  railCard(strip.parentNode as HTMLElement, y.top + (n > 1 ? (k / (n - 1)) * y.height : 0), [
+    h('small', {}, `${dayTitle(ev.origin_server_ts)} ${timeLabel(ev.origin_server_ts)} · ${item!.n} ${messagesWord(item!.n)}`),
+    h('b', {}, said(ev)),
+    answer ? h('span', {}, said(answer)) : null]);
 }
-/** The rail's one card, to the left of `at`, inside the window. */
-export function railCard(rail: HTMLElement, at: HTMLElement, content: HTMLElement[]) {
+/** The rail's one card, beside the strip on the chat's side, centred on `y`, inside the window. */
+export function railCard(rail: HTMLElement, y: number, content: Child[]) {
   const card = rail.querySelector<HTMLElement>(':scope > .rcard')!;
-  card.replaceChildren(...content);
+  card.replaceChildren(...(content.filter(Boolean) as Node[]));
   card.classList.add('on');
-  const a = at.getBoundingClientRect();
-  card.style.left = `${Math.max(8, rail.getBoundingClientRect().left - card.offsetWidth - 6)}px`;
-  card.style.top = `${Math.max(8, Math.min(a.top + a.height / 2 - card.offsetHeight / 2, innerHeight - card.offsetHeight - 8))}px`;
+  const strip = rail.querySelector<HTMLElement>(':scope > .rstrip') || rail;
+  card.style.left = `${Math.max(8, strip.getBoundingClientRect().right - 32 - card.offsetWidth)}px`;
+  card.style.top = `${Math.max(8, Math.min(y - card.offsetHeight / 2, innerHeight - card.offsetHeight - 8))}px`;
 }
 export function railLeave(e: PointerEvent & { currentTarget: HTMLElement }) {
   if (e.type === 'pointerleave' && e.currentTarget.hasPointerCapture?.(e.pointerId)) return; // a drag goes on outside it
@@ -109,7 +153,7 @@ export function railLeave(e: PointerEvent & { currentTarget: HTMLElement }) {
 export function railLost(e: { currentTarget: HTMLElement }) {
   if (railDrag === e.currentTarget) railFree();
 }
-/** A drag ended: the rail catches up with the ticks and the arrow that came meanwhile. */
+/** A drag ended: the rail catches up with the blocks and the chevron that came meanwhile. */
 export function railFree() {
   railDrag = null;
   renderSoon();
@@ -123,6 +167,8 @@ export function railDown(e: PointerEvent & { currentTarget: HTMLElement }) {
   railRest(e.currentTarget, railIndex(e.currentTarget, e.clientY), e.pointerType !== 'mouse');
 }
 export function railMove(e: PointerEvent & { currentTarget: HTMLElement }) {
+  // A mouse held down elsewhere (selecting text) passes over the rail without waking it, as in T3.
+  if (e.pointerType === 'mouse' && e.buttons && railDrag !== e.currentTarget) return;
   railPtr = { y: e.clientY };
   railRest(e.currentTarget, railIndex(e.currentTarget, e.clientY), e.pointerType !== 'mouse' && e.buttons > 0);
 }
@@ -131,24 +177,62 @@ export function railUp(e: PointerEvent & { currentTarget: HTMLElement }) {
   if (!strip.hasPointerCapture(e.pointerId)) return;
   strip.releasePointerCapture(e.pointerId);
   railFree();
-  const tick = strip.children[railIndex(strip, e.clientY)] as HTMLElement | undefined;
+  const item = railItems[railIndex(strip, e.clientY)];
   const over = e.pointerType === 'mouse' && document.elementFromPoint(e.clientX, e.clientY)?.closest('.rstrip') === strip;
   if (!over) railLeave({ type: 'pointerup', currentTarget: strip } as PointerEvent & { currentTarget: HTMLElement });
-  if (tick) railJump(tick.dataset.key!);
+  if (item) railJump(item.id);
 }
+/** The wheel over the rail scrolls the chat: a mouse's notches glide 150 ms (T3's forwardWheelToTimeline), a
+ *  touchpad's pixels and reduced motion go at once. */
+const glides = new WeakMap<HTMLElement, { from: number; to: number; start: number; written: number; frame: number }>();
+const stopGlide = (box: HTMLElement) => { const g = glides.get(box); if (g) { cancelAnimationFrame(g.frame); glides.delete(box); } return g; };
 export function railWheel(e: WheelEvent & { currentTarget: HTMLElement }) {
   const box = e.currentTarget.parentNode!.querySelector<HTMLElement>(':scope > [data-scroll=chat]');
-  if (box) box.scrollTop += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? box.clientHeight : 1);
+  if (!box || e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  const distance = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? box.clientHeight : 1);
+  const raw = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+  const precise = e.deltaMode === 0 && (raw === undefined || [1, 3].some((k) => Math.abs(raw + k * e.deltaY) < 1));
+  if (precise || matchMedia('(prefers-reduced-motion: reduce)').matches) { stopGlide(box); box.scrollTop += distance; return; }
+  const now = stopGlide(box);
+  const top = box.scrollTop;
+  const g = { from: top, to: Math.max(0, Math.min(box.scrollHeight - box.clientHeight, (now ? now.to + top - now.written : top) + distance)), start: performance.now(), written: top, frame: 0 };
+  const step = (time: number) => {
+    if (!box.isConnected) return void stopGlide(box);
+    const drift = box.scrollTop - g.written; // the chat moved by itself meanwhile (new messages, a picture)
+    g.from += drift; g.to += drift;
+    const p = Math.min(1, Math.max(0, (time - g.start) / 150));
+    box.scrollTop = g.from + (g.to - g.from) * (1 - (1 - p) ** 3);
+    g.written = box.scrollTop;
+    if (p < 1) g.frame = requestAnimationFrame(step); else stopGlide(box);
+  };
+  g.frame = requestAnimationFrame(step);
+  glides.set(box, g);
 }
-/** The arrow's card says what it does; a mouse only (a tapped finger never leaves it, the card would stay). */
-export function railMoreCard(e: PointerEvent & { currentTarget: HTMLElement }) {
+/** What a chevron does, in its card; a mouse only (a tapped finger never leaves it, the card would stay). */
+export function railNavCard(e: PointerEvent & { currentTarget: HTMLElement }) {
   if (e.pointerType !== 'mouse') return;
-  railPtr = { more: true };
-  moreCard(e.currentTarget);
+  railPtr = { more: e.currentTarget.dataset.dir as 'prev' | 'next' };
+  navCard(e.currentTarget);
 }
-export const moreCard = (b: HTMLElement) => railCard(b.parentNode as HTMLElement, b, [h('span', {}, b.classList.contains('busy') ? T('Načítavam staršie správy…') : T('Načítať staršie správy'))]);
-/** The rail's arrow: older history from the server, a page at a time until a new tick comes (or nothing is left).
- *  The chat stays where it is. */
+export const railOlderNext = () => railCur === 0 || (railCur === null && !railItems.length);
+export function navCard(b: HTMLElement) {
+  const prev = b.dataset.dir === 'prev';
+  const more = prev && railOlderNext() && b.closest('.crail')!.querySelector('.rnav.prev:not([disabled])');
+  const a = b.getBoundingClientRect();
+  railCard(b.parentNode as HTMLElement, a.top + a.height / 2, [h('span', {}, b.classList.contains('busy') ? T('Načítavam staršie správy…')
+    : more ? T('Načítať staršie správy') : prev ? T('Predošlý rozhovor') : T('Ďalší rozhovor'))]);
+}
+/** A chevron: the previous or next block from the one being read; above the first one loaded, older history. */
+export function railStep(e: MouseEvent & { currentTarget: HTMLElement }) {
+  const prev = e.currentTarget.dataset.dir === 'prev';
+  if (prev && railOlderNext()) return void railOlder();
+  const k = railCur === null ? -1 : railCur + (prev ? -1 : 1);
+  const item = railItems[k];
+  if (item) railJump(item.id);
+}
+/** The upper chevron at the first block loaded: older history from the server, a page at a time until a new block
+ *  comes (or nothing is left). The chat stays where it is. */
 export async function railOlder() {
   const r = S.rooms.get(S.selected!);
   if (!r) return;
@@ -159,7 +243,7 @@ export async function railOlder() {
     const next = timelineOf(r).parts.filter((x) => !x.historyDone).sort((a, b) => oldestTs(b) - oldestTs(a))[0];
     if (!next || S.offline || Date.now() < (next.archiveRetry || 0)) break; // all there, or the archive asks to wait
     const page = loadRoomHistory(next); // a page already coming is waited for
-    render(); // the arrow shows it is loading
+    render(); // the chevron shows it is loading
     await page;
     if (count() > before) break;
   }
@@ -182,8 +266,8 @@ export function showMsg(t: ChatTimeline, i: number) {
   if (from < 0) from = Math.max(0, t.msgs.length - CHAT_FIRST);
   if (i < from) t.holder.drawFrom = t.msgs[Math.max(0, i - 10)]!.event_id;
 }
-/** Lights the ticks of the blocks in the open chat's view: from the one its top is in to the last one starting above
- *  its bottom. */
+/** Lights the strips of the blocks in the open chat's view (from the one its top is in to the last one starting
+ *  above its bottom), finds the block being read for the chevrons, and measures the strip. */
 export let railFrame = 0;
 export function railMark(box: HTMLElement) {
   if (railFrame) return;
@@ -196,32 +280,60 @@ export function railMark(box: HTMLElement) {
     const top = b.top + parseFloat(getComputedStyle(box).paddingTop) + 8;
     rail.style.top = `${top - d.top + 12}px`;
     rail.style.bottom = `${d.bottom - b.bottom + 12}px`;
-    let cur: string | null | undefined = null;
-    const seen = new Set<string | undefined>();
+    const strip = rail.querySelector<HTMLElement>(':scope > .rstrip');
+    // A new height that fits another number of strips: rebuilt with them (not while dragged).
+    const height = strip ? strip.getBoundingClientRect().height : 0;
+    if (strip && Math.round(height) !== Math.round(railH)) {
+      const before = railMarks(railItems.length, railH);
+      railH = height;
+      if (railMarks(railItems.length, railH) !== before && !railDrag) renderSoon();
+    }
+    const at = new Map(railItems.map((x, k) => [x.id, k]));
+    let cur: number | undefined;
+    const seen = new Set<number>();
     for (const sep of box.querySelectorAll<HTMLElement>('.cday[data-block]')) {
       const y = sep.getBoundingClientRect().top;
-      if (y <= top) cur = sep.dataset.block;
-      else if (y < b.bottom) seen.add(sep.dataset.block);
+      const k = at.get(sep.dataset.block!);
+      if (k === undefined) continue;
+      if (y <= top) cur = k;
+      else if (y < b.bottom) seen.add(k);
       else break;
     }
     // No separator above the view: the block of the first message drawn.
-    if (!cur) {
+    if (cur === undefined) {
       const r = S.rooms.get(S.selected!);
       const first = box.querySelector<HTMLElement>('.msg[data-event]')?.dataset.event;
       const t = r && timelineOf(r);
       const i = t ? t.msgs.findIndex((ev) => ev.event_id === first) : -1;
-      if (i >= 0) cur = t!.msgs[blocksOf(t!.msgs).findLast(([b]) => b <= i)?.[0] ?? 0]?.event_id;
+      if (i >= 0) cur = at.get(t!.msgs[blocksOf(t!.msgs).findLast(([b]) => b <= i)?.[0] ?? 0]?.event_id ?? '');
     }
-    if (cur) seen.add(cur);
-    for (const tick of rail.querySelectorAll<HTMLElement>('.rtick')) tick.classList.toggle('on', seen.has(tick.dataset.key));
-    // A rail rebuilt under the pointer (new ticks, the arrow loading) shows the pointer's tick and card again, only
-    // over the part it rested on (another chat's rail may have its arrow or strip elsewhere).
-    const more = rail.querySelector<HTMLElement>(':scope > .rmore');
-    const strip = rail.querySelector<HTMLElement>(':scope > .rstrip');
-    const under = railPtr?.more ? more : strip;
+    if (cur !== undefined) seen.add(cur);
+    for (const tick of rail.querySelectorAll<HTMLElement>('.rtick')) {
+      let on = false;
+      for (let k = Number(tick.dataset.a); k <= Number(tick.dataset.b) && !on; k++) on = seen.has(k);
+      tick.classList.toggle('on', on);
+    }
+    // The block being read (T3's current turn): the first one whose first message is in view, else the one the view
+    // is in. At the newest message there is no next one.
+    let first: number | undefined;
+    for (const k of [...seen].sort((x, y) => x - y)) {
+      const el = box.querySelector<HTMLElement>(`.msg[data-event="${CSS.escape(railItems[k]!.id)}"]`)?.getBoundingClientRect();
+      if (el && el.bottom > top + 1 && el.top < b.bottom) { first = k; break; }
+    }
+    railCur = first ?? cur ?? null;
+    railEnd = box.scrollHeight - box.scrollTop - box.clientHeight <= 2;
+    const prev = rail.querySelector<HTMLButtonElement>(':scope > .rnav.prev');
+    const next = rail.querySelector<HTMLButtonElement>(':scope > .rnav.next');
+    const r = S.rooms.get(S.selected!);
+    const more = !!r && timelineOf(r).parts.some((x) => !x.historyDone);
+    if (prev) prev.disabled = railCur === null ? !more : railCur === 0 && !more;
+    if (next) next.disabled = railCur === null || railEnd || railCur >= railItems.length - 1;
+    // A rail rebuilt under the pointer (new blocks, the chevron loading) shows the pointer's block and card again,
+    // only over the part it rested on (another chat's rail may have its chevron or strip elsewhere).
+    const under = railPtr?.more ? rail.querySelector<HTMLElement>(`:scope > .rnav.${railPtr.more}`) : strip;
     if (railPtr && !(under && (under === railDrag || under.matches(':hover')))) railPtr = null;
     if (!railPtr || rail.querySelector(':scope > .rcard.on')) return;
-    if (railPtr.more) moreCard(more!); else railRest(strip!, railIndex(strip!, railPtr.y!), false);
+    if (railPtr.more) navCard(under!); else railRest(strip!, railIndex(strip!, railPtr.y!), false);
   });
 }
 

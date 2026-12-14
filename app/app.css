@@ -1721,24 +1721,31 @@ button.prof-status:hover { background: var(--hover); }
 .msg.picked .bubble { outline: var(--bw) solid var(--link); outline-offset: 2px; }
 .msg.picked .macts { visibility: visible; }
 .macts button:focus-visible { outline: var(--bw) solid var(--link); outline-offset: -2px; }
-/* The rail at the chat's right edge: a tick per day (longer) and per block after an hour of silence. */
+/* The rail at the chat's right edge: T3 Code's minimap mirrored. A 2 px strip per block, resting as long as the block
+   was busy (--w, a share of 24 px), grown under the pointer with its neighbours (T3's fisheye: full, ½ and ⅛ of the
+   way to full); the blocks in view are dark. Chevrons above and below show under the pointer. */
 .detail.chat.railed .msgs { padding-right: 34px; }
 .crail { position: absolute; right: 6px; top: 96px; bottom: 96px; z-index: 2; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; width: 24px; pointer-events: none; }
 .crail > * { pointer-events: auto; }
-.rmore { flex: none; width: 24px; height: 24px; margin-bottom: 2px; padding: 0; display: flex; align-items: center; justify-content: flex-end; border: 0; background: none; color: var(--muted); cursor: pointer; }
-.rmore:hover { color: var(--text); }
-.rmore.busy { color: var(--line-strong); cursor: progress; }
-.rstrip { position: relative; flex: 0 1 auto; width: 24px; min-height: 12px; cursor: pointer; touch-action: none; user-select: none; }
-.rtick { position: absolute; right: 0; width: 6px; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--line-strong); pointer-events: none; }
-.rtick.day { width: 10px; }
-.rtick.on { background: var(--link); }
-.rtick[data-near="2"] { width: 12px; }
-.rtick[data-near="1"] { width: 17px; }
-.rtick[data-near="0"] { width: 24px; background: var(--text); }
-.rcard { position: fixed; left: -9999px; top: 0; z-index: 30; width: max-content; max-width: 260px; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs); line-height: var(--lh); text-align: left; visibility: hidden; pointer-events: none; }
+.rnav { flex: none; width: 24px; height: 24px; margin: 6px 0; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius); background: none; color: var(--text); cursor: pointer; opacity: 0; transition: opacity 150ms; }
+.rnav:hover, .rnav.busy { opacity: 1; }
+.rnav:disabled { color: var(--line-strong); cursor: default; }
+.rnav.busy { color: var(--line-strong); cursor: progress; }
+.rstrip { position: relative; flex: 0 1 auto; width: 24px; min-height: 0; cursor: pointer; touch-action: none; user-select: none; }
+.rstrip::before { content: ''; position: absolute; inset: -6px 0; }
+.rtick { --w: .333; position: absolute; right: 0; width: 24px; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--line-strong); pointer-events: none; transform-origin: right; transform: scaleX(var(--w)); transition: transform 150ms, background-color 150ms; }
+.rtick[data-near="2"] { transform: scaleX(calc(var(--w) + (1 - var(--w)) * .125)); }
+.rtick[data-near="1"] { transform: scaleX(calc(var(--w) + (1 - var(--w)) * .5)); }
+.rtick[data-near="0"] { transform: none; background: var(--muted); }
+.rtick.on { background: var(--text); }
+@media (hover: none) { .rnav:not(:disabled) { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .rtick, .rnav { transition: none; } }
+.rcard { position: fixed; left: -9999px; top: 0; z-index: 30; width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs); line-height: var(--lh); text-align: left; visibility: hidden; pointer-events: none; }
 .rcard.on { visibility: visible; }
-.rcard b { color: var(--muted); font-weight: 600; }
-.rcard span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.rcard small { color: var(--muted); font-size: inherit; }
+.rcard b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcard span { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.rcard > span:only-child { color: var(--text); }
 .form.welcome { text-align: center; }
 .form.welcome .welcome-logo { width: 48px; height: 48px; align-self: center; }
 
