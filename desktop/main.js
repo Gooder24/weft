@@ -1296,10 +1296,15 @@ async function linkWanted() {
 /** A link the app opens: the link window when this computer blocks it, else the browser. Without a way to asus
  *  (Weft.exe on another PC) always the browser. */
 async function openOutside(url) {
-  if (LOGIN_VIA && blockedHere(url) && await linkWanted()) {
-    logLogin(`link window for ${(() => { try { return new URL(url).host; } catch { return '?'; } })()}`);
+  // Each way out goes to login.log with its reason (host only), so a link that went the wrong way shows why.
+  const host = (() => { try { return new URL(url).host; } catch { return '?'; } })();
+  const blocked = blockedHere(url);
+  const wanted = blocked && await linkWanted();
+  if (LOGIN_VIA && wanted) {
+    logLogin(`link window for ${host}`);
     return openLink(url).catch((err) => logLogin(`link window failed: ${err.message}`));
   }
+  logLogin(`link to the browser: ${host} (${!blocked ? 'not blocked here' : !wanted ? 'Odkazy a profily: V prehliadači' : 'no way to asus'})`);
   external(url);
 }
 
