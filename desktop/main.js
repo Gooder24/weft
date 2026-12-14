@@ -1216,8 +1216,9 @@ function lockLink(contents, entry) {
   const away = (url) => {
     const to = unwrap(url);
     if (home(to)) return;
-    if (/^https?:/.test(to) && !blockedHere(to)) { logLogin(`link window sent ${parse(to)?.host} to the browser`); external(to); }
-    else logLogin(`link window refused ${where(to)}`);
+    const reason = /^https?:/.test(to) ? blockReason(to) : 'not a web address';
+    if (!reason) { logLogin(`link window sent ${parse(to)?.host} to the browser (not blocked here)`); external(to); }
+    else logLogin(`link window refused ${where(to)} (${reason})`);
   };
   // Refused before it left: the page stays as it was. Gone elsewhere: the link again, as its own load.
   const back = () => {
@@ -1284,7 +1285,7 @@ async function openLink(url) {
   if (win.isDestroyed()) return;
   if (!up) {
     entry.dead = true;
-    logLogin(`link window: no tunnel to asus for ${u.host}`);
+    logLogin(`link window: no tunnel to asus for ${(() => { try { return new URL(entry.url).host; } catch { return '?'; } })()}`);
     showCallError(win.webContents, 'Tento počítač odkaz blokuje, preto ide cez asus, a tunel na asus sa nepodaril. Skús to znova, keď asus beží.');
     return;
   }
