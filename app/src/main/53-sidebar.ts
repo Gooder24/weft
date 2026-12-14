@@ -2,7 +2,7 @@ import type { Entry, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { FOREVER, MAX_MINUTES, MAX_PRESETS, SNOOZE, SNOOZE_DAYS, minutesLabel, presetTime, type SnoozeDay, type SnoozePreset } from '../snooze.ts';
-import { MAIL, entryStash, stashDo, stashFor, takeMailDraft, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
+import { WORK, dmPartner, talkOf, type WorkEntry, MAIL, entryStash, stashDo, stashFor, takeMailDraft, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
 // ------------------------------------------------------------------ the side list like T3 Code's sidebar
 // Karchi, 2026-12-13: „stashed funguje ako snoozed a ukazuje v T3 code v tom sidebare a človek to vie rozbaliť“. Under
 // the inbox's rows, at the bottom like T3's Working / Snoozed, stand two sections that open and close: „Na chvíľu“
@@ -66,7 +66,9 @@ export function snoozeView(o: Overlay & { custom?: string }, stash: boolean) {
   ];
 }
 
-// ---- „Na chvíľu“: a person or group whose messages show at once for a few hours, like work but only for a while
+// ---- „Na chvíľu“: a person or group whose messages show at once for a few minutes, like work but only for a while.
+// Karchi, 2026-12-14: „zobrazí iba tie ktoré teraz poslal a ty mu iba odpovieš a už sa tvoje okno skončilo“, so the
+// first choice is „Kým odpíšem“ (ends with his reply, at most TEMP_REPLY_MAX), then 5, 10, 15, 30 minutes and 1 hour.
 
 /** What „Na chvíľu“ marks for a chat: a group itself, else its person on each network (a merged chat's). */
 export function tempKeys(e: Entry | null | undefined): [string, string][] {
@@ -81,7 +83,38 @@ export function tempUntil(e: Entry, now = Date.now()) {
   if (!keys.size) return 0;
   return Math.max(0, ...tempWork(now).filter(([k]) => keys.has(k)).map(([, end]) => end));
 }
-export const TEMP_HOURS = [1, 2, 4, 8];
+/** „Kým odpíšem“ runs at most this long when Karchi never answers. */
+export const TEMP_REPLY_MAX = 3600e3;
+export const TEMP_MINUTES = [5, 10, 15, 30, 60];
+/** A chat shown „Kým odpíšem“: its mark ends with Karchi's reply. */
+export function tempReply(e: Entry, now = Date.now()) {
+  const keys = new Set(tempKeys(e).map(([k]) => k));
+  const work = (S.account[WORK] || {}) as Record<string, WorkEntry | undefined>;
+  return [...keys].some((k) => work[k]?.temp && work[k]!.reply && (work[k]!.until || 0) > now);
+}
+/** How long a chat is shown „Na chvíľu“, in words: „kým odpíšeš“ or „do 14:05“. */
+export const tempWords = (e: Entry, now = Date.now()) => (tempReply(e, now) ? T('kým odpíšeš') : T`do ${timeLabel(tempUntil(e, now))}`);
+/** Ends „Kým odpíšem“ where Karchi has written since it began (in Weft on any device, or through `weft`): what came
+ *  up to his message stays seen, what comes after waits for a reading window again. Run after each sync. */
+export function endTempOnReply(now = Date.now()) {
+  const work = (S.account[WORK] || {}) as Record<string, WorkEntry | undefined>;
+  const runs = new Map(Object.entries(work).filter(([, w]) => w?.temp && w.reply && (w.until || 0) > now).map(([k, w]) => [k, w!.since || 0]));
+  if (!runs.size) return;
+  const ends = new Map<string, number>();
+  for (const r of S.rooms.values()) {
+    if (r.archiveOnly || !(runs.has(r.id) || runs.has(dmPartner(r)?.[0] as string))) continue;
+    const e = entryOf(r.id);
+    const keys = tempKeys(e).map(([k]) => k).filter((k) => runs.has(k));
+    const since = Math.min(...keys.map((k) => runs.get(k)!));
+    const said = talkOf(r)?.find((t) => t > since);
+    if (said) for (const k of keys) ends.set(k, Math.min(ends.get(k) ?? Infinity, said));
+  }
+  if (!ends.size) return;
+  const next = { ...work };
+  for (const [k, t] of ends) next[k] = { ...next[k], until: t };
+  putAccount(WORK, next).catch(() => {});
+  render();
+}
 export function openTemp(e: Entry | null | undefined) {
   if (!e || !tempKeys(e).length) return;
   hmDrafts.clear();
@@ -91,17 +124,20 @@ export function tempView(o: Overlay & { custom?: string }) {
   const e = entryOf(o.key);
   const keys = tempKeys(e);
   const go = (ts: number | null) => { S.overlay = null; setTemp(keys, ts); };
-  const midnight = (() => { const d = new Date(); d.setHours(24, 0, 0, 0); return d.getTime(); })();
-  const choices: [string, number][] = [...TEMP_HOURS.map((n): [string, number] => [T`Na ${n} h`, Date.now() + n * 3600e3]), [T('Do polnoci'), midnight]];
+  const at = Date.now();
+  const till = (ts: number) => T`do ${dayLabel(ts) === T('dnes') ? '' : `${dayLabel(ts)} `}${timeLabel(ts)}`;
+  const choices: [string, string, () => void][] = [
+    [T('Kým odpíšem'), T('skončí tvojou odpoveďou'), () => { S.overlay = null; setTemp(keys, at + TEMP_REPLY_MAX, true); }],
+    ...TEMP_MINUTES.map((n): [string, string, () => void] => [n < 60 ? T`Na ${n} min` : T`Na ${n / 60} h`, till(at + n * 60e3), () => go(at + n * 60e3)])];
   const own = ownTime(o, choices.length + 1, (ts) => go(ts), T('Ukázať'));
   const now = e ? tempUntil(e) : 0;
-  o.flat = [...choices.map(([, ts]) => () => go(ts)), own.run, ...(now ? [() => go(null)] : [])];
+  o.flat = [...choices.map(([, , run]) => run), own.run, ...(now ? [() => go(null)] : [])];
   return [
     h('div', { class: 'rsec' }, T`Ukázať hneď, aj mimo okna: ${e?.title || ''}`),
     h('div', { class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay', onkeydown: whenKeys(o, own.run) },
-      choices.map(([label, ts], i) => resultRow(o, null, i, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, T`do ${dayLabel(ts) === T('dnes') ? '' : `${dayLabel(ts)} `}${timeLabel(ts)}`)])),
+      choices.map(([label, note], i) => resultRow(o, null, i, [h('kbd', { class: 'num' }, String(i + 1)), h('div', { class: 'rmeta' }, h('b', {}, label)), h('time', {}, note)])),
       own.row,
-      now ? resultRow(o, null, choices.length + 1, [h('kbd', { class: 'num' }, ''), h('div', { class: 'rmeta' }, h('b', {}, T('Skončiť teraz'))), h('time', {}, T`beží do ${timeLabel(now)}`)]) : null),
+      now ? resultRow(o, null, choices.length + 1, [h('kbd', { class: 'num' }, ''), h('div', { class: 'rmeta' }, h('b', {}, T('Skončiť teraz'))), h('time', {}, T`beží ${tempWords(e!)}`)]) : null),
   ];
 }
 
@@ -130,7 +166,9 @@ export function splitSections(mine: Entry[], listed: Entry[]): { sections: SideS
   // Only the inbox has the footer: other views list as before, and the keys never reach chats not drawn.
   if (S.box !== 'inbox') return { sections: { chvila: [], odlozene: [], drafts: [] }, rows: listed };
   const now = Date.now();
-  const temps = tempWork(now).length ? mine.filter((e) => !e.room?.archiveOnly && tempUntil(e, now) > 0) : [];
+  // A chat shown „Na chvíľu“ waits here, but once its person writes it is an unread row of the inbox like any other
+  // (Karchi, 2026-12-14: „nech mi to okno vybehne keď mi napíše ten človek a nezostane v tej priehradke“).
+  const temps = tempWork(now).length ? mine.filter((e) => !e.room?.archiveOnly && !e.unread && tempUntil(e, now) > 0) : [];
   const taken = new Set(temps.map((e) => e.key));
   // Stashed is snoozed (Karchi, 2026-12-14, of an agent's draft shown over the inbox: „fixni aby sa to nestávalo“): a
   // chat with a draft kept for later waits here, until a new message brings it into the inbox like any chat.
@@ -175,8 +213,8 @@ function section(id: SecId, label: string, list: unknown[], empty: string, rows:
 export function sideFoot(s: SideSections) {
   const now = Date.now();
   return h('div', { class: 'sidefoot', 'data-scroll': 'sidefoot' },
-    ...section('chvila', T('Na chvíľu'), s.chvila, T('Pravý klik na chat → Ukázať na chvíľu…: jeho správy uvidíš hneď, aj mimo okna, do času, ktorý vyberieš.'),
-      () => s.chvila.map((e) => secRow(e, T`do ${timeLabel(tempUntil(e, now))}`, T('Ukazuje sa hneď, aj mimo okna na čítanie')))),
+    ...section('chvila', T('Na chvíľu'), s.chvila, T('Pravý klik na chat → Ukázať na chvíľu…: jeho správy uvidíš hneď, aj mimo okna, kým mu neodpíšeš alebo do času, ktorý vyberieš.'),
+      () => s.chvila.map((e) => secRow(e, tempWords(e, now), tempReply(e, now) ? T('Ukazuje sa hneď, kým mu neodpíšeš (najviac hodinu)') : T('Ukazuje sa hneď, aj mimo okna na čítanie')))),
     ...section('odlozene', T('Odložené'), [...s.odlozene, ...s.drafts], T('Ctrl+L odloží chat, Ctrl+S koncept s chatom.'),
       // The chats first, in the order Ctrl+1…9 and ↑ ↓ count them (sideOrder); the drafted mails after them.
       () => [...s.odlozene.map((e) => {

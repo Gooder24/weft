@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { Child, Entry, LinkApp, Login, Overlay, StashItem } from '../types.ts';
 import { icon } from '../icons.ts';
-import { isMarked, LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeView, snoozeWhen, tempKeys, tempUntil, openTemp, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
+import { isMarked, LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeView, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -211,7 +211,7 @@ export function menuView(o: Overlay) {
     // When it should come back and how loud.
     [item(icon('alarm-clock'), T('Odložiť…'), 'Ctrl+L', () => openRemind(e)),
       e.snoozed ? item(icon('undo'), T('Vrátiť do inboxu'), snoozeWhen(e.remind!), () => remindAt(e, null)) : null,
-      offered.windows() && !e.work && tempKeys(e).length ? item(icon('eye'), T('Ukázať na chvíľu…'), tempUntil(e) ? T`do ${timeLabel(tempUntil(e))}` : null, () => openTemp(e)) : null,
+      offered.windows() && !e.work && tempKeys(e).length ? item(icon('eye'), T('Ukázať na chvíľu…'), tempUntil(e) ? tempWords(e) : null, () => openTemp(e)) : null,
       item(icon(e.low ? 'arrow-up' : 'arrow-down'), e.low ? T('Zrušiť nízku prioritu') : T('Nízka priorita'), null, () => toggleLow(e)),
       offered.windows() ? workItem(e, item) : null],
     // What is in the chat.

@@ -548,7 +548,7 @@ export function workSettings() {
   const all = people.length + groups.length + nets.length + mails.length;
   return [
     sk.more({ id: 'work-list', label: T`V Práci: ${all}`, note: T('Ich správy vidíš hneď, aj mimo okna na čítanie.') }, () => [
-      h('p', {}, T('Ľudí a skupiny pridáš pravým klikom na chat → Práca, účet a mailovú adresu v Nastaveniach → Účty. Na pár hodín bez značky: pravý klik → Ukázať na chvíľu.')),
+      h('p', {}, T('Ľudí a skupiny pridáš pravým klikom na chat → Práca, účet a mailovú adresu v Nastaveniach → Účty. Na chvíľu bez značky: pravý klik → Ukázať na chvíľu.')),
       nets.map(([id, w]) => row(id, appOf(id.slice(4))?.name || w.name, T('celý účet'))),
       mails.map(([id, w]) => row(id, w.name, T('každý nový mail do inboxu'))),
       groups.map(([id, w]) => { const r = S.rooms.get(id); return row(id, r ? roomTitle(r) : w.name, [T('skupina'), appOf(r?.app)?.name].filter(Boolean).join(', ')); }),

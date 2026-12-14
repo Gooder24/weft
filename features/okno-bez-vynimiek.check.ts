@@ -27,7 +27,7 @@ export default async function ({ page, key, openChat }: Weft) {
   });
   if (!hit) fail('pri čakajúcej správe nie je „Tento chat na chvíľu…“');
   await until(page, () => !!document.querySelector('[data-root="__overlay"] .res'), 'ponuka „na chvíľu“ sa neotvorila');
-  await key('1');
+  await key('6');
   await until(page, () => !document.querySelector('.held'), 'po „na 1 h“ odpoveď stále čaká');
   if ((await count()) < before + 2) fail('po „na 1 h“ sa Marekova odpoveď neukázala');
   // „Na chvíľu 1“ at the bottom of the side panel; a click opens it.

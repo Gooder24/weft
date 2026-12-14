@@ -32,8 +32,9 @@ export type ReadingWindow = {
  *  until: the end of the window that runs now (0 when none) }. */
 export type BatchWindow = { cut: number; next: number; until: number };
 /** One entry of „Práca“ (sk.karchi.work): `until` is set once it is unmarked. */
-/** `temp`: not work, only „Na chvíľu“, ending at `until`. */
-export type WorkEntry = { name?: string; since?: number; until?: number; temp?: boolean };
+/** `temp`: not work, only „Na chvíľu“, ending at `until`; `reply`: „Kým odpíšem“, it ends sooner with Karchi's first
+ *  message in that chat after `since` (endTempOnReply). */
+export type WorkEntry = { name?: string; since?: number; until?: number; temp?: boolean; reply?: boolean };
 
 export const BATCH_DEFAULT = { mode: 'live', times: ['07:00', '14:00', '20:00'], edupage: false };
 // Asked for by every chat on every render: kept until the stored settings object is replaced (never mutate it).
@@ -179,15 +180,15 @@ export function workTimes(): Map<string, number> {
 /** The temporary marks that still run („Na chvíľu“): [key, end], soonest end first. */
 export const tempWork = (now = Date.now()) => (Object.entries(S.account[WORK] || {}) as [string, WorkEntry][])
   .filter(([, w]) => w?.temp && (w.until || 0) > now).map(([id, w]): [string, number] => [id, w.until!]).sort((a, b) => a[1] - b[1]);
-/** Shows people or a group (`[[key, name]]`) at once until `until` (null ends it now), without making them work. A
- *  work mark is left alone: it shows at once anyway. */
-export function setTemp(keys: [string, string][], until: number | null) {
+/** Shows people or a group (`[[key, name]]`) at once until `until` (null ends it now), without making them work; with
+ *  `reply` also only until Karchi writes there. A work mark is left alone: it shows at once anyway. */
+export function setTemp(keys: [string, string][], until: number | null, reply = false) {
   const next: Obj = { ...(S.account[WORK] || {}) };
   const now = Date.now();
   for (const [id, name] of keys) {
     const w = next[id] as WorkEntry | undefined;
     if (w && !w.until) continue;
-    if (until) next[id] = { name: w?.name || name, since: w?.temp && w.until! > now ? w.since : now, until, temp: true };
+    if (until) next[id] = { name: w?.name || name, since: !reply && w?.temp && w.until! > now ? w.since : now, until, temp: true, ...(reply ? { reply } : {}) };
     else if (w?.temp && w.until! > now) next[id] = { ...w, until: now };
   }
   putAccount(WORK, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
