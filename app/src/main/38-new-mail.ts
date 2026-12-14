@@ -181,16 +181,6 @@ export async function takeMailDraft(it: StashMail) {
 }
 
 /** New mails' drafts (`weft draft --mail`) over the list: a click opens one in the mail form, the bin deletes it. */
-export function newMailDrafts() {
-  return stashFor([MAIL]).map((it: StashMail) => h('div', { class: 'banner draft', 'data-key': `maildraft:${it.id}`, title: T('Otvoriť koncept mailu'), onclick: () => takeMailDraft(it) },
-    icon('mail'), h('span', {}, h('b', {}, T('Koncept mailu')), ` ${it.mail?.to || ''}${it.mail?.subject ? ` · ${it.mail.subject}` : ''}`,
-      it.by ? h('small', {}, ` · ${T`od ${it.by === 'agent' ? T('agenta') : it.by}`}`) : null),
-    h('button', { title: T('Zmazať koncept mailu'), 'aria-label': T('Zmazať koncept mailu'), onclick: (e: MouseEvent) => {
-      e.stopPropagation();
-      if (confirm(T`Zmazať koncept mailu${it.mail?.to ? T` pre ${it.mail.to}` : ''}?`)) { stashDo({ op: 'del', id: it.id }); render(); }
-    } }, icon('trash'))));
-}
-
 /** Ctrl+L's list: „Odložiť“ (53-sidebar.ts), the same as Ctrl+S's without the draft. */
 export const remindView = (o: Overlay & { custom?: string }) => snoozeView(o, false);
 

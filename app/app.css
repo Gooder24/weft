@@ -147,6 +147,8 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .sidechat .avwrap, .sidechat .avwrap .icon, .sidechat .av { width: 18px; height: 18px; }
 .sidechat .av.initials { font-size: 8px; }
 .sidechat .badge { display: none; }
+.sidechat .sidedraft { display: flex; flex: none; width: 18px; height: 18px; align-items: center; justify-content: center; color: var(--muted); }
+.sidechat .sidedraft svg { width: 14px; height: 14px; }
 .sidechat .sname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sidechat.unread .sname { font-weight: 700; }
 .sidechat time { flex: none; color: var(--muted); }
@@ -1032,8 +1034,6 @@ button.boxname { cursor: pointer; }
 .compose .attachfile:hover { background: var(--hover); color: var(--text); }
 .compose .atts { display: flex; }
 .banner.offline { cursor: default; }
-.banner.draft { background: var(--soft); border: var(--bw) solid var(--warning); }
-.banner.draft span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Calendar (Ctrl+D): Kalendarix's calendars in Weft's colours; event colours are the calendars' own. */
 .calendar { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -1596,8 +1596,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .stashinfo { display: flex; align-items: center; gap: 8px; padding: 2px 8px; color: var(--muted); font-size: var(--fs); }
 .stashinfo span { flex: 1; min-width: 0; }
 .ccompose .stashbtn { display: flex; align-items: center; gap: 4px; }
-.meta .stashmark { flex: none; align-self: center; padding: 0 4px; border: 1px solid var(--warning); border-radius: var(--radius-s); color: var(--warning); font-style: normal; font-size: var(--fs); line-height: var(--lh); }
-.item.sel .meta .stashmark { border-color: var(--accent-text); color: var(--accent-text); }
 .meta .annmark { flex: none; align-self: center; padding: 0 4px; border: 1px solid var(--muted); border-radius: var(--radius-s); color: var(--muted); font-style: normal; font-size: var(--fs); line-height: var(--lh); }
 .item.sel .meta .annmark { border-color: var(--accent-text); color: var(--accent-text); }
 @media (max-width: 560px) { .stashrow.on .stashtext { -webkit-line-clamp: 5; } }

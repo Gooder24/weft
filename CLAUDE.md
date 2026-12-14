@@ -451,8 +451,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   follow Settings → Správy → Čas: 24 h, 12 h (AM/PM) or the system's (`sk.karchi.snooze`
   `{ presets, timeFormat }`, `app/src/snooze.ts`). In the chat its drafts are quiet rows: a click or Enter puts one in
   the box, × deletes it; the keys stay (Ctrl+Enter send now, E edit, Alt+↑/↓ move, Delete, Ctrl+Z). Ctrl+S in an empty
-  box takes the only item, opens the list, or with nothing stashed snoozes the chat. Check:
-  `features/bocny-panel-odlozene`, `bun test tests/snooze`.
+  box takes the only item, opens the list, or with nothing stashed snoozes the chat. Stashed is snoozed (Karchi,
+  2026-12-14): a chat with a draft and no time, an agent's (`weft draft`) too, waits in „Odložené“ marked „koncept“
+  until a new message brings it into the inbox, and a drafted new mail is a row there („od agenta“; a click opens the
+  mail form, a right click deletes it), never a bar over the inbox. Checks: `features/bocny-panel-odlozene`,
+  `features/koncept-od-agenta`, `bun test tests/snooze`.
   Windows write only add/remove operations and apply them again until a sync shows them, so none undoes another; an
   item edited in two windows at once shows both versions. „Poslať“ (Ctrl+Enter) hands the draft to the send-later
   service as `stash-<id>`: it sends with one device and that id as the transaction id, so presses on several devices

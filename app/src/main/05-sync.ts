@@ -187,7 +187,7 @@ export function keptArchive(run: number) {
     }, { timeout: 1000 });
   });
 }
-export const archiveSig = (chats: ArchiveChat[]) => `${S.userId}|${chats.map((c) => `${c.id} ${c.network} ${c.title} ${c.last?.id} ${c.to ? JSON.stringify(c.to) : ''}`).join('|')}`;
+export const archiveSig = (chats: ArchiveChat[]) => `${S.userId}|${chats.map((c) => `${c.id} ${c.network} ${c.title} ${c.last?.id} ${c.last?.code ?? ''} ${c.to ? JSON.stringify(c.to) : ''}`).join('|')}`;
 /** Makes a room of each old chat only the archive has. A preview already here stays (the kept copy's is cut short:
  *  its chat loads the whole message when opened), so asus's answer changes only what is new. */
 /** Whether a mail thread's newest mail carries a one-time code: the archive's word, else read here from the preview once

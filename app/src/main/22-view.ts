@@ -339,7 +339,6 @@ export function itemView(e: Entry) {
     // The marks stand on the second line, so the name keeps the whole first one.
     h('div', { class: 'prev' }, h('span', {}, entryPreview(e)),
       e.work ? h('i', { class: 'work', title: T('Práca: čo napíše, sa ukáže hneď') }, T('práca')) : null,
-      entryStash(e).length ? h('i', { class: 'stashmark', title: T('Odložené koncepty: otvor chat, Ctrl+S ich ukáže') }, T`odložené ${entryStash(e).length}`) : null,
       isAnnouncements(e.room) ? h('i', { class: 'annmark', title: T('Oznamový kanál na Discorde') }, T('oznamy')) : null,
       e.count > 1 ? h('b', { class: 'count' }, e.count > 99 ? '99+' : String(e.count)) : e.unread ? h('b', { class: 'dot' }) : null)));
 }

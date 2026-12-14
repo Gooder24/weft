@@ -2,7 +2,7 @@ import type { Entry, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { FOREVER, MAX_MINUTES, MAX_PRESETS, SNOOZE, SNOOZE_DAYS, minutesLabel, presetTime, type SnoozeDay, type SnoozePreset } from '../snooze.ts';
-import { sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
+import { MAIL, entryStash, stashDo, stashFor, takeMailDraft, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
 // ------------------------------------------------------------------ the side list like T3 Code's sidebar
 // Karchi, 2026-12-13: „stashed funguje ako snoozed a ukazuje v T3 code v tom sidebare a človek to vie rozbaliť“. Under
 // the inbox's rows, at the bottom like T3's Working / Snoozed, stand two sections that open and close: „Na chvíľu“
@@ -108,7 +108,9 @@ export function tempView(o: Overlay & { custom?: string }) {
 // ---- the sections, at the bottom of the side list like T3's Working / Snoozed / Settled
 
 type SecId = 'chvila' | 'odlozene';
-export type SideSections = { chvila: Entry[]; odlozene: Entry[] };
+/** `drafts`: new mails drafted without a chat (an agent's `weft mail` draft), kept in „Odložené“ too. */
+export type SideSections = { chvila: Entry[]; odlozene: Entry[]; drafts: StashItem[] };
+type StashItem = ReturnType<typeof stashFor>[number] & { mail?: { to?: string; subject?: string } };
 const SEC_KEY = 'ep_side_open';
 const SEC_DEFAULT: Record<SecId, boolean> = { chvila: false, odlozene: false };
 let secOpen: Record<SecId, boolean> | null = null;
@@ -126,15 +128,17 @@ export function toggleSection(id: SecId) {
  *  správa tak príde do main threadu“). */
 export function splitSections(mine: Entry[], listed: Entry[]): { sections: SideSections; rows: Entry[] } {
   // Only the inbox has the footer: other views list as before, and the keys never reach chats not drawn.
-  if (S.box !== 'inbox') return { sections: { chvila: [], odlozene: [] }, rows: listed };
+  if (S.box !== 'inbox') return { sections: { chvila: [], odlozene: [], drafts: [] }, rows: listed };
   const now = Date.now();
   const temps = tempWork(now).length ? mine.filter((e) => !e.room?.archiveOnly && tempUntil(e, now) > 0) : [];
   const taken = new Set(temps.map((e) => e.key));
-  const away = mine.filter((e) => !taken.has(e.key) && e.snoozed && (e.remind || 0) > now);
+  // Stashed is snoozed (Karchi, 2026-12-14, of an agent's draft shown over the inbox: „fixni aby sa to nestávalo“): a
+  // chat with a draft kept for later waits here, until a new message brings it into the inbox like any chat.
+  const away = mine.filter((e) => !taken.has(e.key) && ((e.snoozed && (e.remind || 0) > now) || (!e.unread && !e.snoozed && entryStash(e).length > 0)));
   for (const e of away) taken.add(e.key);
-  away.sort((a, b) => (a.remind || 0) - (b.remind || 0) || b.last - a.last);
+  away.sort((a, b) => (a.remind || FOREVER) - (b.remind || FOREVER) || b.last - a.last);
   temps.sort((a, b) => tempUntil(a, now) - tempUntil(b, now) || b.last - a.last);
-  return { sections: { chvila: temps, odlozene: away }, rows: listed.filter((e) => !taken.has(e.key)) };
+  return { sections: { chvila: temps, odlozene: away, drafts: stashFor([MAIL]) as StashItem[] }, rows: listed.filter((e) => !taken.has(e.key)) };
 }
 /** The order ↑ ↓ and Ctrl+1…9 go through: the list's rows, then the open sections below them. */
 export const sideOrder = (s: SideSections, rows: Entry[]) => [
@@ -149,7 +153,17 @@ function secRow(e: Entry, when: string, title: string) {
   }, entryAvatar(e), h('span', { class: 'sname' }, e.title), h('time', {}, when));
 }
 /** A T3 row: its name, the count, ›; open, its chats under it (or how one gets there, while there is none). */
-function section(id: SecId, label: string, list: Entry[], empty: string, rows: () => HTMLElement[]) {
+/** A drafted new mail in „Odložené“: whom it goes to; a click opens it in the mail form, a right click deletes it. */
+function draftRow(it: StashItem) {
+  const drop = (e: MouseEvent) => {
+    e.preventDefault();
+    if (confirm(T`Zmazať koncept mailu${it.mail?.to ? T` pre ${it.mail.to}` : ''}?`)) { stashDo({ op: 'del', id: it.id }); render(); }
+  };
+  return h('button', { class: 'sidechat', 'data-key': `draft:${it.id}`, title: T('Otvoriť koncept mailu (pravý klik ho zmaže)'), onclick: () => takeMailDraft(it as Parameters<typeof takeMailDraft>[0]), oncontextmenu: drop },
+    h('span', { class: 'sidedraft' }, icon('mail')), h('span', { class: 'sname' }, it.mail?.to || T('Koncept mailu')),
+    h('time', {}, it.by ? T`od ${it.by === 'agent' ? T('agenta') : it.by}` : T('koncept')));
+}
+function section(id: SecId, label: string, list: unknown[], empty: string, rows: () => HTMLElement[]) {
   const open = sectionOpen(id);
   return [
     h('button', { class: `sidesec${open ? ' open' : ''}`, 'data-key': `sec-head:${id}`, 'aria-expanded': String(open), onclick: () => toggleSection(id) },
@@ -163,8 +177,13 @@ export function sideFoot(s: SideSections) {
   return h('div', { class: 'sidefoot', 'data-scroll': 'sidefoot' },
     ...section('chvila', T('Na chvíľu'), s.chvila, T('Pravý klik na chat → Ukázať na chvíľu…: jeho správy uvidíš hneď, aj mimo okna, do času, ktorý vyberieš.'),
       () => s.chvila.map((e) => secRow(e, T`do ${timeLabel(tempUntil(e, now))}`, T('Ukazuje sa hneď, aj mimo okna na čítanie')))),
-    ...section('odlozene', T('Odložené'), s.odlozene, T('Ctrl+L odloží chat, Ctrl+S koncept s chatom.'),
-      () => s.odlozene.map((e) => { const when = e.remind ? snoozeWhen(e.remind) : T('natrvalo'); return secRow(e, when, T`Vráti sa do inboxu: ${when}`); })));
+    ...section('odlozene', T('Odložené'), [...s.odlozene, ...s.drafts], T('Ctrl+L odloží chat, Ctrl+S koncept s chatom.'),
+      // The chats first, in the order Ctrl+1…9 and ↑ ↓ count them (sideOrder); the drafted mails after them.
+      () => [...s.odlozene.map((e) => {
+        if (!e.remind) return secRow(e, T('koncept'), T('Odložený koncept: v inboxe bude, keď príde nová správa'));
+        const when = snoozeWhen(e.remind);
+        return secRow(e, when, T`Vráti sa do inboxu: ${when}`);
+      }), ...s.drafts.map(draftRow)]));
 }
 
 // ---- Settings → Správy: „Odložiť“ presets and the clock

@@ -2137,4 +2137,7 @@ export default {
   "Všetky maily, nefiltrované; znova späť do inboxu": "All mail, unfiltered; again, back to the inbox",
   "Späť do inboxu": "Back to the inbox",
   "Zobraziť: Všetky maily": "Show: All mail",
+  "Otvoriť koncept mailu (pravý klik ho zmaže)": "Open the mail draft (right click deletes it)",
+  "koncept": "draft",
+  "Odložený koncept: v inboxe bude, keď príde nová správa": "Stashed draft: back in the inbox when a new message comes",
 };
