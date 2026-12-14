@@ -324,7 +324,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   system's browser would refuse it (a name `/etc/hosts` sends to loopback or 0.0.0.0, or Chromium's managed policy
   `URLBlocklist` without an `URLAllowlist` over it, read again at each click, so YouTube's hour counts) it opens in the
   shell's link window out through asus like a call window (Instagram's and Facebook's with the call window's login,
-  others in `call-link`), else in the browser as before. The window keeps to that link: its own load may redirect
+  others in `call-link`), else in the browser as before. A shared video or post shows alone there (`LINK_FOCUS`;
+  Karchi, 2026-12-14: „nič okrem videa vidno a nikde inde som nemohol kliknúť“): YouTube's player over the whole window
+  without its title, logo, cards and suggestions (a short or live as an ordinary video), Instagram's and Facebook's
+  video over the window with the browser's controls, else the picture with its carousel arrows, X's post without its
+  buttons; the rest is hidden and takes no click, wheel or key, the network's dialogs (cookies, signing in) stay, and a
+  page without one is shown whole with a note (check `features/odkaz-len-video`). The window keeps to that link: its own load may redirect
   (t.co, youtu.be), and signing in and Google's cookie choice pass; a click elsewhere goes to the browser when that does
   not block it, and nowhere when it does. Settings → Prístupnosť → „Odkazy a profily“ → „V prehliadači“ (localStorage
   `ep_browser`, the same choice as the follow window's) turns it off. Not in the Tauri shell yet. Check: `SPRAVY_SELFTEST=link` (`desktop/selftest-link.js`;

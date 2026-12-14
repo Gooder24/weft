@@ -1182,6 +1182,117 @@ function linkKey(url) {
     return `${u.origin}${u.pathname.replace(/\/$/, '')}${keep ? `?${keep}` : ''}`;
   } catch { return ''; }
 }
+// A shared video or post shows alone (Karchi, 2026-12-14: „aby tam nebolo nič okrem videa vidno a nikde inde som
+// nemohol kliknúť … to isté s ostatnými keď mi niekto pošle post“): everything else of the page is hidden, and a
+// hidden element is not drawn and takes no click. YouTube keeps its own player over the whole window, without the
+// title, logo, cards and suggestions inside it. Instagram, Facebook and X keep the post's largest video over the whole
+// window with the browser's own controls, else X the post itself, else the picture with its carousel arrows; clicks,
+// keys and the wheel reach only those (and the network's own dialogs: cookies, signing in), so the page never moves
+// on to the next reel. A page where none is found within `wait` is shown whole with a note. (`let`: the self-test
+// adds its stand-ins.)
+let LINK_FOCUS = [
+  { name: 'YouTube', player: '#movie_player', test: (u) => /(^|\.)youtube\.com$/.test(u.hostname) && u.pathname === '/watch' && u.searchParams.has('v') },
+  { name: 'Instagram', test: (u) => /(^|\.)instagram\.com$/.test(u.hostname) && /^\/([^/]+\/)?(p|reels?|tv|stories)\/[^/]/.test(u.pathname) },
+  { name: 'Facebook', test: (u) => /(^|\.)facebook\.com$/.test(u.hostname) && /^\/((reel|watch|photo|videos|share)(\/|$)|[^/]+\/(videos|posts|photos)\/|(permalink|story|photo)\.php$)/.test(u.pathname) },
+  { name: 'X', post: 'article', test: (u) => /^((www|mobile)\.)?(x|twitter)\.com$/.test(u.hostname) && /^\/[^/]+\/status\/\d+/.test(u.pathname) },
+];
+const focusOf = (url) => { try { const u = new URL(url); return LINK_FOCUS.find((f) => f.test(u)) || null; } catch { return null; } };
+/** A short or a live stream plays in YouTube's ordinary player, which never scrolls on to the next one. */
+function focusUrl(url) {
+  try {
+    const u = new URL(url);
+    const m = /^\/(shorts|live)\/([\w-]{6,})/.exec(u.pathname);
+    if (/(^|\.)youtube\.com$/.test(u.hostname) && m) return `https://www.youtube.com/watch?v=${m[2]}`;
+  } catch {}
+  return url;
+}
+// What stays hidden inside the kept video or post: YouTube's links out of its player (title, logo, cards, the end
+// screen, the next video) and X's replies, reposts and likes; in a video every link too (a post's stay, but take no click).
+const FOCUS_HIDE = ['.ytp-chrome-top', '.ytp-title', '.ytp-youtube-button', '.ytp-watermark', '.ytp-next-button', '.ytp-prev-button',
+  '.ytp-miniplayer-button', '.ytp-size-button', '.ytp-remote-button', '.ytp-ce-element', '.ytp-cards-button', '.ytp-cards-teaser',
+  '.ytp-endscreen-content', '.ytp-autonav-endscreen', '.ytp-pause-overlay', '.ytp-suggested-action', '.ytp-paid-content-overlay',
+  '.ytp-impression-link', '.iv-branding', '.ytp-chapter-container', '.ytp-autonav-toggle-button-container', '.ytp-autonav-toggle', '[role=group]'];
+const FOCUS_CSS = `html[data-weft-focus] body * { visibility: hidden !important; }
+html[data-weft-focus] :is([data-weft-keep], [data-weft-keep] *, [role=dialog], [role=dialog] *, [role=menu], [role=menu] *, [role=alertdialog], [role=alertdialog] *) { visibility: visible !important; }
+html:is([data-weft-focus=fill], [data-weft-focus=wait]), html:is([data-weft-focus=fill], [data-weft-focus=wait]) body { overflow: hidden !important; }
+html[data-weft-focus=fill], html[data-weft-focus=fill] body { background: #000 !important; }
+html[data-weft-focus] [data-weft-fill] { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; transform: none !important; border-radius: 0 !important; object-fit: contain !important; }
+${FOCUS_HIDE.map((h) => `html[data-weft-focus] [data-weft-keep] ${h}, html[data-weft-focus] [data-weft-keep] ${h} *`).join(',\n')},
+html[data-weft-focus=fill] [data-weft-keep] a[href], html[data-weft-focus=fill] [data-weft-keep] a[href] * { visibility: hidden !important; }`;
+const FOCUS_WORLD = 1079;
+/** Finds the video, post or picture (again when the page draws a new one), marks it, keeps every input of the rest
+ *  from the page, and after `wait` ms without one shows the page whole with `note`. Runs in a world of its own. */
+const focusScript = (spec, note, wait) => `(() => {
+  if (window.__weftFocus) return; window.__weftFocus = 1;
+  const root = document.documentElement;
+  const player = ${JSON.stringify(spec.player || '')}, post = ${JSON.stringify(spec.post || '')};
+  root.setAttribute('data-weft-focus', 'wait');
+  let kept = null, gaveUp = false;
+  const area = (e) => { const r = e.getBoundingClientRect(); return r.width >= 120 && r.height >= 120 ? r.width * r.height : 0; };
+  const largest = (sel) => { let best = null, most = 0; for (const e of document.querySelectorAll(sel)) { const a = area(e); if (a > most) { best = e; most = a; } } return best; };
+  // A picture's box: its ancestors no larger than a third more (a carousel's arrows and dots sit in it).
+  const frame = (img) => {
+    const r0 = img.getBoundingClientRect();
+    let box = img;
+    for (let e = img.parentElement, n = 0; e && e !== document.body && n < 20; e = e.parentElement, n++) {
+      const r = e.getBoundingClientRect();
+      if (r.width * r.height > r0.width * r0.height * 1.34) break;
+      // A carousel's strip of slides may be narrower than the slide it holds: passed over, not kept.
+      if (r.left <= r0.left + 1 && r.top <= r0.top + 1 && r.right >= r0.right - 1 && r.bottom >= r0.bottom - 1) box = e;
+    }
+    return box;
+  };
+  const find = () => {
+    if (player) return document.querySelector(player);
+    const video = largest('video');
+    if (video) return video;
+    if (post) { for (const a of document.querySelectorAll(post)) if (area(a)) return a; }
+    const img = largest('main img, article img, [role=main] img');
+    return img && frame(img);
+  };
+  // A page may draw a placeholder first and the real picture elsewhere: the find is asked again after each change.
+  const mark = () => {
+    if (gaveUp) return;
+    const el = find();
+    if (!el || el === kept || (kept && kept.isConnected && kept.contains(el))) return;
+    if (kept) for (const a of ['data-weft-keep', 'data-weft-fill']) kept.removeAttribute(a);
+    kept = el;
+    el.setAttribute('data-weft-keep', '');
+    const fill = !!player || el.tagName === 'VIDEO';
+    if (fill) el.setAttribute('data-weft-fill', '');
+    if (el.tagName === 'VIDEO') el.controls = true;
+    root.setAttribute('data-weft-focus', fill ? 'fill' : 'on');
+    if (!fill) el.scrollIntoView({ block: 'center', inline: 'center' });
+    dispatchEvent(new Event('resize')); // the player measures itself again
+  };
+  // The page gets no input but the kept controls' and its dialogs'; the video's own controls still work, they are
+  // the browser's default action. YouTube's player keeps its keys and clicks.
+  const passes = (t) => !(t instanceof Element) || !!t.closest('[role=dialog], [role=menu], [role=alertdialog], #weft-focus-note')
+    || (!!kept && kept.contains(t) && (!!player || !!t.closest('button, [role=button], [role=slider], input, textarea, select')));
+  for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'wheel', 'keydown', 'keyup', 'keypress']) {
+    addEventListener(type, (e) => {
+      if (!root.hasAttribute('data-weft-focus') || passes(e.target)) return;
+      e.stopImmediatePropagation();
+      if ((type === 'click' || type === 'auxclick') && e.target !== kept) e.preventDefault();
+    }, { capture: true });
+  }
+  let queued = false;
+  new MutationObserver(() => { if (!queued) { queued = true; setTimeout(() => { queued = false; mark(); }, 150); } })
+    .observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
+  mark();
+  setTimeout(() => {
+    if (kept) return;
+    gaveUp = true;
+    root.removeAttribute('data-weft-focus');
+    const d = document.createElement('div');
+    d.id = 'weft-focus-note';
+    d.style.cssText = 'position:fixed;z-index:2147483647;left:16px;right:16px;top:16px;padding:12px;font:14px sans-serif;background:#000a07;color:#f0f0eb;border-radius:8px';
+    d.textContent = ${JSON.stringify(note)};
+    d.onclick = () => d.remove();
+    document.body.append(d);
+    setTimeout(() => d.remove(), 8000);
+  }, ${Number(wait)});
+})()`;
 // The one link window: { win, url, route, places, touched, loadAt, bounces, bounceAt, ready, dead }. `places` are the
 // link's own addresses (linkKey: where its own load went); `touched` is set once Karchi pressed, scrolled or typed
 // anything in the window, after which a new address is no longer the link's own; `loadAt` is when the shell last
@@ -1254,10 +1365,26 @@ function lockLink(contents, entry) {
     if (/^https?:/.test(url)) away(url);
     return { action: 'deny' };
   });
+  // A video or post is narrowed once in each page that shows it (LINK_FOCUS); a sign-in page is left whole.
+  let focused = false;
+  const focus = async () => {
+    const url = contents.getURL();
+    const spec = focusOf(url);
+    if (focused || !spec || !home(url)) return;
+    focused = true;
+    try {
+      await contents.insertCSS(FOCUS_CSS, { cssOrigin: 'user' });
+      await contents.executeJavaScriptInIsolatedWorld(FOCUS_WORLD, [{ code: focusScript(spec, `Video ani príspevok som na stránke nenašiel (nie si prihlásený, súkromný účet alebo nový vzhľad ${spec.name}u), preto ukazujem celú stránku.`, entry.wait) }]);
+    } catch (err) { logLogin(`link window could not narrow ${where(url)}: ${err.message}`); }
+  };
+  contents.on('did-start-navigation', (_e, _url, inPlace, isMainFrame) => { if (isMainFrame && !inPlace) focused = false; });
+  contents.on('dom-ready', focus);
+  contents.on('did-navigate-in-page', (_e, _url, isMainFrame) => { if (isMainFrame) focus(); });
 }
 
 /** Opens (or turns) the link window to one address. */
 async function openLink(url) {
+  url = focusUrl(url);
   let u = null;
   try { u = new URL(url); } catch {}
   if (!u || !/^https?:$/.test(u.protocol)) throw new Error('Tento odkaz sa v okne Weftu otvoriť nedá.');
@@ -1276,7 +1403,8 @@ async function openLink(url) {
     width: 1000, height: 760, title: 'Odkaz · Weft', autoHideMenuBar: true,
     webPreferences: { session: ses, contextIsolation: true, sandbox: true }, // no preload: the page gets no window.desktop
   });
-  const entry = { win, url, route, places: new Set([linkKey(url)]), touched: false, loadAt: Date.now(), bounces: 0, bounceAt: 0, ready: false, dead: false };
+  // `wait`: how long the page may take to draw its video or post before it is shown whole (the self-test shortens it).
+  const entry = { win, url, route, places: new Set([linkKey(url)]), touched: false, loadAt: Date.now(), bounces: 0, bounceAt: 0, ready: false, dead: false, wait: Number(process.env.SPRAVY_FOCUS_WAIT) || 12000 };
   win.removeMenu(); // no menu (Alt): its developer tools would undo the lock
   linkOpen = entry;
   lockLink(win.webContents, entry);
@@ -1635,7 +1763,8 @@ app.whenReady().then(() => {
   }
   if (process.env.SPRAVY_SELFTEST?.startsWith('link')) {
     return require('./selftest-link.js')({ APP_URL, blockedHere, linkRoute, unwrap, linkSignIn, openLink, openOutside, getLink: () => linkOpen, callSession, callWindows, forgetCalls, tunnels, openMain, getMain: () => main,
-      setExternal: (fn) => { external = fn; }, setSignIn: (fn) => { linkSignIn = fn; } });
+      setExternal: (fn) => { external = fn; }, setSignIn: (fn) => { linkSignIn = fn; },
+      focusUrl, focusOf, setFocus: (fn) => { LINK_FOCUS = fn(LINK_FOCUS); } });
   }
   if (process.env.SPRAVY_SELFTEST === 'copy') return require('./selftest-copy.js')({ APP_URL, openMain, getMain: () => main });
   if (process.env.SPRAVY_SELFTEST === 'board') {

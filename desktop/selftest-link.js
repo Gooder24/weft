@@ -53,6 +53,14 @@ module.exports = async function selftestLink(t) {
         if (process.env.SPRAVY_LINK_SHOT) fs.writeFileSync(`${process.env.SPRAVY_LINK_SHOT}/${i + 1}.png`, (await w.webContents.capturePage()).toPNG());
         const route = await t.callSession(t.linkRoute(url)).resolveProxy(url);
         check(`${url} sa načíta cez tunel`, /^https:/.test(where) && /SOCKS/.test(route), `${where.replace(/\?.*/, '')} · ${w.webContents.getTitle()} · ${route}`);
+        // What the window kept of a video or post (LINK_FOCUS) and whether its video plays.
+        const kept = () => w.webContents.executeJavaScript(`(() => { const k = document.querySelector('[data-weft-keep]'); const v = k && (k.tagName === 'VIDEO' ? k : k.querySelector('video'));
+          return (document.documentElement.dataset.weftFocus || 'whole') + ' ' + (k ? k.tagName + '#' + k.id : '-') + (v ? ' t=' + v.currentTime.toFixed(1) + (v.paused ? ' paused' : '') : ''); })()`, true);
+        console.log(`     focus ${await kept()}`);
+        w.webContents.sendInputEvent({ type: 'mouseMove', x: 500, y: 400 });
+        await sleep(3000);
+        console.log(`     focus ${await kept()}`);
+        if (process.env.SPRAVY_LINK_SHOT) fs.writeFileSync(`${process.env.SPRAVY_LINK_SHOT}/${i + 1}h.png`, (await w.webContents.capturePage()).toPNG());
         // The cookie dialog: its „Reject“ (or „Decline“), pressed like a mouse; the window must stay on the link.
         const box = await w.webContents.executeJavaScript(`(() => {
           const words = ['reject all', 'reject the use of cookies', 'decline optional cookies', 'refuse non-essential cookies', 'only allow essential cookies'];
@@ -111,6 +119,18 @@ module.exports = async function selftestLink(t) {
   check('výstupná stránka siete: adresa za ňou',
     t.unwrap('https://l.instagram.com/?u=https%3A%2F%2Fexample.com%2Fa&e=1') === 'https://example.com/a' && t.unwrap('https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2F') === 'https://example.com/'
     && t.unwrap('https://www.youtube.com/redirect?q=https%3A%2F%2Fexample.com%2Fb') === 'https://example.com/b' && t.unwrap('https://l.instagram.com/?u=javascript%3Aalert(1)') === 'https://l.instagram.com/?u=javascript%3Aalert(1)');
+  const fo = (u) => t.focusOf(u)?.name || '';
+  check('len video/príspevok: YouTube, Instagram, Facebook a X príspevky áno, profily a feed nie',
+    fo('https://www.youtube.com/watch?v=abc') === 'YouTube' && fo('https://www.instagram.com/reel/abc/') === 'Instagram' && fo('https://www.instagram.com/natgeo/p/abc/') === 'Instagram'
+    && fo('https://www.facebook.com/reel/123/') === 'Facebook' && fo('https://www.facebook.com/someone/videos/123/') === 'Facebook' && fo('https://www.facebook.com/story.php?story_fbid=1&id=2') === 'Facebook'
+    && fo('https://x.com/user/status/1') === 'X' && fo('https://twitter.com/user/status/1/photo/1') === 'X'
+    && !['https://www.youtube.com/', 'https://www.instagram.com/natgeo/', 'https://www.facebook.com/', 'https://www.facebook.com/someone', 'https://x.com/user', 'https://www.instagram.com/accounts/login/', 'https://www.vinted.sk/items/1', 'https://instagram.com.evil.net/p/abc/'].some(fo),
+    ['https://www.youtube.com/', 'https://www.instagram.com/natgeo/', 'https://www.facebook.com/someone', 'https://x.com/user'].filter(fo).join(' '));
+  check('short a live z YouTube idú do obyčajného prehrávača',
+    t.focusUrl('https://www.youtube.com/shorts/abcdefghijk?feature=share') === 'https://www.youtube.com/watch?v=abcdefghijk' && t.focusUrl('https://m.youtube.com/live/abcdefghijk') === 'https://www.youtube.com/watch?v=abcdefghijk'
+    && t.focusUrl('http://tube.test/shorts/A') === 'http://tube.test/shorts/A' && t.focusUrl('https://www.youtube.com/watch?v=x&t=3') === 'https://www.youtube.com/watch?v=x&t=3');
+  // The stand-in's video and posts (vid.test) are narrowed like the real ones.
+  t.setFocus((list) => [...list, { name: 'Vid', player: '#player', test: (u) => u.host === 'vid.test' && u.pathname === '/watch' }, { name: 'Vid', test: (u) => u.host === 'vid.test' && /^\/(reel|p|none)\//.test(u.pathname) }]);
   const si = (u) => t.linkSignIn(new URL(u));
   check('prihlásenie: Instagram, Facebook, X, Google áno; feed a iné stránky nie',
     ['https://www.instagram.com/accounts/login/?next=/reel/1/', 'https://www.facebook.com/login.php', 'https://x.com/i/flow/login', 'https://accounts.google.com/v3/signin/x', 'https://www.youtube.com/signin?x=1'].every(si)
@@ -158,6 +178,23 @@ module.exports = async function selftestLink(t) {
       if (u.pathname === '/story.php') return r.end(page(`<h1 id="story">story</h1>`));
       if (u.pathname === '/u/status/1' || u.pathname.startsWith('/u/status/1/')) return r.end(page(`<h1 id="post">post</h1>${big('photo', 'fotka', 'href="#" onclick="history.pushState({}, \'\', \'/u/status/1/photo/1\'); return false"')}`));
       return r.end(page(`book ${u.pathname}`));
+    }
+    if (host === 'vid.test') {
+      // A video player with its own button and a title link inside; a reel's video in a box that would take clicks,
+      // a page that turns to the next reel by the wheel or a key; a picture with a carousel arrow and a double-click like.
+      const side = big('side', 'návrh', 'href="/explore/"');
+      const count = (name) => `window.${name} = (window.${name} || 0) + 1`;
+      if (u.pathname === '/watch') return r.end(page(`${side}<div id="player" style="position:relative;width:400px;height:225px">
+          <video id="v" style="width:100%;height:100%;background:#123"></video>
+          <a class="ytp-title" id="ptitle" href="/channel" style="position:absolute;left:0;top:0;width:200px;height:30px;background:#ccc">názov</a>
+          <button id="pplay" onclick="${count('played')}" style="position:absolute;left:10px;bottom:10px;width:60px;height:30px">play</button></div>`));
+      if (u.pathname.startsWith('/reel/')) return r.end(page(`${side}<div id="wrap" onclick="${count('wrapClicks')}" style="position:relative;width:300px">
+          <video id="v" style="width:300px;height:400px;background:#321"></video><button id="like" onclick="${count('likes')}">like</button></div>
+          <script>addEventListener('wheel', () => { ${count('wheels')} }); addEventListener('keydown', () => { ${count('keys')} });</script>`));
+      if (u.pathname.startsWith('/p/')) return r.end(page(`${side}<main><div id="frame" style="position:relative;width:300px;height:300px">
+          <img id="img" ondblclick="${count('liked')}" style="width:300px;height:300px;background:#2a6" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='3' height='3'/%3E">
+          <button id="nextpic" onclick="window.slide = 2" style="position:absolute;right:4px;top:130px;width:30px;height:40px">›</button></div></main>`));
+      return r.end(page(`<h1 id="plain">len text</h1>${side}`));
     }
     if (host === 'tube.test') {
       // A short scrolls on to the next by the wheel; a video plays the next by itself, with no input, once it ended.
@@ -280,6 +317,56 @@ module.exports = async function selftestLink(t) {
     const autoLoads = hits.filter((h) => h === 'tube.test/watch?v=auto').length;
     const backAuto = await until(async () => at() === 'tube.test/watch?v=auto' && hits.filter((h) => h === 'tube.test/watch?v=auto').length > autoLoads, 5000);
     check('autoplay ďalšieho videa bez dotyku: okno sa vráti na poslané', backAuto && !t.getLink().places.has('http://tube.test/watch?v=NEXT'), at());
+
+    // A shared video or post shows alone; nothing else of the page is drawn or takes a click.
+    const hit = (x, y) => run(`(() => { const e = document.elementFromPoint(${x}, ${y}); return e ? (e.id || e.tagName) : ''; })()`);
+    const box = (sel) => run(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(',') + ' ' + innerWidth + 'x' + innerHeight; })()`);
+    const vis = (sel) => run(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).visibility`);
+    await t.openLink('http://vid.test/watch?v=P');
+    const player = await until(async () => at() === 'vid.test/watch?v=P' && (await run('document.documentElement.dataset.weftFocus')) === 'fill');
+    await sleep(300);
+    const pb = await box('#player');
+    check('video: len prehrávač cez celé okno', player && pb.startsWith('0,0,') && pb.split(' ')[0].split(',').slice(2).join('x') === pb.split(' ')[1], pb);
+    check('video: návrh vedľa ani názov v prehrávači nevidno', (await vis('#side')) === 'hidden' && (await vis('#ptitle')) === 'hidden' && (await vis('#v')) === 'visible');
+    const sideAt = await centre(wc(), '#side');
+    check('video: na mieste návrhu sa nedá kliknúť', (await hit(sideAt.x, sideAt.y)) !== 'side', await hit(sideAt.x, sideAt.y));
+    await clickAt(wc(), sideAt.x, sideAt.y);
+    await click('#pplay');
+    await sleep(500);
+    check('video: tlačidlo prehrávača funguje, klik mimo nikam', (await run('window.played')) === 1 && at() === 'vid.test/watch?v=P' && !hits.includes('vid.test/explore/'), `${await run('window.played')} ${at()}`);
+    await shot('len-video');
+
+    await t.openLink('http://vid.test/reel/R/');
+    const reel = await until(async () => at() === 'vid.test/reel/R/' && (await run('document.documentElement.dataset.weftFocus')) === 'fill');
+    await sleep(300);
+    const rb = await box('#v');
+    check('reel: len video cez celé okno, s ovládaním prehliadača', reel && rb.startsWith('0,0,') && (await run('document.querySelector("#v").controls')) === true && (await vis('#like')) === 'hidden' && (await vis('#side')) === 'hidden', rb);
+    await click('#v');
+    await sleep(200);
+    for (let i = 0; i < 3; i++) { wc().sendInputEvent({ type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: -300 }); await sleep(100); }
+    wc().sendInputEvent({ type: 'keyDown', keyCode: 'Down' });
+    wc().sendInputEvent({ type: 'keyUp', keyCode: 'Down' });
+    await sleep(300);
+    check('reel: klik, koliesko ani klávesy sa k stránke nedostanú (žiadny ďalší reel)', !(await run('window.wrapClicks')) && !(await run('window.wheels')) && !(await run('window.keys')) && !(await run('window.likes')),
+      `${await run('[window.wrapClicks, window.wheels, window.keys, window.likes].join()')}`);
+
+    await t.openLink('http://vid.test/p/I/');
+    const pic = await until(async () => at() === 'vid.test/p/I/' && (await run('document.documentElement.dataset.weftFocus')) === 'on');
+    await sleep(300);
+    check('fotka: len fotka so šípkou karuselu', pic && (await run('document.querySelector("#frame").hasAttribute("data-weft-keep")')) && (await vis('#side')) === 'hidden' && (await vis('#img')) === 'visible');
+    await click('#nextpic');
+    const imgAt = await centre(wc(), '#img');
+    wc().sendInputEvent({ type: 'mouseDown', x: imgAt.x, y: imgAt.y, button: 'left', clickCount: 2 });
+    wc().sendInputEvent({ type: 'mouseUp', x: imgAt.x, y: imgAt.y, button: 'left', clickCount: 2 });
+    await sleep(300);
+    check('fotka: šípka funguje, dvojklik (páči sa mi) sa k stránke nedostane', (await run('window.slide')) === 2 && !(await run('window.liked')), `${await run('[window.slide, window.liked].join()')}`);
+    await shot('len-fotka');
+
+    t.getLink().wait = 1500;
+    await t.openLink('http://vid.test/none/x');
+    const whole = await until(async () => at() === 'vid.test/none/x' && await run('!!document.querySelector("#weft-focus-note") && !document.documentElement.hasAttribute("data-weft-focus")'), 6000);
+    check('bez videa a príspevku: celá stránka s poznámkou', whole && (await vis('#plain')) === 'visible', await run('document.body.innerText').catch(() => ''));
+    t.getLink().wait = 12000;
 
     // Signed out: the link's own load goes to sign in; after it the window goes back to the link, not the feed.
     await t.openOutside('http://gram.test/private/');
