@@ -5,5 +5,5 @@ Oblasť: app/src/mail-code.ts, app/src/main/05-sync.ts, app/src/main/07-batches.
 Robím: dám Chcem Martinovi a účtu, ktorý posiela overovacie kódy. Počas okna pozriem inbox, potom zapnem Nastavenia →
 Labs → „Ukázať maily s kódom aj v inboxe“. Okno skončí a príde nový mail s kódom; stlačím Ctrl+é a znova Ctrl+é.
 Vidím: Martinov mail je v inboxe, mail s kódom nie (ani v Maily), kým ho Labs nepustí. Mimo okna nový mail do inboxu
-nepríde a riadok Maily namiesto počtu povie „Ctrl+é všetky maily“; Ctrl+é otvorí „Všetky maily“ so všetkými mailmi (aj s kódom,
+nepríde a riadok Maily nad inboxom vtedy vôbec nie je; Ctrl+é otvorí „Všetky maily“ so všetkými mailmi (aj s kódom,
 aj od nerozhodnutých odosielateľov), druhé Ctrl+é ma vráti do inboxu.

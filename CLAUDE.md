@@ -176,8 +176,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   design `docs/navrhy/2026-12-inbox-zero/`): the row „Maily · N nových“ on top of the inbox or Ctrl+J „Zobraziť: Maily“
   (`BOXES`; the inbox head has no menu since 2026-12-07, its view's name leads back to Inbox) lists one row per address
   with new mail Karchi has not decided on; C „Chcem“ brings that address's new mail into the inbox (unread, archivable,
-  like a work address's, `workMailNew`; Karchi, 2026-12-14: mail of both comes only in a reading window, `mailNow`, the
-  Maily row then saying „Ctrl+é všetky maily“ instead of its count; Ctrl+é, Ctrl+0 by position, opens the view „Všetky
+  like a work address's, `workMailNew`; Karchi, 2026-12-14: mail of both comes only in a reading window, `mailNow`, and
+  outside one the Maily row over the inbox is not there at all; Ctrl+é, Ctrl+0 by position, opens the view „Všetky
   maily“, `allmail` in `BOXES`: every mail thread of every account, unfiltered, as chat rows, again back to the inbox;
   a mail with a one-time code is in neither the inbox nor Maily unless Settings → Labs „Ukázať maily s kódom aj v
   inboxe“, `sk.karchi.labs` `codes`, lets it in: the archive says so from the whole mail of the last 45 days, `last.code`

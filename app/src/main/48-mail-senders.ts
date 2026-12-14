@@ -142,13 +142,13 @@ export function decideSender(addr: string, kind: Kind, fromMaily = true, extra: 
 
 /** The inbox's way into Maily, on top of its list, with the count of new mail from undecided senders. */
 export function mailButton() {
-  if (S.box !== 'inbox' || !offered.mail() || !mailThreads().length) return null;
-  // Outside a reading window mail says nothing of itself: no count, only where every mail is (Ctrl+é).
-  const now = batchWindow().cut === Infinity;
-  const n = now ? newMailCount() : 0;
+  // Outside a reading window mail says nothing of itself, not even this row (Karchi, 2026-12-14: „nech to tam ani nie
+  // je ukázané keď to nie je v okne“); Ctrl+é and Ctrl+J still open the mail.
+  if (S.box !== 'inbox' || !offered.mail() || !mailThreads().length || batchWindow().cut !== Infinity) return null;
+  const n = newMailCount();
   return h('button', { class: `mailbtn${n ? ' has' : ''}`, 'data-key': '__maily', title: T('Maily od odosielateľov, o ktorých si ešte nerozhodol (aj Ctrl+J → Zobraziť: Maily). Ctrl+é otvorí všetky maily.'), onclick: () => setBox('mail') },
     icon('mail'), h('span', {}, T('Maily')),
-    h('small', {}, !now ? T('Ctrl+é všetky maily') : n ? pl(n, T('nový'), T('nové'), T('nových')) : T('nič nové')));
+    h('small', {}, n ? pl(n, T('nový'), T('nové'), T('nových')) : T('nič nové')));
 }
 /** Short, for the narrow list head: how many senders, and „všetky“ when Settings shows the seen ones too. */
 export const mailHeadNote = () => mailPrefs().show === 'all' ? T`všetky · ${mailRows().length}` : pl(mailRows().length, T('adresa'), T('adresy'), T('adries'));
