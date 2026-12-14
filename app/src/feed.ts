@@ -695,7 +695,8 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
           h('p', {}, T`Feed sa otvára spolu s novými správami v oknách na čítanie. Koľko ich je denne a ako dlho trvajú, nastavíš v Nastavenia → Správy (platí od zajtra). Odchodom sa okno nezavrie a ďalšie kliknutie ho nepredĺži. Stories sa neoznačujú za videné.`),
           h('p', {}, T('Pripojenie a odpojenie feedu nemení prihlásenie správ. Instagram môže príspevky obmedziť; vtedy ostanú dostupné stories.'))])),
       sk.section(T('Zdroje'),
-        c.sources.length ? sk.list('feed-sources', c.sources.map((s) => sk.row({ key: s.id, cls: 'feed-source', attrs: { 'data-feed-source': s.id }, label: s.name || s.url,
+        c.sources.length ? sk.list('feed-sources', c.sources.map((s) => sk.row({ key: s.id, cls: 'feed-source', attrs: { 'data-feed-source': s.id },
+          label: s.name || h('span', { class: 'one-line', title: s.url }, s.url),
           note: s.name ? s.url : null, noteAttrs: { class: 'set-note one-line', title: s.url },
           control: [
             // A draft per row and a data-root keep focus and typing through a re-render (a sync); Enter or leaving saves.

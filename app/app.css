@@ -1469,7 +1469,7 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .setpane .set-sub > .set-row { padding-left: 0; padding-right: 0; }
 .set-sub > p { margin: 0; color: var(--muted); font-size: var(--fs); line-height: var(--lh); }
 .set-foot + .set-sec { margin-top: 12px; }
-.set-note.one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-note.one-line, .set-label .one-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .set-all > svg { transform: rotate(90deg); }
 .set-all.open > svg { transform: rotate(-90deg); }
 /* A page of its own inside Účty (EduPage, Maily): back to Účty, then its title. */
