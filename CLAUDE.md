@@ -348,10 +348,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   reading window. Posts resolved before 2026-11-20 keep one photo. Check: `overenie/ig-carousel/ui.cjs`.
   The bridge syncs only the first page of Instagram's inbox, so an old chat of the export may have no live room. It
   has the message box of any chat, never a search for its person (Karchi, 2026-12-14: „ak som už dal import … aby som
-  tomu človeku mohol napísať“): the first letter typed opens that very thread by the id its export folder ends with
+  tomu človeku mohol napísať“): Enter takes the text, opens that very thread by the id its export folder ends with
   (`POST /v3/create_dm/thread:<id>`, `server/bridges/instagram-open-thread.patch`, asus build/meta-carousel branch
-  `weft-ig-open-thread`; a WhatsApp history chat by its number) and moves the old history and the draft into it, and
-  Enter sends there (`directCompose`, `openDirect`). Only when the bridge cannot open it does a note under the box give
+  `weft-ig-open-thread`; a WhatsApp history chat by its number), waits until the live chat came by sync, moves the old
+  history and what was typed meanwhile into it and sends exactly that text there; the live chat's own draft is never
+  sent with it (`directCompose`, `openDirect`). Only when the bridge cannot open it does a note under the box give
   the reason and „Hľadať podľa mena“ (the old search, `reachArchived`). Check: `features/stary-chat-rovno-pisat`.
   A shared reel or story is its video alone, without the page's card or address; Preposlať (the hover bar, a right
   click on it, the viewer) shows the address without Instagram's tracking parameters and puts it into a picked chat's

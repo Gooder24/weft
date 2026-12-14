@@ -135,32 +135,28 @@ export const igThreadOf = (r: Room) => r.app === 'instagram' && /^archive:instag
 export const directOf = (r: Room) => !!(igThreadOf(r) || (r.archiveTo?.app === 'whatsapp' && typeof r.archiveTo.id === 'string' && r.archiveTo.id));
 
 /** Under such an old chat: the message box as in any chat (Karchi, 2026-12-14: an imported conversation is written to
- *  like any other, never through a search). The first letter opens that very chat on the bridge in the background
- *  (openDirect) and moves the old history into it, the draft going along; Enter sends once it is open. Only when the
- *  bridge cannot open it does the name search come back, for a person the export names. */
+ *  like any other, never through a search). Enter takes the text, opens that very chat on the bridge (openDirect),
+ *  moves the old history into it and sends exactly that text there; the live chat's own draft is never touched.
+ *  Only when the bridge cannot open it does the name search come back, for a person the export names. */
 export function directCompose(r: Room) {
   const app = LINKS.find((a) => a.id === r.app || a.id === r.archiveTo?.app);
-  const busy = !!r.reaching;
   const note = r.directError ? h('div', { class: 'replybar directnote' }, h('span', {}, T`Chat sa nepodarilo otvoriť: ${r.directError}`),
     r.archiveTo?.query ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { r.directSearch = true; render(); } }, T('Hľadať podľa mena')) : null,
     igThreadOf(r) ? h('a', { class: 'linkbtn', href: `https://www.instagram.com/direct/t/${igThreadOf(r)}/`, target: '_blank', rel: 'noopener noreferrer' }, T('Otvoriť na Instagrame ↗')) : null)
-    : r.sendOnOpen && busy ? h('div', { class: 'replybar directnote' }, h('span', {}, T`Otváram chat na ${app?.name || 'sieti'}, správa odíde hneď potom…`)) : null;
+    : r.sending ? h('div', { class: 'replybar directnote' }, h('span', {}, T`Otváram chat na ${app?.name || 'Instagram'}, správa odíde hneď potom…`)) : null;
   const send = () => {
-    if (!(S.drafts.get(r.id) || '').trim()) return;
-    r.sendOnOpen = true;
-    if (!busy) void openDirect(r); else render();
+    const text = S.drafts.get(r.id) || '';
+    if (!text.trim() || r.sending) return;
+    r.sending = text;
+    deleteDraft(r.id);
+    void openDirect(r);
   };
   const area = h('textarea', {
     rows: 1,
     value: S.drafts.get(r.id) || '',
     placeholder: T('Napíš správu…'),
     'data-root': r.id,
-    oninput: (e: Event & { target: HTMLTextAreaElement }) => {
-      setDraft(r.id, e.target.value);
-      autosize(e.target);
-      // The chat opens while Karchi writes, so Enter rarely waits for the bridge.
-      if (e.target.value.trim() && !r.reaching && !r.directError) void openDirect(r);
-    },
+    oninput: (e: Event & { target: HTMLTextAreaElement }) => { setDraft(r.id, e.target.value); autosize(e.target); },
     onkeydown: (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.repeat) return;
       e.preventDefault();
@@ -171,28 +167,28 @@ export function directCompose(r: Room) {
     h('div', { class: 'crow' }, area, h('button', { class: 'send', type: 'button', title: T('Odoslať (Enter)'), onclick: send }, icon('arrow-up'))));
 }
 
-/** Opens the old chat's own chat on the bridge (an Instagram thread by its id, a WhatsApp number) and moves the old
- *  history and the draft into it; a waiting Enter (sendOnOpen) then sends there. A failure stays under the box. */
+/** Opens the old chat's own chat on the bridge (an Instagram thread by its id, a WhatsApp number), moves the old
+ *  history (and what Karchi typed meanwhile) into it and sends the text Enter took (`r.sending`) there. A failure
+ *  puts that text back into the box and says why above it. */
 export async function openDirect(r: Room) {
-  if (r.reaching) return;
-  r.reaching = T('Otváram chat…');
+  const text = r.sending;
+  if (!text) return;
   r.directError = null;
   render();
   try {
     const room = igThreadOf(r) ? await igThreadRoom(r) : await whatsappRoom(r);
-    // Switching before the sync brought the live chat would draw „Otváram chat…“ in place of the box Karchi is
+    // Switching before the sync brought the live chat would draw „Otváram chat…“ in place of the box Karchi may be
     // typing in, and his next letters would go nowhere: the old chat stays until the live one is here.
     for (const end = Date.now() + 30e3; Date.now() < end && !(S.rooms.has(room) && isChat(S.rooms.get(room)!));) await new Promise((ok) => setTimeout(ok, 200));
     const linked = await linkArchived(r.id, room);
-    if (r.sendOnOpen) {
-      r.sendOnOpen = false;
-      await sendChat(roomOf(linked));
-    }
+    r.sending = null;
+    await sendChat(roomOf(linked), { text });
   } catch (err) {
-    r.sendOnOpen = false;
+    const now = S.drafts.get(r.id) || '';
+    setDraft(r.id, now.trim() ? `${text}\n${now}` : text);
     r.directError = (err as Error).message;
   } finally {
-    r.reaching = null;
+    r.sending = null;
     render();
   }
 }
@@ -308,12 +304,10 @@ export async function linkArchived(id: string, room: string): Promise<string> {
   else if (!res.ok) throw new Error(body.error || T`archív odpovedal ${res.status}`);
   const live = S.rooms.get(room);
   if (live) { live.historyDone = false; live.archiveRetry = 0; }
-  // What Karchi began writing in the old chat goes on in the live one. A draft the live chat had already stays above
-  // it, and then nothing goes by itself (a waiting Enter): he sees both and sends what he means.
+  // What Karchi began writing in the old chat goes on in the live one; a draft the live chat had already stays above it.
   const draft = S.drafts.get(id);
   const had = (S.drafts.get(room) || '').trim();
   if (draft?.trim()) setDraft(room, had ? `${S.drafts.get(room)}\n${draft}` : draft);
-  if (draft?.trim() && had) { const old = S.rooms.get(id); if (old) old.sendOnOpen = false; }
   if (draft !== undefined) deleteDraft(id);
   const files = S.attach.get(id);
   if (files?.length) { S.attach.set(room, [...(S.attach.get(room) || []), ...files]); S.attach.delete(id); }
