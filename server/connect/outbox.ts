@@ -163,20 +163,30 @@ export class Outbox {
   private async tell(event: string) {
     const r = this.db.query<{ room: string; state: string; text: string }, [string]>('SELECT room, state, text FROM outbox WHERE event = ?').get(event);
     if (!r) return;
-    const [type, content] = r.state === 'sent'
-      ? ['com.beeper.message_send_status', { 'm.relates_to': { rel_type: 'm.reference', event_id: event }, status: 'SUCCESS', network: 'phone' }]
-      : ['m.room.message', {
-        msgtype: 'm.notice', 'm.relates_to': { 'm.in_reply_to': { event_id: event } }, [MARK]: { outbox: true },
-        body: r.state === 'unknown' ? '\u26a0\ufe0f Your message may not have been bridged: Telefón nepovedal, či správa odišla. Pozri sa do neho.'
-          : `\u26a0\ufe0f Your message was not bridged: ${r.text}`,
-      }];
-    const txn = `cxo-${new Bun.CryptoHasher('sha256').update(`${event}\n${r.state}`).digest('hex').slice(0, 32)}`;
-    try {
-      await this.matrix.call('PUT', `/rooms/${encodeURIComponent(r.room)}/send/${type}/${txn}`, content);
-      this.db.query('UPDATE outbox SET said = 1 WHERE event = ?').run(event);
-    } catch (err) {
-      console.log(`${type} in ${r.room}: ${err instanceof Error ? err.message : err}`); // said again next minute
-    }
+    const state = r.state === 'sent' ? 'sent' : r.state === 'unknown' ? 'unknown' : 'failed';
+    const why = state === 'unknown' ? 'Telefón nepovedal, či správa odišla. Pozri sa do neho.' : r.text;
+    if (await say(this.matrix, r.room, event, state, why, 'phone')) this.db.query('UPDATE outbox SET said = 1 WHERE event = ?').run(event);
+  }
+}
+
+/** Says in the room how Karchi's message `event` went, as the mautrix bridges do: the bot's
+ *  com.beeper.message_send_status (✓) when it went, else their „⚠️ Your message was not bridged: <why>“ notice (Weft
+ *  marks the message Neodoslané with the reason; „may not have been“ when nobody knows). The same transaction id each
+ *  time, so saying it again posts nothing new. False when the homeserver did not take it (said again later). */
+export async function say(matrix: Matrix, room: string, event: string, state: 'sent' | 'failed' | 'unknown', why: string, network: string) {
+  const [type, content] = state === 'sent'
+    ? ['com.beeper.message_send_status', { 'm.relates_to': { rel_type: 'm.reference', event_id: event }, status: 'SUCCESS', network }]
+    : ['m.room.message', {
+      msgtype: 'm.notice', 'm.relates_to': { 'm.in_reply_to': { event_id: event } }, [MARK]: { outbox: true },
+      body: state === 'unknown' ? `\u26a0\ufe0f Your message may not have been bridged: ${why}` : `\u26a0\ufe0f Your message was not bridged: ${why}`,
+    }];
+  const txn = `cxo-${new Bun.CryptoHasher('sha256').update(`${event}\n${state}`).digest('hex').slice(0, 32)}`;
+  try {
+    await matrix.call('PUT', `/rooms/${encodeURIComponent(room)}/send/${type}/${txn}`, content);
+    return true;
+  } catch (err) {
+    console.log(`${type} in ${room}: ${err instanceof Error ? err.message : err}`); // said again next minute
+    return false;
   }
 }
 
@@ -184,7 +194,7 @@ const out = (r: Row): Out => ({ id: r.event, kind: r.kind, to: r.target, text: r
 
 /** The text without the quote of the message it answers (the spec's reply fallback, „> <@who> …“ lines and an
  *  empty one). Weft sends none; Karchi's own lines starting with „> “ stay. */
-function plain(body: string) {
+export function plain(body: string) {
   if (!body.startsWith('> <')) return body;
   const lines = body.split('\n');
   const i = lines.findIndex((l) => !l.startsWith('>'));

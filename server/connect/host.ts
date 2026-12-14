@@ -8,6 +8,7 @@ import { flatten } from './mail.ts';
 import { Matrix, MatrixError } from './matrix.ts';
 import { key as phoneKey, parse as phoneItem } from './connectors/phone.ts';
 import { MARK, Outbox } from './outbox.ts';
+import { Answers, REPLY, type Sent, type Target } from './answer.ts';
 import type { Connector, Item, Mail, PhoneItem } from './types.ts';
 import { publicPost } from '../lib/public-net.ts';
 import { addrOf, offer, OPTOUT_GRACE, OPTOUT_PER_ROUND, OPTOUT_STUCK, OPTOUT_TRIES, SENDERS, unwanted, type Offer, type Optout, type OptState } from './unsubscribe.ts';
@@ -20,8 +21,10 @@ const WEFT_SEEN = 'sk.karchi.edupage.seen'; // „seen up to“ per room that `w
 /** Bumped when the rules read shipments differently: the connectors that track read their BACK again from scratch
  *  (what was posted is not posted again), so every chat's state is folded anew. */
 const TRACKS = '1';
+/** Room state: who a chat is with (types.ts Profile), at the top of the chat in Weft. */
+export const PROFILE = 'sk.karchi.connect.profile';
 
-type Row = { rowid: number; id: string; ts: number; sender: string; body: string };
+type Row = { rowid: number; id: string; chat: string; ts: number; sender: string; body: string };
 
 /** How many of a sender's newest mails unsubOffer asks a bridge about before it gives up. */
 const UNSUB_TRIES = 5;
@@ -33,6 +36,8 @@ export class Host {
   readonly db: Database;
   readonly archive: Database;
   readonly outbox: Outbox;
+  readonly answers: Answers;
+  private revising = new Set<string>(); // connectors reading their `back` again for a new `rev` (pass, post)
   private busy: Promise<number> | null = null;
   private line: Promise<unknown> = Promise.resolve(); // mail and the phone post one at a time: a new thread gets one room
 
@@ -55,12 +60,34 @@ export class Host {
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS tracks (connector TEXT NOT NULL, thread TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (connector, thread));
       CREATE TABLE IF NOT EXISTS links (connector TEXT NOT NULL, ref TEXT NOT NULL, thread TEXT NOT NULL, PRIMARY KEY (connector, ref, thread));
+      CREATE TABLE IF NOT EXISTS profiles (connector TEXT NOT NULL, thread TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (connector, thread));
       CREATE TABLE IF NOT EXISTS optout (addr TEXT PRIMARY KEY, state TEXT NOT NULL, how TEXT NOT NULL, site TEXT NOT NULL, url TEXT NOT NULL,
         grp TEXT NOT NULL, error TEXT NOT NULL, at INTEGER NOT NULL, tries INTEGER NOT NULL);`);
     // The phone an item came from: an answer to it goes back through the same phone (outbox.ts).
     if (!this.db.query<{ name: string }, []>('PRAGMA table_info(posted)').all().some((c) => c.name === 'device')) this.db.exec('ALTER TABLE posted ADD COLUMN device TEXT');
     this.archive = new Database(opts.archive, { readonly: true, strict: true });
     this.outbox = new Outbox(this.db, opts.matrix, () => this.now());
+    this.answers = new Answers(this.db, opts.matrix, () => this.now(), (to, text) => this.answerMail(to, text),
+      new Set(opts.connectors.filter((c) => c.answers).map((c) => c.id)));
+  }
+
+  /** Sends Karchi's answer as a mail: to the Reply-To of the mail it answers, from the account that mail came to, into
+   *  its thread. The Gmail bridge reads the header (read-only) and sends through Gmail's SMTP, so it stays in Sent. */
+  private async answerMail(to: Target, text: string): Promise<Sent> {
+    const root = this.opts.bridges?.gmail;
+    if (!root || !to.mail.startsWith('gmail:')) return { ok: false, error: 'Odpovedať sa dá len na mail, ktorý prišiel do Gmailu.' };
+    const head = await this.ownerPost(`${root}/unsubscribe/headers`, { id: to.mail });
+    if (!head) return { ok: false, error: 'Gmail teraz neodpovedá, správa neodišla. Skús to o chvíľu.' };
+    if (head.status === 404) return { ok: false, error: 'Mail, na ktorý by správa odpovedala, už v Gmaile nie je (zmazaný?). Napíš na ich stránke.' };
+    const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    if (head.status !== 200) return { ok: false, error: str(head.data.error) || 'Most hlavičku mailu neprečítal, správa neodišla.' };
+    const replyTo = str(head.data.reply_to);
+    if (!replyTo.includes('@') || /no-?reply@/i.test(replyTo)) return { ok: false, error: 'Ich mail nemá adresu, na ktorú sa dá odpovedať. Napíš na ich stránke.' };
+    const subject = /^re:/i.test(to.subject) ? to.subject : `Re: ${to.subject}`;
+    const res = await this.ownerPost(`${root}/send/${q(str(head.data.login))}`, { to: replyTo, subject, text, reply: `archive:${to.chat}` });
+    if (!res) return { ok: false, unsure: true, error: 'Gmail neodpovedal.' };
+    if (res.status === 200) return { ok: true };
+    return { ok: false, error: str(res.data.error) || 'Mail neodišiel.' };
   }
 
   now() {
@@ -417,6 +444,7 @@ export class Host {
     this.retrack();
     for (const c of this.opts.connectors) {
       if (!c.mail || !this.isOn(c.id)) continue;
+      this.revise(c);
       try {
         posted += await this.read(c);
       } catch (err) {
@@ -445,6 +473,52 @@ export class Host {
       for (const c of this.opts.connectors) if (c.tracks) this.db.query('DELETE FROM cursors WHERE connector = ?').run(c.id);
       this.db.query("INSERT INTO kv VALUES ('tracks', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(TRACKS);
     })();
+  }
+
+  /** A connector with a new `rev` reads its `back` again (what it reads then is `revising` until it reached the end). */
+  private revise(c: Connector) {
+    if (!c.rev || this.revising.has(c.id)) return;
+    if (this.db.query<{ value: string }, [string]>('SELECT value FROM kv WHERE key = ?').get(`rev:${c.id}`)?.value === c.rev) return;
+    this.db.query('DELETE FROM cursors WHERE connector = ?').run(c.id);
+    this.revising.add(c.id);
+  }
+
+  /** An item posted before in other words: its message is edited to the new ones, by whoever posted it. */
+  private async reword(c: Connector, was: { room: string; event: string }, item: Item) {
+    const m = this.opts.matrix;
+    const ev = await m.call('GET', `/rooms/${q(was.room)}/event/${q(was.event)}`).catch((err) => {
+      if (err instanceof MatrixError && err.status === 404) return null; // gone (redacted, or the room left)
+      throw err;
+    });
+    const content = (ev?.content ?? {}) as { body?: unknown; msgtype?: unknown; [MARK]?: unknown };
+    // Only what the host posted: Karchi's own message (one a later mail echoed) stays as he wrote it.
+    if (!ev || !content[MARK] || typeof content.body !== 'string' || !item.text || content.body === item.text || typeof ev.sender !== 'string') return;
+    const msgtype = typeof content.msgtype === 'string' ? content.msgtype : 'm.text';
+    const txn = `cxe-${new Bun.CryptoHasher('sha256').update(`${was.event}\n${item.text}`).digest('hex').slice(0, 32)}`;
+    await m.call('PUT', `/rooms/${q(was.room)}/send/m.room.message/${txn}`, {
+      msgtype, body: `* ${item.text}`, 'm.new_content': { msgtype, body: item.text },
+      'm.relates_to': { rel_type: 'm.replace', event_id: was.event }, [MARK]: { connector: c.id, edit: true },
+    }, { user: ev.sender }).catch((err) => {
+      if (!(err instanceof MatrixError && err.status === 403)) throw err;
+      console.log(`${c.id}: edit in ${was.room} refused: ${err.message}`);
+    });
+  }
+
+  /** Who the chat is with, as room state (PROFILE), written only when it changed; the room is made for it if needed. */
+  private async putProfile(c: Connector, item: Item) {
+    const json = JSON.stringify(item.profile);
+    if (this.db.query<{ state: string }, [string, string]>('SELECT state FROM profiles WHERE connector = ? AND thread = ?').get(c.id, item.thread)?.state === json) return;
+    const room = await this.room(c, item);
+    await this.opts.matrix.call('PUT', `/rooms/${q(room)}/state/${PROFILE}/`, item.profile);
+    this.db.query('INSERT INTO profiles VALUES (?, ?, ?) ON CONFLICT (connector, thread) DO UPDATE SET state = excluded.state').run(c.id, item.thread, json);
+  }
+
+  /** A chat that takes Karchi's messages says so in its room (REPLY) once its first mail that takes replies came. */
+  private async noteAnswer(c: Connector, item: Item, mail: Mail, chat: string) {
+    if (!c.answers || !item.answer || !chat) return;
+    const fresh = this.answers.note(c.id, item.thread, { mail: mail.id, chat, subject: mail.subject }, mail.ts);
+    const room = this.db.query<{ room: string }, [string, string]>('SELECT room FROM rooms WHERE connector = ? AND thread = ?').get(c.id, item.thread)?.room;
+    if (room && (fresh || this.revising.has(c.id))) await this.opts.matrix.call('PUT', `/rooms/${q(room)}/state/${REPLY}/`, { how: 'mail' });
   }
 
   /** A shipment's state in its chat, kept here and in the room (TRACK), written only when it changed. */
@@ -493,7 +567,7 @@ export class Host {
     if (!rules) return 0;
     let posted = 0;
     const cursor = this.db.query<{ rowid: number }, [string]>('SELECT rowid FROM cursors WHERE connector = ?').get(c.id)?.rowid ?? 0;
-    const rows = this.archive.query<Row, [number, number]>(`SELECT m.rowid AS rowid, m.id AS id, m.ts AS ts, m.sender AS sender, m.body AS body
+    const rows = this.archive.query<Row, [number, number]>(`SELECT m.rowid AS rowid, m.id AS id, m.chat AS chat, m.ts AS ts, m.sender AS sender, m.body AS body
       FROM messages m JOIN chats c ON c.id = m.chat
       WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND m.rowid > ? AND m.ts > ? ORDER BY m.rowid LIMIT 2000`).all(cursor, this.now() - (c.back ?? BACK));
     // The archive takes old mail newest first: a batch goes in by time, so a chat reads in order. The cursor moves
@@ -510,6 +584,8 @@ export class Host {
           const one = { ...item, thread };
           // One mail's items a millisecond apart, ending at the mail's time: every reader keeps their order.
           if (item.text && await this.post(c, key, mail.ts - (items.length - 1 - i), one, { mail: mail.id })) posted++;
+          if (item.profile) await this.putProfile(c, one);
+          await this.noteAnswer(c, one, mail, row.chat);
           if (item.ref && item.ref !== thread) this.db.query('INSERT OR IGNORE INTO links VALUES (?, ?, ?)').run(c.id, item.ref, thread);
           if (item.track) await this.putTrack(c, thread, fold(this.track(c.id, thread), item.track, mail.ts));
         }
@@ -519,6 +595,9 @@ export class Host {
     }
     const last = rows.at(-1);
     if (last) this.db.query('INSERT INTO cursors VALUES (?, ?) ON CONFLICT (connector) DO UPDATE SET rowid = excluded.rowid').run(c.id, last.rowid);
+    if (rows.length < 2000 && this.revising.delete(c.id)) {
+      this.db.query('INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(`rev:${c.id}`, c.rev!);
+    }
     return posted;
   }
 
@@ -547,8 +626,18 @@ export class Host {
   /** `key` makes it once; `origin` says in the event where it came from (a mail's archive id, a phone). `stored` hears
    *  each one posted (in its chat and, when old, read). */
   private async post(c: Connector, key: string, ts: number, item: Item, origin: Record<string, string>, stored = () => {}) {
-    if (this.db.query('SELECT 1 FROM posted WHERE key = ?').get(key)) return false;
+    const was = this.db.query<{ room: string; event: string }, [string]>('SELECT room, event FROM posted WHERE key = ?').get(key);
+    if (was) {
+      if (this.revising.has(c.id)) await this.reword(c, was, item);
+      return false;
+    }
     const room = await this.room(c, item);
+    // His answer that went from Weft, which a later mail lists among the past messages: already in the chat.
+    const echo = item.mine && c.answers ? this.answers.echo(room, item.text) : null;
+    if (echo) {
+      this.db.query('INSERT INTO posted (key, connector, room, event, ts, device) VALUES (?, ?, ?, ?, ?, NULL)').run(key, c.id, room, echo, ts);
+      return false;
+    }
     const sender = item.mine ? this.opts.matrix.admin : await this.ghost(c, item.from); // his own SMS as himself, joined with the room
     await this.join(room, sender);
     const txn = `cx-${new Bun.CryptoHasher('sha256').update(key).digest('hex').slice(0, 32)}`;

@@ -15,7 +15,13 @@ export type Item = {
   ref?: string; // a parcel's or order's key („parcel:<number>“): a thread that names it learns it, and an item whose
   // thread is that key itself goes to the chats that learned it instead (a courier's mail names only the number)
   keep?: boolean; // the mail stays in the mailbox even when its connector trashes mail (it carries a problem)
+  profile?: Profile; // who the chat is with: the room's PROFILE state, shown at the top of the chat, never a message
+  answer?: boolean; // the mail takes replies (its Reply-To reaches the person): Karchi's messages in the chat answer it
 };
+
+/** A person's profile as the platform's mail shows it; `facts` are short „label: value“ lines, `sections` longer texts,
+ *  both under the platform's own (English) labels, which Weft words in Slovak. */
+export type Profile = { location?: string; about?: string; facts?: [string, string][]; sections?: [string, string][] };
 // An item with empty text posts nothing: the mail was the connector's, but its news is already in the chats (host.ts).
 // Its `track` still counts.
 
@@ -27,6 +33,9 @@ export type Connector = {
   back?: number; // ms its first start (and on again) reads back, BACK when left out
   trash?: boolean; // its mails go to Trash once in its chats unless Karchi turns it off (others: until he turns it on)
   tracks?: boolean; // its items say where a shipment is (`track`): read again from scratch when host.ts' TRACKS changes
+  answers?: boolean; // Karchi's messages in a chat whose mail takes replies (`answer`) go out as that mail's answer (answer.ts)
+  rev?: string; // bumped when its rules word items differently: its `back` is read again, what was posted already is
+  // edited to the new words (only where they differ) and profiles are put again (host.ts)
 };
 
 /** What Karchi's phone (android/, Weft Telefón) sends: an SMS or a notification of an app he picked there. `id` is the

@@ -91,7 +91,9 @@ Bun.serve({
       if (token !== hsToken) return json({ errcode: 'M_FORBIDDEN' }, 403);
       if (req.method === 'PUT' && url.pathname.startsWith('/_matrix/app/v1/transactions/')) {
         const body: { events?: unknown } = await req.json().catch(() => ({}));
-        await host.outbox.take(Array.isArray(body.events) ? body.events : []);
+        const events = Array.isArray(body.events) ? body.events : [];
+        await host.outbox.take(events);
+        await host.answers.take(events);
         return json({});
       }
       if (url.pathname === '/_matrix/app/v1/ping') return json({});
@@ -218,4 +220,5 @@ void trash();
 setInterval(() => {
   void round('mail').then(trash);
   host.outbox.expire().catch((err) => console.log(`outbox: ${err instanceof Error ? err.message : err}`));
+  host.answers.expire().catch((err) => console.log(`answers: ${err instanceof Error ? err.message : err}`));
 }, 60_000);

@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
+import { fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
 // A chat falls into blocks: each day, and within a day whatever comes after an hour of silence. A block starts under
@@ -423,7 +423,7 @@ export function chatView(r: Room, e: Entry | null = null) {
   for (const x of t.parts) items.push(...laterBubbles(x, roomModel(x)));
   items.push(...relayBar(t.parts));
   pruneGifs(r);
-  const group = !partner && joinedPeople(r).length > 0;
+  const group = !partner && joinedPeople(r).length > 0 && !connectorProfile(r); // a connector's person: one-to-one, its ghosts aside
   const held = t.parts.reduce((sum, x) => sum + roomModel(x).held, 0);
   const done = t.parts.every((x) => x.historyDone);
   // A mail thread: its subject, the account it came to beside Gmail's or Outlook's mark, and the sender's picture
@@ -471,7 +471,7 @@ export function chatView(r: Room, e: Entry | null = null) {
       h('div', { class: 'tonew', 'data-key': '__tonew' }, h('button', { type: 'button', title: T('Na najnovšie správy (Ctrl+↓)'), 'aria-label': T('Na najnovšie správy'), hidden: !S.chatAway, onclick: chatToNew }, icon('arrow-down'), h('kbd', {}, 'Ctrl+↓')))),
     rail,
     forwardBar(t.parts),
-    r.archiveOnly ? archiveCompose(r) : phoneChat(r) ? [phoneNote(r, m), chatCompose(r, m)] : isConnector(r) ? [shipmentCard(r), connectorCompose(r)] : chatCompose(r, m, merged ? t as MergedTimeline : null));
+    r.archiveOnly ? archiveCompose(r) : phoneChat(r) ? [phoneNote(r, m), chatCompose(r, m)] : isConnector(r) ? [shipmentCard(r), connectorTakes(r) ? chatCompose(r, m) : null] : chatCompose(r, m, merged ? t as MergedTimeline : null));
 }
 
 /** A contact the bridge found (a search hit or an identifier lookup), as its fields are used here. */
@@ -529,14 +529,6 @@ export async function reachArchived(r: Room) {
 }
 
 /** Under an old chat only the archive has: whom to write to (at once, one click each), or why there is nobody. */
-/** A connector's chat takes no message: it says where it comes from and opens the platform. */
-export function connectorCompose(r: Room) {
-  const c = CONNECTORS.find((x) => x.id === r.app)!;
-  const link = 'link' in c ? c.link : undefined;
-  return h('div', { class: 'cnote' }, 'note' in c ? c.note : T`Z mailov, ktoré ti posiela ${c.name} · iba na čítanie `,
-    link ? h('button', { class: 'primary', type: 'button', onclick: () => window.open(link, '_blank', 'noopener') }, T`Otvoriť ${c.name}`) : null);
-}
-
 /** Over the message box of a phone's chat: where the message goes (beta). */
 export function phoneNote(r: Room, m: RoomModel) {
   if (r.app === 'sms') return h('div', { class: 'cnote', 'data-key': 'phonenote' }, T('Odíde ako SMS z tvojho telefónu (beta). Ak neodíde, pri správe uvidíš prečo.'));

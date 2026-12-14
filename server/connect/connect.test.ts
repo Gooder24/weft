@@ -11,7 +11,7 @@ import { packeta as packetaConnector } from './connectors/packeta.ts';
 import { number } from './connectors/phone.ts';
 import { parse as orders, things } from './connectors/orders.ts';
 import { fold, lateBy, lateNotice, type TrackState } from './track.ts';
-import { cofounder, parse as cofounderParse } from './connectors/cofounder.ts';
+import { cofounder, parse as cofounderParse, profileOf } from './connectors/cofounder.ts';
 import { CONNECTORS } from './connectors/index.ts';
 import { Host } from './host.ts';
 import { items, Phones } from './phone.ts';
@@ -53,14 +53,33 @@ describe('cofounder', () => {
       [true, undefined, 'Mám nápad.'], [true, undefined, 'Poďme na to.'], [false, 'Peter Malý', 'Super, kedy?'],
     ]);
   });
-  test('a match carries the profile, an invitation its words, and no link that logs in', () => {
-    const [match] = cofounderParse(yc('You matched with Peter Malý!', '-- Reply above this line --Hi Adam, Peter accepted your match request on co-founder matching! As a reminder, Peter\'s profile ( https://startupschool.org/cofounder-matching/inbox?conversation=abc&sus_t=SECRET ) is shown below: Peter MalýKošice, SlovakiaStavám appky. Y Combinator Logo'));
-    expect(match!.text).toBe('Ste spojení, žiadosť o spojenie je prijatá. Profil: Košice, SlovakiaStavám appky.');
+  test('a match carries the profile apart from its line, an invitation its words, and no link that logs in', () => {
+    const [match] = cofounderParse(yc('You matched with Peter Malý!', '-- Reply above this line --Hi Adam, Peter accepted your match request on co-founder matching! As a reminder, Peter\'s profile ( https://startupschool.org/cofounder-matching/inbox?conversation=abc&sus_t=SECRET ) is shown below: Peter MalýKošice, SlovakiaStavám appky. Send them a message ( https://startupschool.org/x?sus_t=SECRET )You can also reply directly to this email to send Peter a message. Y Combinator Logo'));
+    expect(match).toMatchObject({ text: 'Ste spojení, žiadosť o spojenie je prijatá.', answer: true, profile: { location: 'Košice, Slovakia', about: 'Stavám appky.' } });
     const invite = cofounderParse(yc('Eva Veselá wants to match with you on co-founder matching!', 'Hi Adam, You have received a new co-founder matching invitation ( https://startupschool.org/cofounder-matching/inbox?conversation=x&sus_t=SECRET ) from Eva Veselá. Eva says, Ahoj, poďme spolu! Eva VeseláNitra, SlovakiaDizajnérka. Y Combinator Logo'));
-    expect(invite.map((i) => [i.from, i.text])).toEqual([
-      [undefined, 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke. Profil: Nitra, SlovakiaDizajnérka.'], ['Eva Veselá', 'Ahoj, poďme spolu!'],
+    expect(invite.map((i) => [i.from, i.text, i.profile, i.answer])).toEqual([
+      [undefined, 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke.', { location: 'Nitra, Slovakia', about: 'Dizajnérka.' }, undefined],
+      ['Eva Veselá', 'Ahoj, poďme spolu!', undefined, undefined], // an invitation is answered on the site
     ]);
     expect(JSON.stringify([match, invite])).not.toContain('sus_t');
+  });
+  test('a profile splits into the place, what they say, short facts and sections, labels glued as the mail has them', () => {
+    expect(profileOf('Brno, CzechiaAhoj, som Jana a staviam veci.Has idea: Committed to an ideaTechnical: YesTiming: I\'m already full-timeEducationVUT Brno, 2026EmploymentFounder, Appka, 2025 - PresentImpressive accomplishmentPostavila som appku.ResponsibilitiesEngineering, ProductInterestsEducation/Edtech, Fintech'))
+      .toEqual({
+        location: 'Brno, Czechia', about: 'Ahoj, som Jana a staviam veci.',
+        facts: [['Has idea', 'Committed to an idea'], ['Technical', 'Yes'], ['Timing', 'I\'m already full-time']],
+        sections: [['Education', 'VUT Brno, 2026'], ['Employment', 'Founder, Appka, 2025 - Present'], ['Impressive accomplishment', 'Postavila som appku.'],
+          ['Responsibilities', 'Engineering, Product'], ['Interests', 'Education/Edtech, Fintech']],
+      });
+    expect(profileOf('Arar Saudi ArabiaHi, I\'m Awad.')).toEqual({ location: 'Arar Saudi Arabia', about: 'Hi, I\'m Awad.' }); // a place of more words
+    expect(profileOf('Varanasi, Uttar Pradesh, India15-year-old builder.')).toEqual({ location: 'Varanasi, Uttar Pradesh, India', about: '15-year-old builder.' });
+    expect(profileOf('Mumbai, Maharashtra, India')).toEqual({ location: 'Mumbai, Maharashtra, India' }); // nothing more
+    expect(profileOf('McAllen, TX')).toEqual({ location: 'McAllen, TX' }); // not cut inside a word
+    expect(profileOf('')).toBeUndefined();
+  });
+  test('message and match mails take replies, the general chat\'s do not', () => {
+    expect(cofounderParse(yc('New message from Peter Malý!', 'Hi Adam, Peter says, Ahoj 3:53 PM on October 1, 2026 Report this message'))[0]?.answer).toBe(true);
+    expect(cofounderParse(yc('Don\'t forget to message Peter!', 'Hi Adam'))[0]?.answer).toBeUndefined();
   });
   test('the rest goes to one chat of the service', () => {
     expect(cofounderParse(yc('Top co-founder profile picks for the week', 'Hi Adam, Check out')).map((i) => [i.thread, i.text]))
@@ -308,6 +327,7 @@ afterEach(() => {
 function fakeHomeserver(seen: Record<string, unknown> | null = { keep: 5 }) {
   const calls: Call[] = [];
   const fail = { receipts: 0, status: 500, sends: 0 }; // the next this many read receipts (sends) fail with this status
+  const events = new Map<string, { sender: string; content: Record<string, unknown> }>(); // what was sent, for GET …/event/…
   let n = 0;
   const server = Bun.serve({
     port: 0,
@@ -320,13 +340,19 @@ function fakeHomeserver(seen: Record<string, unknown> | null = { keep: 5 }) {
       if (path.includes('/send/') && fail.sends > 0 && fail.sends--) return Response.json({ errcode: 'M_UNKNOWN' }, { status: fail.status });
       if (path === '/createRoom') return Response.json({ room_id: `!r${++n}:test` });
       if (path === '/login') return Response.json({ access_token: `tok${++n}` });
-      if (path.includes('/send/')) return Response.json({ event_id: `$e${++n}` });
+      if (path.includes('/send/')) {
+        const event_id = `$e${++n}`;
+        events.set(event_id, { sender: url.searchParams.get('user_id') ?? '@connectbot:test', content: body });
+        return Response.json({ event_id });
+      }
+      const got = req.method === 'GET' && path.match(/^\/rooms\/[^/]+\/event\/(.+)$/);
+      if (got) return events.has(got[1]!) ? Response.json(events.get(got[1]!)) : Response.json({ errcode: 'M_NOT_FOUND' }, { status: 404 });
       if (req.method === 'GET' && path.includes('/account_data/')) return seen ? Response.json(seen) : Response.json({ errcode: 'M_NOT_FOUND' }, { status: 404 });
       return Response.json({});
     },
   });
   servers.push(server);
-  return { calls, fail, url: `http://127.0.0.1:${server.port}` };
+  return { calls, fail, events, url: `http://127.0.0.1:${server.port}` };
 }
 
 const NOW = 1_800_000_000_000;
@@ -337,7 +363,7 @@ function setup(seen?: Record<string, unknown> | null) {
   archive.exec(`CREATE TABLE chats (id TEXT PRIMARY KEY, network TEXT, title TEXT, room TEXT, source TEXT NOT NULL);
     CREATE TABLE messages (id TEXT PRIMARY KEY, chat TEXT NOT NULL, ts INTEGER NOT NULL, sender TEXT NOT NULL, me INTEGER NOT NULL, body TEXT NOT NULL);
     CREATE TABLE message_media (message TEXT NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL);
-    INSERT INTO chats VALUES ('gmail:a:1', 'gmail', 't', NULL, 'gmail'), ('messenger:x', 'messenger', 't', NULL, 'x');`);
+    INSERT INTO chats VALUES ('gmail:a:1', 'gmail', 't', NULL, 'gmail'), ('gmail:a:2', 'gmail', 't', NULL, 'gmail'), ('messenger:x', 'messenger', 't', NULL, 'x');`);
   const add = (id: string, sender: string, body: string, ts = NOW - 60_000, chat = 'gmail:a:1') =>
     archive.query('INSERT OR REPLACE INTO messages VALUES (?, ?, ?, ?, 0, ?)').run(id, chat, ts, sender, body);
   const hs = fakeHomeserver(seen);
@@ -395,6 +421,176 @@ describe('host', () => {
     const [mine, theirs] = sends(hs.calls);
     expect([mine?.user, mine?.body.body, mine?.ts]).toEqual(['@karchi:test', 'Poďme na to.', String(at - 1)]);
     expect([theirs?.user?.startsWith('@cx_cofounder_'), theirs?.body.body, theirs?.ts]).toEqual([true, 'Super, kedy?', String(at)]);
+  });
+
+  describe('co-founder chats', () => {
+    const YC = 'YC Co-Founder Matching <no-reply@ycombinator.com>';
+    const MATCH = 'You matched with Peter Malý!\n-- Reply above this line --Hi Adam, Peter accepted your match request on co-founder matching! As a reminder, Peter\'s profile ( https://x.example/p ) is shown below: Peter MalýKošice, SlovakiaStavám appky.EducationTUKE, 2026 P.S. For your convenience';
+    const MSG = (past: string) => `New message from Peter Malý!\n Hi Adam, You have a new message from Peter Malý! Peter says, Super, kedy? 3:53 PM on October 1, 2026 Report this message Past messages${past} P.S. For your convenience`;
+    /** The Gmail bridge: headers (Reply-To by `replyTo`, 404 for ids in `gone`) and /send, each call remembered. */
+    function gmail(opts: { replyTo?: string; gone?: Set<string>; send?: number } = {}) {
+      const calls: { path: string; body: Record<string, unknown> }[] = [];
+      const server = Bun.serve({
+        port: 0,
+        async fetch(req) {
+          const path = new URL(req.url).pathname.replace('/_matrix/provision/v3', '');
+          const body = (await req.json()) as Record<string, unknown>;
+          calls.push({ path, body });
+          if (path === '/unsubscribe/headers') {
+            if (opts.gone?.has(String(body.id))) return Response.json({ errcode: 'SK.KARCHI.NOT_FOUND', error: 'Gmail tento mail už nemá.' }, { status: 404 });
+            return Response.json({ login: 'ty@example.com', unsubscribe: '', post: '', reply_to: opts.replyTo ?? '"YC" <reply+t0k3n@cofounder.example>' });
+          }
+          if (path.startsWith('/send/')) return opts.send && opts.send !== 200 ? Response.json({ error: 'Gmail mail neprijal.' }, { status: opts.send }) : Response.json({});
+          return Response.json({ trashed: [], missing: [] });
+        },
+      });
+      servers.push(server);
+      return { calls, url: `http://127.0.0.1:${server.port}/_matrix/provision/v3` };
+    }
+    const typed = (room: string, event: string, body: string, ts = NOW) =>
+      ({ type: 'm.room.message', event_id: event, room_id: room, sender: '@karchi:test', origin_server_ts: ts, content: { msgtype: 'm.text', body } });
+
+    test('the profile is the room\'s state, not a message, and a match makes the chat take messages', async () => {
+      const { add, hs, host } = setup();
+      add(G(1), YC, MATCH, NOW - 60_000, 'gmail:a:1');
+      expect(await host.round()).toBe(1);
+      expect(sends(hs.calls).map((c) => c.body.body)).toEqual(['Ste spojení, žiadosť o spojenie je prijatá.']);
+      const state = hs.calls.filter((c) => c.method === 'PUT' && c.path.includes('/state/'));
+      expect(state.map((c) => [c.path, c.body])).toEqual([
+        ['/rooms/!r1:test/state/sk.karchi.connect.profile/', { location: 'Košice, Slovakia', about: 'Stavám appky.', sections: [['Education', 'TUKE, 2026']] }],
+        ['/rooms/!r1:test/state/sk.karchi.connect.reply/', { how: 'mail' }],
+      ]);
+      add(G(1), YC, MATCH, NOW - 60_000, 'gmail:a:1'); // the same mail read again: nothing written again
+      await host.round();
+      expect(hs.calls.filter((c) => c.method === 'PUT' && c.path.includes('/state/'))).toHaveLength(2);
+    });
+
+    test('Karchi\'s message goes once as the answer to the newest mail, to its Reply-To, in its thread; ✓ when it went', async () => {
+      const { add, hs, host } = setup();
+      add(G(1), YC, MATCH, NOW - 2 * 60_000, 'gmail:a:1');
+      add(G(2), YC, MSG(''), NOW - 60_000, 'gmail:a:2');
+      await host.round();
+      const bridge = gmail();
+      const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+      const ev = typed('!r1:test', '$k1', 'Zajtra o 10?');
+      await h.answers.take([ev]);
+      await h.answers.flush();
+      await h.answers.take([ev]); // the homeserver sent the transaction again
+      await h.answers.flush();
+      expect(bridge.calls).toEqual([
+        { path: '/unsubscribe/headers', body: { id: G(2) } },
+        { path: '/send/ty%40example.com', body: { to: '"YC" <reply+t0k3n@cofounder.example>', subject: 'Re: New message from Peter Malý!', text: 'Zajtra o 10?', reply: 'archive:gmail:a:2' } },
+      ]);
+      const status = hs.calls.filter((c) => c.path.includes('/send/com.beeper.message_send_status/'));
+      expect(status.map((c) => [c.user, c.body.status, (c.body['m.relates_to'] as { event_id?: string }).event_id])).toEqual([['@connectbot:test', 'SUCCESS', '$k1']]);
+      // His own lines from other chats, an edit and a picture never go; nor what came an hour late.
+      await h.answers.take([typed('!other:test', '$k2', 'nie sem'), { ...typed('!r1:test', '$k3', '* Zajtra o 11?'), content: { msgtype: 'm.text', body: '* x', 'm.relates_to': { rel_type: 'm.replace', event_id: '$k1' } } },
+        { ...typed('!r1:test', '$k4', ''), content: { msgtype: 'm.image', body: 'a.png' } }, typed('!r1:test', '$k5', 'neskoro', NOW - 2 * 3_600_000)]);
+      await h.answers.flush();
+      expect(bridge.calls).toHaveLength(2);
+      const notes = sends(hs.calls).filter((c) => String(c.body.body).startsWith('\u26a0\ufe0f'));
+      expect(notes.map((c) => [c.body.body, (c.body['m.relates_to'] as { 'm.in_reply_to': { event_id: string } })['m.in_reply_to'].event_id])).toEqual([
+        ['\u26a0\ufe0f Your message was not bridged: Úpravu poslať nejde, platí pôvodná správa.', '$k3'],
+        ['\u26a0\ufe0f Your message was not bridged: Mailom ide zatiaľ len text.', '$k4'],
+        ['\u26a0\ufe0f Your message was not bridged: Správa prišla až po hodine, tak som ju už neposlal.', '$k5'],
+      ]);
+      // The person answers; the mail lists his message among the past ones: it is his message already in the chat.
+      add(G(3), YC, MSG('Zajtra o 10?- You, October 1, 2026'), NOW - 30_000, 'gmail:a:2');
+      const before = sends(hs.calls).length;
+      expect(await h.round()).toBe(0); // „Super, kedy?“ was there already, his line is the echo
+      expect(sends(hs.calls)).toHaveLength(before);
+      // One he wrote on the site is posted as his.
+      add(G(4), YC, MSG('Napíšem aj tu.- You, October 1, 2026Zajtra o 10?- You, October 1, 2026'), NOW - 20_000, 'gmail:a:2');
+      expect(await h.round()).toBe(1);
+      expect(sends(hs.calls).at(-1)?.body.body).toBe('Napíšem aj tu.');
+    });
+
+    test('a mail gone from Gmail, one without Reply-To or a refused send is said under the message', async () => {
+      const { add, hs, host } = setup();
+      add(G(1), YC, MATCH, NOW - 60_000, 'gmail:a:1');
+      await host.round();
+      for (const [opts, why] of [
+        [{ gone: new Set([G(1)]) }, 'Mail, na ktorý by správa odpovedala, už v Gmaile nie je (zmazaný?). Napíš na ich stránke.'],
+        [{ replyTo: '' }, 'Ich mail nemá adresu, na ktorú sa dá odpovedať. Napíš na ich stránke.'],
+        [{ send: 502 }, 'Gmail mail neprijal.'],
+      ] as const) {
+        const bridge = gmail(opts);
+        const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+        const event = `$k${why.length}`;
+        await h.answers.take([typed('!r1:test', event, 'Ahoj')]);
+        await h.answers.flush();
+        expect(sends(hs.calls).at(-1)?.body.body).toBe(`\u26a0\ufe0f Your message was not bridged: ${why}`);
+      }
+      // A chat with no mail that takes replies (an invitation only) refuses at once, without asking the bridge.
+      const bridge = gmail();
+      const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+      h.db.query('DELETE FROM answerable').run();
+      await h.answers.take([typed('!r1:test', '$k9', 'Ahoj')]);
+      expect(bridge.calls).toHaveLength(0);
+      expect(sends(hs.calls).at(-1)?.body.body).toContain('ešte neprišiel mail, na ktorý sa dá odpovedať');
+    });
+
+    test('one left on its way by a restart is never sent again, and said to be unsure', async () => {
+      const { add, hs, host } = setup();
+      add(G(1), YC, MATCH, NOW - 60_000, 'gmail:a:1');
+      await host.round();
+      host.db.query("INSERT INTO answers (event, room, text, created, state) VALUES ('$k1', '!r1:test', 'Ahoj', ?, 'going')").run(NOW);
+      const bridge = gmail();
+      const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+      await h.answers.expire();
+      await h.answers.flush();
+      expect(bridge.calls).toHaveLength(0);
+      expect(sends(hs.calls).at(-1)?.body.body).toContain('may not have been bridged: Nevedno, či mail odišiel');
+      // Ones still waiting in the queue: the next minute sends a fresh one, and says an hour-old one did not go.
+      h.db.query("INSERT INTO answers (event, room, text, created, state) VALUES ('$k2', '!r1:test', 'Ešte', ?, 'new'), ('$k3', '!r1:test', 'Staré', ?, 'new')").run(NOW - 60_000, NOW - 2 * 3_600_000);
+      await h.answers.expire();
+      await h.answers.flush();
+      expect(bridge.calls.filter((c) => c.path.startsWith('/send/')).map((c) => c.body.text)).toEqual(['Ešte']);
+      expect(sends(hs.calls).some((c) => String(c.body.body).includes('po hodine už neposlal'))).toBe(true);
+    });
+
+    test('a short line written on the site is not his longer one from Weft, and a new rev never rewords his own', async () => {
+      const { add, hs, host } = setup();
+      add(G(1), YC, MATCH, NOW - 2 * 60_000, 'gmail:a:1');
+      add(G(2), YC, MSG(''), NOW - 60_000, 'gmail:a:2');
+      await host.round();
+      const bridge = gmail();
+      const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
+      const mine = 'Super,  môžeme\nzajtra o 10?';
+      hs.events.set('$k1', { sender: '@karchi:test', content: { msgtype: 'm.text', body: mine } });
+      await h.answers.take([typed('!r1:test', '$k1', mine)]);
+      await h.answers.flush();
+      // Newest first: his Weft message, then „Super“ he wrote on the site before it.
+      add(G(3), YC, MSG('Super, môžeme zajtra o 10?- You, October 1, 2026Super- You, October 1, 2026'), NOW - 30_000, 'gmail:a:2');
+      const n = sends(hs.calls).length;
+      expect(await h.round()).toBe(1);
+      expect(sends(hs.calls).slice(n).map((c) => [c.user, c.body.body])).toEqual([['@karchi:test', 'Super']]);
+      const next = new Host({ ...h.opts, connectors: [{ ...cofounder, rev: '2' }] });
+      const m = sends(hs.calls).length;
+      await next.round();
+      expect(sends(hs.calls).slice(m).filter((c) => c.body['m.relates_to'])).toEqual([]);
+    });
+
+    test('a new rev rewords what was posted (only where the words changed) and puts the profiles', async () => {
+      const { add, hs, host } = setup();
+      add(G(1), YC, MATCH, NOW - 60_000, 'gmail:a:1');
+      add(G(2), YC, MSG(''), NOW - 30_000, 'gmail:a:2');
+      // As before rev 1: the profile in the match's line.
+      const old = { ...cofounder, rev: undefined, mail: { ...cofounder.mail!, parse: (m: Parameters<typeof cofounderParse>[0]) => cofounderParse(m).map((i) => (i.profile ? { thread: i.thread, title: i.title, text: `${i.text} Profil: Košice, SlovakiaStavám appky.`, once: i.once } : i)) } };
+      const before = new Host({ ...host.opts, connectors: [old] });
+      await before.round();
+      const posted = sends(hs.calls).map((c) => c.body.body);
+      expect(posted).toEqual(['Ste spojení, žiadosť o spojenie je prijatá. Profil: Košice, SlovakiaStavám appky.', 'Super, kedy?']);
+      const n = sends(hs.calls).length;
+      await host.round(); // rev 1
+      const edits = sends(hs.calls).slice(n);
+      expect(edits.map((c) => [c.user?.startsWith('@cx_cofounder'), c.body['m.new_content'], (c.body['m.relates_to'] as { rel_type: string }).rel_type])).toEqual([
+        [true, { msgtype: 'm.text', body: 'Ste spojení, žiadosť o spojenie je prijatá.' }, 'm.replace'],
+      ]);
+      expect(hs.calls.some((c) => c.path.endsWith('/state/sk.karchi.connect.profile/'))).toBe(true);
+      await host.round(); // done once: no more edits
+      expect(sends(hs.calls)).toHaveLength(n + 1);
+    });
   });
 
   test('history older than a day comes read; older than 30 days not at all', async () => {

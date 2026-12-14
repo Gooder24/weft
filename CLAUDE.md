@@ -512,7 +512,13 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   copy by `tools/deploy-api` since 2026-12-07 (way back at its top), unit `matrix-spike-connect`, 127.0.0.1:29335 behind Caddy's `/_connect/`, appservice `appservices/connect.yaml`, ghosts
   `@cx_*`): chats made from the mails a platform already sends (Vinted: one chat per item; Packeta: one per parcel
   with box, deadline and code), read from `archive.db` read-only, so no platform is ever contacted. Rooms are
-  read-only (`isConnector` in app.js, `READ_ONLY` in `weft`); Settings → Účty → „Z mailov“ switches each. „Objednávky“
+  read-only (`isConnector` in app.js, `READ_ONLY` in `weft`), with no bar under them (the platform's page is in the chat
+  menu), except a chat whose mails take replies: Co-Founder Matching's person (Karchi, 2026-12-14: „nemôžem mu napísať“)
+  has the message box, and the host mails each message as the answer to that person's newest message or match mail, to
+  its Reply-To, in its Gmail thread (`server/connect/answer.ts`, room state `sk.karchi.connect.reply`; the Gmail bridge's
+  `unsubscribe/headers` gives `reply_to`); a later mail's „Past messages“ never posts it twice. That person's profile is
+  room state `sk.karchi.connect.profile`, shown at the top of the chat, never a message (`55-connector-profile.ts`;
+  a connector's `rev` rewords what it posted before). Settings → Účty → „Z mailov“ switches each. „Objednávky“
   (`connectors/orders.ts`) tracks purchases: AliExpress one chat per thing bought (its order and package mails in
   Slovak, the same news once), other shops one per order number with a status in the subject, Gmail only (the
   work Outlook's orders are customers'); a mail it does not know (AliExpress' codes and promos), trouble (not delivered, a dispute) or a pick-up

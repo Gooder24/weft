@@ -4,7 +4,11 @@ Chats made from the mails a platform already sends (design: `docs/navrhy/2026-11
 talks to the platform: it reads new Gmail and Outlook mail in `archive.db` (read-only), each connector's rules turn
 a mail into items, and the host posts them into one Matrix room per thread (a Vinted item, a parcel) through the
 appservice `appservices/connect.yaml`. So no connector can get an account blocked. Rooms are read-only in Weft
-(„Otvoriť Vinted“) and in `weft send`.
+(the platform's page in the chat menu) and in `weft send`, except where the platform's mails take replies: a connector
+with `answers` marks such items `answer`, the room gets the state `sk.karchi.connect.reply`, and Karchi's messages there
+go out once as a mail answering the chat's newest such mail, to its Reply-To (`answer.ts`, through the Gmail bridge).
+An item's `profile` is the room state `sk.karchi.connect.profile` (who the chat is with), never a message. A connector's
+`rev`, when bumped, reads its `back` again and edits what it posted before to its new words.
 
 Runs on asus as `matrix-spike-connect` (Bun, code from weft-api's copy `~/matrix-spike/api/server/connect/` put there by
 `tools/deploy-api`, state in `~/matrix-spike/connect/`, 127.0.0.1:29335 behind Caddy's

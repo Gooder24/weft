@@ -91,7 +91,8 @@ const NETWORKS: Record<string, string> = {
   discordgo: 'discord', discord: 'discord', whatsapp: 'whatsapp', teams: 'teams',
   vinted: 'vinted', packeta: 'packeta', orders: 'orders', cofounder: 'cofounder', sms: 'sms', phone: 'phone',
 };
-const READ_ONLY = new Set(['vinted', 'packeta', 'orders', 'cofounder']); // connectors (server/connect) made from mail: nothing goes back
+const READ_ONLY = new Set(['vinted', 'packeta', 'orders', 'cofounder']); // connectors (server/connect) made from mail: nothing goes back,
+// except into a chat whose mails take replies (its room state sk.karchi.connect.reply)
 const PHONE = new Set(['sms', 'phone']); // beta: Karchi's phone sends it (server/connect/outbox.ts), an app's chat only as an answer
 const BOT = /^@(messenger|instagram|discord|edupage|whatsapp|gmail|telegram|teams)bot:/;
 const EDU_FILES = 'sk.karchi.edupage.files'; // files of an EduPage message, as Weft sends them
@@ -1653,7 +1654,12 @@ export async function main(argv: string[]) {
     const files = filesArg(a.file as string[] | null);
     if (!text && !files.length) throw new Fail('prázdny text');
     const net = rooms.rooms.get(rid)?.net || 'matrix';
-    if (READ_ONLY.has(net)) throw new Fail(`${net} je len na čítanie (z mailov): odpíš priamo v ňom`);
+    // A connector's chat whose mails take replies (Co-Founder Matching) takes text: the host mails it (server/connect/answer.ts).
+    if (READ_ONLY.has(net)) {
+      const answers = await mx.call('GET', `/rooms/${q(rid)}/state/sk.karchi.connect.reply/`).then(() => true, () => false);
+      if (!answers) throw new Fail(`${net} je len na čítanie (z mailov): odpíš priamo v ňom`);
+      if (files.length) throw new Fail(`do ${net} ide mailom len text, bez súborov`);
+    }
     if (PHONE.has(net) && files.length) throw new Fail('cez telefón ide zatiaľ len text');
     if (net === 'phone' && !s('reply')) throw new Fail('chat appky z telefónu má veľa ľudí: odpovedz na konkrétnu správu, --reply ID');
     const where = `${await rooms.name(rid)} (${net}, ${rid})`;

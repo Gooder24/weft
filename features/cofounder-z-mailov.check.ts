@@ -18,6 +18,23 @@ export default async function ({ page, key, texts }: Weft) {
   await page.waitForSelector('[data-scroll=chat] [data-event]', { timeout: 10000 }).catch(() => fail('chat Nina Horváthová sa neotvoril so správami'));
   const chat = (await texts('[data-scroll=chat]')).join(' ');
   if (!chat.includes('Zajtra o 19:00') || !chat.includes('zajtra večer?')) fail(`v chate nie sú jej správy aj moja odpoveď: ${chat.slice(0, 300)}`);
-  const note = (await texts('.cnote')).join(' ');
-  if (!note.includes('Otvoriť Co-Founder Matching')) fail(`pod chatom nie je „Otvoriť Co-Founder Matching“: ${note}`);
+  // Her profile at the top of the chat, under her name, before any message.
+  await until(page, () => !!document.querySelector('[data-scroll=chat] .cintro .cprofile'), 'na začiatku chatu nie je jej profil');
+  const profile = (await texts('[data-scroll=chat] .cintro .cprofile')).join(' ');
+  for (const want of ['Brno, Czechia', 'Staviam appky', 'Vzdelanie', 'Masarykova univerzita', 'Záujmy']) {
+    if (!profile.includes(want)) fail(`v profile chýba „${want}“: ${profile}`);
+  }
+  const first = await page.$eval('[data-scroll=chat]', (el) => {
+    const intro = el.querySelector('.cintro');
+    const msg = el.querySelector('[data-event]');
+    return !!intro && !!msg && !!(intro.compareDocumentPosition(msg) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  if (!first) fail('profil nie je nad správami');
+  if ((await texts('.cnote')).some((t) => /Z mailov|Otvoriť Co-Founder/.test(t))) fail('pod chatom je stále pruh „Z mailov YC … Otvoriť Co-Founder Matching“');
+  // She is written to like anyone else: the message box, Enter, the message in the chat.
+  await page.waitForSelector('.ccompose textarea', { timeout: 5000 }).catch(() => fail('v jej chate nie je políčko na správu'));
+  await page.type('.ccompose textarea', 'Môžeme aj v piatok?');
+  await page.keyboard.press('Enter');
+  await until(page, () => [...document.querySelectorAll('[data-scroll=chat] [data-event]')].some((e) => (e as HTMLElement).innerText.includes('Môžeme aj v piatok?')),
+    'odoslaná správa sa v jej chate neukáže');
 }

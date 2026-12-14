@@ -18,7 +18,8 @@ type Change = { seq: number; room: string | null; kind: 'timeline' | 'typing' | 
 // content: what the message is beside its text (a file as a bridge brings it: msgtype, url, info).
 type Said = [minutesAgo: number, who: string | null, text: string, content?: Json];
 // track: a connector's shipment state (server/connect/track.ts), its times in minutes ago; its lines come as notices.
-type Chat = { id: string; net: string; people: string[]; name?: string; server?: [string, string]; messages: Said[]; track?: Json };
+// profile: a connector's person (server/connect/types.ts Profile); such a chat also takes messages (its mails take replies).
+type Chat = { id: string; net: string; people: string[]; name?: string; server?: [string, string]; messages: Said[]; track?: Json; profile?: Json };
 
 // Each chat: its network (the m.bridge protocol the client knows), its people (ghost id, name) and its messages as
 // (minutes ago, person or null for you, text). A group has a name; a one-to-one chat takes its person's.
@@ -87,7 +88,9 @@ const CHATS: Chat[] = [
     [50, 'ema', 'Paráda, tak píšem sem']] },
   { id: 'cofounder-nina', net: 'cofounder', people: ['nina'], messages: [
     [5 * DAY / MIN, 'nina', 'Ahoj, videla som tvoj profil. Máš čas na krátky hovor?'], [5 * DAY / MIN - 90, null, 'Ahoj, jasné, zajtra večer?'],
-    [4 * DAY / MIN, 'nina', 'Zajtra o 19:00 mi vyhovuje.']] },
+    [4 * DAY / MIN, 'nina', 'Zajtra o 19:00 mi vyhovuje.']],
+    profile: { location: 'Brno, Czechia', about: 'Staviam appky pre školy, hľadám technického spoluzakladateľa.',
+      facts: [['Has idea', 'Committed to an idea'], ['Technical', 'No']], sections: [['Education', 'Masarykova univerzita, 2027'], ['Interests', 'Education/Edtech, Consumer']] } },
   // Shipments: one stuck after customs for days (late), one waiting in a box for Karchi with its code and last day.
   { id: 'lampa', net: 'orders', name: 'Pixel Lamp Retro Desk Light…', people: ['ali'], messages: [
     [9 * DAY / MIN, 'ali', 'Objednávka 3000000000000001 je odoslaná.'], [6 * DAY / MIN, 'ali', 'Balík LP00123456789 prešiel colnicou.']],
@@ -338,6 +341,10 @@ export class World {
         if (!was) continue;
         r.timeline.splice(r.timeline.indexOf(was) + 1, 0, ...then.map((now, i) => this.event(rid, was.sender, was.origin_server_ts + 1000 * (i + 1), 'm.room.message', { msgtype: 'm.text', body: `* ${now}`,
           'm.new_content': { msgtype: 'm.text', body: now }, 'm.relates_to': { rel_type: 'm.replace', event_id: was.event_id } })));
+      }
+      if (c.profile) {
+        r.state.push(this.event(rid, `@connectbot:${HS}`, this.now, 'sk.karchi.connect.profile', c.profile, ''));
+        r.state.push(this.event(rid, `@connectbot:${HS}`, this.now, 'sk.karchi.connect.reply', { how: 'mail' }, ''));
       }
       if (c.track) {
         const at = (k: string) => (typeof c.track![k] === 'number' ? { [k]: this.now - (c.track![k] as number) * MIN } : {});

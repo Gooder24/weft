@@ -472,6 +472,14 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .cintro > b { max-width: 100%; font-size: var(--fs-2); overflow-wrap: anywhere; }
 .cintro > small { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--fs); }
 .cintro > small img { width: 14px; height: 14px; border-radius: var(--radius-s); }
+/* A connector's person (Co-Founder Matching): their profile under the name, read like a page, not a message. */
+.cprofile { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 560px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); text-align: left; font-size: var(--fs); line-height: 1.5; overflow-wrap: anywhere; }
+.cprofile p { margin: 0; white-space: pre-line; }
+.cprofile .cploc { color: var(--muted); }
+.cprofile dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+.cprofile dt, .cprofile h4 { color: var(--muted); font-weight: normal; }
+.cprofile dd { margin: 0; }
+.cprofile h4 { margin: 0 0 2px; font-size: var(--fs); }
 .cmembers { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 10px 4px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: none; color: var(--muted); font: inherit; font-size: var(--fs); cursor: pointer; }
 .cmembers:hover { background: var(--hover); color: var(--text); }
 .stack { display: flex; }
