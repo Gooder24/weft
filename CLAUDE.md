@@ -415,9 +415,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   room's and its network's); unmarking keeps `until`, so what was seen stays seen. Check: `overenie/work-people/run.sh`.
   Work chats stay among the inbox's rows (Karchi, 2026-12-13: „keď príde správa tak príde do main threadu“). „Na
   chvíľu“ (chat menu → „Ukázať na chvíľu…“, the held bar's „Tento chat na chvíľu…“, Ctrl+J; not on a work chat): a
-  person or group shows at once until a time (1/2/4/8 h, midnight, own time), as a work entry `{ temp: true, until }`,
-  listed in the section „Na chvíľu“ at the bottom of the side list (empty, it says how to add one); „Skončiť teraz“
-  ends it.
+  person or group shows at once until a time („Kým odpíšem“: until Karchi's next message there from any device, at
+  most 1 h, `reply: true`, ended by `endTempOnReply` after each sync; 5/10/15/30 min, 1 h, own time; Karchi,
+  2026-12-14), as a work entry `{ temp: true, until }`, listed in the section „Na chvíľu“ at the bottom of the side list
+  (empty, it says how to add one) except while it has an unread message: then it is an inbox row; „Skončiť teraz“
+  ends it. Check: `features/na-chvilu-kym-odpisem`.
   Nothing else comes out of a reading window (Karchi, 2026-12-13: „nemôže sa len tak žiadna konverzácia ukázať mimo
   okna“): the answer in a chat Karchi just wrote to waits too (the exception of 2026-11-27 is gone; `talkOf` only counts
   unread). Check: `features/okno-bez-vynimiek`.
