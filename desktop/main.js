@@ -1175,10 +1175,13 @@ function linkKey(url) {
     return `${u.origin}${u.pathname.replace(/\/$/, '')}${keep ? `?${keep}` : ''}`;
   } catch { return ''; }
 }
-// The one link window: { win, url, route, places, touched, bounces, bounceAt, ready, dead }. `places` are the link's
-// own addresses (linkKey: where its own load went); `touched` is set once Karchi pressed anything in the window, after
-// which a new address is no longer the link's own.
+// The one link window: { win, url, route, places, touched, loadAt, bounces, bounceAt, ready, dead }. `places` are the
+// link's own addresses (linkKey: where its own load went); `touched` is set once Karchi pressed, scrolled or typed
+// anything in the window, after which a new address is no longer the link's own; `loadAt` is when the shell last
+// loaded the link itself.
 let linkOpen = null;
+// How long after the shell loads the link the page may still load another page by itself (t.co's refresh).
+const LINK_OWN_MS = 5000;
 
 function lockLink(contents, entry) {
   const parse = (url) => { try { return new URL(url); } catch { return null; } };
@@ -1194,9 +1197,10 @@ function lockLink(contents, entry) {
     return false;
   };
   const signIn = (url) => { const u = parse(url); return !!u && linkSignIn(u); };
-  // Before Karchi touched the window every move is the link's own load (a redirect, a page sending on by script).
-  const own = (url) => {
-    if (entry.touched || !/^https?:/.test(url)) return false;
+  // Before Karchi touched the window a redirect is the link's own load, and so is a new page the page itself loads in
+  // its first seconds (t.co's refresh). A move inside the page never is (autoplay, the next short or reel).
+  const own = (url, redirect = false) => {
+    if (entry.touched || !/^https?:/.test(url) || (!redirect && Date.now() - entry.loadAt > LINK_OWN_MS)) return false;
     entry.places.add(linkKey(url));
     return true;
   };
@@ -1215,9 +1219,12 @@ function lockLink(contents, entry) {
     entry.bounceAt = Date.now();
     if (entry.bounces > 10) { showCallError(contents, 'Stránka stále odchádza z odkazu. Zavri okno a skús znova.'); return; }
     entry.touched = false;
+    entry.loadAt = Date.now();
     contents.loadURL(entry.url, { userAgent: CHROME_UA }).catch(() => {});
   };
-  contents.on('input-event', (_e, input) => { if (['mouseDown', 'rawKeyDown', 'keyDown', 'touchStart', 'gestureTapDown'].includes(input.type)) entry.touched = true; });
+  // A scroll counts: the next short or reel comes by the wheel or touchpad.
+  const TOUCH = ['mouseDown', 'mouseWheel', 'rawKeyDown', 'keyDown', 'touchStart', 'gestureTapDown', 'gestureScrollBegin', 'gestureFlingStart', 'gesturePinchBegin'];
+  contents.on('input-event', (_e, input) => { if (TOUCH.includes(input.type)) entry.touched = true; });
   // From a sign-in page, the network's next page (its feed) is refused and the window loads the link again.
   contents.on('will-navigate', (event, url) => {
     if (home(url) || signIn(url) || own(url)) return;
@@ -1226,13 +1233,13 @@ function lockLink(contents, entry) {
     back();
   });
   contents.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
-    if (!isMainFrame || home(url) || signIn(url) || own(url)) return;
+    if (!isMainFrame || home(url) || signIn(url) || own(url, true)) return;
     event.preventDefault();
     away(url);
     back();
   });
   // In-page moves cannot be stopped: the window goes back to the link.
-  contents.on('did-navigate-in-page', (_e, url, isMainFrame) => { if (isMainFrame && !home(url) && !signIn(url) && !own(url)) back(); });
+  contents.on('did-navigate-in-page', (_e, url, isMainFrame) => { if (isMainFrame && !home(url) && !signIn(url)) back(); });
   // Signed in, a network goes to its start page (the feed): the window goes back to the link.
   contents.on('did-navigate', (_e, url) => { if (!url.startsWith('data:') && url !== 'about:blank' && !home(url) && !signIn(url) && !own(url)) back(); });
   contents.setWindowOpenHandler(({ url }) => {
@@ -1249,7 +1256,7 @@ async function openLink(url) {
   const route = linkRoute(url);
   const open = linkOpen;
   if (open && !open.win.isDestroyed() && !open.dead && open.route === route) {
-    Object.assign(open, { url, places: new Set([linkKey(url)]), touched: false, bounces: 0 });
+    Object.assign(open, { url, places: new Set([linkKey(url)]), touched: false, loadAt: Date.now(), bounces: 0 });
     if (open.ready) open.win.webContents.loadURL(url, { userAgent: CHROME_UA }).catch(() => {});
     open.win.show();
     open.win.focus();
@@ -1261,7 +1268,7 @@ async function openLink(url) {
     width: 1000, height: 760, title: 'Odkaz · Weft', autoHideMenuBar: true,
     webPreferences: { session: ses, contextIsolation: true, sandbox: true }, // no preload: the page gets no window.desktop
   });
-  const entry = { win, url, route, places: new Set([linkKey(url)]), touched: false, bounces: 0, bounceAt: 0, ready: false, dead: false };
+  const entry = { win, url, route, places: new Set([linkKey(url)]), touched: false, loadAt: Date.now(), bounces: 0, bounceAt: 0, ready: false, dead: false };
   win.removeMenu(); // no menu (Alt): its developer tools would undo the lock
   linkOpen = entry;
   lockLink(win.webContents, entry);
@@ -1278,6 +1285,7 @@ async function openLink(url) {
   await presentAs(win.webContents, CHROME_UA);
   if (win.isDestroyed() || entry.dead) return;
   entry.ready = true;
+  entry.loadAt = Date.now();
   await win.loadURL(entry.url, { userAgent: CHROME_UA }).catch(() => {});
 }
 /** Settings → Prístupnosť → „Zablokované odkazy“ (the app's own localStorage): unless „V prehliadači“, the window. */

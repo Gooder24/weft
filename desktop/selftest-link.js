@@ -160,6 +160,10 @@ module.exports = async function selftestLink(t) {
       return r.end(page(`book ${u.pathname}`));
     }
     if (host === 'tube.test') {
+      // A short scrolls on to the next by the wheel; a video plays the next by itself, with no input, once it ended.
+      if (u.pathname === '/shorts/A') return r.end(page(`<h1 id="short" style="height:2000px">short A</h1><script>let n = 0; addEventListener('wheel', () => { if (++n === 3) history.pushState({}, '', '/shorts/NEXT'); });</script>`));
+      if (u.pathname === '/feed') return r.end(page('feed'));
+      if (u.searchParams.get('v') === 'auto') return r.end(page(`<h1 id="video">video auto</h1><script>setTimeout(() => history.pushState({}, '', '/watch?v=NEXT'), 1500)</script>`));
       return r.end(page(`<h1 id="video">video ${u.searchParams.get('v')}</h1>
         ${big('time', 'čas', 'href="#" onclick="history.replaceState({}, \'\', \'/watch?v=A&t=42\'); return false"')}
         ${big('next', 'ďalšie video', 'href="#" onclick="history.pushState({}, \'\', \'/watch?v=B\'); return false"')}`));
@@ -257,6 +261,24 @@ module.exports = async function selftestLink(t) {
     await click('#next');
     const backA = await until(async () => at() === 'tube.test/watch?v=A' && hits.filter((h) => h === 'tube.test/watch?v=A').length > loads);
     check('ďalšie video: okno sa vráti na poslané', backA, at());
+
+    // The wheel is a touch: a short scrolled on to the next goes back to the sent one; autoplay too.
+    await t.openOutside('http://tube.test/shorts/A');
+    await until(async () => at() === 'tube.test/shorts/A' && await run('!!document.querySelector("#short")'));
+    await sleep(300);
+    const shortLoads = hits.filter((h) => h === 'tube.test/shorts/A').length;
+    for (let i = 0; i < 3; i++) { wc().sendInputEvent({ type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: -300 }); await sleep(150); }
+    const backShort = await until(async () => at() === 'tube.test/shorts/A' && hits.filter((h) => h === 'tube.test/shorts/A').length > shortLoads);
+    check('koliesko na ďalší short: okno sa vráti na poslaný', backShort && !t.getLink().places.has('http://tube.test/shorts/NEXT'), at());
+    for (let i = 0; i < 2; i++) { wc().sendInputEvent({ type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: -300 }); await sleep(100); }
+    await run(`location.href = '/feed'; 0`);
+    await sleep(800);
+    check('po koliesku stránka sama na feed nejde', at() === 'tube.test/shorts/A' && !hits.includes('tube.test/feed'), at());
+    await t.openOutside('http://tube.test/watch?v=auto');
+    await until(async () => at() === 'tube.test/watch?v=auto' && await run('!!document.querySelector("#video")'));
+    const autoLoads = hits.filter((h) => h === 'tube.test/watch?v=auto').length;
+    const backAuto = await until(async () => at() === 'tube.test/watch?v=auto' && hits.filter((h) => h === 'tube.test/watch?v=auto').length > autoLoads, 5000);
+    check('autoplay ďalšieho videa bez dotyku: okno sa vráti na poslané', backAuto && !t.getLink().places.has('http://tube.test/watch?v=NEXT'), at());
 
     // Signed out: the link's own load goes to sign in; after it the window goes back to the link, not the feed.
     await t.openOutside('http://gram.test/private/');
