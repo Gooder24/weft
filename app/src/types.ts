@@ -71,6 +71,8 @@ export interface Room {
   /** Set as its state comes in and as Weft learns more of it. */
   statusRoom?: boolean; bridgeName?: string; dcType?: number; server?: string; serverId?: string; serverAvatar?: string;
   mailKey?: string; mailAddress?: string; reaching?: string | null;
+  /** An old chat written to directly (directCompose): why its chat did not open, a send waiting for it, the name search asked for. */
+  directError?: string | null; sendOnOpen?: boolean; directSearch?: boolean;
   /** A mail thread's sender (its newest mail of someone else) and their name, for Maily (main/48-mail-senders.ts). */
   mailFrom?: string; mailName?: string;
   receiptStale?: boolean; receiptAsk?: boolean; receiptSince?: number; receiptRetry?: number; receiptLog?: Obj[];

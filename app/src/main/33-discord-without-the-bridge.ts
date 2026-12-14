@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { DC_ANNOUNCEMENTS, LINKS, MAIL, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, mailUnsent, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openMail, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomAvatar, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention } from './all.ts';
+import { DC_ANNOUNCEMENTS, LINKS, MAIL, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, mailUnsent, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openMail, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomAvatar, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -131,56 +131,107 @@ export async function openDiscord(x: Dm, archived: string | null = null) {
  *  search: the bridge opens that very thread. */
 export const igThreadOf = (r: Room) => r.app === 'instagram' && /^archive:instagram:(?:inbox|message_requests)\/(?:[^/]*_)?(\d{6,20})$/.exec(r.id)?.[1] || '';
 
-/** Under an old Instagram group (or a chat whose person the export does not name): open that thread as a live chat. */
-export function igThreadCompose(r: Room) {
+/** An old chat whose very chat on the network Weft knows: an Instagram export's thread id, a WhatsApp number. */
+export const directOf = (r: Room) => !!(igThreadOf(r) || (r.archiveTo?.app === 'whatsapp' && typeof r.archiveTo.id === 'string' && r.archiveTo.id));
+
+/** Under such an old chat: the message box as in any chat (Karchi, 2026-12-14: an imported conversation is written to
+ *  like any other, never through a search). The first letter opens that very chat on the bridge in the background
+ *  (openDirect) and moves the old history into it, the draft going along; Enter sends once it is open. Only when the
+ *  bridge cannot open it does the name search come back, for a person the export names. */
+export function directCompose(r: Room) {
+  const app = LINKS.find((a) => a.id === r.app || a.id === r.archiveTo?.app);
   const busy = !!r.reaching;
-  return h('div', { class: 'reach' },
-    h('small', {}, T('Starý chat z Instagramu. Otvorením sa z neho stane živý chat s poslednými správami.')),
-    h('div', { class: 'row' },
-      h('button', { class: 'primary', disabled: busy, onclick: () => openIgThread(r) }, busy ? T('Otváram chat…') : T('Otvoriť chat')),
-      h('a', { class: 'linkbtn', href: `https://www.instagram.com/direct/t/${igThreadOf(r)}/`, target: '_blank', rel: 'noopener noreferrer' }, T('Otvoriť na Instagrame ↗'))));
+  const note = r.directError ? h('div', { class: 'replybar directnote' }, h('span', {}, T`Chat sa nepodarilo otvoriť: ${r.directError}`),
+    r.archiveTo?.query ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { r.directSearch = true; render(); } }, T('Hľadať podľa mena')) : null,
+    igThreadOf(r) ? h('a', { class: 'linkbtn', href: `https://www.instagram.com/direct/t/${igThreadOf(r)}/`, target: '_blank', rel: 'noopener noreferrer' }, T('Otvoriť na Instagrame ↗')) : null)
+    : r.sendOnOpen && busy ? h('div', { class: 'replybar directnote' }, h('span', {}, T`Otváram chat na ${app?.name || 'sieti'}, správa odíde hneď potom…`)) : null;
+  const send = () => {
+    if (!(S.drafts.get(r.id) || '').trim()) return;
+    r.sendOnOpen = true;
+    if (!busy) void openDirect(r); else render();
+  };
+  const area = h('textarea', {
+    rows: 1,
+    value: S.drafts.get(r.id) || '',
+    placeholder: T('Napíš správu…'),
+    'data-root': r.id,
+    oninput: (e: Event & { target: HTMLTextAreaElement }) => {
+      setDraft(r.id, e.target.value);
+      autosize(e.target);
+      // The chat opens while Karchi writes, so Enter rarely waits for the bridge.
+      if (e.target.value.trim() && !r.reaching && !r.directError) void openDirect(r);
+    },
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.repeat) return;
+      e.preventDefault();
+      send();
+    },
+  });
+  return h('div', { class: 'ccompose' }, stashView(r), note,
+    h('div', { class: 'crow' }, area, h('button', { class: 'send', type: 'button', title: T('Odoslať (Enter)'), onclick: send }, icon('arrow-up'))));
 }
 
-/** The bridge opens the thread by its id (POST /v3/create_dm/thread:<id>, server/bridges/instagram-open-thread.patch),
- *  with the first account that has it; the old history then belongs to that room. */
-export const IG_LEFT_ROOM = 'SK.KARCHI.LEFT_ROOM';
-export async function openIgThread(r: Room) {
+/** Opens the old chat's own chat on the bridge (an Instagram thread by its id, a WhatsApp number) and moves the old
+ *  history and the draft into it; a waiting Enter (sendOnOpen) then sends there. A failure stays under the box. */
+export async function openDirect(r: Room) {
   if (r.reaching) return;
-  const app = LINKS.find((a) => a.id === 'instagram')!;
   r.reaching = T('Otváram chat…');
+  r.directError = null;
   render();
   try {
-    if (S.links.instagram === undefined) await refreshLinks();
-    const logins = (S.links.instagram || []).filter((l) => ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l.state?.state_event as string | undefined) || 'CONNECTED'));
-    if (!logins.length) throw new Error(T`${app.name} je odpojený. Pripoj ho v Nastaveniach → Účty.`);
-    let room: string | undefined = '';
-    let missing: CallError | null = null;
-    for (const login of logins) {
-      try {
-        room = (await call<{ dm_room_mxid?: string }>('POST', `/create_dm/${q(`thread:${igThreadOf(r)}`)}?login_id=${q(login.id)}&user_id=${q(S.userId!)}`, {}, app.base, AbortSignal.timeout(60e3))).dm_room_mxid;
-        if (room) break;
-      } catch (err) {
-        // Another account may have it (Instagram may refuse one that is not in the group with any error). That
-        // Karchi left its room says more than another account's not found.
-        if ((err as CallError).name === 'TimeoutError') throw err;
-        if (!missing || (err as CallError).errcode === IG_LEFT_ROOM || missing.errcode !== IG_LEFT_ROOM) missing = err as CallError;
-        if (login !== logins.at(-1)) continue;
-        throw missing;
-      }
-    }
-    if (!room) throw missing || new Error(T('most nevrátil chat'));
+    const room = igThreadOf(r) ? await igThreadRoom(r) : await whatsappRoom(r);
     const linked = await linkArchived(r.id, room);
-    if (linked !== room) alert(T('Táto stará história už bola pripojená k inému chatu (napr. v inom okne), otváram ten.'));
+    if (r.sendOnOpen) {
+      r.sendOnOpen = false;
+      await sendChat(roomOf(linked));
+    }
   } catch (err) {
-    alert(T`Chat sa nepodarilo otvoriť: ${(err as CallError).name === 'TimeoutError' ? T('most neodpovedá')
-      : (err as CallError).status === 404 ? T('Instagram tento chat nenašiel, možno si zo skupiny odišiel')
-      : (err as CallError).status === 400 ? T('most je starší a chat otvoriť nevie')
-      : (err as CallError).errcode === IG_LEFT_ROOM ? T('jeho chat vo Wefte už je, ale odišiel si z neho')
-      : (err as Error).message}`);
+    r.sendOnOpen = false;
+    r.directError = (err as Error).message;
   } finally {
     r.reaching = null;
     render();
   }
+}
+
+/** The bridge opens the thread by its id (POST /v3/create_dm/thread:<id>, server/bridges/instagram-open-thread.patch),
+ *  with the first account that has it. */
+export const IG_LEFT_ROOM = 'SK.KARCHI.LEFT_ROOM';
+async function igThreadRoom(r: Room): Promise<string> {
+  const app = LINKS.find((a) => a.id === 'instagram')!;
+  if (S.links.instagram === undefined) await refreshLinks();
+  const logins = (S.links.instagram || []).filter((l) => ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l.state?.state_event as string | undefined) || 'CONNECTED'));
+  if (!logins.length) throw new Error(T`${app.name} je odpojený. Pripoj ho v Nastaveniach → Účty.`);
+  let missing: CallError | null = null;
+  for (const login of logins) {
+    try {
+      const room = (await call<{ dm_room_mxid?: string }>('POST', `/create_dm/${q(`thread:${igThreadOf(r)}`)}?login_id=${q(login.id)}&user_id=${q(S.userId!)}`, {}, app.base, AbortSignal.timeout(60e3))).dm_room_mxid;
+      if (room) return room;
+    } catch (err) {
+      // Another account may have it (Instagram may refuse one that is not in the group with any error). That
+      // Karchi left its room says more than another account's not found.
+      if ((err as CallError).name === 'TimeoutError') throw new Error(T('most neodpovedá'));
+      if (!missing || (err as CallError).errcode === IG_LEFT_ROOM || missing.errcode !== IG_LEFT_ROOM) missing = err as CallError;
+    }
+  }
+  if (!missing) throw new Error(T('most nevrátil chat'));
+  throw new Error(missing.status === 404 ? T('Instagram tento chat nenašiel, možno si zo skupiny odišiel')
+    : missing.status === 400 ? T('most je starší a chat otvoriť nevie')
+    : missing.errcode === IG_LEFT_ROOM ? T('jeho chat vo Wefte už je, ale odišiel si z neho')
+    : missing.message);
+}
+
+/** WhatsApp knows the person by the number the history kept: exactly one chat, found or started. */
+async function whatsappRoom(r: Room): Promise<string> {
+  const app = LINKS.find((a) => a.id === 'whatsapp')!;
+  if (S.links.whatsapp === undefined) await refreshLinks();
+  const login = (S.links.whatsapp || []).find((l) => ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l.state?.state_event as string | undefined) || 'CONNECTED'));
+  if (!login) throw new Error(T`${app.name} je odpojený. Pripoj ho v Nastaveniach → Účty.`);
+  const id = String(r.archiveTo!.id);
+  const c = await inTime(app, prov<{ id?: string; dm_room_mxid?: string }>(app, 'GET', `/resolve_identifier/${q(id)}?login_id=${q(login.id)}`));
+  const room = c.dm_room_mxid || (await inTime(app, prov<{ dm_room_mxid?: string }>(app, 'POST', `/create_dm/${q(c.id || id)}?login_id=${q(login.id)}`))).dm_room_mxid;
+  if (!room) throw new Error(T('most nevrátil chat'));
+  return room;
 }
 
 /** One click under an old chat: that person's live chat (found, or started once), with the old history in it. */
@@ -254,6 +305,12 @@ export async function linkArchived(id: string, room: string): Promise<string> {
   else if (!res.ok) throw new Error(body.error || T`archív odpovedal ${res.status}`);
   const live = S.rooms.get(room);
   if (live) { live.historyDone = false; live.archiveRetry = 0; }
+  // What Karchi began writing in the old chat goes on in the live one (an empty box there takes it whole).
+  const draft = S.drafts.get(id);
+  if (draft?.trim() && !(S.drafts.get(room) || '').trim()) setDraft(room, draft);
+  if (draft !== undefined) deleteDraft(id);
+  const files = S.attach.get(id);
+  if (files?.length) { S.attach.set(room, [...(S.attach.get(room) || []), ...files]); S.attach.delete(id); }
   if (S.selected === id) select(room);
   S.rooms.delete(id);
   refreshArchiveChats(true);

@@ -14,7 +14,7 @@ const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 type Json = Record<string, unknown>;
 type MEvent = { event_id: string; room_id: string; sender: string; origin_server_ts: number; type: string; content: Json; unsigned: Json; state_key?: string };
 type Room = { id: string; state: MEvent[]; timeline: MEvent[]; members: Map<string, string>; receipts: Map<string, string> };
-type Change = { seq: number; room: string | null; kind: 'timeline' | 'typing' | 'receipt' | 'account'; payload: unknown };
+type Change = { seq: number; room: string | null; kind: 'timeline' | 'typing' | 'receipt' | 'account' | 'join'; payload: unknown };
 // content: what the message is beside its text (a file as a bridge brings it: msgtype, url, info).
 type Said = [minutesAgo: number, who: string | null, text: string, content?: Json];
 // track: a connector's shipment state (server/connect/track.ts), its times in minutes ago; its lines come as notices.
@@ -241,6 +241,11 @@ const FILES: [string, ArrayBuffer, string][] = [['foto1', PNG, 'image/png'], ['v
 const ARCHIVE_FILES: Record<string, [ArrayBuffer, string]> = { 7001: [PNG, 'image/png'], 7002: [bytes('%PDF-1.4'), 'application/pdf'], 7003: [bytes('stary'), 'application/octet-stream'], 7004: [PNG, 'image/png'] };
 /** Pictures the archive can make no thumbnail of (too large to decode there): the whole file comes, `?w=` answers 415. */
 const NO_THUMBNAIL = new Set(['7004']);
+/** An old Instagram chat of the export only the archive has: its folder ends with the thread's id, which the bridge
+ *  opens (POST …/create_dm/thread:<id>) as the live room OLD_IG_ROOM; the archive then pages its history there. */
+const OLD_IG = { chat: 'archive:instagram:inbox/lucka_1234567890', thread: '1234567890', title: 'Lucka Nováková', query: 'lucka',
+  person: `@instagram_200009:${HS}`, messages: [[400 * DAY / MIN, 'Lucka Nováková', 'Ahoj, ideš budúci týždeň na ten workshop?'], [400 * DAY / MIN - 5, null, 'Kokšo, tie termíny sú divné']] as [number, string | null, string][] };
+const OLD_IG_ROOM = `!lucka-ig:${HS}`;
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -255,6 +260,8 @@ export class World {
   /** Every file and thumbnail the page asked the homeserver or the archive for, as path and query (GET /_demo/media;
    *  ?reset=1 empties it). */
   asked: string[] = [];
+  /** Old chats linked to a live room (POST /_archive/chats/link): chat → room. */
+  linked = new Map<string, string>();
   calendar = { version: 1, doc: calendarDoc() };
   writes = 0;
   /** As a real homeserver: the first sync brings only each room's newest `paged` messages and the older ones come by
@@ -392,6 +399,17 @@ export class World {
     return edited;
   }
 
+  /** The Instagram bridge opens the old chat's thread: its live room comes by sync, whole, as a new room does. */
+  openThread(thread: string) {
+    if (thread !== OLD_IG.thread) return null;
+    if (!this.rooms.has(OLD_IG_ROOM)) {
+      this.room(OLD_IG_ROOM, `@instagrambot:${HS}`, [[OLD_IG.person, OLD_IG.title]], undefined,
+        { bridgebot: `@instagrambot:${HS}`, protocol: { id: 'instagramgo', displayname: 'Instagram' }, channel: { id: OLD_IG.person, displayname: OLD_IG.title } });
+      this.change(OLD_IG_ROOM, 'join', null);
+    }
+    return OLD_IG_ROOM;
+  }
+
   send(rid: string, type: string, content: Json, txn: string, answer: boolean): string {
     const r = this.rooms.get(rid)!;
     const e = this.event(rid, ME, Date.now(), type, content);
@@ -450,6 +468,7 @@ export class World {
     for (const c of this.changes) {
       if (c.seq <= after) continue;
       if (c.kind === 'account') { out.account_data.events.push(c.payload); continue; }
+      if (c.kind === 'join') { const r = this.rooms.get(c.room!)!; out.rooms.join[c.room!] = this.joined(r, r.timeline); continue; }
       const r = this.rooms.get(c.room!)!;
       const j = (out.rooms.join[c.room!] ??= { timeline: { events: [], limited: false }, ephemeral: { events: [] }, unread_notifications: { notification_count: this.unread(r), highlight_count: 0 } });
       if (c.kind === 'timeline') j.timeline.events.push(c.payload);
@@ -467,17 +486,22 @@ export class World {
   }
 
   archiveChats() {
-    return MAIL.map(([net, cid, subject, msgs]) => {
+    const old = this.linked.has(OLD_IG.chat) ? [] : [{ id: OLD_IG.chat, network: 'instagram', title: OLD_IG.title, to: { app: 'instagram', query: OLD_IG.query },
+      last: { id: 'arch-ig-1', ts: this.now - OLD_IG.messages[1]![0] * MIN, sender: 'Ty', me: true, body: OLD_IG.messages[1]![2], preview: true } }];
+    return [...old, ...MAIL.map(([net, cid, subject, msgs]) => {
       const [ago, sender, body] = msgs[msgs.length - 1]!;
       const from = msgs.findLast(([, who]) => who !== null)?.[1] ?? null;
       return { id: `archive:${net}:demo-${cid}`, network: net, title: `${MAIL_ACCOUNT[net]} · ${subject}`,
         to: { app: net, mail: addrOf(from), subject: `Re: ${subject}`, account: MAIL_ACCOUNT[net] },
         // preview: the list's row is the message without its files, as the archive's (server/archive/core.ts)
         last: { id: `arch-${cid}-${msgs.length - 1}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, preview: true } };
-    });
+    })];
   }
 
   archiveMessages(room: string) {
+    if (room === OLD_IG.chat || room === this.linked.get(OLD_IG.chat)) {
+      return OLD_IG.messages.map(([ago, sender, body], i) => ({ id: `arch-ig-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body }));
+    }
     const m = MAIL.find(([net, cid]) => room === `archive:${net}:demo-${cid}`);
     return m ? m[3].map(([ago, sender, body, files], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, ...(files ? { files } : {}) })) : [];
   }
@@ -658,6 +682,11 @@ location.replace('/');
     }
     if (req.method === 'GET') return json({});
     world.writes++;
+    const thread = /^\/_bridges\/instagram\/_matrix\/provision\/v3\/create_dm\/thread:(\d+)$/.exec(path)?.[1];
+    if (thread && req.method === 'POST') {
+      const room = world.openThread(thread);
+      return room ? json({ dm_room_mxid: room }) : json({ errcode: 'M_NOT_FOUND', error: 'no such thread' }, 404);
+    }
     return json({ errcode: 'M_FORBIDDEN', error: 'Accounts cannot be changed in the demo.' }, 403);
   }
 
@@ -715,7 +744,7 @@ location.replace('/');
       // as the archive: its imports stamp beside the list, and `end` under the last page of a chat no bridge serves
       if (path.startsWith('/_archive/') && /\bweft_guest=1\b/.test(req.headers.get('Cookie') || '')) return json({ error: 'not found' }, 404);
       if (path === '/_archive/chats') return json({ chats: world.archiveChats() }, 200, { 'X-Weft-Imports': '0' });
-      const msgs = path.match(/^\/_archive\/rooms\/([^/]+)\/messages$/);
+      const msgs = path.match(/^\/_archive\/rooms\/(.+)\/messages$/);
       if (msgs?.[1]) {
         const before = Number(u.searchParams.get('before') || 9e15);
         return json({ messages: world.archiveMessages(msgs[1]).filter((x) => x.ts < before).reverse(), until: 0, ...(msgs[1].startsWith('archive:') ? { end: true } : {}) });
@@ -728,6 +757,14 @@ location.replace('/');
         return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ error: 'no such file' }, 404);
       }
       if (path === '/_archive/search') return json({ results: [] });
+      if (path === '/_archive/chats/link' && req.method === 'POST') {
+        world.writes++;
+        const b = (await req.json().catch(() => ({}))) as { chat?: string; room?: string };
+        if (b.chat !== OLD_IG.chat || !b.room || !world.rooms.has(b.room)) return json({ error: 'not in the demo' }, 409);
+        if (world.linked.has(b.chat) && world.linked.get(b.chat) !== b.room) return json({ room: world.linked.get(b.chat) }, 409);
+        world.linked.set(b.chat, b.room);
+        return json({ ok: true, room: b.room });
+      }
       if (path.startsWith('/_archive/')) return json({});
       if (path.startsWith('/_calendar/')) return calendar(req, path, u.searchParams);
       if (path.startsWith('/_feed/')) return feed(path, u.searchParams);
