@@ -88,14 +88,21 @@ export const BOXES: [string, string, (e: Entry) => unknown][] = [
   // Gmail and Outlook by sender (main/48-mail-senders.ts): its list is senders, not these entries; a mail opened from it
   // is one of them.
   ['mail', T('Maily'), (e) => MAIL_APPS.includes(e.app as string) && !!e.room?.archiveOnly],
+  // Every mail thread of every account, newest first, as chat rows: nothing filtered (Ctrl+é; Karchi, 2026-12-14:
+  // „tá skratka má otvoriť ten nefiltrovaný mail inbox“), not even codes, undecided or unwanted senders.
+  ['allmail', T('Všetky maily'), (e) => MAIL_APPS.includes(e.app as string) && !!e.room?.archiveOnly],
 ];
+/** The views whose list holds the archive's mail threads too. */
+export const mailBox = () => S.box === 'mail' || S.box === 'allmail';
+/** Ctrl+é: every mail, unfiltered; again, back to the inbox. */
+export const toggleAllMail = () => setBox(S.box === 'allmail' ? 'inbox' : 'allmail');
 export const inBox = (box: string) => BOXES.find(([id]) => id === box)?.[2] || BOXES[0]![2];
 export function setBox(box: string) {
   if (S.box === 'mail' && box !== 'mail') leaveSender();
   const into = box === 'mail' && S.box !== 'mail';
   S.box = box;
   S.menu = false;
-  if (box === 'mail') refreshArchiveChats(true);
+  if (box === 'mail' || box === 'allmail') refreshArchiveChats(true);
   if (into) {
     enterMail();
     // The pane is the sender's: an open chat closes (Alt+← opens it again).
@@ -105,12 +112,12 @@ export function setBox(box: string) {
 }
 
 /** The chats the list shows: one of the views, and in the inbox only unread ones unless Ctrl+Shift+S. */
-export function visibleEntries(list: Entry[] = entries(S.box === 'mail')) {
+export function visibleEntries(list: Entry[] = entries(mailBox())) {
   const hidden = hiddenApps();
   // Conversations that exist only in the archive (no bridge room) are in no list but Maily: Ctrl+K finds them. A mail
   // thread with a draft waiting (an agent's `weft draft`) is in the inbox too, until the draft is sent or deleted.
   // A work address's new mail is in the inbox too („Práca“, workMailNew).
-  const mine = list.filter((e) => !hidden.has(e.app as string) && (!e.room?.archiveOnly || (MAIL_APPS.includes(e.app as string) && (S.box === 'mail' || stashedRooms().has(e.room.id) || workMailNew(e.room)))));
+  const mine = list.filter((e) => !hidden.has(e.app as string) && (!e.room?.archiveOnly || (MAIL_APPS.includes(e.app as string) && (mailBox() || stashedRooms().has(e.room.id) || workMailNew(e.room)))));
   const pool = mine.filter(inBox(S.box));
   // As in Beeper, a chat leaves the unread list as soon as it is read, even while it stays open. One whose newest
   // message of Karchi's did not go stays, so it is not forgotten.
@@ -363,6 +370,8 @@ document.addEventListener('keydown', (e) => {
   else if (mod && !e.shiftKey && key === 'r') run(replyToLast);
   else if (mod && e.shiftKey && key === 'a') run(toggleRecording);
   else if (e.ctrlKey && key === 'tab') run(() => moveSelection(e.shiftKey ? -1 : 1));
+  // Ctrl+é (Ctrl+0 by position): every mail, unfiltered; again, back to the inbox.
+  else if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.code === 'Digit0' || key === 'é')) run(toggleAllMail); // i18n-ignore
   // By key position, not the character: on a Slovak keyboard the number row gives + ľ š č ť ž ý á í.
   else if (e.ctrlKey && !e.shiftKey && !e.altKey && /^Digit[1-9]$/.test(e.code)) run(() => { const t = visibleEntries().order[Number(e.code.slice(5)) - 1]; if (t) select(t.key); });
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'arrowdown' && document.querySelector('[data-scroll=chat]')) run(chatToNew);
@@ -516,7 +525,7 @@ export function findNewStart(open: Entry) {
 }
 
 export function mainView() {
-  let list = entries(S.box === 'mail');
+  let list = entries(mailBox());
   let open = list.find((e) => e.key === selKey()) || null;
   if (open?.kind !== 'room') S.newFor = null;
   // The new-messages line and the read marks wait for the first sync (the kept copy may be old).
@@ -527,7 +536,7 @@ export function mainView() {
     setTimeout(() => clearOnOpen(open as Entry));
     // Reading it changes the list: the chat leaves Unread on this same render, not on the next sync.
     if (open.unread) {
-      list = entries(S.box === 'mail');
+      list = entries(mailBox());
       open = list.find((e) => e.key === open!.key) || open;
     }
   }

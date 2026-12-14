@@ -176,7 +176,14 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   design `docs/navrhy/2026-12-inbox-zero/`): the row „Maily · N nových“ on top of the inbox or Ctrl+J „Zobraziť: Maily“
   (`BOXES`; the inbox head has no menu since 2026-12-07, its view's name leads back to Inbox) lists one row per address
   with new mail Karchi has not decided on; C „Chcem“ brings that address's new mail into the inbox (unread, archivable,
-  like a work address's, `workMailNew`), N „Nechcem“ (also O; Karchi 2026-12-13 merged Zrušiť odber into it, as
+  like a work address's, `workMailNew`; Karchi, 2026-12-14: mail of both comes only in a reading window, `mailNow`, the
+  Maily row then saying „Ctrl+é všetky maily“ instead of its count; Ctrl+é, Ctrl+0 by position, opens the view „Všetky
+  maily“, `allmail` in `BOXES`: every mail thread of every account, unfiltered, as chat rows, again back to the inbox;
+  a mail with a one-time code is in neither the inbox nor Maily unless Settings → Labs „Ukázať maily s kódom aj v
+  inboxe“, `sk.karchi.labs` `codes`, lets it in: the archive says so from the whole mail of the last 45 days, `last.code`
+  in `/_archive/chats`, with `app/src/mail-code.ts`, the bridge's `codes/find.go` in TypeScript, which `tools/deploy-api`
+  ships beside it, and Weft reads the preview only where it does not; checks `bun test tests/mail-code` on the bridge's
+  corpus, `bun test server/archive`, `features/maily-v-okne`), N „Nechcem“ (also O; Karchi 2026-12-13 merged Zrušiť odber into it, as
   Gmail, Superhuman, Clean Email and Inbox Zero do) never shows it again and unsubscribes, Ctrl+E „Videné“ and leaving
   a sender whose mail was in sight make it seen; an account marked „Práca: do inboxu“ stays out of it. The connector
   host (`server/connect/unsubscribe.ts`, `Host.optoutRound` each minute) takes every Nechcem two minutes after it

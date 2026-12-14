@@ -70,7 +70,7 @@ export interface Room {
   readSent: string; readCheck: string;
   /** Set as its state comes in and as Weft learns more of it. */
   statusRoom?: boolean; bridgeName?: string; dcType?: number; server?: string; serverId?: string; serverAvatar?: string;
-  mailKey?: string; mailAddress?: string; reaching?: string | null;
+  mailKey?: string; mailAddress?: string; mailCode?: boolean; reaching?: string | null;
   /** An old chat written to directly (directCompose): why its chat did not open, the text Enter took while it opens, the name search asked for. */
   directError?: string | null; sending?: string | null; directSearch?: boolean;
   /** A mail thread's sender (its newest mail of someone else) and their name, for Maily (main/48-mail-senders.ts). */

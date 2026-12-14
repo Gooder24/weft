@@ -1,6 +1,7 @@
 // What the archive answers, read from archive.db (archive.py's functions of the same names, same SQL): old
 // conversations, a room's older messages and their files, search, the gallery, a person's counts, read receipts.
 import { Database } from 'bun:sqlite';
+import { findCode } from '../../app/src/mail-code.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { splitext } from '../lib/mimetypes.ts';
@@ -330,14 +331,34 @@ export function unlinkChat(c: Database, chat: string) {
   })();
 }
 
+/** Whether a mail carries a one-time code (the corner window's rule, app/src/mail-code.ts), read from the whole mail:
+ *  Weft gets only the first 500 characters, and a code often stands further down (23 of 55 in real mail). Mail never
+ *  changes, so each is read once, one at a time. */
+const codeOf = new Map<string, boolean>();
+/** Only mail of these last days gets the word: what comes into the inbox is new, and reading years of mail would
+ *  push the archive past its memory limit. */
+const CODE_DAYS = 45;
+function codeMail(c: Database, id: string, title: string) {
+  let hit = codeOf.get(id);
+  if (hit === undefined) {
+    if (codeOf.size > 100_000) codeOf.clear();
+    const [body] = (c.query('SELECT substr(body,1,8000) FROM messages WHERE id=?').values(id)[0] || ['']) as [string | null];
+    hit = !!findCode(title.includes(' · ') ? title.slice(title.indexOf(' · ') + 3) : title, String(body || ''));
+    codeOf.set(id, hit);
+  }
+  return hit;
+}
+
 /** Every old chat with its newest message. Unlinked exports remain real conversations, with an explicitly read-only
  *  archive identity. A mail thread whose every mail is gone from the mailbox (mail_gone) is left out, one with some
  *  still there shows its newest of those. */
 export function conversations(c: Database) {
   const to = reach(c);
+  const recent = Date.now() - CODE_DAYS * 86_400_000;
   // CROSS JOIN: chat by chat, each one's newest message. Left to choose, SQLite walks every message by time
   // (messages_ts) for the ORDER BY and asks the inner question for each of them.
-  const rows = c.query(`SELECT c.id,c.network,c.title,COALESCE(c.room,'archive:'||c.id),m.id,m.ts,m.sender,m.me,substr(m.body,1,500)
+  const rows = c.query(`SELECT c.id,c.network,c.title,COALESCE(c.room,'archive:'||c.id),m.id,m.ts,m.sender,m.me,substr(m.body,1,500),
+        c.network IN ('gmail','outlook') AND NOT m.me
       FROM chats c CROSS JOIN messages m ON m.chat=c.id
       WHERE (c.room IS NULL OR c.room LIKE 'archive:%') AND m.id=(
           SELECT x.id FROM messages x WHERE x.chat=c.id AND x.id NOT IN (SELECT id FROM mail_gone) ORDER BY x.ts DESC,x.id DESC LIMIT 1)
@@ -345,12 +366,12 @@ export function conversations(c: Database) {
   // Joined old chats are one conversation, under its newest chat's name; Meta's export may spell a name decomposed.
   const seen = new Set<string>();
   const out: Json[] = [];
-  for (const [chat, network, title, room, ident, ts, sender, me, body] of rows) {
+  for (const [chat, network, title, room, ident, ts, sender, me, body, mail] of rows) {
     const r = String(room);
     if (seen.has(r)) continue;
     seen.add(r);
     out.push({ id: r, network, title: String(title || 'Chat').normalize('NFC'), to: to.get(String(chat)) ?? to.get(r.replace(/^archive:/, '')) ?? null,
-      last: { id: ident, ts, sender, me: Boolean(me), body, preview: true } });
+      last: { id: ident, ts, sender, me: Boolean(me), body, preview: true, ...(mail && Number(ts) > recent ? { code: codeMail(c, String(ident), String(title || '')) } : {}) } });
   }
   return out;
 }

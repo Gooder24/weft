@@ -1,7 +1,7 @@
 import type { Room } from '../types.ts';
 import { LANG, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { sk, MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
+import { codesInInbox, batchWindow, sk, MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
 import { MAIL_PREFS, SEEN_MAIL, SENDERS, decideRule, forgetSeen, groupSenders, isFresh, markSeen, newSince, rawCount, rawSenders, wanted } from '../mail-senders.ts';
 import type { Kind, Prefs, Rule, Rules, Seen, Sender, Thread } from '../mail-senders.ts';
 // ------------------------------------------------------------------ Maily by sender (docs/navrhy/2026-12-inbox-zero)
@@ -28,20 +28,22 @@ const mailsWord = (n: number) => pl(n, T('mail'), T('maily'), T('mailov'));
 // The archive's mail threads change only when its list comes again (takeArchiveChats bumps mailTick).
 let mailTick = 0;
 export const mailChanged = () => { mailTick++; };
-let threadMemo: { tick: number; work: unknown; list: Thread[] } | null = null;
+let threadMemo: { tick: number; work: unknown; codes: boolean; list: Thread[] } | null = null;
 /** Mail threads Maily sorts: not those of an account marked „Práca: do inboxu“, which come into the inbox anyway. */
 export function mailThreads(): Thread[] {
   const work = S.account[WORK];
-  if (threadMemo?.tick === mailTick && threadMemo.work === work) return threadMemo.list;
+  const codes = codesInInbox();
+  if (threadMemo?.tick === mailTick && threadMemo.work === work && threadMemo.codes === codes) return threadMemo.list;
   const list: Thread[] = [];
   for (const r of S.rooms.values()) {
-    if (!r.archiveOnly || !MAIL_APPS.includes(r.app as string) || !senderOf(r) || workMailAccount(r)) continue;
+    // A one-time code's mail is no sender to decide on: the corner window showed it (Settings → Labs brings it back).
+    if (!r.archiveOnly || !MAIL_APPS.includes(r.app as string) || !senderOf(r) || workMailAccount(r) || (r.mailCode && !codesInInbox())) continue;
     const title = r.bridgeName || '';
     const sep = title.indexOf(' · ');
     list.push({ id: r.id, addr: senderOf(r), name: r.mailName || '', app: r.app!, account: r.mailAddress || '',
       ts: r.archiveLast || 0, mine: !!r.archiveLastMine, subject: sep < 0 ? '' : title.slice(sep + 3), preview: '' });
   }
-  threadMemo = { tick: mailTick, work, list };
+  threadMemo = { tick: mailTick, work, codes, list };
   return list;
 }
 let senderMemo: { tick: number; seen: Seen; prefs: Prefs; list: Sender[] } | null = null;
@@ -141,9 +143,12 @@ export function decideSender(addr: string, kind: Kind, fromMaily = true, extra: 
 /** The inbox's way into Maily, on top of its list, with the count of new mail from undecided senders. */
 export function mailButton() {
   if (S.box !== 'inbox' || !offered.mail() || !mailThreads().length) return null;
-  const n = newMailCount();
-  return h('button', { class: `mailbtn${n ? ' has' : ''}`, 'data-key': '__maily', title: T('Maily od odosielateľov, o ktorých si ešte nerozhodol (aj Ctrl+J → Zobraziť: Maily)'), onclick: () => setBox('mail') },
-    icon('mail'), h('span', {}, T('Maily')), h('small', {}, n ? pl(n, T('nový'), T('nové'), T('nových')) : T('nič nové')));
+  // Outside a reading window mail says nothing of itself: no count, only where every mail is (Ctrl+é).
+  const now = batchWindow().cut === Infinity;
+  const n = now ? newMailCount() : 0;
+  return h('button', { class: `mailbtn${n ? ' has' : ''}`, 'data-key': '__maily', title: T('Maily od odosielateľov, o ktorých si ešte nerozhodol (aj Ctrl+J → Zobraziť: Maily). Ctrl+é otvorí všetky maily.'), onclick: () => setBox('mail') },
+    icon('mail'), h('span', {}, T('Maily')),
+    h('small', {}, !now ? T('Ctrl+é všetky maily') : n ? pl(n, T('nový'), T('nové'), T('nových')) : T('nič nové')));
 }
 /** Short, for the narrow list head: how many senders, and „všetky“ when Settings shows the seen ones too. */
 export const mailHeadNote = () => mailPrefs().show === 'all' ? T`všetky · ${mailRows().length}` : pl(mailRows().length, T('adresa'), T('adresy'), T('adries'));

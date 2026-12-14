@@ -122,6 +122,8 @@ const MAIL: [string, string, string, [number, string | null, string, Json[]?][]]
   ['gmail', 'kod-410', 'Kód #410: Malé webové appky', [[13 * DAY / MIN, 'Týždenník Kód <newsletter@kod.example>', 'Ako postaviť appku bez frameworku.']]],
   ['gmail', 'eshop-zlava', 'Zľava 20 % na všetky zdroje', [[20 * 60, 'E-shop Komponenty <novinky@komponenty.example>', 'Len do nedele: zľava 20 % na zdroje a káble.']]],
   ['gmail', 'balik', 'Zásielka je pripravená na vyzdvihnutie', [[50, 'Balíkobox <noreply@balikobox.example>', 'Vaša zásielka čaká v boxe Námestie 3, kód 4821, do piatka.']]],
+  // A one-time code (the corner window's): never in the inbox or Maily unless Settings → Labs lets it in.
+  ['gmail', 'overenie', 'Overenie prihlásenia', [[1, 'Účet Príklad <no-reply@ucet.example>', 'Tvoj overovací kód je 482913. Platí 10 minút.']]],
 ];
 const MAIL_ACCOUNT: Record<string, string> = { gmail: 'ty@example.com', outlook: 'ty@skola.example' };
 const addrOf = (sender: string | null) => /<([^<>]+)>/.exec(sender ?? '')?.[1] ?? '';
@@ -487,16 +489,19 @@ export class World {
     return { search_categories: { room_events: { count: hits.length, results: hits.slice(0, 50).map((result) => ({ rank: 1, result })) } } };
   }
 
+  /** Mail threads whose newest mail „arrives“ now (POST /_archive/test/arrive {cid}): a check of what waits. */
+  arrived = new Map<string, number>();
   archiveChats() {
     const old = this.linked.has(OLD_IG.chat) ? [] : [{ id: OLD_IG.chat, network: 'instagram', title: OLD_IG.title, to: { app: 'instagram', query: OLD_IG.query },
       last: { id: 'arch-ig-1', ts: this.now - OLD_IG.messages[1]![0] * MIN, sender: 'Ty', me: true, body: OLD_IG.messages[1]![2], preview: true } }];
     return [...old, ...MAIL.map(([net, cid, subject, msgs]) => {
       const [ago, sender, body] = msgs[msgs.length - 1]!;
+      const ts = this.arrived.get(cid) ?? this.now - ago * MIN;
       const from = msgs.findLast(([, who]) => who !== null)?.[1] ?? null;
       return { id: `archive:${net}:demo-${cid}`, network: net, title: `${MAIL_ACCOUNT[net]} · ${subject}`,
         to: { app: net, mail: addrOf(from), subject: `Re: ${subject}`, account: MAIL_ACCOUNT[net] },
         // preview: the list's row is the message without its files, as the archive's (server/archive/core.ts)
-        last: { id: `arch-${cid}-${msgs.length - 1}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, preview: true } };
+        last: { id: `arch-${cid}-${msgs.length - 1}${this.arrived.has(cid) ? `-${ts}` : ''}`, ts, sender: sender ?? 'Ty', me: sender === null, body, preview: true } };
     })];
   }
 
@@ -746,6 +751,7 @@ location.replace('/');
       if (path === '/_connect/connectors' && req.method === 'GET') return connectors();
       // as the archive: its imports stamp beside the list, and `end` under the last page of a chat no bridge serves
       if (path.startsWith('/_archive/') && /\bweft_guest=1\b/.test(req.headers.get('Cookie') || '')) return json({ error: 'not found' }, 404);
+      if (path === '/_archive/test/arrive' && req.method === 'POST') { const { cid } = await req.json() as { cid: string }; world.arrived.set(cid, Date.now()); return json({}); }
       if (path === '/_archive/chats') return json({ chats: world.archiveChats() }, 200, { 'X-Weft-Imports': '0' });
       const msgs = path.match(/^\/_archive\/rooms\/(.+)\/messages$/);
       if (msgs?.[1]) {

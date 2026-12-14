@@ -1,3 +1,4 @@
+import { findCode } from '../mail-code.ts';
 import type { CallError, Ev, Inbox, InboxEntry, Obj, Room } from '../types.ts';
 import type { Archived } from './all.ts';
 import { nameOfSender, normAddr } from '../mail-senders.ts';
@@ -31,7 +32,8 @@ export interface SyncData {
 /** An old chat the archive has (GET /_archive/chats): its newest message and where its person can be written to. */
 export interface ArchiveChat {
   id: string; network: string; title?: string; to?: { account?: string; mail?: string; [k: string]: unknown } | null;
-  last?: { id: string; ts?: number | string; body?: string; me?: boolean; [k: string]: unknown } | null;
+  /** `code`: the archive read a one-time code in the whole mail (server/archive/core.ts), absent where it does not say. */
+  last?: { id: string; ts?: number | string; body?: string; me?: boolean; code?: boolean; [k: string]: unknown } | null;
 }
 
 export async function syncLoop() {
@@ -188,6 +190,20 @@ export function keptArchive(run: number) {
 export const archiveSig = (chats: ArchiveChat[]) => `${S.userId}|${chats.map((c) => `${c.id} ${c.network} ${c.title} ${c.last?.id} ${c.to ? JSON.stringify(c.to) : ''}`).join('|')}`;
 /** Makes a room of each old chat only the archive has. A preview already here stays (the kept copy's is cut short:
  *  its chat loads the whole message when opened), so asus's answer changes only what is new. */
+/** Whether a mail thread's newest mail carries a one-time code: the archive's word, else read here from the preview once
+ *  per mail (the list comes every sync). */
+const codeOf = new Map<string, boolean>();
+function codeMail(chat: ArchiveChat) {
+  const key = `${chat.id}|${chat.last!.id}`;
+  if (typeof chat.last!.code === 'boolean') return chat.last!.code; // the archive read the whole mail
+  let hit = codeOf.get(key);
+  if (hit === undefined) {
+    const title = chat.title || '';
+    hit = !!findCode(title.includes(' · ') ? title.slice(title.indexOf(' · ') + 3) : title, String(chat.last!.body || ''));
+    codeOf.set(key, hit);
+  }
+  return hit;
+}
 export function takeArchiveChats(chats: ArchiveChat[]) {
   const current = new Set<string>();
   for (const chat of chats) {
@@ -206,6 +222,8 @@ export function takeArchiveChats(chats: ArchiveChat[]) {
     r.mailAddress = address;
     r.archiveLast = Number(chat.last?.ts) || 0;
     r.archiveLastMine = !!chat.last?.me;
+    // A one-time code (the corner window's): out of the inbox unless Settings → Labs lets it in.
+    r.mailCode = MAIL_APPS.includes(chat.network) && !!chat.last && !chat.last.me && codeMail(chat);
     // Maily groups mail by the address it came from: the archive's newest other sender (`to.mail`).
     if (MAIL_APPS.includes(chat.network)) {
       r.mailFrom = normAddr(chat.to?.mail);

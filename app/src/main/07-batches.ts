@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import type { Content, Ev, Member, Obj, Room, RoomModel, Entry, Inbox } from '../types.ts';
-import { entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf } from './all.ts';
+import { codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf } from './all.ts';
 // ------------------------------------------------------------------ batches
 
 /** Messages from others come when Karchi wants them: when he asks ('manual': the eye) or at the times he sets
@@ -213,8 +213,12 @@ export function workMailKeyed(r: Room) {
   const w = workMailAccount(r);
   return !!w && r.archiveLast! > (w.since || 0);
 }
-/** In the inbox like a chat: a work address's new mail, or new mail from a sender Karchi wants (Maily, Chcem). */
-export const workMailNew = (r: Room) => workMailKeyed(r) || wantMailNew(r);
+/** Mail comes into the inbox like a message, only in a reading window (Karchi, 2026-12-14: „nech sa mail zobrazuje iba
+ *  vtedy keď mám zobrazenie a budem ho otvoriť môcť ctrl+é“); Ctrl+é's „Všetky maily“ lists every mail meanwhile. */
+export const mailNow = (r: Room) => (r.archiveLast || 0) <= batchWindow().cut;
+/** In the inbox like a chat: a work address's new mail, or new mail from a sender Karchi wants (Maily, Chcem), when
+ *  mail shows now; never a one-time code's mail unless Settings → Labs lets it in (the corner window shows the code). */
+export const workMailNew = (r: Room) => (workMailKeyed(r) || wantMailNew(r)) && (!r.mailCode || codesInInbox()) && mailNow(r);
 export const workMailUnread = (r: Room) => workMailNew(r) && !r.archiveLastMine && r.archiveLast! > (inboxState()[r.id]?.seen || 0);
 /** The whole-account key of a room's network (a Priamo chat is the Matrix account's). */
 export const netKey = (app: string | null) => `net:${app === 'priamo' ? 'matrix' : app}`;

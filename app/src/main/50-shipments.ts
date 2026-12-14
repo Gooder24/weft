@@ -17,6 +17,8 @@ import { sk, S, dayLabel, h, putAccount, render, roomTitle, select, timeLabel } 
 export const TRACK = 'sk.karchi.connect.track';
 export const LABS = 'sk.karchi.labs';
 /** Shipments live in Feed, not in the inbox (a server without Feed for this account keeps them in the inbox). */
+/** Mails with a one-time code come into the inbox too (Settings → Labs; off: only the corner window shows the code). */
+export const codesInInbox = () => S.account[LABS]?.codes === true;
 export const shipmentsInFeed = () => !S.feedAbsent && S.account[LABS]?.shipments !== 'messages';
 /** Keeps a shipment's chat out of the inbox: in Feed's mode, unless it is the open chat. */
 export const shipmentAway = (r: Room) => shipmentsInFeed() && r.id !== S.selected && !!shipmentOf(r);
@@ -134,12 +136,21 @@ export function labsSettings() {
     render();
     putAccount(LABS, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
   };
-  return sk.section(T('Zásielky'),
+  const codes = (on: boolean) => {
+    const next = { ...S.account[LABS], codes: on || undefined };
+    S.account[LABS] = next;
+    render();
+    putAccount(LABS, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
+  };
+  return [sk.section(T('Kódy z mailov'),
+    sk.toggle({ label: T('Ukázať maily s kódom aj v inboxe'), on: codesInInbox(), input: { 'data-root': 'labs:codes' }, change: codes,
+      note: T('Vypnuté: mail s kódom (overenie, prihlásenie) nepríde do inboxu ani do Maily. Kód ukáže rohové okno, mail nájde Ctrl+K.') })),
+  sk.section(T('Zásielky'),
     sk.choice({ label: T('Kde ich vidím'), value: inFeed ? 'feed' : 'messages', options: [['feed', T('Vo Feede')], ['messages', T('V Správach')]],
       change: (v) => pick(v === 'feed'), disabled: (v) => v === 'feed' && !!S.feedAbsent, button: (v) => ({ 'data-root': `labs:ship:${v}` }),
       note: S.feedAbsent ? T('Tento server ti Feed neponúka, preto sú v Správach.') : inFeed
         ? T('Hore vo Feede, nie v inboxe a nezvonia; tlačidlo Feedu povie, keď ťa niektorá potrebuje.')
         : T('Každá je riadok v inboxe so stavom; neprečítaná len keď treba teba.') }),
     sk.more({ id: 'labs-ship-how', label: T('Čo zásielky ukazujú') }, () =>
-      h('p', {}, T('Stav objednávok a balíkov z mailov e-shopov, Packety a Vintedu: kde je, na koľko percent, čo treba od teba, či mešká a prečo. Na všetkých zariadeniach; chat zásielky nájde Ctrl+K.'))));
+      h('p', {}, T('Stav objednávok a balíkov z mailov e-shopov, Packety a Vintedu: kde je, na koľko percent, čo treba od teba, či mešká a prečo. Na všetkých zariadeniach; chat zásielky nájde Ctrl+K.'))))];
 }

@@ -2128,4 +2128,13 @@ export default {
   "Pridať čas": "Add a time",
   "Pravý klik na chat → Ukázať na chvíľu…: jeho správy uvidíš hneď, aj mimo okna, do času, ktorý vyberieš.": "Right-click a chat → Show for a while…: you see its messages at once, also outside a window, until the time you pick.",
   "Ctrl+L odloží chat, Ctrl+S koncept s chatom.": "Ctrl+L snoozes a chat, Ctrl+S a draft with its chat.",
+  "Kódy z mailov": "Codes from mail",
+  "Ukázať maily s kódom aj v inboxe": "Show mail with a code in the inbox too",
+  "Vypnuté: mail s kódom (overenie, prihlásenie) nepríde do inboxu ani do Maily. Kód ukáže rohové okno, mail nájde Ctrl+K.": "Off: mail with a code (verification, sign-in) comes into neither the inbox nor Mail. The corner window shows the code, Ctrl+K finds the mail.",
+  "Všetky maily": "All mail",
+  "Maily od odosielateľov, o ktorých si ešte nerozhodol (aj Ctrl+J → Zobraziť: Maily). Ctrl+é otvorí všetky maily.": "Mail from senders you have not decided on yet (also Ctrl+J → Show: Mail). Ctrl+é opens all mail.",
+  "Ctrl+é všetky maily": "Ctrl+é all mail",
+  "Všetky maily, nefiltrované; znova späť do inboxu": "All mail, unfiltered; again, back to the inbox",
+  "Späť do inboxu": "Back to the inbox",
+  "Zobraziť: Všetky maily": "Show: All mail",
 };

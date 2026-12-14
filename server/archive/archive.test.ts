@@ -188,6 +188,26 @@ describe('a page of history', () => {
 });
 
 describe('old chats', () => {
+  test('a mail with a one-time code says so, read from the whole mail, also when the code is past the preview', () => {
+    const c = archive('codes');
+    c.run("INSERT INTO chats VALUES ('g1', 'gmail', 'ty@example.com · Overenie prihlásenia', NULL, 'gmail')");
+    c.run("INSERT INTO chats VALUES ('g2', 'gmail', 'ty@example.com · Novinky', NULL, 'gmail')");
+    c.run("INSERT INTO chats VALUES ('g3', 'gmail', 'ty@example.com · Prihlásenie', NULL, 'gmail')");
+    const far = `${'Dobrý deň, toto je dlhý úvod o vašom účte. '.repeat(20)}\nTvoj overovací kód je 482913.`;
+    c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', ['g1:1', 'g1', Date.now() - 60_000, 'Účet', 0, far]);
+    c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', ['g2:1', 'g2', Date.now() - 50_000, 'Kód', 0, 'Kód #412: Rust na mikrokontroléroch']);
+    c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', ['g3:1', 'g3', Date.now() - 40_000, 'Ty', 1, 'Môj kód je 123456']);
+    const by = new Map(conversations(c).map((x) => [x.id, (x.last as { code?: boolean; body: string })]));
+    expect(by.get('archive:g1')!.body.length).toBe(500);
+    expect(by.get('archive:g1')!.code).toBe(true);
+    expect(by.get('archive:g2')!.code).toBe(false);
+    expect(by.get('archive:g3')!.code).toBeUndefined(); // his own mail: no word on it
+    expect(by.get('archive:ig1')!.code).toBeUndefined(); // not mail
+    c.run("INSERT INTO chats VALUES ('g4', 'gmail', 'ty@example.com · Starý kód', NULL, 'gmail')");
+    c.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)', ['g4:1', 'g4', Date.now() - 50 * 86_400_000, 'Účet', 0, 'Tvoj overovací kód je 482913.']);
+    expect((conversations(c).find((x) => x.id === 'archive:g4')!.last as { code?: boolean }).code).toBeUndefined(); // too old to read
+  });
+
   test('a link moves the conversation into the live room, unlink brings it back', () => {
     const c = archive('link');
     expect(conversations(c).map((x) => x.id)).toEqual(['archive:ig1']);
