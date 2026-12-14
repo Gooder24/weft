@@ -22,7 +22,13 @@ export function patchInbox(all: Inbox, key: string, patch: InboxPatch) {
   else delete all[key];
   return all;
 }
+/** Account data changed here and not sent yet (a debounce runs): sync's copy, older than it, must not undo it. */
+export const accountPending = new Set<string>();
 export function saveInboxSoon() {
   clearTimeout(inboxTimer);
-  inboxTimer = setTimeout(() => putAccount(INBOX, S.account[INBOX]).catch(() => alert(T('Zmena sa neuložila.'))), 300);
+  accountPending.add(INBOX);
+  inboxTimer = setTimeout(() => {
+    accountPending.delete(INBOX);
+    putAccount(INBOX, S.account[INBOX]).catch(() => alert(T('Zmena sa neuložila.')));
+  }, 300);
 }
