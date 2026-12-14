@@ -1211,7 +1211,7 @@ function focusUrl(url) {
 const FOCUS_HIDE = ['.ytp-chrome-top', '.ytp-title', '.ytp-youtube-button', '.ytp-watermark', '.ytp-next-button', '.ytp-prev-button',
   '.ytp-miniplayer-button', '.ytp-size-button', '.ytp-remote-button', '.ytp-ce-element', '.ytp-cards-button', '.ytp-cards-teaser',
   '.ytp-endscreen-content', '.ytp-autonav-endscreen', '.ytp-pause-overlay', '.ytp-suggested-action', '.ytp-paid-content-overlay',
-  '.ytp-impression-link', '.iv-branding', '.ytp-chapter-container', '.ytp-autonav-toggle-button-container', '.ytp-autonav-toggle', '[role=group]'];
+  '.ytp-impression-link', '.iv-branding', '.ytp-chapter-container', '.ytp-autonav-toggle-button-container', '.ytp-autonav-toggle', '.ytp-autonav-endscreen-countdown-overlay', '.ytp-upnext', '[role=group]'];
 const FOCUS_CSS = `html[data-weft-focus] body * { visibility: hidden !important; }
 html[data-weft-focus] :is([data-weft-keep], [data-weft-keep] *, [role=dialog], [role=dialog] *, [role=menu], [role=menu] *, [role=alertdialog], [role=alertdialog] *) { visibility: visible !important; }
 html:is([data-weft-focus=fill], [data-weft-focus=wait]), html:is([data-weft-focus=fill], [data-weft-focus=wait]) body { overflow: hidden !important; }
@@ -1254,7 +1254,10 @@ const focusScript = (spec, note, wait) => `(() => {
   const mark = () => {
     if (gaveUp) return;
     const el = find();
-    if (!el || el === kept || (kept && kept.isConnected && kept.contains(el))) return;
+    if (!el) return;
+    // A video that comes after its poster or inside the post shown so far takes the window.
+    const video = el.tagName === 'VIDEO' && kept?.tagName !== 'VIDEO';
+    if (el === kept || (kept && kept.isConnected && kept.contains(el) && !video)) return;
     if (kept) for (const a of ['data-weft-keep', 'data-weft-fill']) kept.removeAttribute(a);
     kept = el;
     el.setAttribute('data-weft-keep', '');
@@ -1369,6 +1372,13 @@ function lockLink(contents, entry) {
   let focused = false;
   const focus = async () => {
     const url = contents.getURL();
+    // A short the link's own load landed on (YouTube's consent page sends it back there): the ordinary player.
+    const plain = focusUrl(url);
+    if (plain !== url && home(url)) {
+      entry.places.add(linkKey(plain));
+      contents.loadURL(plain, { userAgent: CHROME_UA }).catch(() => {});
+      return;
+    }
     const spec = focusOf(url);
     if (focused || !spec || !home(url)) return;
     focused = true;

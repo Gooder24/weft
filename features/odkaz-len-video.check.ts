@@ -24,9 +24,9 @@ export default async function ({ naozaj }: Weft) {
     const out = await new Response(proc.stdout).text();
     await proc.exited;
     const lines = out.split('\n').filter((l) => /^(PASS|FAIL)/.test(l));
-    const mine = lines.filter((l) => /len video|short a live|video:|reel:|fotka:|bez videa/.test(l));
+    const mine = lines.filter((l) => /len video|short a live|video:|video po|reel:|fotka:|bez videa/.test(l));
     const bad = lines.filter((l) => l.startsWith('FAIL'));
     if (bad.length) fail(`okno odkazu: ${bad.join(' | ')}`);
-    if (mine.length < 10 || !/ALL PASS/.test(out)) fail(`okno odkazu neprešlo celé (${mine.length} kontrol videa): ${out.slice(-400)}`);
+    if (mine.length < 11 || !/ALL PASS/.test(out)) fail(`okno odkazu neprešlo celé (${mine.length} kontrol videa): ${out.slice(-400)}`);
   } finally { rmSync(d, { recursive: true, force: true }); }
 }

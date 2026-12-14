@@ -188,6 +188,8 @@ module.exports = async function selftestLink(t) {
           <video id="v" style="width:100%;height:100%;background:#123"></video>
           <a class="ytp-title" id="ptitle" href="/channel" style="position:absolute;left:0;top:0;width:200px;height:30px;background:#ccc">názov</a>
           <button id="pplay" onclick="${count('played')}" style="position:absolute;left:10px;bottom:10px;width:60px;height:30px">play</button></div>`));
+      if (u.pathname === '/reel/late/') return r.end(page(`${side}<main><div id="box" style="width:300px;height:400px"><img id="poster" style="width:300px;height:400px;background:#555" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='3' height='4'/%3E"></div></main>
+          <script>setTimeout(() => { const v = document.createElement('video'); v.id = 'late'; v.style.cssText = 'width:300px;height:400px;background:#321'; document.getElementById('box').replaceChildren(v); }, 1500)</script>`));
       if (u.pathname.startsWith('/reel/')) return r.end(page(`${side}<div id="wrap" onclick="${count('wrapClicks')}" style="position:relative;width:300px">
           <video id="v" style="width:300px;height:400px;background:#321"></video><button id="like" onclick="${count('likes')}">like</button></div>
           <script>addEventListener('wheel', () => { ${count('wheels')} }); addEventListener('keydown', () => { ${count('keys')} });</script>`));
@@ -349,6 +351,12 @@ module.exports = async function selftestLink(t) {
     await sleep(300);
     check('reel: klik, koliesko ani klávesy sa k stránke nedostanú (žiadny ďalší reel)', !(await run('window.wrapClicks')) && !(await run('window.wheels')) && !(await run('window.keys')) && !(await run('window.likes')),
       `${await run('[window.wrapClicks, window.wheels, window.keys, window.likes].join()')}`);
+
+    // The page shows a poster first and puts the video in its place later.
+    await t.openLink('http://vid.test/reel/late/');
+    const late = await until(async () => at() === 'vid.test/reel/late/' && await run('!!document.querySelector("#late")?.hasAttribute("data-weft-fill")'), 8000);
+    const lb = late ? await box('#late') : '';
+    check('video po náhľade: dostane celé okno a ovládanie', late && lb.startsWith('0,0,') && (await run('document.querySelector("#late").controls')) === true, lb || at());
 
     await t.openLink('http://vid.test/p/I/');
     const pic = await until(async () => at() === 'vid.test/p/I/' && (await run('document.documentElement.dataset.weftFocus')) === 'on');
