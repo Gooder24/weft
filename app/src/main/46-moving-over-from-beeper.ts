@@ -417,8 +417,8 @@ export const chatTint = (r: Room) => {
   return `${lookClassesOf(key).tint}${bgClass(lookData().people?.[key]?.bg)}`;
 };
 export const lookClasses = (l: Look) => `${l.hex ? ` tinted ${hexClass(l.hex)}` : l.color != null ? ` tinted look-c${l.color}` : ''}${lookShapeClass(l)}`;
-/** A look of Karchi's own the placement leaves as it is: his colour, the octagon, his corners. */
-const ownLook = (l: Look) => !!l.hex || l.radius != null || (l.shape ?? 0) >= LOOK_SHAPES.length;
+/** A shape of Karchi's own (the octagon, his corners): the placement shares colours around it and leaves the shape. */
+const ownShape = (l: Look) => l.radius != null || (l.shape ?? 0) >= LOOK_SHAPES.length;
 export const lookMemo = new Map<string, LookMemo>(); // room id -> { data, keys, version, size, looks: Map(user -> class names) }
 /** The classes of a person's look in a room ('' for Karchi and while all look alike). */
 export function lookClass(r: Room, user: string) {
@@ -447,7 +447,9 @@ export function roomLooks(r: Room) {
   if (!n || dmPartner(r) || joined.length > n) return looks;
   const { dm } = lookIndex();
   const all = joined.map((id): [string, Look] => { const l = lookOf(lookKey(id)); l.fixedColor = l.pickedColor || dm.has(id); return [id, l]; })
-    .filter(([id, l]) => !ownLook(l) || (looks.set(id, lookClasses(l)), false));
+    .filter(([id, l]) => !l.hex || (looks.set(id, lookClasses(l)), false)); // his own colour is no slot of the palette
+  const shapes = new Map<Look, number>();
+  for (const [, l] of all) if (ownShape(l)) { shapes.set(l, l.shape); l.shape = 0; l.pickedShape = false; }
   const slotOf = (l: Look): number => (both ? l.color + C * l.shape : l.color);
   const taken = new Set<number>();
   const colors = new Set<number>();
@@ -485,6 +487,7 @@ export function roomLooks(r: Room) {
   for (const l of clash) claim(l, new Set());
   for (const [id, l] of all) {
     if (l.slot != null) { l.color = l.slot % C; if (both) l.shape = Math.floor(l.slot / C); }
+    if (shapes.has(l)) l.shape = shapes.get(l)!;
     looks.set(id, lookClasses(l));
   }
   return looks;

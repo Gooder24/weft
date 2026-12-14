@@ -37,7 +37,12 @@ export default async function ({ page, openChat }: Weft) {
   // Dragged by the mouse: the wheel and a slider keep the drag and save where it was let go.
   const cls = () => page.$eval('[data-scroll=chat]', (e) => e.className.match(/look-h\w+/)?.[0] || '');
   const drag = async (sel: string, from: [number, number], to: [number, number]) => {
-    const b = (await (await page.$(sel))!.boundingBox())!;
+    // a render may replace the element just found: ask again until one stays
+    let b = null;
+    for (let i = 0; i < 20 && !b; i++) { await page.waitForSelector(sel, { visible: true, timeout: 5000 }).catch(() => null); b = await (await page.$(sel))?.boundingBox().catch(() => null); }
+    if (!b) return fail(`${sel} nie je na obrazovke`);
+    await page.$eval(sel, (e) => e.scrollIntoView({ block: 'center' }));
+    b = (await (await page.$(sel))!.boundingBox())!;
     await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1]);
     await page.mouse.down();
     for (let i = 1; i <= 8; i++) await page.mouse.move(b.x + b.width * (from[0] + (to[0] - from[0]) * i / 8), b.y + b.height * (from[1] + (to[1] - from[1]) * i / 8));
@@ -68,6 +73,7 @@ export default async function ({ page, openChat }: Weft) {
   { const c = await chat(); if (c.shape && !['bevel', 'superellipse(0)'].includes(c.shape)) fail(`osemuholník nemá zrezané rohy (${c.shape})`); }
   await drag('[data-key=radius] input', [0.4, 0.5], [1, 0.5]);
   await until(page, () => getComputedStyle([...document.querySelectorAll('[data-scroll=chat] .msg:not(.mine) .bubble')].at(-1)!).borderTopLeftRadius === '20px', 'ťahanie posúvača Rohy nezmení rohy bublín');
+  { const c = await chat(); if (c.shape && !['bevel', 'superellipse(0)'].includes(c.shape)) fail(`osemuholník po posunutí Rohov stratil zrezané rohy (${c.shape})`); }
 
   // Background: a pattern, a colour, a photo.
   if (!(await seg('Pozadie chatu', 'Vzor'))) fail('pri Pozadí chatu nie je Vzor');
@@ -100,4 +106,45 @@ export default async function ({ page, openChat }: Weft) {
   await seg('Tvar správ', 'Automaticky');
   await seg('Pozadie chatu', 'Automaticky');
   await until(page, () => !/look-h|lookbg/.test(document.querySelector('[data-scroll=chat]')!.className), 'Automaticky nevráti chat do pôvodného vzhľadu');
+
+  // In a group under „Farba“ a person with a shape of his own still gets a colour no one else there has.
+  await page.keyboard.press('Escape');
+  await until(page, () => !document.querySelector('.profile'), 'Esc nezavrie profil');
+  await openChat('Tomáš Hruška');
+  await page.click('.chead .av');
+  await until(page, () => document.querySelector('.profile h2')?.textContent === 'Tomáš Hruška' && !!document.querySelector('.profile [data-key=look]'), 'Tomášov profil sa neotvorí');
+  await seg('Tvar správ', 'Vlastný');
+  await until(page, () => !!document.querySelector('.profile [aria-label="Tvar"]'), 'Vlastný tvar neukáže tvary');
+  await seg('Tvar', 'Osemuholník');
+  await until(page, () => !!document.querySelector('[data-key=radius] input'), 'pri osemuholníku nie sú Rohy');
+  await drag('[data-key=radius] input', [0.4, 0.5], [0.9, 0.5]);
+  await page.keyboard.press('Escape');
+  await page.evaluate(async () => {
+    const url = `/_matrix/client/v3/user/me/account_data/sk.karchi.people.look`;
+    const auth = { authorization: `Bearer ${localStorage.getItem('ep_token')}` };
+    // the profile's picks reach the server first (they go out as they are made)
+    let now: { people?: Record<string, { shape?: number; radius?: number }> } = {};
+    for (let i = 0; i < 50; i++) {
+      now = await (await fetch(url, { headers: auth })).json();
+      if (Object.values(now.people || {}).some((p) => p.shape === 3 && p.radius != null)) break;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    await fetch(url, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ ...now, mode: 'color' }) });
+  });
+  await openChat('Výlet na Kriváň');
+  await until(page, () => !!document.querySelector('[data-scroll=chat] .msg[class*="look-s3r"]'), 'v skupine Tomášove správy nemajú jeho osemuholník').catch(async (e) => {
+    const data = await page.evaluate(async () => (await fetch('/_matrix/client/v3/user/me/account_data/sk.karchi.people.look', { headers: { authorization: `Bearer ${localStorage.getItem('ep_token')}` } })).text());
+    throw new Error(`${e.message} ${JSON.stringify(await page.$$eval('[data-scroll=chat] .msg:not(.mine)', (els) => els.map((m) => `${m.querySelector('.mname')?.textContent}:${m.className}`)))} ${data}`);
+  });
+  const colours = await page.evaluate(() => {
+    const by = new Map<string, string>();
+    for (const m of document.querySelectorAll('[data-scroll=chat] .msg:not(.mine)')) {
+      const who = m.querySelector('.mname')?.textContent?.trim();
+      const c = m.className.match(/look-c\d/)?.[0];
+      if (who && c) by.set(who, c);
+    }
+    return [...by];
+  });
+  if (colours.length < 3) fail(`v skupine nemajú traja ľudia farbu (${JSON.stringify(colours)})`);
+  if (new Set(colours.map(([, c]) => c)).size !== colours.length) fail(`v skupine majú dvaja rovnakú farbu, hoci voľné sú (${JSON.stringify(colours)})`);
 }

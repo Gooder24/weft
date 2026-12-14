@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { Child } from '../types.ts';
-import { LOOK_COLORS, LOOK_SHAPES, S, chatLookKey, fileContent, firstName, h, lookData, lookKey, lookOf, media, mediaInPlace, render, setLook } from './all.ts';
+import { LOOK_COLORS, LOOK_SHAPES, S, chatLookKey, fileContent, firstName, h, lookData, lookKey, lookOf, media, mediaInPlace, ref, render, setLook } from './all.ts';
 // ------------------------------------------------------------------ a person's own look
 // The profile's „Vzhľad“ (Karchi, 2026-12-14): a colour, a bubble shape and the chat's background of his own for one
 // person, each „Automaticky“ or his. A colour is one of the four of the palette (kept as its number, so it follows the
@@ -81,6 +81,12 @@ const BACKS = { dark: ['#000a07', '#0a1512'], light: ['#f4f6f3', '#ffffff'] };
 const lightScheme = globalThis.matchMedia?.('(prefers-color-scheme: light)');
 lightScheme?.addEventListener('change', () => { sheetFor = null; render(); });
 
+/** A name in his own colour: readable on the theme's backgrounds and on a chat tinted 9 % with that colour. */
+const nameColor = (hex: string, light: boolean) => {
+  const backs = light ? BACKS.light : BACKS.dark;
+  const tint = (b: string) => hexOf(rgbOf(b).map((x, i) => x + (rgbOf(hex)[i]! - x) * 0.09));
+  return readableOn(hex, [...backs, ...backs.map(tint)]);
+};
 export const hexClass = (hex: string) => `look-h${hex.slice(1)}`;
 /** The class of a shape of his own: its shape and corners (matched by app.css `.msg[class*='look-s']`). */
 export const shapeClass = (shape: number, radius: number | null | undefined) => (radius == null ? `look-s${shape}` : `look-s${shape}r${radius}`);
@@ -112,8 +118,8 @@ export function lookSheet() {
   const rules = new Set<string>();
   const light = !!lightScheme?.matches;
   for (const p of people) {
-    if (isHex(p.color)) rules.add(`.${hexClass(p.color)} { --who: ${p.color}; --who-text: ${readableOn(p.color, light ? BACKS.light : BACKS.dark)}; }`);
-    if (p.shape != null && p.radius != null) rules.add(`.${shapeClass(p.shape, p.radius)} { --corners: ${cornersOf(p.shape, p.radius)}; }`);
+    if (isHex(p.color)) rules.add(`.${hexClass(p.color)} { --who: ${p.color}; --who-text: ${nameColor(p.color, light)}; }`);
+    if (p.shape != null && p.radius != null) rules.add(`.${shapeClass(p.shape, p.radius)} { --corners: ${cornersOf(p.shape, p.radius)};${p.shape === OCTAGON ? ' --corner-shape: bevel;' : ''} }`);
     if (p.bg?.kind === 'color' && isHex(p.bg.value)) rules.add(`.lookbg.lookbg-c${p.bg.value.slice(1)} { background: color-mix(in srgb, ${p.bg.value} 30%, var(--chatbg)); }`);
     const url = p.bg?.kind === 'photo' ? media(p.bg.value, 0) : '';
     if (url) rules.add(`.lookbg.${bgClass(p.bg).trim().split(' ').pop()} { background: linear-gradient(var(--chatveil), var(--chatveil)), url("${url}") center / cover no-repeat, var(--chatbg); }`);
@@ -132,10 +138,10 @@ export function setLookLive(key: string, patch: LookPerson, final: boolean) {
   const boxes = [document.querySelector<HTMLElement>('.lookprev'), open && chatLookKey(open) === key ? document.querySelector<HTMLElement>('[data-scroll=chat]') : null].filter((x): x is HTMLElement => !!x);
   for (const box of boxes) {
     const theirs = [...box.querySelectorAll<HTMLElement>('.msg:not(.mine)')];
-    if (isHex(patch.color)) for (const el of [box, ...theirs]) { el.classList.add('tinted'); el.style.setProperty('--who', patch.color); el.style.setProperty('--who-text', readableOn(patch.color, lightScheme?.matches ? BACKS.light : BACKS.dark)); }
+    if (isHex(patch.color)) for (const el of [box, ...theirs]) { el.classList.add('tinted'); el.style.setProperty('--who', patch.color); el.style.setProperty('--who-text', nameColor(patch.color, !!lightScheme?.matches)); }
     if (patch.radius != null) {
       const shape = (lookData().people?.[key] as LookPerson | undefined)?.shape ?? 0;
-      for (const el of theirs) { el.classList.add('look-slive'); el.style.setProperty('--corners', cornersOf(shape, patch.radius)); }
+      for (const el of theirs) { el.classList.add('look-slive'); el.style.setProperty('--corners', cornersOf(shape, patch.radius)); if (shape === OCTAGON) el.style.setProperty('--corner-shape', 'bevel'); }
     }
     if (patch.bg?.kind === 'color' && isHex(patch.bg.value)) { box.classList.add('lookbg'); box.style.background = `color-mix(in srgb, ${patch.bg.value} 30%, var(--chatbg))`; }
   }
@@ -149,6 +155,17 @@ export function setLookLive(key: string, patch: LookPerson, final: boolean) {
     if (dot) Object.assign(dot.style, { left: `${50 + 50 * sv * Math.cos(hh * Math.PI / 180)}%`, top: `${50 + 50 * sv * Math.sin(hh * Math.PI / 180)}%`, background: hex });
   }
 }
+/** The profile's panel while a slider or the wheel is held: a render meanwhile (a sync bringing the last pick back)
+ *  keeps this very panel instead of building it again, which would end the drag. */
+let heldPanel: HTMLElement | null = null;
+export function holdLookPanel(e: Event) {
+  heldPanel = (e.currentTarget as HTMLElement).closest<HTMLElement>('.veil');
+  const free = () => { heldPanel = null; removeEventListener('pointerup', free); removeEventListener('pointercancel', free); };
+  addEventListener('pointerup', free);
+  addEventListener('pointercancel', free);
+}
+/** The live panel to keep in place of a new one, while held. */
+export const lookPanelHeld = () => (heldPanel?.isConnected ? ref(heldPanel) : null);
 /** A slider's number beside it follows the drag. */
 const showValue = (e: Event, unit = '') => { const v = (e.target as HTMLElement).parentElement?.querySelector('.lookval'); if (v) v.textContent = `${(e.target as HTMLInputElement).value}${unit}`; };
 
@@ -171,6 +188,7 @@ export function colorPicker(id: string, value: number | string, themes: boolean,
   const [hh, s, l] = hslOf(hex);
   const slider = (label: string, max: number, now: number, track: string, make: (x: number) => string) => h('label', { class: 'lookslider', 'data-key': label },
     h('span', {}, label), h('input', { type: 'range', min: 0, max, value: String(now), class: track ? '' : 'lookhue', style: track ? { background: track } : {}, 'aria-label': label,
+      onpointerdown: holdLookPanel,
       oninput: (e: Event) => { showValue(e); change(make(Number((e.target as HTMLInputElement).value)), false); },
       onchange: (e: Event) => change(make(Number((e.target as HTMLInputElement).value)), true) }),
     h('span', { class: 'lookval' }, String(now)));
@@ -207,7 +225,7 @@ function wheel(hex: string, change: (v: string, final: boolean) => void) {
   const r = 50 * s, a = hh * Math.PI / 180;
   return h('div', { class: 'lookways', 'data-key': 'wheel' }, h('div', {
     class: 'lookwheel', role: 'img', 'aria-label': T('Farebný kruh'),
-    onpointerdown: (e: PointerEvent) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); change(at(e), false); },
+    onpointerdown: (e: PointerEvent) => { holdLookPanel(e); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); change(at(e), false); },
     onpointermove: (e: PointerEvent) => { if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) change(at(e), false); },
     onpointerup: (e: PointerEvent) => change(at(e), true),
   }, h('i', { class: 'lookdot', style: { left: `${50 + r * Math.cos(a)}%`, top: `${50 + r * Math.sin(a)}%`, background: hex } })));
@@ -257,6 +275,7 @@ export function lookPicker(user: string, title: string) {
         (v) => setLook(key, { shape: Number(v) }), 'shapes'),
       shape !== 2 ? h('label', { class: 'lookslider', 'data-key': 'radius' }, h('span', {}, T('Rohy')),
         h('input', { type: 'range', min: 0, max: 20, value: String(radius), 'aria-label': T('Rohy'),
+          onpointerdown: holdLookPanel,
           oninput: (e: Event) => { showValue(e, ' px'); setLookLive(key, { radius: Number((e.target as HTMLInputElement).value) }, false); },
           onchange: (e: Event) => setLookLive(key, { radius: Number((e.target as HTMLInputElement).value) }, true) }),
         h('span', { class: 'lookval' }, `${radius} px`)) : null,
