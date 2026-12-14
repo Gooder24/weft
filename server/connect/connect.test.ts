@@ -478,7 +478,7 @@ describe('host', () => {
       await h.answers.take([ev]); // the homeserver sent the transaction again
       await h.answers.flush();
       expect(bridge.calls).toEqual([
-        { path: '/unsubscribe/headers', body: { id: G(2) } },
+        { path: '/unsubscribe/headers', body: { id: G(2), trash: true } },
         { path: '/send/ty%40example.com', body: { to: '"YC" <reply+t0k3n@cofounder.example>', subject: 'Re: New message from Peter Malý!', text: 'Zajtra o 10?', reply: 'archive:gmail:a:2' } },
       ]);
       const status = hs.calls.filter((c) => c.path.includes('/send/com.beeper.message_send_status/'));
@@ -510,7 +510,7 @@ describe('host', () => {
       add(G(1), YC, MATCH, NOW - 60_000, 'gmail:a:1');
       await host.round();
       for (const [opts, why] of [
-        [{ gone: new Set([G(1)]) }, 'Mail, na ktorý by správa odpovedala, už v Gmaile nie je (zmazaný?). Napíš na ich stránke.'],
+        [{ gone: new Set([G(1)]) }, 'Mail, na ktorý by správa odpovedala, už v Gmaile nie je ani v Koši. Napíš na ich stránke.'],
         [{ replyTo: '' }, 'Ich mail nemá adresu, na ktorú sa dá odpovedať. Napíš na ich stránke.'],
         [{ send: 502 }, 'Gmail mail neprijal.'],
       ] as const) {

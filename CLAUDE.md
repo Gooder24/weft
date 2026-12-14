@@ -516,7 +516,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   menu), except a chat whose mails take replies: Co-Founder Matching's person (Karchi, 2026-12-14: „nemôžem mu napísať“)
   has the message box, and the host mails each message as the answer to that person's newest message or match mail, to
   its Reply-To, in its Gmail thread (`server/connect/answer.ts`, room state `sk.karchi.connect.reply`; the Gmail bridge's
-  `unsubscribe/headers` gives `reply_to`); a later mail's „Past messages“ never posts it twice. That person's profile is
+  `unsubscribe/headers` gives `reply_to`, with `trash: true` also of a mail moved to Trash, as Nechcem on YC's address does); a later mail's „Past messages“ never posts it twice. That person's profile is
   room state `sk.karchi.connect.profile`, shown at the top of the chat, never a message (`55-connector-profile.ts`;
   a connector's `rev` rewords what it posted before). Settings → Účty → „Z mailov“ switches each. „Objednávky“
   (`connectors/orders.ts`) tracks purchases: AliExpress one chat per thing bought (its order and package mails in

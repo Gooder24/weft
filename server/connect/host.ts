@@ -76,9 +76,10 @@ export class Host {
   private async answerMail(to: Target, text: string): Promise<Sent> {
     const root = this.opts.bridges?.gmail;
     if (!root || !to.mail.startsWith('gmail:')) return { ok: false, error: 'Odpovedať sa dá len na mail, ktorý prišiel do Gmailu.' };
-    const head = await this.ownerPost(`${root}/unsubscribe/headers`, { id: to.mail });
+    // trash: also a mail moved to Trash meanwhile (by hand, or Nechcem on the platform's address in Maily)
+    const head = await this.ownerPost(`${root}/unsubscribe/headers`, { id: to.mail, trash: true });
     if (!head) return { ok: false, error: 'Gmail teraz neodpovedá, správa neodišla. Skús to o chvíľu.' };
-    if (head.status === 404) return { ok: false, error: 'Mail, na ktorý by správa odpovedala, už v Gmaile nie je (zmazaný?). Napíš na ich stránke.' };
+    if (head.status === 404) return { ok: false, error: 'Mail, na ktorý by správa odpovedala, už v Gmaile nie je ani v Koši. Napíš na ich stránke.' };
     const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
     if (head.status !== 200) return { ok: false, error: str(head.data.error) || 'Most hlavičku mailu neprečítal, správa neodišla.' };
     const replyTo = str(head.data.reply_to);
