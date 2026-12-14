@@ -65,14 +65,16 @@ async function openTunnel(lost = () => {}) {
   if (!LOGIN_VIA) return { proxy: '', close() {} };
   const port = await freePort();
   const child = spawn('ssh', ['-N', '-D', `127.0.0.1:${port}`, '-o', 'ExitOnForwardFailure=yes', '-o', 'BatchMode=yes',
-    '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15', LOGIN_VIA], { stdio: 'ignore' });
+    '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', LOGIN_VIA], { stdio: 'ignore' });
   tunnels.add(child);
   let gone = false;
   let up = false;
   let stopped = false;
   child.once('exit', () => { gone = true; tunnels.delete(child); if (up && !stopped) lost(); });
   const close = () => { stopped = true; if (child.exitCode === null) child.kill(); tunnels.delete(child); };
-  for (let i = 0; i < 40 && !gone; i++) {
+  // Up to 30 s: a Tailscale path that sleeps (x270 after a while) takes its seconds to wake, and a loaded asus to sign
+  // in. ssh that gives up ends the wait at once.
+  for (let i = 0; i < 120 && !gone; i++) {
     if (await accepts(port)) { up = true; return { proxy: `socks5://127.0.0.1:${port}`, close }; }
     await new Promise((r) => setTimeout(r, 250));
   }
