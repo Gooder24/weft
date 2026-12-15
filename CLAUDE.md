@@ -472,14 +472,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Refresh reads them at most every 10 minutes and Instagram once a day; „Obnovené“ is the last successful read and
   expired stories are never shown. Checks: `server/feed/feed.test.ts` (offline, fakes every source), `tests/hostia/feed.ts`.
   YouTube's notifications (Karchi, 2026-12-15: an unlisted stream his bell showed was missing, as no channel's RSS lists
-  one) come in with the sources: Zdroje a filtre → YouTube → Pripojiť signs Feed into Google in the desktop's login
-  window (its own session `feed/data/youtube-session.json`, mode 600, checked signed in before it is kept), and each
+  one) come in with the sources. Google refuses an embedded login window and a browser a program drives, so Zdroje a
+  filtre → YouTube → Pripojiť has the desktop shell open the computer's own Chromium-family browser (Helium, Chromium,
+  Chrome, Edge) with a fresh profile and nothing attached (`desktop/google-signin.js`, IPC `google-signin`; check
+  `bun desktop/tests/google-signin.ts`); once Karchi signed in and closed that window, the same profile opens headless,
+  its Google cookies are read and the profile is deleted. `POST /_feed/youtube/connect {google}` turns them into
+  YouTube's own through YouTube's sign-in redirects (ServiceLogin → accounts.youtube.com/SetSID), the only ones kept
+  (`feed/data/youtube-session.json`, mode 600, checked signed in before it is kept). Not in the Tauri shell yet. Each
   refresh asks YouTube's start page for the web client's version, then the bell as YouTube's web opens it, a
   `youtubei/v1/browse` of `FEnotifications_inbox` (since 2026-12 `notification/get_notification_menu` answers only the
-  comments' inbox), signed with SAPISIDHASH. Google refuses an embedded login window and a browser an agent drives, so
-  a real browser with a fresh profile and nothing attached signs in, and `POST /_feed/youtube/connect {google}` takes
-  Google's whole session from it: YouTube's own sign-in redirects (ServiceLogin → accounts.youtube.com/SetSID) turn it
-  into YouTube's cookies, the only ones kept. Its videos and streams (`ytn:<video id>`, `notice`, `live` for a stream or premiere, drawn
+  comments' inbox), signed with SAPISIDHASH. Its videos and streams (`ytn:<video id>`, `notice`, `live` for a stream or premiere, drawn
   „stream · z notifikácie“) join the tile of the source whose channel name matches (`channelKey`), else a tile of the
   channel's name (`source: 'youtube'`); a video the channel's RSS has never comes twice, one gone from the bell stays a
   week, and a failed read keeps what was read with the error. Odpojiť deletes the session and those items. Check:

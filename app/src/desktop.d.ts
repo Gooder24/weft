@@ -5,6 +5,10 @@ interface DesktopBridge {
   /** A login window that gives back the cookies or fields `spec` names (main.js collect). */
   collect(spec: Record<string, unknown>): Promise<Record<string, string>>;
   cancelCollect(): Promise<void>;
+  /** A Google sign-in in this computer's own browser with a fresh profile (main.js google-signin): Google's and YouTube's
+   *  cookies once its window is closed. Absent in older shells and the Tauri shell. */
+  googleSignIn?(url: string): Promise<{ name: string; value: string; domain: string; path: string }[]>;
+  cancelGoogleSignIn?(): Promise<void>;
   focus(): Promise<void>;
   callNetworks: string[];
   call(spec: { network: string; id: string; beta?: boolean }): Promise<void>;

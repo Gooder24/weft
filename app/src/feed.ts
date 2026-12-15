@@ -199,24 +199,25 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     finally { if (run === generation) { state.busy = false; refresh(); } }
   }
   // YouTube's notifications: the bell's videos and streams, unlisted ones too, through a Google sign-in of Feed's own.
-  const YT_COOKIES = ['SID', 'HSID', 'SSID', 'APISID', 'SAPISID', '__Secure-1PSID', '__Secure-3PSID', '__Secure-1PAPISID', '__Secure-3PAPISID',
-    '__Secure-1PSIDTS', '__Secure-3PSIDTS', '__Secure-1PSIDCC', '__Secure-3PSIDCC', 'SIDCC', 'LOGIN_INFO', 'PREF', 'SOCS', 'VISITOR_INFO1_LIVE'];
+  // Google refuses the shell's login window, so the shell opens the computer's own browser with a fresh profile and
+  // hands back Google's cookies once Karchi closes it; Feed turns them into YouTube's (POST /youtube/connect {google}).
+  // The sign-in continues to Google's account page, not YouTube, which this computer's browser may block.
+  const YT_SIGNIN = 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F';
+  let ytWaiting = false;
   async function connectYoutube() {
-    if (state.busy || offline() || !window.desktop?.collect) return;
+    if (state.busy || offline() || !window.desktop?.googleSignIn) return;
     const run = generation;
-    state.busy = true; state.error = ''; refresh();
+    state.busy = true; ytWaiting = true; state.error = ''; refresh();
     try {
-      const cookies = await window.desktop.collect({
-        url: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F', title: T('YouTube: notifikácie do feedu'),
-        wait_for_url_pattern: '^https://www\\.youtube\\.com/',
-        fields: YT_COOKIES.map((id) => ({ id, required: id === 'SAPISID' || id === 'SID', sources: [{ type: 'cookie', name: id, cookie_domain: '.youtube.com' }] })),
-      });
+      const google = await window.desktop.googleSignIn(YT_SIGNIN);
+      ytWaiting = false;
       if (run !== generation) return;
-      const doc = await api('POST', '/youtube/connect', { cookies });
+      if (!google.some((c) => c.name === 'SID')) throw new Error(T('v prehliadači si sa neprihlásil'));
+      const doc = await api('POST', '/youtube/connect', { google });
       if (run !== generation) return;
       accept(doc);
     } catch (err) { if (run === generation) state.error = T`YouTube sa nepripojil: ${(err as Error).message}`; }
-    finally { if (run === generation) { state.busy = false; refresh(); } }
+    finally { ytWaiting = false; if (run === generation) { state.busy = false; refresh(); } }
   }
   async function disconnectYoutube() {
     if (state.busy || offline()) return;
@@ -730,9 +731,10 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
           h('p', {}, T('Pripojenie a odpojenie feedu nemení prihlásenie správ. Instagram môže príspevky obmedziť; vtedy ostanú dostupné stories.'))])),
       sk.section('YouTube',
         sk.row({ label: yt ? T('Notifikácie sa čítajú do feedu') : T('Notifikácie nepripojené'),
-          note: !window.desktop?.collect ? T('Pripojíš ich v desktopovej appke Weft.') : T('Aj nezaradené streamy, ktoré kanál v RSS nemá.'),
-          control: [
-            h('button', { class: 'primary', disabled: busy || !window.desktop?.collect, onclick: connectYoutube }, state.busy ? T('Pripájam…') : yt ? T('Znova prihlásiť') : T('Pripojiť')),
+          note: ytWaiting ? T('Prihlás sa do Googlu v okne prehliadača, ktoré sa otvorilo, a potom ho zavri.')
+            : !window.desktop?.googleSignIn ? T('Pripojíš ich v desktopovej appke Weft.') : T('Aj nezaradené streamy, ktoré kanál v RSS nemá.'),
+          control: ytWaiting ? h('button', { class: 'ghost', onclick: () => window.desktop?.cancelGoogleSignIn?.() }, T('Zrušiť')) : [
+            h('button', { class: 'primary', disabled: busy || !window.desktop?.googleSignIn, onclick: connectYoutube }, state.busy ? T('Pripájam…') : yt ? T('Znova prihlásiť') : T('Pripojiť')),
             yt ? h('button', { class: 'ghost', disabled: busy, onclick: disconnectYoutube }, T('Odpojiť')) : null] })),
       sk.section(T('Zdroje'),
         c.sources.length ? sk.list('feed-sources', c.sources.map((s) => sk.row({ key: s.id, cls: 'feed-source', attrs: { 'data-feed-source': s.id },

@@ -1564,6 +1564,30 @@ ipcMain.handle('cancel-collect', (event) => {
   if (pending && !pending.win.isDestroyed()) pending.win.close();
 });
 
+// A Google sign-in (Feed's YouTube) in a real browser of this computer: Google refuses the collect window above.
+// google-signin.js opens it with a fresh profile and gives back Google's cookies once Karchi closes its window.
+const { googleSignIn } = require('./google-signin.js');
+let googleRun = null; // the AbortController of the sign-in under way
+ipcMain.handle('google-signin', async (event, url) => {
+  if (event.senderFrame?.origin !== APP_ORIGIN) throw new Error('Not allowed');
+  if (typeof url !== 'string' || !url.startsWith('https://accounts.google.com/')) throw new Error('Not allowed');
+  googleRun?.abort();
+  const run = googleRun = new AbortController();
+  const timer = setTimeout(() => run.abort(), 30 * 60_000);
+  try {
+    const cookies = await googleSignIn(url, { signal: run.signal });
+    logLogin(`google sign-in: ${cookies.length} cookies`); // never their values
+    return cookies;
+  } finally {
+    clearTimeout(timer);
+    if (googleRun === run) googleRun = null;
+  }
+});
+ipcMain.handle('cancel-google-signin', (event) => {
+  if (event.senderFrame?.origin !== APP_ORIGIN) throw new Error('Not allowed');
+  googleRun?.abort();
+});
+
 // The call windows' self-test (selftest-call.js) uses Chromium's fake camera; the permission path stays the real one.
 if (process.env.SPRAVY_SELFTEST?.startsWith('call')) app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 // A click on a system notification (a Gmail code) brings the app window to the front, also when minimized.

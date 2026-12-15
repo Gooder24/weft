@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('desktop', {
   collect: (spec) => ipcRenderer.invoke('collect', spec),
   cancelCollect: () => ipcRenderer.invoke('cancel-collect'),
+  googleSignIn: (url) => ipcRenderer.invoke('google-signin', url),
+  cancelGoogleSignIn: () => ipcRenderer.invoke('cancel-google-signin'),
   focus: () => ipcRenderer.invoke('focus'),
   // Call windows (main.js): the networks they can open, one chat each; forgetCalls signs them all out.
   callNetworks: ipcRenderer.sendSync('call-networks'),
