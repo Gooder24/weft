@@ -5,6 +5,8 @@
 // the people answer with canned lines. Every name, chat and mail here is invented.
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
+import { answer, BookError, bookType, cancel, editTypes, ownerView, request, slots, status, type Booking, type BookingStore } from '../../server/calendar/booking.ts';
+import { bookAsset, bookHtml } from '../../server/calendar/book-html.ts';
 
 export const HS = 'demo.localhost';
 export const ME = `@you:${HS}`;
@@ -289,6 +291,32 @@ export class World {
   /** How long a room the bridge opens takes to come by sync (GET /_demo/joinlag?ms=…), as on a busy homeserver. */
   joinLag = 0;
   calendar = { version: 1, doc: calendarDoc() };
+  /** Booking links (server/calendar/booking.ts, the real code over this memory): one link and one request that waits
+   *  for Potvrdiť tomorrow at 14:00. Teams meetings the page made through the Teams bridge: `meetings`. */
+  booking: Booking = (() => {
+    const t = { ...bookType({ title: 'Konzultácia', minutes: 30, mode: 'video', teams: true, days: [1, 2, 3, 4, 5, 6, 7], from: '08:00', to: '20:00', notice: 0, horizon: 21 }), id: 'demotype', slug: 'demokonzult' };
+    // In the week on screen: tomorrow, or today when today is Sunday (the week view starts on Monday).
+    const d = new Date().getDay() === 0 ? 0 : 1;
+    const start = dayAt(d, 14, 0), end = dayAt(d, 14, 30);
+    return { types: [t], requests: [{ id: 'demoreq', type: t.id, title: t.title, start, end, name: 'Eva Nová', contact: 'eva@example.org', note: 'K projektu',
+      mode: 'video', state: 'pending', created: new Date().toISOString(), token: 'demotoken' }] };
+  })();
+  meetings: Json[] = [];
+  bookingStore(): BookingStore {
+    const c = this.calendar;
+    const cals = () => c.doc.calendars as { id: string; events: { uid: string }[] }[];
+    return {
+      read: () => structuredClone(this.booking), write: (b) => { this.booking = structuredClone(b); }, doc: () => c.doc as never,
+      put: (cal, event) => {
+        const to = cals().find((x) => x.id === cal) ?? cals()[0]!;
+        to.events = [...to.events.filter((e) => e.uid !== event.uid), event as { uid: string }];
+        c.version++;
+        return to.id;
+      },
+      del: (uid) => { for (const x of cals()) x.events = x.events.filter((e) => e.uid !== uid); c.version++; },
+      has: (uid) => cals().some((x) => x.events.some((e) => e.uid === uid)),
+    };
+  }
   writes = 0;
   /** As a real homeserver: the first sync brings only each room's newest `paged` messages and the older ones come by
    *  /messages. 0 (the default): the first sync brings every message. A check turns it on with GET /_demo/paged?n=40. */
@@ -738,6 +766,11 @@ location.replace('/');
     }
     if (req.method === 'GET') return json({});
     world.writes++;
+    if (net === 'teams' && /\/meeting\/[^/]+$/.test(path) && req.method === 'POST') {
+      const b = (await req.json().catch(() => ({}))) as Json;
+      world.meetings.push(b);
+      return json({ id: `meeting-${world.meetings.length}`, joinUrl: `https://teams.microsoft.com/l/meetup-join/demo-${world.meetings.length}`, start: b.start, end: b.end, attendees: [] });
+    }
     const thread = /^\/_bridges\/instagram\/_matrix\/provision\/v3\/create_dm\/thread:(\d+)$/.exec(path)?.[1];
     if (thread && req.method === 'POST') {
       const room = world.openThread(thread);
@@ -748,6 +781,32 @@ location.replace('/');
 
   async function calendar(req: Request, path: string, q: URLSearchParams) {
     const c = world.calendar;
+    try {
+      const store = world.bookingStore();
+      const asset = bookAsset(path);
+      if (asset) return asset;
+      const pub = /^\/_calendar\/book\/([a-z0-9]+)(\/slots|\/r\/([a-z0-9]+)(\/cancel)?)?$/.exec(path);
+      if (pub) {
+        const [, slug, rest, token, cancelling] = pub;
+        if (req.method === 'GET' && !rest) return new Response(bookHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        if (rest === '/slots') return json(slots(store, slug!, q.get('from')));
+        if (token && !cancelling) return json(status(store, slug!, token));
+        world.writes++;
+        if (token && cancelling) return json(cancel(store, slug!, token));
+        return json(request(store, slug!, (await req.json().catch(() => ({}))) as Json));
+      }
+      if (path === '/_calendar/booking') {
+        if (req.method === 'GET') return json(ownerView(store, new URL(req.url).origin));
+        world.writes++;
+        const b = (await req.json().catch(() => ({}))) as Json;
+        if (b.op === 'answer') answer(store, b);
+        else editTypes(store, b);
+        return json({ ...ownerView(store, new URL(req.url).origin), version: c.version, doc: c.doc });
+      }
+    } catch (e) {
+      if (e instanceof BookError) return json({ error: e.message }, e.status);
+      throw e;
+    }
     if (path === '/_calendar/doc') return q.get('have') === String(c.version) ? json({ version: c.version, same: true }) : json(c);
     if (path === '/_calendar/ops' && req.method === 'POST') {
       world.writes++;

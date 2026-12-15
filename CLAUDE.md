@@ -250,7 +250,22 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   deleting only one occurrence, it and the following, or the whole series; events move by dragging (a series moves
   whole); Settings → Kalendár adds and deletes calendars of Karchi's own (ops `addcal`, `delcal`; not the timetable, nor „Testy“, which the EduPage bridge finds by name), hides calendars in Weft only (`sk.karchi.calendar.shown`) and turns off single timetable subjects, by `titleKey` so their substituted lessons go too (`hiddenSubjects`; not drawn, no reminder). Check: `overenie/kalendar-kategorie/`. The rest of Kalendarix is there too (`app/src/kalendarix-files.ts`, its ics, phone, details and search code): a year view, a click opens an event's detail (lessons, place, parsed fields, neighbours, second colour, delete), `/` searches, Settings → Kalendár edits a calendar (name, category, colour, second colour by name: ops `updcal`, `accent`), keeps Karchi's own categories (`addcat`, `updcat`, `delcat`), imports and exports .ics (also dropped on the calendar), writes a file for an old phone (`sk.karchi.calendar.phone`) and subscribes to an .ics address, which asus downloads for the page (`/_calendar/fetch`, public addresses only) and Weft refreshes every 30 minutes (`feed`). Not taken over: the ActivityWatch lane and the mini-month (the year view jumps). Check: `overenie/kalendar-parity/run.sh`. A picture pasted (Ctrl+V) into an event's note, or added by „Pridať fotku“, is uploaded to the homeserver and kept as the event's `photos` (mxc addresses, Weft's own field: a ticket, a screenshot of a connection); the editor and the detail show them small, a click opens the viewer; Uložiť pressed during an upload saves once it is done (a failed one keeps the editor open). Off by default (Kalendarix gives every event 120 minutes for the phone), once Settings → Kalendár `notify` turns it on an event's reminder (`alarmMinutes`) shows a system notification at its time on each device where Weft runs
   (on x270 only while the desktop app is open; a missed one still comes until the event starts; a click
-  opens the event with the keys in it); no Web Push to phones for it yet. Check: `overenie/pripomienky/run.sh`. A message that names a time
+  opens the event with the keys in it); no Web Push to phones for it yet. Check: `overenie/pripomienky/run.sh`. Booking links
+  (like cal.com; Karchi, 2026-12-15; `server/calendar/booking.ts`, each person of the server their own in `booking.json`
+  beside their calendar): Settings → Kalendár → Rezervácie makes a link (length, video/call/in person, days and hours,
+  notice, horizon, buffer, its calendar, whether he confirms, Teams for a video one); its public page
+  `/_calendar/book/<slug>` (`book-page.ts`, no login, every file of it under `/_calendar/book`) is public as
+  `https://dvoriste.xyz/_calendar/book/<slug>`: hp's tunnel sends only those paths to Caddy's guests' site, which lets
+  hp in only for them (`BOOKING_URL` in weft.env is the address Weft copies) offers only times free in his whole calendar (cancelled lessons, all-day and
+  `busy: false` events do not block) and takes a name and an e-mail or phone, with a honeypot and limits per link,
+  contact and IP. A pending booking is drawn dashed in the calendar (`rezervacie-cakaju`, read-only) and listed in
+  Settings with a notification while Weft is open; Potvrdiť writes the event (`book-<id>`), for a Teams link after
+  making the meeting through the Teams bridge's `POST /meeting/<login>`, Odmietnuť frees the time; the visitor's page
+  shows the answer. Busy times of Outlook/Teams are not read (the bridge cannot). Every event has „Spôsob“ (`mode`:
+  video, call, inperson; `app/src/meet-mode.ts` reads it from a message's words or a meeting link, corpus
+  `tests/meet-mode/`), a video one can get a Teams meeting when saved, and its detail shows „Pripojiť sa“ (`joinUrl`
+  or a meeting link in the place). Checks: `bun test server/calendar tests/meet-mode`, `features/rezervacie`,
+  `features/kalendar-sposob`. A message that names a time
   („zajtra o 17:00 tréning“, „v piatok test z mat“) gets „Pridať do kalendára“ under it: on the device chrono-node
   (npm) reads English and `app/src/when-sk.ts` is its Slovak, and `app/src/when.ts` judges what they
   found (rather none than a wrong one; corpus `tests/when/`); whether a doubted one („nemôžem“, „presúva sa“) is a

@@ -4,8 +4,9 @@ import * as Files from '../kalendarix-files.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import { findWhen } from '../when.ts';
+import { meetLink, meetMode, type MeetMode } from '../meet-mode.ts';
 import type { CallError, Child, Ev, Room } from '../types.ts';
-import { sk, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
+import { sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ calendar
 // Weft's own calendars, kept on asus (server/calendar/ in weft-api) in Kalendarix's calendars.json layout, with all
 // Kalendarix does, no Kalendarix needed: Settings → Kalendár adds, edits and deletes calendars and categories, imports,
@@ -42,6 +43,8 @@ type CalRef = { from?: string; uid: string; at?: number; recurring?: boolean };
 type CalEdit = CalRef & {
   isNew?: boolean; managed?: boolean; cal: string; title: string; allDay: boolean; date: string; time: string; endDate: string; endTime: string;
   location: string; notes: string; alarm: string; category: string; accent: string; more: boolean;
+  /** How it meets (videohovor, hovor, osobne; '' unsaid), and for a new video call whether Uložiť makes a Teams meeting. */
+  mode: MeetMode | ''; teams?: boolean; teamsBusy?: boolean;
   /** Photos pasted into the note (Ctrl+V) or picked, as mxc:// addresses; `adding` counts uploads still on their way. */
   photos: string[]; adding?: number; photoError?: string;
   /** Uložiť pressed while a photo was uploading: the save (its scope) runs once the uploads are done. */
@@ -106,7 +109,9 @@ export function calSubjectsShown<T extends { cal: Cal.Cal; event: Cal.CalEvent }
   return items.filter((i) => !(i.cal.id === TIMETABLE_CAL && !i.event.allDay
     && (Cal.lessonChange(i.event)?.kind === 'cancelled' || off.has(Cal.titleKey(i.event.title || '')))));
 }
-export const calExpand = (from: number, to: number): Occ[] => calSubjectsShown(Cal.expand(cal.doc!, from, to, calShown)) as Occ[];
+/** The file with the booking requests that wait laid beside it (57-booking.ts): drawn, never saved or edited. */
+export const calDocShown = (): CalFile => { const b = bookingCalendar(); return b ? { ...cal.doc!, calendars: [...cal.doc!.calendars, b] } : cal.doc!; };
+export const calExpand = (from: number, to: number): Occ[] => calSubjectsShown(Cal.expand(calDocShown(), from, to, calShown)) as Occ[];
 
 export function toggleCalendar() {
   if (S.surface === 'feed') closeFeed();
@@ -144,6 +149,7 @@ export async function loadCalendar() {
   }
   cal.loaded = true;
   refresh();
+  void loadBooking();
   if (!cal.scrolled) calScroll();
   calRefreshFeeds();
   if (calAsked && cal.doc) { const key = calAsked; calAsked = null; history.replaceState(null, '', location.pathname); calShowAlarm(key); }
@@ -489,7 +495,7 @@ export function calGrid(days: Date[]) {
         const sub = change?.who && change.kind === 'substitution' ? change : null;
         const note = sub ? T`supluje ${sub.who}` : change?.room ? T`učebňa ${change.room}` : '';
         return h('button', {
-          class: `calev${it.whole.managed ? ' managed' : ''}`, title: `${it.whole.event.title}\n${calWhen(it.whole)}${it.whole.event.location ? `\n${it.whole.event.location}` : ''}${sub ? `\n${T`Supluje ${sub.who} namiesto ${sub.instead}`}` : ''}${change?.room ? `\n${T`Učebňa ${change.room} namiesto ${change.roomBefore}`}` : ''}${it.whole.recurring ? T`\nOpakuje sa ${calRepeatText(it.whole.event.rrule, Date.parse(it.whole.event.start))}` : ''}`,
+          class: `calev${it.whole.managed ? ' managed' : ''}${it.whole.cal.id === BOOK_CAL ? ' booking' : ''}`, title: `${it.whole.event.title}\n${calWhen(it.whole)}${it.whole.event.location ? `\n${it.whole.event.location}` : ''}${sub ? `\n${T`Supluje ${sub.who} namiesto ${sub.instead}`}` : ''}${change?.room ? `\n${T`Učebňa ${change.room} namiesto ${change.roomBefore}`}` : ''}${it.whole.recurring ? T`\nOpakuje sa ${calRepeatText(it.whole.event.rrule, Date.parse(it.whole.event.start))}` : ''}`,
           style: { top: `${top}%`, height: `calc(${height}% - 1px)`, left: `calc(${(it.col / it.cols!) * 100}% + 1px)`, width: `calc(${100 / it.cols!}% - 3px)`, ...calChipStyle(it.whole) },
           onclick: (e: On<MouseEvent>) => { e.stopPropagation(); calShow(it.whole); },
           ...calDraggable(it.whole, (e: On<DragEvent>) => { const box = e.currentTarget.getBoundingClientRect(); return { ms: it.start - it.whole.start + (e.clientY - box.top) / box.height * (it.end - it.start) }; }),
@@ -711,8 +717,13 @@ export function calDetail(): HTMLElement | null {
   const asking = d.asking;
   const ed = { from: i.cal.id, uid: ev.uid, at: i.start, recurring: i.recurring };
   const first = !i.recurring || !Cal.countBefore(ev, i.start);
+  const joinUrl = typeof ev.joinUrl === 'string' && /^https:\/\//.test(ev.joinUrl) ? ev.joinUrl : meetLink(ev.location)?.link || null;
+  const booking = i.cal.id === BOOK_CAL ? bookingOf(ev.booking) : null;
   let foot: HTMLElement;
-  if (i.managed) foot = h('p', { class: 'bline' }, ev.remote === true ? T('Udalosť prichádza z odoberanej adresy a pri ďalšej obnove sa prepíše; meniť sa dá len tam.') : T('Túto udalosť zapisuje synchronizácia (rozvrh), tu sa nemení.'));
+  if (booking) foot = h('div', { class: 'calbtns' }, h('span', {}, T('Rezervácia čaká na tvoje potvrdenie.')),
+    h('button', { type: 'button', class: 'primary', disabled: book.busy === booking.id, onclick: () => { void bookAnswer(booking.id, true).then(() => { cal.detail = null; render(); }); } }, T('Potvrdiť')),
+    h('button', { type: 'button', class: 'ghost', disabled: book.busy === booking.id, onclick: () => { void bookAnswer(booking.id, false).then(() => { cal.detail = null; render(); }); } }, T('Odmietnuť')));
+  else if (i.managed) foot = h('p', { class: 'bline' }, ev.remote === true ? T('Udalosť prichádza z odoberanej adresy a pri ďalšej obnove sa prepíše; meniť sa dá len tam.') : T('Túto udalosť zapisuje synchronizácia (rozvrh), tu sa nemení.'));
   else if (asking) {
     foot = h('div', { class: 'calbtns calask' }, h('span', {}, i.recurring ? T('Opakuje sa. Zmazať:') : T`Zmazať „${title}“?`),
       i.recurring ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'one') }, T('Len túto')) : null,
@@ -746,7 +757,9 @@ export function calDetail(): HTMLElement | null {
           'aria-pressed': String(pinned === c), style: { background: c }, onclick: () => calSave([{ op: 'accent', cal: i.cal.id, key, color: c }], true) })))) : null,
     h('div', { class: 'caldrows' },
       parts.length > 1 ? row('alarm-clock', T('Hodiny'), parts.map((p) => `${calHm(p.start)} – ${calHm(p.end)}`).join(', ')) : null,
-      ev.location ? row('flag', T('Miesto'), calLinked(ev.location)) : null,
+      Object.hasOwn(MEET_LABELS, String(ev.mode)) ? row(MEET_ICONS[ev.mode as MeetMode], T('Spôsob'), MEET_LABELS[ev.mode as MeetMode]) : null,
+      joinUrl ? row('link', T('Pripojiť'), h('a', { href: joinUrl, target: '_blank', rel: 'noopener noreferrer', class: 'caljoin' }, T('Pripojiť sa'))) : null,
+      ev.location && ev.location !== joinUrl ? row('flag', i.cal.id === BOOK_CAL ? T('Kontakt') : T('Miesto'), calLinked(ev.location)) : null,
       details.fields.map((f) => row(CAL_FIELD_ICONS[f.kind]!, f.label, calLinked(f.value))),
       i.recurring ? row('calendar', T('Opakovanie'), calRepeatText(ev.rrule, Date.parse(ev.start))) : null,
       ev.alarmMinutes !== '' && ev.alarmMinutes != null && Number.isFinite(+ev.alarmMinutes) ? row('bell', T('Pripomienka'), alarmLabel(+ev.alarmMinutes)) : null,
@@ -1004,7 +1017,7 @@ export function calRuleOf(ed: CalEdit, ref: Date, anchor: Date = ref, movedFrom:
  *  brings it back to the eye. Escape, Zrušiť and Uložiť still close it. */
 // A change is a field Karchi fills in, as written (also a blank or invalid one); what only shows or asks, or was
 // changed and set back, is none.
-export const CAL_EDIT_FIELDS: (keyof CalEdit)[] = ['cal', 'title', 'allDay', 'date', 'time', 'endDate', 'endTime', 'location', 'notes', 'photos', 'alarm', 'category', 'accent',
+export const CAL_EDIT_FIELDS: (keyof CalEdit)[] = ['cal', 'title', 'allDay', 'date', 'time', 'endDate', 'endTime', 'location', 'mode', 'teams', 'notes', 'photos', 'alarm', 'category', 'accent',
   'repeat', 'interval', 'ending', 'count', 'until', 'monthMode'];
 export const calEditSig = (ed: CalEdit) => JSON.stringify([...CAL_EDIT_FIELDS.map((k) => String(ed[k] ?? '')), [...new Set(ed.byday || [])].sort((x, y) => x - y)]);
 export const calTouched = () => !!cal.edit && calEditSig(cal.edit) !== cal.editFrom;
@@ -1034,7 +1047,7 @@ export function calNew(at: Date | null = null, fill: Partial<CalEdit> = {}) {
   cal.lastCal ??= localStorage.getItem(calLastKey());
   const most = cals.reduce((a, c) => ((c.events?.length || 0) > (a.events?.length || 0) ? c : a));
   calEditOpen({ isNew: true, cal: cals.some((c) => c.id === cal.lastCal) ? cal.lastCal! : most.id, uid: Cal.newUid(), title: '', allDay: false,
-    date: calYmd(s), time: calHm(s), endDate: calYmd(e), endTime: calHm(e), location: '', notes: '', photos: [], alarm: '', category: '', accent: '', more: false,
+    date: calYmd(s), time: calHm(s), endDate: calYmd(e), endTime: calHm(e), location: '', notes: '', photos: [], alarm: '', category: '', accent: '', more: false, mode: '',
     ...calRepeatState(null, s), ...fill });
   render();
   calEditBox()?.querySelector<HTMLElement>('input[name=title]')?.focus();
@@ -1053,6 +1066,7 @@ export function calOpen(i: Occ) {
     photos: calPhotosOf(ev),
     alarm: ev.alarmMinutes === '' || ev.alarmMinutes == null || Number.isNaN(+ev.alarmMinutes) ? '' : String(+ev.alarmMinutes),
     category: ev.category || '', accent: Cal.isHexColor(ev.accent) ? ev.accent!.toLowerCase() : '', more: !!(ev.category || ev.accent),
+    mode: Object.hasOwn(MEET_LABELS, String(ev.mode)) ? ev.mode as MeetMode : '',
     ...calRepeatState(ev.rrule, s) });
   render();
 }
@@ -1275,7 +1289,13 @@ export function calEditor() {
       h('option', { value: '', selected: ed.alarm === '' }, T('Bez pripomienky')),
       [...new Set([...CAL_ALARMS.map(([m]) => m), ...(ed.alarm === '' ? [] : [+ed.alarm])])].sort((a, b) => a - b)
         .map((m) => h('option', { value: String(m), selected: ed.alarm === String(m) }, T`Pripomenúť ${alarmLabel(m)}`))),
-    h('input', { value: ed.location, placeholder: T('Miesto'), oninput: set('location') }),
+    h('div', { class: 'calmode' },
+      h('select', { 'aria-label': T('Spôsob'), onchange: (e: On<Event, HTMLInputElement>) => { set('mode')(e); render(); } },
+        h('option', { value: '', selected: ed.mode === '' }, T('Spôsob: neuvedený')),
+        (['video', 'call', 'inperson'] as MeetMode[]).map((m) => h('option', { value: m, selected: ed.mode === m }, MEET_LABELS[m]))),
+      h('input', { value: ed.location, placeholder: ed.mode === 'video' ? T('Odkaz na hovor') : ed.mode === 'call' ? T('Číslo alebo kto volá') : T('Miesto'), oninput: set('location') })),
+    ed.isNew && ed.mode === 'video' && !ed.allDay && teamsConnected() && !meetLink(ed.location)
+      ? h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: !!ed.teams, onchange: set('teams') }), T('Vytvoriť Teams stretnutie s odkazom')) : null, // ui-ignore: the event editor's own form, not Settings
     h('textarea', { value: ed.notes, placeholder: T('Poznámka (aj fotka cez Ctrl+V)'), rows: 3, oninput: set('notes'), onpaste: (e: ClipboardEvent) => calPastePhotos(e, ed) }),
     calPhotoStrip(ed.photos, ed.title, Date.now(), ed),
     more,
@@ -1344,6 +1364,9 @@ export function calFields(ed: CalEdit, old: Partial<Cal.CalEvent> = {}) {
   const out: Partial<Cal.CalEvent> = { title: ed.title.trim(), start: start.toISOString(), end: end.toISOString(), allDay: ed.allDay,
     location: ed.location.trim(), notes: ed.notes, description: ed.notes, alarmMinutes: ed.alarm === '' ? '' : +ed.alarm };
   if (ed.photos.length || old.photos?.length) out.photos = ed.photos;
+  if (ed.mode || old.mode) out.mode = ed.mode;
+  const link = meetLink(out.location)?.link;
+  if (link || old.joinUrl) out.joinUrl = link || (old.joinUrl && out.location === old.location ? old.joinUrl : '');
   // Cleared colours are written empty: the asus copy keeps fields a change leaves out.
   if (ed.category || old.category) out.category = ed.category;
   if (ed.accent || old.accent) out.accent = ed.accent;
@@ -1366,6 +1389,20 @@ export function calSubmit(scope: 'one' | 'following' | 'all' | null = null) {
   cal.lastCal = ed.cal;
   localStorage.setItem(calLastKey(), ed.cal);
   const place = (event: Cal.CalEvent, from: string | undefined = ed.from): CalOp[] => (from && from !== ed.cal ? [{ op: 'del', cal: from, uid: event.uid }] as CalOp[] : [] as CalOp[]).concat({ op: 'put', cal: ed.cal, event });
+  if (ed.isNew && ed.teams && ed.mode === 'video' && !ed.allDay && !meetLink(ed.location)) {
+    // A Teams meeting first: its link goes into the event, the meeting into the Teams calendar.
+    if (ed.teamsBusy) return;
+    ed.teamsBusy = true;
+    render();
+    teamsMeeting(ed.title.trim(), start.getTime(), end.getTime()).then((url) => {
+      ed.teamsBusy = false;
+      if (cal.edit !== ed) return;
+      if (url) ed.location = url;
+      ed.teams = false;
+      calSubmit(scope);
+    }, (e: Error) => { ed.teamsBusy = false; fail(T`Teams stretnutie nevzniklo: ${e.message}`); });
+    return;
+  }
   if (ed.isNew) return calSave([{ op: 'put', cal: ed.cal, event: { uid: ed.uid, ...calFields(ed), rrule: calRuleOf(ed, start), exdates: [] } as Cal.CalEvent }]);
   const old = calEvent(ed.from, ed.uid);
   if (!old) return fail(T('Udalosť medzitým zmizla.'));
@@ -1591,6 +1628,7 @@ export function calendarSettings() {
               style: { background: c }, 'data-focus': `color:${c}`, onclick: calKeepFocus(() => { calNewCal.color = c; render(); }) }))),
           h('button', { type: 'submit', class: 'primary', 'data-focus': 'addcal' }, T('Pridať kalendár')))) : null),
     sk.foot(T('Vypnutý kalendár sa vo Wefte nekreslí a jeho udalosti ostávajú. Zmazaný zmizne aj s udalosťami.')),
+    cal.loaded ? bookingSettings() : null,
     subjects.length ? [sk.section(T('Predmety v rozvrhu'), sk.list('cal-subjects', subjects.map((s) =>
       sk.toggle({ key: s.key, label: s.name, on: !off.has(s.key), change: () => {}, lead: h('i', { class: 'caldot', style: { background: paint!.get(s.key) } }),
         input: { 'data-focus': `subject:${s.key}`, onchange: calKeepFocus((e: On<Event, HTMLInputElement>) => calSetSubject(s.key, e.currentTarget.checked)) } })))),
@@ -1922,7 +1960,7 @@ export const whenLabel = (w: Whn) => {
 export function calSuggestion(r: Room, ev: Ev, w: Whn) {
   return h('div', { class: 'cnote calsug' },
     h('button', { class: 'linkbtn', onclick: () => calFromMessage(r, ev, w) }, icon('calendar'), T('Pridať do kalendára')),
-    h('span', {}, whenLabel(w)),
+    h('span', {}, [whenLabel(w), MEET_LABELS[meetMode(w.text)?.mode as MeetMode]].filter(Boolean).join(' · ')),
     h('button', { class: 'calsugoff', title: T('Nenavrhovať'), 'aria-label': T('Nenavrhovať'),
       onclick: () => calSetPrefs({ dismissed: [...((S.account[CAL_PREFS] as CalPrefs | undefined)?.dismissed || []), ev.event_id].slice(-300) }) }, icon('close')));
 }
@@ -1942,5 +1980,8 @@ export async function calFromMessage(r: Room, ev: Ev, w: Whn) {
   const fill = { title: w.title || (judged && !/\d/.test(judged) ? judged : '') || roomTitle(r), allDay: w.allDay, date: calYmd(w.start), endDate: calYmd(end),
     notes: `${people.length ? T`Ľudia: ${people.join(', ')}` : roomTitle(r)}\n${w.text.trim()}` };
   if (!w.allDay) Object.assign(fill, { time: calHm(w.start), endTime: calHm(end) });
+  // How they meet, from the same words: a meeting link becomes the place, Teams named for a video call is offered.
+  const how = meetMode(w.text);
+  if (how) Object.assign(fill, { mode: how.mode, ...(how.link ? { location: how.link } : {}), ...(how.mode === 'video' && how.provider === 'teams' && !how.link && !w.allDay ? { teams: true } : {}) });
   if (!calNew(w.start, fill)) render();
 }

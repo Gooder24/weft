@@ -35,12 +35,14 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { logger, type Service } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
-import { bearer, fail, json } from '../lib/http.ts';
+import { bearer, body, fail, json } from '../lib/http.ts';
 import { withLock } from '../lib/lock.ts';
 import { isGlobal, publicGet } from '../lib/public-net.ts';
 import { isRecord, pyEq, pyIter, pyStrip } from '../lib/py.ts';
 import { home, Limit, Users } from '../lib/users.ts';
 import { applyOps, backendEvents, bratislavaDay, dump, empty, merge, OpError, putTimetable, version, type Doc } from './core.ts';
+import { answer, BookError, cancel, editTypes, emptyBooking, folderOfSlug, ownerView, request, slots, status, type Booking, type BookingStore } from './booking.ts';
+import { bookAsset, bookHtml } from './book-html.ts';
 
 const MAX_OPS = 20 * 1024 * 1024; // one request of a person other than the owner: an imported .ics with years of events
 const FETCH_MAX = 10 * 1024 * 1024;
@@ -129,14 +131,92 @@ export async function mirrorTimetable(t: Timetable, data: string): Promise<[numb
   });
 }
 
+// ------------------------------------------------------------------ booking links (booking.ts)
+
+export function readBooking(folder: string): Booking {
+  try {
+    const b: unknown = JSON.parse(readFileSync(join(folder, 'booking.json'), 'utf8'));
+    return isRecord(b) && Array.isArray(b.types) && Array.isArray(b.requests) ? (b as Booking) : emptyBooking();
+  } catch {
+    return emptyBooking();
+  }
+}
+
+/** One person's booking and calendar as files; used inside withLock(folder), so a booking and a calendar edit never
+ *  cross. A booked meeting goes into the link's calendar, else a calendar „Rezervácie“ made for it. */
+export function fileStore(folder: string): BookingStore {
+  const master = join(folder, 'calendars.json');
+  const own = (doc: Doc, id: string) => (doc.calendars as { id?: unknown; sourceUrl?: unknown }[] | undefined)?.some((c) => c.id === id && !c.sourceUrl);
+  const holder = (doc: Doc | null, uid: string) =>
+    (doc?.calendars as { id: string; events?: { uid?: unknown }[] }[] | undefined)?.find((c) => c.events?.some((e) => e.uid === uid))?.id;
+  return {
+    read: () => readBooking(folder),
+    write: (b) => {
+      mkdirSync(folder, { recursive: true });
+      write(join(folder, 'booking.json'), b);
+    },
+    doc: () => read(master),
+    put(cal, event) {
+      const doc = read(master) ?? empty();
+      const id = own(doc, cal) ? cal : 'rezervacie';
+      const ops = [...(id === 'rezervacie' ? [{ op: 'addcal', cal: id, name: 'Rezervácie', color: '#628790' }] : []), { op: 'put', cal: id, event }];
+      write(master, applyOps(doc, ops));
+      return id;
+    },
+    del(uid) {
+      const doc = read(master);
+      const cal = holder(doc, uid);
+      if (doc && cal) write(master, applyOps(doc, [{ op: 'del', cal, uid }]));
+    },
+    has: (uid) => !!holder(read(master), uid),
+  };
+}
+
+const bookAnswer = (e: unknown) => {
+  if (e instanceof BookError) return fail(e.status, e.message);
+  throw e;
+};
+
 // ------------------------------------------------------------------ HTTP
 
-export function calendarService(opts: { hs: string; owner: string; port: number; data: string; timetable?: Timetable }): Service {
+export function calendarService(opts: { hs: string; owner: string; port: number; data: string; timetable?: Timetable; bookingUrl?: string }): Service {
   const { owner, data } = opts;
   const log = logger('calendar');
   const users = new Users({ hs: opts.hs, owner });
   const fetches = new Limit(60, 3600); // .ics downloads per person an hour: subscriptions refresh every 30 minutes
   const maxDoc = envInt('CALENDAR_MAX_DOC', 50 * 1024 * 1024); // one person's calendars.json (not the owner's)
+  // Visitors of booking links: everyone comes through Caddy, so Cloudflare's header (or Caddy's) says who.
+  const booked = new Limit(8, 3600);
+  const looked = new Limit(900, 3600);
+  const visitor = (req: Request) => req.headers.get('cf-connecting-ip') || (req.headers.get('x-forwarded-for') ?? '').split(',')[0]!.trim() || 'local';
+  const bookingBase = (req: Request) => (opts.bookingUrl || `${req.headers.get('x-forwarded-proto') || 'https'}://${req.headers.get('host') || '127.0.0.1'}`).replace(/\/+$/, '');
+
+  /** The public side of booking links: no token, the slug says whose. */
+  async function book(req: Request, u: URL) {
+    const asset = bookAsset(u.pathname);
+    if (asset) return asset;
+    const m = /^\/_calendar\/book\/([a-z0-9]+)(\/slots|\/r\/([a-z0-9]+)(\/cancel)?)?\/?$/.exec(u.pathname);
+    if (!m) return fail(404, 'not found');
+    const [, slug, rest, token, cancelling] = m;
+    if (!(req.method === 'POST' ? booked : looked).take(visitor(req))) return fail(429, 'too many requests, try again later');
+    const folder = folderOfSlug(data, slug!, readBooking);
+    if (!folder) return req.method === 'GET' && !rest ? new Response(bookHtml(), { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } }) : fail(404, 'no such booking link');
+    try {
+      if (req.method === 'GET' && !rest) return new Response(bookHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
+      if (req.method === 'GET' && rest === '/slots') return json(slots(fileStore(folder), slug!, u.searchParams.get('from')));
+      if (req.method === 'GET' && token && !cancelling) return json(status(fileStore(folder), slug!, token));
+      if (req.method === 'POST' && token && cancelling) return await withLock(folder, () => json(cancel(fileStore(folder), slug!, token)));
+      if (req.method === 'POST' && !rest) {
+        if (Number(req.headers.get('content-length') || 0) > 8192) return fail(413, 'too large');
+        const b = await body(req);
+        if (!b) return fail(400, 'the body is not an object');
+        return await withLock(folder, () => json(request(fileStore(folder), slug!, b)));
+      }
+    } catch (e) {
+      return bookAnswer(e);
+    }
+    return fail(404, 'not found');
+  }
   let stopped = false;
   let wake = () => {};
 
@@ -180,10 +260,26 @@ export function calendarService(opts: { hs: string; owner: string; port: number;
     async fetch(req) {
       const u = new URL(req.url);
       if (req.method !== 'GET' && req.method !== 'POST') return fail(501, 'unsupported method');
+      if (u.pathname === '/_calendar/book.js' || u.pathname === '/_calendar/book.woff2' || u.pathname.startsWith('/_calendar/book/')) return book(req, u);
       // user_id: an appservice token (the EduPage bridge's double puppet) acting as that person; the homeserver checks it.
       const user = await users.who(bearer(req), u.searchParams.get('user_id'));
       if (!user) return fail(401, "a token of this server's people only");
       const folder = home(data, user, owner);
+      if (u.pathname === '/_calendar/booking') {
+        try {
+          if (req.method === 'GET') return json(ownerView(fileStore(folder), bookingBase(req)));
+          const b = await body(req);
+          if (!b) return fail(400, 'the body is not an object');
+          return await withLock(folder, () => {
+            if (b.op === 'answer') answer(fileStore(folder), b);
+            else editTypes(fileStore(folder), b);
+            const doc = read(join(folder, 'calendars.json'));
+            return json({ ...ownerView(fileStore(folder), bookingBase(req)), version: version(doc), doc });
+          });
+        } catch (e) {
+          return bookAnswer(e);
+        }
+      }
       if (req.method === 'GET') {
         if (u.pathname === '/_calendar/fetch') {
           if (user !== owner && !fetches.take(user)) return fail(429, 'too many downloads, try again later');
@@ -241,6 +337,7 @@ export default function calendar() {
     owner: env('OWNER'), // the owner's Matrix ID, ~/.config/weft/weft.env
     port: envInt('CALENDAR_PORT', 29327),
     data: dataDir(),
+    bookingUrl: process.env.BOOKING_URL ?? '', // the guests' public address, so a copied link works outside the tailnet
     timetable: {
       url: (process.env.TIMETABLE_URL ?? '').replace(/\/+$/, ''), // empty turns it off
       token: process.env.TIMETABLE_TOKEN ?? '', // the backend's KX_TOKEN, when it has one

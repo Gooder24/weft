@@ -56,3 +56,4 @@ export * from './53-sidebar.ts';
 export * from './54-look-custom.ts';
 export * from './55-connector-profile.ts';
 export * from './56-location.ts';
+export * from './57-booking.ts';

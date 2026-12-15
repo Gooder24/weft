@@ -1120,6 +1120,8 @@ button.boxname { cursor: pointer; }
 .calev b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .calev small { opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .calev.managed, .calchip.managed { opacity: .85; }
+/* A booking request that waits for Potvrdiť (56-booking.ts): drawn as a frame of its colour, not a fill. */
+.calev.booking { outline: var(--bw) dashed var(--text); outline-offset: -2px; }
 .calev .calsub { opacity: 1; font-weight: 600; }
 .calev b .calinl { font-weight: normal; opacity: .8; }
 .calnow { position: absolute; left: 0; right: 0; height: 2px; background: var(--message); pointer-events: none; }
@@ -1147,6 +1149,10 @@ button.boxname { cursor: pointer; }
 .caledit input, .caledit select, .caledit textarea { padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--page); color: var(--text); font: inherit; font-size: 14px; }
 .caledit input[name=title] { font-size: 16px; font-weight: 600; }
 .calwhen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.calmode { display: flex; gap: 6px; }
+.calmode input { flex: 1; min-width: 0; }
+form.bookedit { display: flex; flex-direction: column; }
+form.bookedit .row { display: flex; gap: 8px; padding: 8px 12px; }
 input.hm { width: 9ch; text-align: center; font-variant-numeric: tabular-nums; }
 input.day { width: 13ch; text-align: center; font-variant-numeric: tabular-nums; }
 input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--error); }
