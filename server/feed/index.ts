@@ -15,8 +15,9 @@
 // once a day; expired stories are never shown. The Instagram feed has its own session (instagram-session.json), never
 // the message bridge's; only POST /unfollow changes anything on Instagram, collecting only reads.
 // YouTube's notifications (the bell: videos and streams, unlisted ones too, which a channel's RSS never lists) are read
-// with a session of their own (youtube-session.json, signed in through the desktop's login window) on each refresh of
-// the sources; their videos join the tile of the channel's source.
+// with a session of their own (youtube-session.json) on each refresh of the sources; their videos join the tile of the
+// channel's source. Connecting takes YouTube's own cookies, or Google's whole session from a browser that signed in
+// (`google`), which YouTube's sign-in redirects turn into YouTube's own, as in a browser; Google's is never kept.
 //
 //   GET  /_feed/doc                         the feed, its settings and the reading window
 //   GET  /_feed/media?id=<item>&n=<index>   a picture or video of an item, cached (100 files), inside a window only
@@ -26,7 +27,7 @@
 //   POST /_feed/settings {sources?, instagram?, hiddenStories?}
 //   POST /_feed/refresh | /_feed/unfollow {user, username, confirm: true}   inside a window only
 //   POST /_feed/instagram/connect {cookies} | /_feed/instagram/disconnect
-//   POST /_feed/youtube/connect {cookies} | /_feed/youtube/disconnect
+//   POST /_feed/youtube/connect {cookies} | {google: [{name, value, domain, path}]} | /_feed/youtube/disconnect
 //   POST /_feed/finish                      what older clients sent on leaving; changes nothing
 //
 // Moved from feed.py with its answers (core.ts keeps Python's meaning of the data); the files are the same, so the
@@ -667,12 +668,12 @@ export function feedService(opts: FeedOptions): Service {
 
   /** Asks www.youtube.com as the signed-in account: never a redirect followed (it would carry the cookies on), any
    *  failure a YouTubeError in Karchi's words. */
+  const YT_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
   async function ytRequest(cookies: Obj, path: string, body?: Obj) {
     const origin = 'https://www.youtube.com';
     const jar: Obj = { SOCS: 'CAI', ...cookies }; // without SOCS YouTube sends the EU to its consent page
     const headers: Record<string, string> = {
-      'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
-      'Accept-Language': 'en', Cookie: Object.entries(jar).map(([k, v]) => `${k}=${pyStr(v)}`).join('; '),
+      'User-Agent': YT_UA, 'Accept-Language': 'en', Cookie: Object.entries(jar).map(([k, v]) => `${k}=${pyStr(v)}`).join('; '),
     };
     if (body !== undefined) {
       // SAPISIDHASH: what YouTube's own page signs a signed-in request with, one hash a SAPISID cookie it has.
@@ -699,7 +700,7 @@ export function feedService(opts: FeedOptions): Service {
   /** The web client's version from YouTube's start page, which also says whether the cookies are signed in. */
   async function ytClient(cookies: Obj) {
     const page = new TextDecoder().decode(await ytRequest(cookies, '/?hl=en&persist_hl=1'));
-    const version = /"INNERTUBE_CLIENT_VERSION":"([\d.]+)"/.exec(page)?.[1];
+    const version = /"INNERTUBE_CLIENT_VERSION":"(\d[\d.]*\d)/.exec(page)?.[1]; // „2.20261214.00.00-canary_…“ too
     if (!version) throw new YouTubeError('YouTube neposlal svoju stránku. Skús to neskôr.');
     if (!/"LOGGED_IN":true/.test(page)) throw new YouTubeError('YouTube odhlásil feed. Prihlás ho znova cez Zdroje a filtre → YouTube.');
     return version;
@@ -744,14 +745,71 @@ export function feedService(opts: FeedOptions): Service {
   const YT_COOKIES = ['SID', 'HSID', 'SSID', 'APISID', 'SAPISID', '__Secure-1PSID', '__Secure-3PSID', '__Secure-1PAPISID', '__Secure-3PAPISID',
     '__Secure-1PSIDTS', '__Secure-3PSIDTS', '__Secure-1PSIDCC', '__Secure-3PSIDCC', 'SIDCC', 'LOGIN_INFO', 'PREF', 'SOCS', 'VISITOR_INFO1_LIVE'];
 
-  async function connectYoutube(ctx: Ctx, body: Obj) {
-    const cookies = get(body, 'cookies');
-    if (!isRecord(cookies) || Object.entries(cookies).some(([k, v]) => !YT_COOKIES.includes(k) || typeof v !== 'string' || [...v].length > 8192 || /[\r\n;]/.test(v))) {
-      throw new PyValueError('Invalid cookies');
+  type Cookie = { name: string; value: string; domain: string; path: string };
+  const cookieValue = (v: unknown): v is string => typeof v === 'string' && [...v].length <= 8192 && !/[\r\n;]/.test(v);
+  const complete = (c: Obj) => truthy(c.SAPISID) && (truthy(c.SID) || truthy(c['__Secure-3PSID']));
+  const YT_SIGNIN = 'https://accounts.google.com/ServiceLogin?service=youtube&passive=true&uilel=3&continue='
+    + encodeURIComponent('https://www.youtube.com/signin?action_handle_signin=true&app=desktop&hl=en&next=https%3A%2F%2Fwww.youtube.com%2F');
+  const SIGNIN_HOSTS = ['accounts.google.com', 'accounts.youtube.com', 'www.youtube.com'];
+
+  /** Google's session → YouTube's own cookies: YouTube's sign-in (ServiceLogin → accounts.youtube.com/SetSID →
+   *  youtube.com) sets them as in a browser. Only those hosts are asked, each cookie only where its domain and path go. */
+  async function ytHandOver(google: Cookie[]) {
+    const jar = google.map((c) => ({ ...c }));
+    const goes = (c: Cookie, u: URL) => (c.domain.startsWith('.') ? u.hostname === c.domain.slice(1) || u.hostname.endsWith(c.domain) : u.hostname === c.domain)
+      && u.pathname.startsWith(c.path || '/');
+    let url = YT_SIGNIN;
+    for (let hop = 0; hop < 8; hop++) {
+      const u = new URL(url);
+      if (u.protocol !== 'https:' || !SIGNIN_HOSTS.includes(u.hostname)) break;
+      const cookie = jar.filter((c) => goes(c, u)).map((c) => `${c.name}=${c.value}`).join('; ');
+      let r: Reply;
+      try {
+        r = await net.request(url, { method: 'GET', headers: { 'User-Agent': YT_UA, 'Accept-Language': 'en', ...(cookie ? { Cookie: cookie } : {}) }, timeoutMs: 25_000, maxBytes: MAX_BYTES });
+      } catch (e) {
+        if (kind(e) === 'OSError' || kind(e) === 'ValueError') throw new YouTubeError('Google neodpovedal. Skús to neskôr.');
+        throw e;
+      }
+      log.info('youtube sign-in', u.hostname + u.pathname, r.status); // never the cookies
+      const set = r.headers['set-cookie'];
+      for (const line of Array.isArray(set) ? set : set ? [set] : []) {
+        const [pair = '', ...attrs] = line.split(';').map((a) => a.trim());
+        const eq = pair.indexOf('=');
+        if (eq < 1) continue;
+        const name = pair.slice(0, eq), value = pair.slice(eq + 1);
+        const attr = (key: string) => attrs.find((a) => a.toLowerCase().startsWith(key + '='))?.slice(key.length + 1);
+        const named = attr('domain');
+        const domain = named ? '.' + named.replace(/^\./, '').toLowerCase() : u.hostname;
+        const path = attr('path') || '/';
+        const gone = !value || attr('max-age') === '0' || /1970/.test(attr('expires') ?? '');
+        const at = jar.findIndex((c) => c.name === name && c.domain === domain && c.path === path);
+        if (at >= 0) jar.splice(at, 1);
+        if (!gone) jar.push({ name, value, domain, path });
+      }
+      const location = r.headers.location;
+      if (r.status < 300 || r.status >= 400 || typeof location !== 'string') break;
+      url = new URL(location, url).toString();
     }
-    if (!truthy(cookies.SAPISID) || !(truthy(cookies.SID) || truthy(cookies['__Secure-3PSID']))) throw new PyValueError('Incomplete cookies');
+    const cookies: Obj = {};
+    for (const c of jar) if (c.domain === '.youtube.com' && YT_COOKIES.includes(c.name)) cookies[c.name] = c.value;
+    if (!complete(cookies)) throw new YouTubeError('YouTube prihlásenie z Googlu neprevzal. Prihlás sa znova.');
+    return cookies;
+  }
+
+  async function connectYoutube(ctx: Ctx, body: Obj) {
+    const google = get(body, 'google');
+    let cookies = get(body, 'cookies');
+    if (google != null) {
+      if (!Array.isArray(google) || google.length > 200 || google.some((c) => !isRecord(c) || typeof c.name !== 'string' || !/^[\w.-]{1,128}$/.test(c.name)
+        || !cookieValue(c.value) || typeof c.domain !== 'string' || !/^\.?([a-z0-9-]+\.)*(google|youtube)\.com$/.test(c.domain)
+        || typeof c.path !== 'string' || !c.path.startsWith('/') || /[\r\n;]/.test(c.path))) throw new PyValueError('Invalid cookies');
+    } else {
+      if (!isRecord(cookies) || Object.entries(cookies).some(([k, v]) => !YT_COOKIES.includes(k) || !cookieValue(v))) throw new PyValueError('Invalid cookies');
+      if (!complete(cookies)) throw new PyValueError('Incomplete cookies');
+    }
     await lock(ctx).collect.run(async () => {
-      await ytClient(cookies); // signed in, or the cookies are never kept
+      if (google != null) cookies = await ytHandOver(google as Cookie[]);
+      await ytClient(cookies as Obj); // signed in, or the cookies are never kept
       const path = ytSession(ctx);
       writeFile(dirname(path), path, pyDumps({ cookies }, null, { ascii: true }));
       clearYoutubeContent(ctx);

@@ -278,7 +278,7 @@ describe('feed', () => {
     const yt = 'https://www.youtube.com';
     const home = `${yt}/?hl=en&persist_hl=1`;
     const menu = `${yt}/youtubei/v1/notification/get_notification_menu?prettyPrint=false`;
-    const signedIn = reply('<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261210.01.00","LOGGED_IN":true})</script>');
+    const signedIn = reply('<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261210.01.00-canary_control_2.20261210","LOGGED_IN":true})</script>'); // as YouTube sends it to some
     const notice = (videoId: string, message: string, ago: string, url = `/watch?v=${videoId}`) => ({ notificationRenderer: {
       shortMessage: { simpleText: message }, sentTimeText: { simpleText: ago }, read: false,
       navigationEndpoint: { commandMetadata: { webCommandMetadata: { url } }, watchEndpoint: { videoId } } } });
@@ -338,6 +338,41 @@ describe('feed', () => {
     expect(existsSync(join(data, 'youtube-session.json'))).toBe(false);
     expect(r.body.items.some((i: any) => i.id.startsWith('ytn:'))).toBe(false);
     expect(r.body.errors.some((e: any) => e.source === 'youtube')).toBe(false);
+
+    // Google's whole session from a browser that signed in: YouTube's sign-in redirects hand it over to YouTube's own
+    // cookies, each cookie only where its domain goes, never past Google's and YouTube's sign-in hosts.
+    const signin = 'https://accounts.google.com/ServiceLogin?service=youtube&passive=true&uilel=3&continue='
+      + encodeURIComponent('https://www.youtube.com/signin?action_handle_signin=true&app=desktop&hl=en&next=https%3A%2F%2Fwww.youtube.com%2F');
+    const setSid = 'https://accounts.youtube.com/accounts/SetSID?ssdc=1';
+    const moved = (location: string, cookies: string[] = []): Reply => ({ status: 302, headers: { location, 'set-cookie': cookies }, body: Buffer.from('') });
+    const google = [
+      { name: 'SID', value: 'gsid', domain: '.google.com', path: '/' },
+      { name: 'LSID', value: 'lsid', domain: 'accounts.google.com', path: '/' },
+      { name: 'OSID', value: 'osid', domain: 'myaccount.google.com', path: '/' },
+    ];
+    expect((await call('owner', 'POST', 'youtube/connect', { google: [{ name: 'SID', value: 'x', domain: '.evil.com', path: '/' }] })).status).toBe(400);
+    pages.set(signin, moved(setSid));
+    pages.set(setSid, reply('', 200));
+    r = await call('owner', 'POST', 'youtube/connect', { google });
+    expect(r).toMatchObject({ status: 409, body: { error: 'YouTube prihlásenie z Googlu neprevzal. Prihlás sa znova.' } });
+
+    pages.set(signin, moved(setSid, ['LSID=lsid2; Domain=accounts.google.com; Path=/; Secure']));
+    pages.set(setSid, moved('https://www.youtube.com/signin?next=1', ['SID=ysid; Domain=.youtube.com; Path=/', 'SAPISID=ysap; Domain=youtube.com; Path=/',
+      'VISITOR_INFO1_LIVE=; Domain=.youtube.com; Max-Age=0', 'NID=n; Domain=.google.com; Path=/']));
+    pages.set('https://www.youtube.com/signin?next=1', moved('https://evil.example/steal', ['LOGIN_INFO=li; Domain=.youtube.com; Path=/']));
+    pages.set(home, signedIn);
+    sent.length = 0;
+    r = await call('owner', 'POST', 'youtube/connect', { google });
+    expect(r.status).toBe(200);
+    expect(r.body.youtubeConnected).toBe(true);
+    expect(JSON.parse(readFileSync(join(data, 'youtube-session.json'), 'utf8'))).toEqual({ cookies: { SID: 'ysid', SAPISID: 'ysap', LOGIN_INFO: 'li' } });
+    expect(sent.map((s) => [s.url, s.headers.Cookie])).toEqual([
+      [signin, 'SID=gsid; LSID=lsid'],
+      [setSid, undefined],
+      ['https://www.youtube.com/signin?next=1', 'SID=ysid; SAPISID=ysap'],
+      [home, 'SOCS=CAI; SID=ysid; SAPISID=ysap; LOGIN_INFO=li'],
+    ]);
+    await call('owner', 'POST', 'youtube/disconnect');
   });
 
   test("each person's own files", async () => {
