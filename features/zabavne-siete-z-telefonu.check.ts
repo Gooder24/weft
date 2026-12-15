@@ -12,12 +12,12 @@ export default async function ({ page, key, texts }: Weft) {
   await key('Control+k');
   await page.waitForSelector('.cmdinput', { timeout: 5000 }).catch(() => fail('Ctrl+K neotvorí hľadanie'));
   await page.type('.cmdinput', 'Zora Pek');
-  await until(page, () => (document.querySelector('.cmd') as HTMLElement | null)?.innerText.includes('Zora Pekárová') ?? false, 'Ctrl+K nenájde Sáru Bednárovú');
+  await until(page, () => (document.querySelector('.cmd') as HTMLElement | null)?.innerText.includes('Zora Pekárová') ?? false, 'Ctrl+K nenájde Zoru Pekárovú');
   // Weft merges the two a moment after its first sync.
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.cmd .res')].filter((e) => e.innerText.includes('Zora Pekárová')).length === 1
     && !!document.querySelector('.cmd .res img.rnet[src$="snapchat.svg"]'), 'Zora je v Ctrl+K dvakrát namiesto jedného spojeného chatu (Instagram + Snapchat)', 15000);
   await key('Enter');
-  await page.waitForSelector('[data-scroll=chat] [data-event]', { timeout: 10000 }).catch(() => fail('chat Sáry sa neotvoril so správami'));
+  await page.waitForSelector('[data-scroll=chat] [data-event]', { timeout: 10000 }).catch(() => fail('chat Zory sa neotvoril so správami'));
   await until(page, () => {
     const t = (document.querySelector('[data-scroll=chat]') as HTMLElement | null)?.innerText ?? '';
     return t.includes('ideš zajtra von?') && t.includes('pozriem večer');
