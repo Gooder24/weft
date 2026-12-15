@@ -6,7 +6,8 @@
 //
 // It builds MATRIX_EDUPAGE (default ~/matrix-edupage) with the `go` on PATH, or takes BRIDGE_BIN and FAKE_BIN. Checks,
 // through the page: the sign-in form in Slovak, signing in, the one EduPage room with the school's messages, „Komu“
-// from the bridge's /weft/contacts, a message to a subject group reaching EduPage with ✓ in Weft, and an attachment copied through /weft/attachment.
+// from the bridge's /weft/contacts, a message to a subject group reaching EduPage with ✓ in Weft, an important message confirmed on
+// EduPage once its thread is opened in Weft, and an attachment copied through /weft/attachment.
 import { execFileSync, spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -321,6 +322,51 @@ logging:
       const { S } = window.__weft;
       return [...S.events.values()].filter((e) => e.content?.body === 'Bring a calculator' && e.sender === S.userId).length === 1;
     }));
+
+    // An important message (EduPage asks for a read confirmation): opening its thread in Weft confirms it on EduPage,
+    // the call edupage.org's viewer makes, once; the confirmation EduPage then lists is Karchi's own, no news in Weft.
+    const polledAt = async (): Promise<number> => (await api(local, 'GET', '/_matrix/client/v3/user/%40edupagebot%3Aweft.test/account_data/io.github.gooder24.edupage.poll', undefined, asToken)).data?.at || 0;
+    const nextPoll = async (): Promise<void> => { const at = await polledAt(); await until(async () => (await polledAt()) > at, 20); };
+    // Weft counts what was there when it first loaded the room as seen (`_all`); EduPage's times have whole seconds.
+    check('Weft keeps what it saw', !!(await until(() => page.evaluate(() => {
+      const seen = (window.__weft.S as unknown as { account: Record<string, { _all?: number } | undefined> }).account['sk.karchi.edupage.seen'];
+      return !!seen?._all && Date.now() > seen._all + 1500;
+    }), 30)));
+    const added: Body = await (await fetch(`${fake.control}/add`, { method: 'POST', body: JSON.stringify({ typ: 'sprava', vlastnik: 'Ucitel11', vlastnik_meno: 'Bea Teacher', user: 'Student501', text: 'Read and confirm, please', data: { receipt: '1' } }) })).json();
+    const unopened: Body = await (await fetch(`${fake.control}/add`, { method: 'POST', body: JSON.stringify({ typ: 'sprava', vlastnik: 'Ucitel12', vlastnik_meno: 'Cyril Teacher', user: 'Student501', text: 'Important but not opened', data: { receipt: '1' } }) })).json();
+    check('the important messages come to Weft', !!(await until(() => page.evaluate(() => ['Read and confirm, please', 'Important but not opened'].every((t) => document.querySelector('.side')?.textContent?.includes(t))), 30)));
+    // „Označiť ako prečítané“ in the row's menu is not reading it: EduPage hears nothing of it.
+    const marked = await page.evaluate(async () => {
+      const row = [...document.querySelectorAll<HTMLElement>('.side .item')].find((x) => x.innerText.includes('Important but not opened'));
+      if (!row) return 'no row';
+      const r = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
+      await new Promise((res) => setTimeout(res, 300));
+      const it = [...document.querySelectorAll<HTMLElement>('button.mi')].find((x) => x.querySelector('.ml')?.textContent === 'Označiť ako prečítané');
+      if (!it) return 'no menu item';
+      it.click();
+      await new Promise((res) => setTimeout(res, 800));
+      const root = window.__weft.threads().find((t) => t.root.content?.body === 'Important but not opened')?.root.event_id || '';
+      const account = (window.__weft.S as unknown as { account: Record<string, Record<string, number> | undefined> }).account;
+      return root && account['sk.karchi.edupage.seen']?.[root] && !account['sk.karchi.edupage.opened']?.[root] ? 'ok' : `root ${root}, opened ${JSON.stringify(account['sk.karchi.edupage.opened'])}`;
+    });
+    check('a thread marked read without opening it is read, not opened', marked === 'ok', marked);
+    await nextPoll();
+    await nextPoll(); // the bridge has read what Weft saw and marked before this thread was opened
+    check('nothing is confirmed before it is opened', (await writes('createConfirmation')).length === 0, JSON.stringify(await writes('createConfirmation')));
+    const opened = await page.evaluate(() => {
+      const row = [...document.querySelectorAll<HTMLElement>('.side .item')].find((x) => x.innerText.includes('Read and confirm, please'));
+      row?.click();
+      return !!row;
+    });
+    check('its inbox row opens it', opened);
+    const confirmed = await until(async () => { const w = await writes('createConfirmation'); return w.length ? w : null; }, 30);
+    check('opening it in Weft confirms reading it on EduPage', confirmed?.length === 1 && confirmed[0].form?.groupid?.[0] === String(added.id) && confirmed[0].form?.confirmType?.[0] === 'receipt', JSON.stringify(confirmed));
+    await nextPoll();
+    await nextPoll();
+    const after: Body[] = await writes('createConfirmation');
+    check('…once, and not the one only marked read', after.length === 1 && !after.some((w) => w.form?.groupid?.[0] === String(unopened.id)), JSON.stringify(after));
+    check('Karchi\'s own confirmation does not come to Weft', await page.evaluate(() => ![...window.__weft.S.events.values()].some((e) => /^Potvrdené prečítanie/.test(e.content?.body || ''))));
 
     // An attachment of a message, copied into Matrix once through /weft/attachment.
     const src = `${fake.template.replace('{school}', 'myschool')}/files/trip.pdf`;

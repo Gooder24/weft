@@ -1,6 +1,6 @@
 import type { CallError, Content, Ev, Login, Obj, Thread } from '../types.ts';
 import { T } from '../i18n.ts';
-import { EDU_FILES, EDU_REPLIES, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduUpload, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl, chatFind } from './all.ts';
+import { EDU_FILES, EDU_REPLIES, OPENED, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduUpload, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl, chatFind } from './all.ts';
 // ------------------------------------------------------------------ actions
 /** The sign-in steps of the EduPage bridge: its step id, instructions and the fields Karchi types. */
 type EduStep = { step_id?: string; type?: string; login_id?: string; instructions?: string; user_input?: { fields?: { id: string; [k: string]: unknown }[]; [k: string]: unknown }; [k: string]: unknown };
@@ -61,8 +61,23 @@ export function saveSeen(next: Obj) {
   seenTimer = setTimeout(() => putAccount(SEEN, S.account[SEEN]).catch(() => {}), 400);
 }
 
+let openedTimer: ReturnType<typeof setTimeout> | undefined;
+/** An EduPage thread Karchi really opened (not one marked read from the list): the bridge then confirms reading its
+ *  important message on EduPage, as edupage.org's viewer does when it opens one. */
+function markOpened(t: Thread) {
+  const opened = (S.account[OPENED] || {}) as Record<string, number>;
+  if (opened[t.id] || !t.id.startsWith('$')) return;
+  // The bridge reads it every poll (5 min), so a month of openings is plenty; older ones go to keep the event small.
+  const since = Date.now() - 30 * 864e5;
+  S.account[OPENED] = { ...Object.fromEntries(Object.entries(opened).filter(([, at]) => at > since)), [t.id]: Date.now() };
+  clearTimeout(openedTimer);
+  openedTimer = setTimeout(() => putAccount(OPENED, S.account[OPENED]).catch(() => {}), 400);
+}
+
 export function markSeen(t: Thread | undefined) {
-  if (t && isUnread(t) && document.visibilityState === 'visible') saveSeen({ ...S.account[SEEN], [t.id]: t.last });
+  if (!t || document.visibilityState !== 'visible') return;
+  markOpened(t);
+  if (isUnread(t)) saveSeen({ ...S.account[SEEN], [t.id]: t.last });
 }
 
 export function select(id: string | null) {

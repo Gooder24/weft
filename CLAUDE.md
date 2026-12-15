@@ -123,7 +123,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   school, every notice from the ghost „EduPage“, the item id in `sk.karchi.edupage`. It imports chat messages and school announcements into that room, including
   grade notifications, consent/sign-up requests and confirmations. Homework carries its deadline and the text
   and files of its material cards (read once, read-only; tests and cards that ask for an answer stay on EduPage). The full grade book stays in account data.
-  Unknown text announcements are imported too; arrivals and meals remain optional. Each announcement type has
+  Unknown text announcements are imported too; arrivals and meals remain optional. An important message (EduPage asks
+  for a read confirmation) is confirmed on EduPage once Karchi opens its thread in Weft (Weft keeps the threads it opened in
+  `sk.karchi.edupage.opened`, never one only marked read; the bridge reads it each poll and makes edupage.org's own
+  `createConfirmation` call, once; threads opened before 2026-12-15 are not confirmed after the fact), and his own confirmations never come in (ones bridged before are taken
+  back from the room). Each announcement type has
   its own name and mark in the inbox; a sign-up (Prihlasovanie) shows what it is, its window and Karchi's choice,
   and signing stays on EduPage. Which subjects and notices are Karchi's comes from EduPage's own data (bridge → account data
   `sk.karchi.edupage.facts`); Settings → EduPage (`sk.karchi.edupage.rules`) sets per notice type inbox/quiet/hidden,
