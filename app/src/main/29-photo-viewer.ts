@@ -106,7 +106,7 @@ export function stepViewer(d: number) {
 }
 export let viewerVideo: { src: string; el: HTMLElement } | null = null; // { src, el }: kept across renders so a playing video does not restart
 
-/** Full screen picture: arrows or the wheel page through the chat, Ctrl+wheel or a double click zooms. */
+/** Full screen picture: arrows or the wheel page through the chat; a click, Ctrl+wheel, Enter or + - 0 zoom (zoomStage). */
 export function viewerView(o: Overlay) {
   if (o.gallery) return galleryViewerView(o as Overlay & { index: number; zoom: number });
   const close = () => { S.overlay = null; render(); };
@@ -129,15 +129,7 @@ export function viewerView(o: Overlay) {
   } else {
     // The chat's small picture stands in, at full size, until the whole one arrives.
     const shown = full || media(c.url!, 480);
-    const w = c.info?.w;
-    const hgt = c.info?.h;
-    const fit = w && hgt ? Math.min(1, innerWidth * 0.94 / w, (innerHeight - 140) / hgt) : 0;
-    stage = shown ? h('img', {
-      class: `vimg${o.zoom! > 1 ? ' zoomed' : ''}`, src: shown, alt: c.body || '', draggable: false,
-      style: { transform: `translate(${o.x}px, ${o.y}px) scale(${o.zoom})`, ...(fit ? { width: `${Math.round(w! * fit)}px`, height: `${Math.round(hgt! * fit)}px` } : {}) },
-      ondblclick: (e: MouseEvent) => zoomAt(o, e.currentTarget as HTMLElement, o.zoom! > 1 ? 1 : 2.5, e.clientX, e.clientY),
-      onpointerdown: (e: PointerEvent) => panViewer(e, o),
-    }) : h('div', { class: 'empty' }, T('Načítavam…'));
+    stage = shown ? zoomStage(o, shown, !!full, c.info || {}, c.body || '') : h('div', { class: 'empty' }, T('Načítavam…'));
   }
   const ts = ev.origin_server_ts;
   const stop = (e: Event) => e.stopPropagation();
@@ -195,30 +187,85 @@ export function viewerDownload(o: Overlay) {
   download(c.url!, name);
 }
 
-/** Zooms to `z` keeping the point under (mx, my) where it is; at 1 the picture sits centered again. */
-export function zoomAt(o: Overlay, img: HTMLElement, z: number, mx: number, my: number) {
-  z = Math.min(8, Math.max(1, z));
-  const box = img.getBoundingClientRect(); // scaled around its center, so the center has only moved by (x, y)
-  const cx = box.left + box.width / 2 - o.x!;
-  const cy = box.top + box.height / 2 - o.y!;
-  const k = z / o.zoom!;
-  o.x = z === 1 ? 0 : mx - cx - k * (mx - cx - o.x!);
-  o.y = z === 1 ? 0 : my - cy - k * (my - cy - o.y!);
-  o.zoom = z;
-  img.style.transform = `translate(${o.x}px, ${o.y}px) scale(${z})`;
-  img.classList.toggle('zoomed', z > 1);
+const MAX_ZOOM = 8;
+/** The box a picture fits in at zoom 1, as T3 Code's viewer has it: beside the arrows, under the head. */
+const viewBox = () => ({ w: Math.max(1, innerWidth * 0.92 - (innerWidth >= 640 ? 96 : 0)), h: Math.max(1, Math.min(innerHeight * 0.86, innerHeight - 160)) });
+/** Sizes of whole pictures whose info had none, by the address shown: known once one has loaded. */
+const natural = new Map<string, { w: number; h: number }>();
+
+/** A picture in the viewer, zoomed like T3 Code's: it is laid out at its zoom inside a box of its fitted size, which
+ *  scrolls. A click zooms to 2× at the pointer or back to fit, Ctrl+wheel (a touchpad pinch) zooms around the pointer,
+ *  the wheel and a drag pan the zoomed picture and never take it off its box. `full`: `src` is the whole picture, not
+ *  the chat's small one standing in. The box's place survives a render by its data-scroll key. */
+export function zoomStage(o: Overlay, src: string, full: boolean, info: { w?: number; h?: number }, alt: string) {
+  const dims = info.w && info.h ? { w: info.w, h: info.h } : natural.get(src);
+  const box = viewBox();
+  const fit = dims ? Math.min(1, box.w / dims.w, box.h / dims.h) : 0;
+  const z = dims ? o.zoom || 1 : 1;
+  const size = dims ? { width: `${dims.w * fit * z}px`, height: `${dims.h * fit * z}px` } : {};
+  const bounds = { maxWidth: `${box.w}px`, maxHeight: `${box.h}px` };
+  return h('div', {
+    class: `vzoom${z > 1 ? ' zoomed' : ''}`, 'data-scroll': 'viewer', tabindex: -1, role: 'region',
+    'aria-label': T`${alt || T('Obrázok')}, dá sa priblížiť`,
+    ...(dims ? { 'data-w': dims.w * fit, 'data-h': dims.h * fit } : {}),
+    style: { ...size, ...bounds },
+    onclick: (e: MouseEvent) => {
+      // A drag ends in a click: the zoom stays. The second click of a double one does nothing more.
+      if (o.dragged || e.detail > 1) return;
+      zoomTo(o, (o.zoom || 1) > 1 ? 1 : 2, { x: e.clientX, y: e.clientY });
+    },
+    onpointerdown: (e: PointerEvent) => panViewer(e, o),
+  }, h('img', {
+    class: 'vimg', src, alt, draggable: false, style: dims ? size : bounds,
+    onload: (e: Event) => {
+      const img = e.currentTarget as HTMLImageElement;
+      if (dims || !full || !img.naturalWidth) return;
+      natural.set(src, { w: img.naturalWidth, h: img.naturalHeight });
+      render();
+    },
+  }));
 }
 
+/** Zooms the picture in front to `z` (1 to 8), keeping the point (x, y) of the window where it is, or the box's
+ *  middle. At 1 it fits its box again. */
+export function zoomTo(o: Overlay, z: number, at?: { x: number; y: number }) {
+  const vp = document.querySelector<HTMLElement>('.veil.viewer .vzoom');
+  const img = vp?.querySelector<HTMLElement>('img');
+  const w = Number(vp?.dataset.w);
+  const hh = Number(vp?.dataset.h);
+  const was = o.zoom || 1;
+  const next = Math.min(MAX_ZOOM, Math.max(1, z));
+  if (!vp || !img || !w || !hh || next === was) return;
+  const b = vp.getBoundingClientRect();
+  const x = at ? at.x - b.left : vp.clientWidth / 2;
+  const y = at ? at.y - b.top : vp.clientHeight / 2;
+  const ax = (vp.scrollLeft + x) / was;
+  const ay = (vp.scrollTop + y) / was;
+  o.zoom = next;
+  for (const el of [vp, img]) Object.assign(el.style, { width: `${w * next}px`, height: `${hh * next}px` });
+  vp.classList.toggle('zoomed', next > 1);
+  // The new size is laid out first (the box grows and stays centred), then the scroll puts the anchor back.
+  const r = vp.getBoundingClientRect();
+  vp.scrollLeft = ax * next - (b.left + x - r.left);
+  vp.scrollTop = ay * next - (b.top + y - r.top);
+}
+
+/** The wheel in the viewer: with Ctrl (a touchpad pinch) it zooms around the pointer; over a zoomed picture it pans
+ *  it (the box's own scrolling); otherwise one notch pages to the next or previous file. */
 export function viewerWheel(e: WheelEvent, o: Overlay) {
-  e.preventDefault();
-  const img = document.querySelector<HTMLElement>('.vimg');
-  const now = performance.now();
-  if (img && (e.ctrlKey || o.zoom! > 1)) {
-    const was = o.zoom!;
-    zoomAt(o, img, o.zoom! * Math.exp(-Math.max(-100, Math.min(100, e.deltaY)) * 0.004), e.clientX, e.clientY);
-    if (was > 1 && o.zoom === 1) o.wheelLock = now + 500; // zoomed back out: the same flick does not page on
+  const vp = document.querySelector<HTMLElement>('.veil.viewer .vzoom');
+  if (e.ctrlKey) {
+    e.preventDefault(); // never the page's own zoom
+    if (!vp || !e.deltaY) return;
+    const d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? vp.clientHeight : 1);
+    return zoomTo(o, (o.zoom || 1) * Math.exp(-d * 0.01), { x: e.clientX, y: e.clientY });
+  }
+  if ((o.zoom || 1) > 1 && vp) {
+    if (!vp.contains(e.target as Node)) e.preventDefault();
     return;
   }
+  e.preventDefault();
+  const now = performance.now();
   if (now < (o.wheelLock || 0)) return;
   o.wheelSum = (o.wheelSum || 0) + (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX);
   if (Math.abs(o.wheelSum!) < 50) return;
@@ -228,44 +275,82 @@ export function viewerWheel(e: WheelEvent, o: Overlay) {
   stepViewer(d);
 }
 
+/** A mouse drag over the zoomed picture pans it; a touch scrolls the box by itself. The drag follows the box in the
+ *  page, not the element it began on: a render (a sync) meanwhile builds the viewer anew. */
 export function panViewer(e: PointerEvent, o: Overlay) {
-  if (o.zoom! <= 1 || e.button !== 0) return;
-  const img = e.currentTarget as HTMLElement;
-  img.setPointerCapture(e.pointerId);
-  let last = { x: e.clientX, y: e.clientY };
-  img.onpointermove = (m) => {
-    o.x! += m.clientX - last.x;
-    o.y! += m.clientY - last.y;
-    if (Math.abs(m.clientX - e.clientX) + Math.abs(m.clientY - e.clientY) > 3) o.dragged = true;
-    last = { x: m.clientX, y: m.clientY };
-    img.style.transform = `translate(${o.x}px, ${o.y}px) scale(${o.zoom})`;
+  const vp = e.currentTarget as HTMLElement;
+  if ((o.zoom || 1) <= 1 || e.button !== 0 || e.pointerType !== 'mouse') return;
+  const b = vp.getBoundingClientRect();
+  if (e.clientX - b.left >= vp.clientWidth || e.clientY - b.top >= vp.clientHeight) return; // on its scrollbar
+  e.preventDefault();
+  const box = () => (S.overlay === o ? document.querySelector<HTMLElement>('.veil.viewer .vzoom') : null);
+  const from = { x: e.clientX, y: e.clientY, left: vp.scrollLeft, top: vp.scrollTop };
+  const move = (m: PointerEvent) => {
+    if (m.pointerId !== e.pointerId) return;
+    const el = box();
+    if (!el) return end();
+    if (Math.hypot(m.clientX - from.x, m.clientY - from.y) > 4) o.dragged = true;
+    el.classList.add('dragging');
+    el.scrollLeft = from.left - (m.clientX - from.x);
+    el.scrollTop = from.top - (m.clientY - from.y);
   };
-  img.onpointerup = () => { img.onpointermove = null; setTimeout(() => { o.dragged = false; }, 0); };
+  const end = () => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', end);
+    removeEventListener('blur', end);
+    box()?.classList.remove('dragging');
+    setTimeout(() => { o.dragged = false; }); // after the click the drag ends in
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', end);
+  addEventListener('blur', end);
+  vp.classList.add('dragging');
 }
 
-/** The viewer's keys: arrows page, + - 0 zoom, Ctrl+S downloads. True when the key was the viewer's. */
+/** Arrow keys over a zoomed picture move it 40 px while it can go that way (sideways only when it is wider than
+ *  its box); true when they did. */
+function panKey(o: Overlay, key: string) {
+  const vp = document.querySelector<HTMLElement>('.veil.viewer .vzoom');
+  if (!vp || (o.zoom || 1) <= 1) return false;
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && vp.scrollWidth <= vp.offsetWidth) return false;
+  if (key === 'ArrowLeft') vp.scrollLeft -= 40;
+  else if (key === 'ArrowRight') vp.scrollLeft += 40;
+  else if (key === 'ArrowUp') vp.scrollTop -= 40;
+  else if (key === 'ArrowDown') vp.scrollTop += 40;
+  else return false;
+  return true;
+}
+
 /** Keys in the viewer: Ctrl+← → page through the files; on a video ← → move 5 s and Space plays or pauses, held down
- *  it plays twice as fast until let go (viewerSpaceUp); on a picture ← → page too. */
+ *  it plays twice as fast until let go (viewerSpaceUp); on a picture ← → page too, unless it is zoomed: then the
+ *  arrows move it. Enter or Space zooms a picture to 2× or back, + - 0 zoom it, Ctrl+S downloads. True when the key was
+ *  the viewer's. */
 export function viewerKey(e: KeyboardEvent) {
   const o = S.overlay!;
   const mod = e.ctrlKey || e.metaKey;
-  const img = document.querySelector<HTMLElement>('.vimg');
+  const img = document.querySelector<HTMLElement>('.veil.viewer .vzoom');
   const video = document.querySelector<HTMLVideoElement>('.veil.viewer video');
-  const middle = (): [number, number] => { const b = img!.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
   const arrow = e.altKey || e.shiftKey ? 0 : e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
-  if (arrow && (mod || !video)) stepViewer(arrow);
+  if (!mod && !e.altKey && !e.shiftKey && !video && panKey(o, e.key)) { /* moved */ }
+  else if (arrow && (mod || !video)) stepViewer(arrow);
   else if (arrow) video!.currentTime = Math.max(0, Math.min(video!.duration || Infinity, video!.currentTime + arrow * 5));
-  else if (e.key === ' ' && !mod && !e.altKey) { if (video && !e.repeat && !spaceHold) holdSpace(o, video); } // on a picture: nothing
+  else if (e.key === ' ' && !mod && !e.altKey && video) { if (!e.repeat && !spaceHold) holdSpace(o, video); }
+  else if ((e.key === ' ' || e.key === 'Enter') && !mod && !e.altKey && img && !document.activeElement?.closest('.veil.viewer button')) { if (!e.repeat) zoomTo(o, (o.zoom || 1) > 1 ? 1 : 2); }
   else if (mod && e.key.toLowerCase() === 's') viewerDownload(o);
   else if (mod && !e.shiftKey && e.key.toLowerCase() === 'c' && getSelection()?.isCollapsed !== false) viewerCopy(o);
-  else if (!mod && img && ['+', '='].includes(e.key)) zoomAt(o, img, o.zoom! * 1.5, ...middle());
-  else if (!mod && img && e.key === '-') zoomAt(o, img, o.zoom! / 1.5, ...middle());
-  else if (!mod && img && e.key === '0') zoomAt(o, img, 1, ...middle());
+  else if (!mod && img && ['+', '='].includes(e.key)) zoomTo(o, (o.zoom || 1) * 1.5);
+  else if (!mod && img && e.key === '-') zoomTo(o, (o.zoom || 1) / 1.5);
+  else if (!mod && img && e.key === '0') zoomTo(o, 1);
   else return false;
   e.preventDefault();
   return true;
 }
-addEventListener('resize', () => ['image', 'forward', 'relay'].includes(S.overlay?.kind!) && render()); // pickers follow the chat pane
+// Pickers follow the chat pane; a picture in the viewer fits the new window again (T3 Code does so too).
+addEventListener('resize', () => {
+  if (!['image', 'forward', 'relay'].includes(S.overlay?.kind!)) return;
+  if (S.overlay!.kind === 'image') S.overlay!.zoom = 1;
+  render();
+});
 
 /** The viewer's video. A click on it or its controls gives focus back to the page at once: a focused video would
  *  answer Space and the arrows itself, on top of viewerKey (Space played and paused again, or the keys died). */

@@ -406,6 +406,7 @@ export default {
   "Chat sa nepodarilo nájsť: {}": "Could not find the chat: {}",
   "Odíde cez {} · klik: cez {}": "Goes out on {} · click: on {}",
   "Odoslať cez {}, zmeniť": "Send on {}, change",
+  "{}, dá sa priblížiť": "{}, zoomable image",
   "Napíš správu…": "Write a message…",
   "Nahrávam prílohy a plánujem…": "Uploading attachments and scheduling…",
   "Upravuješ správu": "Editing a message",

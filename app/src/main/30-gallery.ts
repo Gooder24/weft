@@ -2,7 +2,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, panViewer, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomAt } from './all.ts';
+import { snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -482,13 +482,7 @@ export function galleryViewerView(o: Overlay & { index: number; zoom: number }) 
     stage = full ? viewerVideo!.el : h('div', { class: 'empty' }, T('Načítavam…'));
   } else {
     const src = full || galThumbs.get(galKey(it));
-    const fit = it.w && it.h ? Math.min(1, innerWidth * 0.94 / it.w, (innerHeight - 140) / it.h) : 0;
-    stage = src ? h('img', {
-      class: `vimg${o.zoom > 1 ? ' zoomed' : ''}`, src, alt: '', draggable: false,
-      style: { transform: `translate(${o.x}px, ${o.y}px) scale(${o.zoom})`, ...(fit ? { width: `${Math.round(it.w! * fit)}px`, height: `${Math.round(it.h! * fit)}px` } : {}) },
-      ondblclick: (e: MouseEvent & { currentTarget: HTMLElement }) => zoomAt(o, e.currentTarget, o.zoom > 1 ? 1 : 2.5, e.clientX, e.clientY),
-      onpointerdown: (e: PointerEvent) => panViewer(e, o),
-    }) : h('div', { class: 'empty' }, T('Načítavam…'));
+    stage = src ? zoomStage(o, src, !!full, { w: it.w, h: it.h }, '') : h('div', { class: 'empty' }, T('Načítavam…'));
   }
   const stop = (e: Event) => e.stopPropagation();
   const who = it.me ? T('Ty') : it.sender || T('Neznámy');

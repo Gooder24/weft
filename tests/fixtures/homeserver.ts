@@ -57,7 +57,7 @@ const CHATS: Chat[] = [
     [40, 'tomas_m', 'Lístky sú ešte na stránke, ale miznú'], [39, 'tomas_m', 'Zajtra o 17:00 pred vchodom?']] },
   { id: 'tomas-w', net: 'whatsapp', people: ['tomas_w'], messages: [
     // files as a bridge brings them (FILES below): a photo, a video with its picture, a voice message and a document
-    [4 * DAY / MIN + 4, 'tomas_w', 'vylet.png', { msgtype: 'm.image', url: `mxc://${HS}/foto1`, info: { mimetype: 'image/png', w: 320, h: 240, size: 68 } }],
+    [4 * DAY / MIN + 4, 'tomas_w', 'vylet.png', { msgtype: 'm.image', url: `mxc://${HS}/foto1`, info: { mimetype: 'image/png', w: 1600, h: 1200, size: 68 } }],
     [4 * DAY / MIN + 3, 'tomas_w', 'vylet.mp4', { msgtype: 'm.video', url: `mxc://${HS}/video1`, info: { mimetype: 'video/mp4', w: 320, h: 240, size: 5, thumbnail_url: `mxc://${HS}/video1t` } }],
     [4 * DAY / MIN + 2, 'tomas_w', 'hlasovka.ogg', { msgtype: 'm.audio', url: `mxc://${HS}/hlas1`, info: { mimetype: 'audio/ogg', size: 4, duration: 3000 } }],
     [4 * DAY / MIN + 1, 'tomas_w', 'trasa.gpx', { msgtype: 'm.file', url: `mxc://${HS}/subor1`, info: { mimetype: 'application/gpx+xml', size: 5 } }],
