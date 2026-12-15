@@ -3,7 +3,7 @@ import type { ChatSpot } from './all.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { LANGS, LINKS, S, SETUP_KEY, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mailUnsent, mainView, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, searchRest, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, viewerVideo, voice, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown } from './all.ts';
+import { LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mailUnsent, mainView, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, searchRest, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, viewerVideo, voice, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -408,6 +408,7 @@ export function render() {
   if (membersPop && (membersPop.room !== S.selected || S.overlay || S.panel || S.view !== 'main')) closeMembers();
   // Leaving the chat throws its unsent voice message away, as Messenger does.
   if (rec && rec.room !== S.selected) { rec.stop(); setRec(null); }
+  leftEmptied(); // Ctrl+Z in the left chat's emptied box
   if (bubbleMemoRoom && bubbleMemoRoom !== S.selected) { bubbleMemo.clear(); setBubbleMemoRoom(null); } // the chat was left
   if (S.pick && S.pick.chat !== (S.selected ? selKey() : null)) S.pick = null; // the picked message stays in its chat
   if (S.mailUnsub && S.mailUnsub.phase !== 'going' && !unsubShown()) S.mailUnsub = null; // Zrušiť odber goes when it leaves the screen

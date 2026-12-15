@@ -171,14 +171,17 @@ export function nextUnread() {
   if (next) select(next.key);
 }
 
-/** The chat whose message box Karchi emptied by deleting (Ctrl+Shift+Backspace, Ctrl+A Backspace, Ctrl+X): there
- *  Ctrl+Z brings the text back, as in any field, until he types again or opens another chat. */
+/** The chat whose message box Karchi emptied himself (Ctrl+Shift+Backspace, Ctrl+A Backspace, Ctrl+X, a redo of
+ *  those): there Ctrl+Z brings the text back, as in any field, until he types again or leaves the chat (`leftEmptied`,
+ *  from render). An undo back to the empty box before typing ends it. */
 let emptiedIn: string | null = null;
 document.addEventListener('input', (e) => {
   const box = e.target;
   if (!(box instanceof HTMLTextAreaElement) || !box.closest('.ccompose')) return;
-  emptiedIn = !box.value && (e as InputEvent).inputType?.startsWith('delete') ? S.selected as string : null;
+  emptiedIn = !box.value && (e as InputEvent).inputType !== 'historyUndo' ? S.selected as string : null;
 }, true);
+/** Another chat is open: the box's undo belongs to the one left, so Ctrl+Z there edits the last message again. */
+export function leftEmptied() { if (emptiedIn && emptiedIn !== S.selected) emptiedIn = null; }
 /** Whether Ctrl+Z now means „edit my last message“: a chat is open, nothing is being edited, and the keys are in
  *  its empty message box without files (not one he just emptied himself) or in no field at all. */
 export function editLastKey(typing: boolean) {

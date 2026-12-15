@@ -25,4 +25,21 @@ export default async function ({ page, openChat, key }: Weft) {
   await key('Control+z');
   await until(page, () => (document.querySelector('.ccompose textarea') as HTMLTextAreaElement).value === 'Prídem o piatej',
     'Ctrl+Z nevráti text zmazaný Ctrl+Shift+Backspace');
+
+  // A redo empties it again; Ctrl+Z still undoes.
+  await key('Control+Shift+z');
+  if ((await value()) !== '') fail(`Ctrl+Shift+Z text znova nezmaže („${await value()}“)`);
+  await key('Control+z');
+  await until(page, () => (document.querySelector('.ccompose textarea') as HTMLTextAreaElement).value === 'Prídem o piatej',
+    'po Ctrl+Shift+Z Ctrl+Z nevráti text, ale otvorí úpravu správy');
+
+  // Emptied, then another chat and back: Ctrl+Z edits the last message again.
+  await page.focus(box);
+  await key('Control+Shift+Backspace');
+  await openChat('Lucia Králiková');
+  await openChat('Výlet na Kriváň');
+  await page.focus(box);
+  await key('Control+z');
+  await until(page, () => (document.querySelector('.ccompose textarea') as HTMLTextAreaElement).value === 'Beriem aj termosku',
+    'po návrate do chatu Ctrl+Z v prázdnom poli neotvorí úpravu poslednej správy');
 }
