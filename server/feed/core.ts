@@ -1,5 +1,6 @@
 // What Feed makes of what its sources answer, without files or network: a feed's HTML as plain text, RSS/Atom items,
-// X posts (FxTwitter's JSON), Instagram stories and posts, and the addresses of X profiles and YouTube channels. Moved
+// X posts (FxTwitter's JSON), Instagram stories and posts, YouTube's notifications, and the addresses of X profiles and
+// YouTube channels. Moved
 // from feed.py with Python's meaning of str(), int(), dates and URLs (server/lib/py.ts), so an item comes out the same;
 // overenie/prepis-faza1/feed-diff compares the two.
 import { createHash } from 'node:crypto';
@@ -237,6 +238,63 @@ export function channelInPage(page: string) {
   }
   throw new PyValueError('YouTube channel not found');
 }
+
+// ------------------------------------------------------------------ YouTube notifications
+
+/** One video notification of YouTube's bell, as its menu says it (asked in English): who, what, how long ago. */
+export type YoutubeNotice = { videoId: string; channel: string; title: string; live: boolean; ago: number | null };
+
+// "<channel> uploaded: <title>", "<channel> is live: <title>", "<channel> premiering now: <title>" …; a recommendation,
+// a comment or a reply never comes in.
+const NOTICE = /^(?:🔴\s*)?(.+?) (uploaded|posted|is live now|is live|went live|is streaming now|is streaming|is premiering now|is premiering|premiering now|scheduled a premiere|scheduled a live stream|will go live|will premiere)\s*[:：]\s*(.+)$/su;
+const AGO = /(\d+)\s*(second|minute|hour|day|week|month|year)s?\s+ago/i;
+const UNIT: Record<string, number> = { second: 1e3, minute: 60e3, hour: 3600e3, day: 86400e3, week: 7 * 86400e3, month: 30 * 86400e3, year: 365 * 86400e3 };
+
+/** The text of a YouTube text object ({simpleText} or {runs: [{text}]}). */
+export function ytText(v: unknown): string {
+  if (!isRecord(v)) return '';
+  if (typeof v.simpleText === 'string') return v.simpleText;
+  return Array.isArray(v.runs) ? v.runs.map((r) => (isRecord(r) && typeof r.text === 'string' ? r.text : '')).join('') : '';
+}
+
+/** The videos and streams in YouTube's notification menu (youtubei/v1/notification/get_notification_menu), in its order.
+ *  Every notificationRenderer anywhere in the answer counts, so a moved wrapper does not lose them. */
+export function youtubeNotices(menu: unknown): YoutubeNotice[] {
+  const found: Obj[] = [];
+  const walk = (o: unknown, depth: number) => {
+    if (depth > 40) return;
+    if (Array.isArray(o)) for (const x of o) walk(x, depth + 1);
+    else if (isRecord(o)) {
+      if (isRecord(o.notificationRenderer)) found.push(o.notificationRenderer);
+      else for (const x of Object.values(o)) walk(x, depth + 1);
+    }
+  };
+  walk(menu, 0);
+  const out: YoutubeNotice[] = [];
+  const seen = new Set<string>();
+  for (const n of found) {
+    const nav = isRecord(n.navigationEndpoint) ? n.navigationEndpoint : {};
+    const watch = isRecord(nav.watchEndpoint) ? nav.watchEndpoint : {};
+    const meta = isRecord(nav.commandMetadata) && isRecord(nav.commandMetadata.webCommandMetadata) ? nav.commandMetadata.webCommandMetadata : {};
+    const path = typeof meta.url === 'string' ? meta.url : '';
+    // A comment or a reply opens the video at it (lc=…): not a video of its own.
+    if (/[?&]lc=/.test(path)) continue;
+    const videoId = typeof watch.videoId === 'string' ? watch.videoId : /[?&]v=([\w-]{11})/.exec(path)?.[1] ?? '';
+    if (!/^[\w-]{11}$/.test(videoId) || seen.has(videoId)) continue;
+    const m = NOTICE.exec(clean(ytText(n.shortMessage)));
+    if (!m) continue;
+    seen.add(videoId);
+    const ago = AGO.exec(ytText(n.sentTimeText));
+    out.push({
+      videoId, channel: m[1]!.trim(), title: pySlice(m[3]!.trim(), 1000), live: /live|stream|premier/.test(m[2]!),
+      ago: ago ? Number(ago[1]) * UNIT[ago[2]!.toLowerCase()]! : null,
+    });
+  }
+  return out;
+}
+
+/** A channel's name as two spellings of it compare: „Theo - t3․gg“ (with a one dot leader) is „theo - t3.gg“. */
+export const channelKey = (name: unknown) => String(name ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 
 // ------------------------------------------------------------------ X posts (FxTwitter)
 

@@ -274,6 +274,72 @@ describe('feed', () => {
     expect(r.body.items.some((i: any) => i.source === 'instagram')).toBe(false);
   });
 
+  test("YouTube: the bell's videos and unlisted streams join their channel's tile, once", async () => {
+    const yt = 'https://www.youtube.com';
+    const home = `${yt}/?hl=en&persist_hl=1`;
+    const menu = `${yt}/youtubei/v1/notification/get_notification_menu?prettyPrint=false`;
+    const signedIn = reply('<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261210.01.00","LOGGED_IN":true})</script>');
+    const notice = (videoId: string, message: string, ago: string, url = `/watch?v=${videoId}`) => ({ notificationRenderer: {
+      shortMessage: { simpleText: message }, sentTimeText: { simpleText: ago }, read: false,
+      navigationEndpoint: { commandMetadata: { webCommandMetadata: { url } }, watchEndpoint: { videoId } } } });
+    const menuWith = (...items: unknown[]) => jsonReply({ actions: [{ openPopupAction: { popup: { multiPageMenuRenderer: { sections: [
+      { multiPageMenuNotificationSectionRenderer: { items } }] } } } }] });
+
+    expect((await call('owner', 'POST', 'youtube/connect', { cookies: { SAPISID: 'a', SID: 'b', evil: 'c' } })).status).toBe(400);
+    expect((await call('owner', 'POST', 'youtube/connect', { cookies: { SID: 'b' } })).status).toBe(400);
+    pages.set(home, reply('<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261210.01.00","LOGGED_IN":false})</script>'));
+    let r = await call('owner', 'POST', 'youtube/connect', { cookies: { SAPISID: 'sap', SID: 'sid', '__Secure-3PAPISID': 'sap3' } });
+    expect(r).toMatchObject({ status: 409, body: { error: 'YouTube odhlásil feed. Prihlás ho znova cez Zdroje a filtre → YouTube.' } });
+    expect(existsSync(join(data, 'youtube-session.json'))).toBe(false);
+
+    pages.set(home, signedIn);
+    r = await call('owner', 'POST', 'youtube/connect', { cookies: { SAPISID: 'sap', SID: 'sid', '__Secure-3PAPISID': 'sap3' } });
+    expect(r.status).toBe(200);
+    expect(r.body.youtubeConnected).toBe(true);
+    expect(statSync(join(data, 'youtube-session.json')).mode & 0o777).toBe(0o600);
+
+    // The channel „Chan“ is a source (its RSS has video a); its unlisted stream comes only through the bell.
+    pages.set(menu, menuWith(
+      notice('LiveStream1', '🔴 Chan is live: Unlisted stream', '5 minutes ago'),
+      notice('aaaaaaaaaaa', 'Chan uploaded: V', '1 hour ago'), // in the RSS too (its link below)
+      notice('Other123456', 'Someone Else uploaded: Hello', '2 hours ago'),
+      notice('Comment1234', 'Someone replied: nice', '1 hour ago', '/watch?v=Comment1234&lc=Ugx'),
+      { notificationRenderer: { shortMessage: { simpleText: 'Recommended: something' }, navigationEndpoint: { watchEndpoint: { videoId: 'Recommend12' } } } }));
+    pages.set('https://www.youtube.com/feeds/videos.xml?channel_id=UCaaaaaaaaaaaaaaaaaaaaaa', reply('<feed xmlns="http://www.w3.org/2005/Atom"><title>Chan</title><entry><title>V</title><link href="https://www.youtube.com/watch?v=aaaaaaaaaaa"/></entry></feed>'));
+    clock += 86_400_000;
+    await call('owner', 'POST', 'window');
+    sent.length = 0;
+    r = await call('owner', 'POST', 'refresh');
+    expect(r.status).toBe(200);
+    const chan = r.body.settings.sources.find((s: any) => s.kind === 'youtube').id;
+    const notified = r.body.items.filter((i: any) => i.id.startsWith('ytn:'));
+    expect(notified.map((i: any) => [i.id, i.source, i.author, i.title, !!i.live, i.at])).toEqual([
+      ['ytn:LiveStream1', chan, 'Chan', 'Unlisted stream', true, clock - 5 * 60000],
+      ['ytn:Other123456', 'youtube', 'Someone Else', 'Hello', false, clock - 2 * 3600000],
+    ]);
+    expect(notified[0].url).toBe('https://www.youtube.com/watch?v=LiveStream1');
+    expect(r.body.items.filter((i: any) => i.url === 'https://www.youtube.com/watch?v=aaaaaaaaaaa')).toHaveLength(1);
+    // signed the way YouTube's page signs it, and only to www.youtube.com
+    const asked = sent.find((s) => s.url === menu)!;
+    expect(asked.method).toBe('POST');
+    expect(asked.headers.Cookie).toBe('SOCS=CAI; SAPISID=sap; SID=sid; __Secure-3PAPISID=sap3');
+    expect(asked.headers.Authorization).toMatch(/^SAPISIDHASH \d+_[0-9a-f]{40} SAPISID3PHASH \d+_[0-9a-f]{40}$/);
+    expect(JSON.parse(asked.body!)).toMatchObject({ context: { client: { clientName: 'WEB', clientVersion: '2.20261210.01.00' } } });
+
+    // Signed out on YouTube: the error says so, the videos read before stay.
+    clock += 601_000;
+    pages.set(home, reply('', 401));
+    r = await call('owner', 'POST', 'refresh');
+    expect(r.body.errors.find((e: any) => e.source === 'youtube').message).toMatch(/^YouTube odhlásil feed\. .* Naposledy sa načítal \d+\. \d+\. o \d\d:\d\d\.$/);
+    expect(r.body.items.map((i: any) => i.id)).toContain('ytn:LiveStream1');
+
+    r = await call('owner', 'POST', 'youtube/disconnect');
+    expect(r.body.youtubeConnected).toBe(false);
+    expect(existsSync(join(data, 'youtube-session.json'))).toBe(false);
+    expect(r.body.items.some((i: any) => i.id.startsWith('ytn:'))).toBe(false);
+    expect(r.body.errors.some((e: any) => e.source === 'youtube')).toBe(false);
+  });
+
   test("each person's own files", async () => {
     await call('anna', 'POST', 'window');
     expect(existsSync(join(data, 'users', 'anna', 'window.json'))).toBe(true);

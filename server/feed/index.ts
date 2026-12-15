@@ -14,6 +14,9 @@
 // topic, which Feed shows as its own tab. A refresh reads those at most every FEED_WEB_EVERY seconds and Instagram
 // once a day; expired stories are never shown. The Instagram feed has its own session (instagram-session.json), never
 // the message bridge's; only POST /unfollow changes anything on Instagram, collecting only reads.
+// YouTube's notifications (the bell: videos and streams, unlisted ones too, which a channel's RSS never lists) are read
+// with a session of their own (youtube-session.json, signed in through the desktop's login window) on each refresh of
+// the sources; their videos join the tile of the channel's source.
 //
 //   GET  /_feed/doc                         the feed, its settings and the reading window
 //   GET  /_feed/media?id=<item>&n=<index>   a picture or video of an item, cached (100 files), inside a window only
@@ -23,10 +26,12 @@
 //   POST /_feed/settings {sources?, instagram?, hiddenStories?}
 //   POST /_feed/refresh | /_feed/unfollow {user, username, confirm: true}   inside a window only
 //   POST /_feed/instagram/connect {cookies} | /_feed/instagram/disconnect
+//   POST /_feed/youtube/connect {cookies} | /_feed/youtube/disconnect
 //   POST /_feed/finish                      what older clients sent on leaving; changes nothing
 //
 // Moved from feed.py with its answers (core.ts keeps Python's meaning of the data); the files are the same, so the
 // Python service reads them again on the way back (tools/deploy-api).
+import { createHash } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import http from 'node:http';
@@ -41,7 +46,7 @@ import { isRecord, parseQs, pyDumps, pyEq, pyInt, pyIsdecimal, pySlice, pyStr, p
 import { home, Users } from '../lib/users.ts';
 import {
   at, channelInPage, clean, expired, get, head, igItem, int, iter, lower, parseFeed, PyKeyError, pyType, quote, sha256, urlencode, X_MEDIA,
-  xHandle, xHost, xItems, youtubeAddress, type Item, type Obj,
+  xHandle, xHost, xItems, youtubeAddress, youtubeNotices, channelKey, type Item, type Obj, type YoutubeNotice,
 } from './core.ts';
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -71,6 +76,9 @@ export class HTTPError extends OSErr {
 }
 export class InstagramError extends Error {
   override name = 'InstagramError';
+}
+export class YouTubeError extends Error {
+  override name = 'YouTubeError';
 }
 class InvalidSources extends PyValueError {
   constructor(readonly indices: number[]) {
@@ -372,9 +380,9 @@ export function feedService(opts: FeedOptions): Service {
 
   // -------------------------------------------------------------- the document
 
-  function due(cfg: ReturnType<typeof settings>, attempt: Obj): [boolean, boolean] {
+  function due(ctx: Ctx, cfg: ReturnType<typeof settings>, attempt: Obj): [boolean, boolean] {
     return [
-      truthy(cfg.sources) && seconds() - (get(attempt, 'webAt', 0) as number) >= opts.webEvery,
+      (truthy(cfg.sources) || ytConnected(ctx)) && seconds() - (get(attempt, 'webAt', 0) as number) >= opts.webEvery,
       truthy(cfg.instagram) && get(attempt, 'day') !== today() && seconds() - (get(attempt, 'at', 0) as number) >= 300,
     ];
   }
@@ -387,15 +395,16 @@ export function feedService(opts: FeedOptions): Service {
     const locked = !windowActive(readingWindow(ctx));
     const sources = new Set(iter(cfg.sources).map((s) => at(s, 'id')));
     const now = nowMs();
+    const youtube = ytConnected(ctx);
     const available = iter(at(doc, 'items')).filter((i) =>
-      (get(i, 'source') === 'instagram' ? truthy(cfg.instagram) : sources.has(get(i, 'source'))) && !expired(i as Obj, now)) as Item[];
+      (get(i, 'source') === 'instagram' ? truthy(cfg.instagram) : get(i, 'source') === 'youtube' ? youtube : sources.has(get(i, 'source'))) && !expired(i as Obj, now)) as Item[];
     const hidden = (i: Item) => at(i, 'kind') === 'story' && isHidden(cfg, get(i, 'user'));
     return {
       ...doc,
       items: locked ? [] : available.filter((i) => !hidden(i)),
       // The authenticated person keeps hidden stories for reversible offline filters.
       hiddenItems: locked ? [] : available.filter(hidden),
-      settings: cfg, locked, busy: lock(ctx).collect.locked, today: today(), due: due(cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
+      settings: cfg, locked, busy: lock(ctx).collect.locked, today: today(), due: due(ctx, cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
     };
   }
 
@@ -406,7 +415,7 @@ export function feedService(opts: FeedOptions): Service {
     return {
       ...doc, policy: policy(ctx), items: access ? doc.items : [], hiddenItems: access ? doc.hiddenItems : [], access, canOpen: canOpen(w),
       locked: !access && !canOpen(w), window: w, now: nowMs(), instagramPaused: igPaused,
-      instagramConnected: !igPaused && isFile(igSession(ctx)),
+      instagramConnected: !igPaused && isFile(igSession(ctx)), youtubeConnected: ytConnected(ctx),
     };
   }
 
@@ -651,6 +660,124 @@ export function feedService(opts: FeedOptions): Service {
     }
   }
 
+  // -------------------------------------------------------------- YouTube's notifications
+
+  const ytSession = (ctx: Ctx) => join(ctx.folder, 'youtube-session.json');
+  const ytConnected = (ctx: Ctx) => isFile(ytSession(ctx));
+
+  /** Asks www.youtube.com as the signed-in account: never a redirect followed (it would carry the cookies on), any
+   *  failure a YouTubeError in Karchi's words. */
+  async function ytRequest(cookies: Obj, path: string, body?: Obj) {
+    const origin = 'https://www.youtube.com';
+    const jar: Obj = { SOCS: 'CAI', ...cookies }; // without SOCS YouTube sends the EU to its consent page
+    const headers: Record<string, string> = {
+      'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+      'Accept-Language': 'en', Cookie: Object.entries(jar).map(([k, v]) => `${k}=${pyStr(v)}`).join('; '),
+    };
+    if (body !== undefined) {
+      // SAPISIDHASH: what YouTube's own page signs a signed-in request with, one hash a SAPISID cookie it has.
+      const ts = Math.floor(seconds());
+      const hash = (id: unknown) => `${ts}_${createHash('sha1').update(`${ts} ${pyStr(id)} ${origin}`).digest('hex')}`;
+      const auth = [['SAPISIDHASH', 'SAPISID'], ['SAPISID1PHASH', '__Secure-1PAPISID'], ['SAPISID3PHASH', '__Secure-3PAPISID']]
+        .filter(([, c]) => truthy(get(cookies, c!))).map(([name, c]) => `${name} ${hash(cookies[c!])}`);
+      Object.assign(headers, { Authorization: auth.join(' '), Origin: origin, 'X-Origin': origin, 'X-Goog-AuthUser': '0', 'Content-Type': 'application/json' });
+    }
+    try {
+      const r = await net.request(origin + path, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body), timeoutMs: 25_000, maxBytes: MAX_BYTES });
+      log.info('youtube', path.split('?')[0], r.status); // never the headers: they carry the session
+      if (r.status === 401 || r.status === 403) throw new YouTubeError('YouTube odhlásil feed. Prihlás ho znova cez Zdroje a filtre → YouTube.');
+      if (r.status < 200 || r.status >= 300) throw new YouTubeError(`YouTube odmietol požiadavku (HTTP ${r.status}).`);
+      if (r.body.length > MAX_BYTES) throw new YouTubeError('YouTube vrátil priveľkú odpoveď.');
+      return r.body;
+    } catch (e) {
+      if (e instanceof YouTubeError) throw e;
+      if (kind(e) === 'OSError' || kind(e) === 'ValueError') throw new YouTubeError('YouTube neodpovedal. Uložený feed ostal zachovaný.');
+      throw e;
+    }
+  }
+
+  /** The web client's version from YouTube's start page, which also says whether the cookies are signed in. */
+  async function ytClient(cookies: Obj) {
+    const page = new TextDecoder().decode(await ytRequest(cookies, '/?hl=en&persist_hl=1'));
+    const version = /"INNERTUBE_CLIENT_VERSION":"([\d.]+)"/.exec(page)?.[1];
+    if (!version) throw new YouTubeError('YouTube neposlal svoju stránku. Skús to neskôr.');
+    if (!/"LOGGED_IN":true/.test(page)) throw new YouTubeError('YouTube odhlásil feed. Prihlás ho znova cez Zdroje a filtre → YouTube.');
+    return version;
+  }
+
+  /** The bell's newest videos and streams, unlisted ones too, which no channel's RSS lists. */
+  async function ytNotices(cookies: Obj) {
+    const clientVersion = await ytClient(cookies);
+    const answer = await ytRequest(cookies, '/youtubei/v1/notification/get_notification_menu?prettyPrint=false', {
+      context: { client: { clientName: 'WEB', clientVersion, hl: 'en', gl: 'SK' } },
+      notificationsMenuRequestType: 'NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX',
+    });
+    try {
+      return youtubeNotices(loads(answer));
+    } catch {
+      throw new YouTubeError('YouTube poslal notifikácie, ktorým feed nerozumie.');
+    }
+  }
+
+  /** The notifications as Feed's YouTube items: a channel that is a source gets its video in that source's tile, any
+   *  other one a tile of its own name. A video its channel's RSS already has never comes twice; an item read before
+   *  keeps its time, and one gone from the bell stays a week. */
+  function ytItems(notices: YoutubeNotice[], sources: Obj[], rss: Item[], prev: Item[]) {
+    const channels = new Map(sources.filter((s) => get(s, 'kind') === 'youtube').map((s) => [channelKey(get(s, 'name')), pyStr(at(s, 'id'))] as const));
+    const inRss = new Set(rss.map((i) => /[?&]v=([\w-]{11})/.exec(pyStr(get(i, 'url', '')))?.[1]).filter(Boolean));
+    const before = new Map(prev.map((i) => [i.id, i] as const));
+    const now = nowMs();
+    const fresh: Item[] = notices.filter((n) => !inRss.has(n.videoId)).map((n) => {
+      const id = `ytn:${n.videoId}`;
+      const old = before.get(id);
+      return {
+        id, kind: 'youtube', source: channels.get(channelKey(n.channel)) ?? 'youtube', author: n.channel, title: n.title, text: '',
+        url: `https://www.youtube.com/watch?v=${n.videoId}`, at: truthy(old) ? (get(old, 'at', now) as number) : n.ago === null ? now : now - n.ago,
+        short: false, media: [], notice: true, ...(n.live ? { live: true } : {}),
+      };
+    });
+    const ids = new Set(fresh.map((i) => i.id));
+    const stay = prev.filter((i) => !ids.has(i.id) && !inRss.has(i.id.slice(4)) && now - (get(i, 'at', 0) as number) < 7 * 86400000);
+    return [...fresh, ...stay];
+  }
+
+  const YT_COOKIES = ['SID', 'HSID', 'SSID', 'APISID', 'SAPISID', '__Secure-1PSID', '__Secure-3PSID', '__Secure-1PAPISID', '__Secure-3PAPISID',
+    '__Secure-1PSIDTS', '__Secure-3PSIDTS', '__Secure-1PSIDCC', '__Secure-3PSIDCC', 'SIDCC', 'LOGIN_INFO', 'PREF', 'SOCS', 'VISITOR_INFO1_LIVE'];
+
+  async function connectYoutube(ctx: Ctx, body: Obj) {
+    const cookies = get(body, 'cookies');
+    if (!isRecord(cookies) || Object.entries(cookies).some(([k, v]) => !YT_COOKIES.includes(k) || typeof v !== 'string' || [...v].length > 8192 || /[\r\n;]/.test(v))) {
+      throw new PyValueError('Invalid cookies');
+    }
+    if (!truthy(cookies.SAPISID) || !(truthy(cookies.SID) || truthy(cookies['__Secure-3PSID']))) throw new PyValueError('Incomplete cookies');
+    await lock(ctx).collect.run(async () => {
+      await ytClient(cookies); // signed in, or the cookies are never kept
+      const path = ytSession(ctx);
+      writeFile(dirname(path), path, pyDumps({ cookies }, null, { ascii: true }));
+      clearYoutubeContent(ctx);
+      // The next refresh reads the bell at once, not in ten minutes.
+      write(ctx, 'attempt.json', { ...read<Obj>(ctx, 'attempt.json', {}), webAt: 0 });
+    });
+  }
+
+  async function disconnectYoutube(ctx: Ctx) {
+    await lock(ctx).collect.run(async () => {
+      try {
+        unlinkSync(ytSession(ctx));
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      }
+      clearYoutubeContent(ctx);
+    });
+  }
+
+  function clearYoutubeContent(ctx: Ctx) {
+    const doc = read<Obj>(ctx, 'feed.json', { items: [], users: [] });
+    doc.items = iter(get(doc, 'items', [])).filter((i) => !pyStr(get(i, 'id', '')).startsWith('ytn:'));
+    doc.errors = iter(get(doc, 'errors', [])).filter((e) => get(e, 'source') !== 'youtube');
+    write(ctx, 'feed.json', doc);
+  }
+
   // -------------------------------------------------------------- changes
 
   function clearInstagramContent(ctx: Ctx) {
@@ -725,7 +852,7 @@ export function feedService(opts: FeedOptions): Service {
       const cfg = settings(ctx);
       const prev = read<Obj>(ctx, 'feed.json', { items: [], users: [] });
       const attempt = read<Obj>(ctx, 'attempt.json', {});
-      const [web, ig] = due(cfg, attempt);
+      const [web, ig] = due(ctx, cfg, attempt);
       if (!web && !ig) return;
       // Kept before the network is asked: failed attempts and concurrent windows never hammer Instagram.
       write(ctx, 'attempt.json', { ...attempt, ...(web ? { webAt: started } : {}), ...(ig ? { day: today(), at: started } : {}) });
@@ -764,6 +891,24 @@ export function feedService(opts: FeedOptions): Service {
           fresh[pyStr(source.id)] = nowMs();
         }
       });
+      // The bell after the channels, so a video their RSS already has is left out of it.
+      const notified = iter(at(prev, 'items')).filter((i) => pyStr(get(i, 'id', '')).startsWith('ytn:')) as Item[];
+      if (ytConnected(ctx) && web) {
+        try {
+          const cookies = at(loads(readFileSync(ytSession(ctx))), 'cookies') as Obj;
+          out.push(...ytItems(await ytNotices(cookies), sources, out, notified));
+          fresh.youtube = nowMs();
+        } catch (e) {
+          if (!(e instanceof YouTubeError) && !['ValueError', 'KeyError', 'OSError'].includes(kind(e))) throw e;
+          const last = fresh.youtube;
+          const since = truthy(last) ? ` Naposledy sa načítal ${shortTime(last!)}.` : '';
+          errors.push({ source: 'youtube', message: (e instanceof YouTubeError ? e.message : 'Feed potrebuje vlastné prihlásenie do YouTube.') + since });
+          out.push(...notified);
+        }
+      } else if (ytConnected(ctx)) {
+        out.push(...notified);
+        errors.push(...oldErrors('youtube'));
+      }
       if (truthy(cfg.instagram) && !ig) {
         out.push(...kept('instagram'));
         errors.push(...oldErrors('instagram'));
@@ -962,6 +1107,11 @@ export function feedService(opts: FeedOptions): Service {
       const body = bytes.length ? loads(bytes) : {};
       if (!isRecord(body)) throw new PyValueError('Neplatná požiadavka.');
       const path = new URL(req.url).pathname;
+      if (path === '/_feed/youtube/connect' || path === '/_feed/youtube/disconnect') {
+        if (path.endsWith('/connect')) await connectYoutube(ctx, body);
+        else await disconnectYoutube(ctx);
+        return send(200, publicDocument(ctx));
+      }
       if (path === '/_feed/instagram/connect' || path === '/_feed/instagram/disconnect') {
         if (path.endsWith('/connect')) await connectInstagram(ctx, body);
         else await disconnectInstagram(ctx);
@@ -998,7 +1148,7 @@ export function feedService(opts: FeedOptions): Service {
     } catch (e) {
       if (e instanceof InvalidSources) return send(400, { error: e.message, field: 'sources', invalidIndices: e.indices });
       if (['ValueError', 'TypeError', 'KeyError'].includes(kind(e))) return send(400, { error: 'Neplatné nastavenie alebo účet. Obnov feed a skús znova.' });
-      if (e instanceof InstagramError) return send(409, { error: e.message });
+      if (e instanceof InstagramError || e instanceof YouTubeError) return send(409, { error: e.message });
       log.error('POST', new URL(req.url).pathname, e);
       return send(500, { error: 'Feed sa nepodarilo uložiť. Skús neskôr.' });
     }

@@ -13,6 +13,8 @@ type Asset = { type?: string; role?: string; poster?: number };
 export type FeedItem = {
   id: string; source?: string; kind?: string; at?: number; expires?: number; user?: string; author?: string; name?: string;
   title?: string; text?: string; url?: string; via?: string; short?: boolean; media?: Asset[];
+  /** From YouTube's notifications (`notice`), a stream or premiere (`live`). */
+  notice?: boolean; live?: boolean;
   quote?: { name?: string; handle?: string; text?: string };
   counts?: { views?: number; replies?: number; reposts?: number; likes?: number };
 };
@@ -22,7 +24,7 @@ type Settings = { sources: Source[]; hiddenStories: Record<string, string | unde
 type FeedDoc = {
   items?: FeedItem[]; hiddenItems?: FeedItem[]; access?: boolean; window?: ReadingWindow; settings?: Partial<Settings>;
   due?: boolean; day?: string; today?: string; at?: number; errors?: { source: string; message: string }[];
-  instagramPaused?: boolean; instagramConnected?: boolean; policy?: { count: number; minutes: number } | null;
+  instagramPaused?: boolean; instagramConnected?: boolean; youtubeConnected?: boolean; policy?: { count: number; minutes: number } | null;
   users?: { username: string; following?: boolean }[];
 };
 type Media = { busy?: boolean; url?: string; error?: string };
@@ -196,6 +198,37 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     } catch (err) { if (run === generation) state.error = T`Instagram sa neodpojil: ${(err as Error).message}`; }
     finally { if (run === generation) { state.busy = false; refresh(); } }
   }
+  // YouTube's notifications: the bell's videos and streams, unlisted ones too, through a Google sign-in of Feed's own.
+  const YT_COOKIES = ['SID', 'HSID', 'SSID', 'APISID', 'SAPISID', '__Secure-1PSID', '__Secure-3PSID', '__Secure-1PAPISID', '__Secure-3PAPISID',
+    '__Secure-1PSIDTS', '__Secure-3PSIDTS', '__Secure-1PSIDCC', '__Secure-3PSIDCC', 'SIDCC', 'LOGIN_INFO', 'PREF', 'SOCS', 'VISITOR_INFO1_LIVE'];
+  async function connectYoutube() {
+    if (state.busy || offline() || !window.desktop?.collect) return;
+    const run = generation;
+    state.busy = true; state.error = ''; refresh();
+    try {
+      const cookies = await window.desktop.collect({
+        url: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F', title: T('YouTube: notifikácie do feedu'),
+        wait_for_url_pattern: '^https://www\\.youtube\\.com/',
+        fields: YT_COOKIES.map((id) => ({ id, required: id === 'SAPISID' || id === 'SID', sources: [{ type: 'cookie', name: id, cookie_domain: '.youtube.com' }] })),
+      });
+      if (run !== generation) return;
+      const doc = await api('POST', '/youtube/connect', { cookies });
+      if (run !== generation) return;
+      accept(doc);
+    } catch (err) { if (run === generation) state.error = T`YouTube sa nepripojil: ${(err as Error).message}`; }
+    finally { if (run === generation) { state.busy = false; refresh(); } }
+  }
+  async function disconnectYoutube() {
+    if (state.busy || offline()) return;
+    const run = generation;
+    state.busy = true; refresh();
+    try {
+      const doc = await api('POST', '/youtube/disconnect', {});
+      if (run !== generation) return;
+      accept(doc); state.error = '';
+    } catch (err) { if (run === generation) state.error = T`YouTube sa neodpojil: ${(err as Error).message}`; }
+    finally { if (run === generation) { state.busy = false; refresh(); } }
+  }
   function hide(item: Pick<FeedItem, 'user' | 'author'> & { id?: string }, hidden = true) {
     const next = { ...cfg().hiddenStories };
     if (hidden) next[item.user!] = item.author; else delete next[item.user!];
@@ -286,7 +319,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
    *  out, views, Shorts. */
   const videoMeta = (item: FeedItem, channel = true) => h('div', { class: 'feed-video-meta' },
     // avoid-ai-design-ignore: SD4d
-    [channel ? item.author : null, stamp(item.at), views(item), item.short ? 'Shorts' : null].filter(Boolean).join(' · '));
+    [channel ? item.author : null, stamp(item.at), item.live ? T('stream') : null, views(item), item.short ? 'Shorts' : null, item.notice ? T('z notifikácie') : null].filter(Boolean).join(' · '));
   /** An article's text without the title it often repeats at its start. */
   const articleText = (item: FeedItem) => { const t = String(item.text || ''); return item.title && t.startsWith(item.title) ? t.slice(item.title.length).trim() : t; };
   // URLs in a post become links in the reader; the tile itself is one click target.
@@ -343,7 +376,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   function visible() {
     const c = cfg();
     const now = Date.now();
-    return (state.doc?.items || []).filter((i) => (i.source === 'instagram' ? c.instagram : c.sources.some((s) => s.id === i.source)) && !(i.kind === 'story' && (c.hiddenStories[i.user!] || (i.expires || (i.at || 0) + 86400000) <= now)));
+    return (state.doc?.items || []).filter((i) => (i.source === 'instagram' ? c.instagram : i.source === 'youtube' ? !!state.doc?.youtubeConnected : c.sources.some((s) => s.id === i.source)) && !(i.kind === 'story' && (c.hiddenStories[i.user!] || (i.expires || (i.at || 0) + 86400000) <= now)));
   }
   const filterKey = () => `ep_feed_filter:${user()}`;
   const filter = () => (cats().includes(localStorage.getItem(filterKey())!) ? localStorage.getItem(filterKey())! : 'all');
@@ -366,7 +399,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   const profileOf = new Map<string, FeedItem[]>();
   /** Whose an item is: an Instagram account, an X profile or a YouTube channel shows as one tile with all of its
    *  posts under it (Karchi, 2026-12-06); an article of a news source stays its own tile. */
-  const profileKey = (i: FeedItem) => { const c = cat(i); return c === 'instagram' ? `ig:${i.user || i.author}` : c === 'rss' ? `id:${i.id}` : `${c}:${i.source}`; };
+  const profileKey = (i: FeedItem) => { const c = cat(i); return c === 'instagram' ? `ig:${i.user || i.author}` : c === 'rss' ? `id:${i.id}` : i.source === 'youtube' ? `youtube:@${i.author}` : `${c}:${i.source}`; };
   /** Groups `items` (newest first) by profile: profiles by their newest item, each profile's items newest first. */
   function byProfile(items: FeedItem[]) {
     const groups = new Map<string, FeedItem[]>();
@@ -682,6 +715,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     const hidden = Object.entries(c.hiddenStories);
     const unfollowed = (state.doc?.users || []).filter((u) => u.following === false);
     const ig = !!state.doc?.instagramConnected;
+    const yt = !!state.doc?.youtubeConnected;
     const busy = state.busy || offline();
     return [
       state.error ? h('p', { class: 'err', role: 'status' }, state.error) : null,
@@ -694,6 +728,12 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
         sk.more({ id: 'feed-how', label: T('Ako funguje Feed') }, () => [
           h('p', {}, T`Feed sa otvára spolu s novými správami v oknách na čítanie. Koľko ich je denne a ako dlho trvajú, nastavíš v Nastavenia → Správy (platí od zajtra). Odchodom sa okno nezavrie a ďalšie kliknutie ho nepredĺži. Stories sa neoznačujú za videné.`),
           h('p', {}, T('Pripojenie a odpojenie feedu nemení prihlásenie správ. Instagram môže príspevky obmedziť; vtedy ostanú dostupné stories.'))])),
+      sk.section('YouTube',
+        sk.row({ label: yt ? T('Notifikácie sa čítajú do feedu') : T('Notifikácie nepripojené'),
+          note: !window.desktop?.collect ? T('Pripojíš ich v desktopovej appke Weft.') : T('Aj nezaradené streamy, ktoré kanál v RSS nemá.'),
+          control: [
+            h('button', { class: 'primary', disabled: busy || !window.desktop?.collect, onclick: connectYoutube }, state.busy ? T('Pripájam…') : yt ? T('Znova prihlásiť') : T('Pripojiť')),
+            yt ? h('button', { class: 'ghost', disabled: busy, onclick: disconnectYoutube }, T('Odpojiť')) : null] })),
       sk.section(T('Zdroje'),
         c.sources.length ? sk.list('feed-sources', c.sources.map((s) => sk.row({ key: s.id, cls: 'feed-source', attrs: { 'data-feed-source': s.id },
           label: s.name || h('span', { class: 'one-line', title: s.url }, s.url),

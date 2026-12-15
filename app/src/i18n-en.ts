@@ -2293,4 +2293,13 @@ export default {
   "vypnutý odkaz": "link off",
   "Vytvoriť Teams stretnutie s odkazom": "Make a Teams meeting with a link",
   "Zmazať odkaz „{}“? Kto ho má, už si nič nerezervuje.": "Delete the link “{}”? Whoever has it can no longer book.",
+  "YouTube: notifikácie do feedu": "YouTube: notifications for the feed",
+  "YouTube sa nepripojil: {}": "YouTube did not connect: {}",
+  "YouTube sa neodpojil: {}": "YouTube did not disconnect: {}",
+  "Notifikácie sa čítajú do feedu": "Notifications are read into the feed",
+  "Notifikácie nepripojené": "Notifications not connected",
+  "Pripojíš ich v desktopovej appke Weft.": "You connect them in the Weft desktop app.",
+  "Aj nezaradené streamy, ktoré kanál v RSS nemá.": "Unlisted streams too, which a channel's RSS does not have.",
+  "z notifikácie": "from a notification",
+  "stream": "stream",
 };

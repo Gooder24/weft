@@ -467,6 +467,15 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   profiles (`x.com/<name>`, read without a login through FxTwitter's public API `api.fxtwitter.com/2/profile/<name>/statuses`).
   Refresh reads them at most every 10 minutes and Instagram once a day; „Obnovené“ is the last successful read and
   expired stories are never shown. Checks: `server/feed/feed.test.ts` (offline, fakes every source), `tests/hostia/feed.ts`.
+  YouTube's notifications (Karchi, 2026-12-15: an unlisted stream his bell showed was missing, as no channel's RSS lists
+  one) come in with the sources: Zdroje a filtre → YouTube → Pripojiť signs Feed into Google in the desktop's login
+  window (its own session `feed/data/youtube-session.json`, mode 600, checked signed in before it is kept), and each
+  refresh asks YouTube's start page for the web client's version, then `youtubei/v1/notification/get_notification_menu`
+  signed with SAPISIDHASH. Its videos and streams (`ytn:<video id>`, `notice`, `live` for a stream or premiere, drawn
+  „stream · z notifikácie“) join the tile of the source whose channel name matches (`channelKey`), else a tile of the
+  channel's name (`source: 'youtube'`); a video the channel's RSS has never comes twice, one gone from the bell stays a
+  week, and a failed read keeps what was read with the error. Odpojiť deletes the session and those items. Check:
+  `features/feed-youtube-notifikacie`.
   Feed is one grid of square tiles, newest first, filtered by Všetko/X/YouTube/Instagram/Novinky and then Karchi's own topics, a source's `category`
   set in Zdroje a filtre (preset „Open-source platby“; an item stays in its network's tab too) (keys 1–9, kept per
   user), each with its network's logo, one tile a profile (an Instagram account, an X profile, a YouTube channel; its

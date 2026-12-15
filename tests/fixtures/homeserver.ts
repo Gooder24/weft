@@ -593,11 +593,14 @@ export class World {
     const items = FEED_ITEMS.map(([source, kind, ago, author, title, text, pic], n) => ({
       id: `demo-${n}`, source, kind, at: this.now - ago * MIN, author, title, text, url: 'https://example.org/',
       ...(kind === 'x' ? { name: author } : {}), ...(pic ? { media: [{ type: 'image' }] } : {}) }));
+    // An unlisted stream only YouTube's notifications know of, in its channel's tile (server/feed ytItems).
+    const stream = { id: 'ytn:demoStream1', source: 'kanal', kind: 'youtube', at: this.now - 12 * MIN, author: 'Kreslenie svetlom',
+      title: 'Kreslíme svetlom naživo', text: '', url: 'https://www.youtube.com/watch?v=demoStream1', notice: true, live: true };
     const w = this.account.get('sk.karchi.window') as { count: number; minutes: number };
-    return { day: today(), today: today(), at: this.now - 10 * MIN, due: false, items, hiddenItems: [], users: [], errors: [],
+    return { day: today(), today: today(), at: this.now - 10 * MIN, due: false, items: [stream, ...items], hiddenItems: [], users: [], errors: [],
       settings: { sources: SOURCES, instagram: false, daily: true, limitOnce: true, hiddenStories: {} },
       policy: { count: w.count, minutes: w.minutes, next: null }, access: true, canOpen: false, locked: false,
-      window: w, now: Date.now(), busy: false, instagramPaused: true, instagramConnected: false };
+      window: w, now: Date.now(), busy: false, instagramPaused: true, instagramConnected: false, youtubeConnected: true };
   }
 }
 

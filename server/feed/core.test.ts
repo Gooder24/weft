@@ -2,7 +2,7 @@
 // overenie/prepis-faza1/feed-diff (generated documents and items) and feed-svc (the whole service, step by step).
 process.env.TZ = 'Europe/Bratislava';
 import { describe, expect, test } from 'bun:test';
-import { clean, parseFeed, timestamp, xHandle, youtubeAddress } from './core.ts';
+import { channelKey, clean, parseFeed, timestamp, xHandle, youtubeAddress, youtubeNotices } from './core.ts';
 
 const cp1250 = (s: string) => Uint8Array.from([...s].map((c) => ({ Ť: 0x8d, ž: 0x9e, ň: 0xf2 })[c] ?? c.charCodeAt(0)));
 
@@ -85,4 +85,16 @@ test.each([
 test('the default namespace may be undeclared, and xml may be bound to its own name', () => {
   const doc = '<rss xmlns="" xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns:a="urn:x" a:k="1" k="2"><channel/></rss>';
   expect(parseFeed(new TextEncoder().encode(doc), { url: 'https://example.org/', name: 'x' })).toEqual([]);
+});
+
+test("YouTube's bell: a live stream, a premiere and a shorts upload in its runs; the rest is not a video of a channel", () => {
+  const n = (message: unknown, videoId: string, ago = '3 days ago') => ({ notificationRenderer: { shortMessage: message, sentTimeText: { simpleText: ago }, navigationEndpoint: { watchEndpoint: { videoId } } } });
+  expect(youtubeNotices({ deep: [{ x: n({ runs: [{ text: 'Theo - t3.gg' }, { text: ' is live now: ' }, { text: 'Building T3' }] }, 'abcdefghijk', '12 minutes ago') }],
+    more: [n({ simpleText: 'Chan premiering now: Film' }, 'premiere123'), n({ simpleText: 'Chan uploaded: a #shorts' }, 'shorts12345', '1 week ago'),
+      n({ simpleText: 'Chan uploaded: again' }, 'abcdefghijk'), n({ simpleText: 'Your video got 100 views' }, 'myvideo1234'), n({ simpleText: 'Chan uploaded: bad id' }, 'short')] })).toEqual([
+    { videoId: 'abcdefghijk', channel: 'Theo - t3.gg', title: 'Building T3', live: true, ago: 12 * 60000 },
+    { videoId: 'premiere123', channel: 'Chan', title: 'Film', live: true, ago: 3 * 86400000 },
+    { videoId: 'shorts12345', channel: 'Chan', title: 'a #shorts', live: false, ago: 7 * 86400000 },
+  ]);
+  expect(channelKey('Theo - t3․gg')).toBe(channelKey(' theo -  T3.gg'));
 });
