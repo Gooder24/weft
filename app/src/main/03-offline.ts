@@ -1,4 +1,5 @@
 import { T } from '../i18n.ts';
+import { BEACON_INFO } from '../location.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
 import { S, accountOut, bridgeChannel, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, failLocal, feed, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
@@ -126,7 +127,8 @@ export async function keepNow() {
     if (!r.app || r.space || r.archiveOnly || r.statusRoom) continue;
     const all = [...r.events.values()].filter((ev) => !ev.pending).sort((a, b) => a.origin_server_ts - b.origin_server_ts);
     if (all.length > 80 && histKept.get(r.id) !== all.length) keepHistory(r.id, all, r.sent);
-    const events = all.slice(-80);
+    // A live share's beacon_info stays however many beacons came after it (56-location.ts reads them through it).
+    const events = [...all.slice(0, -80).filter((ev) => BEACON_INFO.includes(ev.type)), ...all.slice(-80)];
     const kept = new Set(events.map((ev) => ev.event_id));
     rooms.push({ id: r.id, app: r.app, created: r.created, bridgeName: r.bridgeName, server: r.server, serverId: r.serverId, archiveOnly: !!r.archiveOnly,
       readAt: r.readAt, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events,

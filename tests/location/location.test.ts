@@ -49,6 +49,9 @@ test('MSC3489 beacons: the sharer\'s newest position within the share', () => {
   // Stopped by a later beacon_info with live false: it ended then.
   const stop = ev({ event_id: '$stop', type: 'org.matrix.msc3672.beacon_info', state_key: '@a:x', content: { live: false, timeout: 3600e3, 'org.matrix.msc3488.ts': T0 + 10 * 60e3 } });
   expect(beaconSpots('!r', [info, stop], [beacon('$b1', '@a:x', T0 + 60e3, 'geo:48.1,17.1')])[0]?.until).toBe(T0 + 10 * 60e3);
+  // A beacon sent after the stop is not where they are: the last one before it stays.
+  const afterStop = beaconSpots('!r', [info, stop], [beacon('$b1', '@a:x', T0 + 60e3, 'geo:48.1,17.1'), beacon('$b9', '@a:x', T0 + 30 * 60e3, 'geo:12,12')]);
+  expect(afterStop.map((s) => s.event)).toEqual(['$b1']);
   // A dropped pin is a place, not the sharer.
   const pin = ev({ ...info, content: { ...info.content, 'org.matrix.msc3488.asset': { type: 'm.pin' } } });
   expect(beaconSpots('!r', [pin], [beacon('$b1', '@a:x', T0 + 60e3, 'geo:48.1,17.1')])).toEqual([]);

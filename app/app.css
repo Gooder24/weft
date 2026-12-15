@@ -2061,5 +2061,5 @@ button.prof-status:hover { background: var(--hover); }
 .cmd.poloha .rmeta { flex: 1; min-width: 0; }
 .loc-net { flex: none; width: 16px; height: 16px; }
 .loc-live { margin-left: 6px; padding: 0 4px; border-radius: var(--radius-s); background: var(--accent); color: var(--accent-text); }
-.loc-foot { margin: 8px 0 0; }
+.cmd.poloha .loc-foot { flex: none; margin: 0; padding: 8px 12px 12px; }
 .prof-sec .loc-place { margin: 4px 0 0; }

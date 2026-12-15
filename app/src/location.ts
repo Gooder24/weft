@@ -107,6 +107,12 @@ export function beaconInfoOf(ev: LooseEvent) {
  *  spot of the past: `until` says when it ended. */
 export function beaconSpots(room: string, infos: LooseEvent[], beacons: LooseEvent[]): Spot[] {
   const shares = new Map(infos.map(beaconInfoOf).filter((x): x is NonNullable<typeof x> => !!x).map((x) => [x.event, x]));
+  // A share ends at its timeout, or earlier when its sharer stopped it: a later beacon_info of theirs with live false.
+  const endOf = new Map([...shares.values()].map((share) => {
+    const stop = [...shares.values()].filter((x) => x.who === share.who && !x.live && x.start >= share.start && x.event !== share.event).map((x) => x.start);
+    const timeout = share.until > share.start ? share.until : Infinity;
+    return [share.event, Math.min(timeout, ...stop)];
+  }));
   const newest = new Map<string, { at: number; lat: number; lon: number; accuracy?: number; event: string }>();
   for (const b of beacons) {
     if (!BEACON.includes(b.type)) continue;
@@ -117,7 +123,7 @@ export function beaconSpots(room: string, infos: LooseEvent[], beacons: LooseEve
     if (!share || b.sender !== share.who) continue;
     const pos = parseGeo((firstOf(c, LOC_KEYS) as { uri?: string } | undefined)?.uri);
     const ts = Number(firstOf(c, TS_KEYS)) || b.origin_server_ts;
-    if (!pos || ts < share.start - 60e3 || (share.until > share.start && ts > share.until + 60e3)) continue;
+    if (!pos || ts < share.start - 60e3 || ts > endOf.get(share.event)! + 60e3) continue;
     const was = newest.get(share.event);
     if (!was || ts > was.at) newest.set(share.event, { at: ts, ...pos, event: b.event_id });
   }
@@ -125,9 +131,7 @@ export function beaconSpots(room: string, infos: LooseEvent[], beacons: LooseEve
   for (const share of shares.values()) {
     const pos = newest.get(share.event);
     if (!pos) continue; // a share without a position yet says nothing about where they are
-    // The state event that stopped it is a later beacon_info of the same sharer with live false.
-    const stopped = [...shares.values()].find((x) => x.who === share.who && !x.live && x.start >= share.start && x.event !== share.event);
-    const until = stopped ? Math.min(share.until, stopped.start) : share.until;
+    const until = Math.min(share.until, endOf.get(share.event)!);
     out.push({ room, event: pos.event, who: share.who, at: pos.at, lat: pos.lat, lon: pos.lon, ...(pos.accuracy ? { accuracy: pos.accuracy } : {}),
       ...(share.name ? { name: share.name } : {}), kind: 'live', until: share.live ? until : Math.min(until, pos.at) });
   }

@@ -27,6 +27,9 @@ export default async function (w: Weft) {
   if (/maps\.google|https?:/.test(list[tomas]!)) fail('pri Tomášovi je adresa mapy namiesto miesta');
   if (oco < 0 || !/Poloha je len vo WhatsAppe/.test(list[oco]!) || !/živá poloha · WhatsApp/.test(list[oco]!)) fail(`pri Ocovi nie je, že živú polohu vidno len vo WhatsAppe: ${list[oco]}`);
   if (list.filter((t) => t.includes('Tomáš Hruška')).length !== 1) fail('Tomáš (zlúčený z Messengera a WhatsAppu) je v zozname viac ráz');
+  const foot = await page.$eval('.cmd.poloha', (box) => { const f = box.querySelector('.loc-foot')!.getBoundingClientRect(), b = box.getBoundingClientRect();
+    return { clipped: f.bottom > b.bottom - 1, left: f.left + parseFloat(getComputedStyle(box.querySelector('.loc-foot')!).paddingLeft) - b.left }; });
+  if (foot.clipped || foot.left < 4) fail(`veta pod zoznamom je orezaná alebo bez okraja (${JSON.stringify(foot)})`);
   await page.screenshot({ path: 'features/out/poloha-ludi-zoznam.png' });
 
   // Enter on Tomáš opens his chat at that message: a card with the place and „Otvoriť na mape“.
