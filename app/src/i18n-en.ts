@@ -2229,4 +2229,12 @@ export default {
   "Odkiaľ poloha prichádza": "Where locations come from",
   "Z polohy, ktorú ti niekto pošle do chatu (WhatsApp, Messenger, Instagram, Matrix), a zo živej polohy cez Matrix. Weft ju nikam neposiela a nič neukladá navyše: je v tých chatoch na tvojom serveri.": "From a location someone sends you in a chat (WhatsApp, Messenger, Instagram, Matrix) and from live location over Matrix. Weft sends it nowhere and stores nothing extra: it is in those chats on your server.",
   "Živú polohu z WhatsAppu a Messengeru most neprenáša: chat povie, že beží, a kde ju vidno.": "The bridge does not carry live location from WhatsApp and Messenger: the chat says it is running and where it can be seen.",
+  "Snapy a správy z notifikácií Snapchatu v telefóne, chat ku každému človeku.": "Snaps and chats from Snapchat's notifications on the phone, a chat for each person.",
+  "Správy z notifikácií TikToku v telefóne, chat ku každému človeku.": "Messages from TikTok's notifications on the phone, a chat for each person.",
+  "Správy z notifikácií Threads v telefóne, chat ku každému človeku.": "Messages from Threads' notifications on the phone, a chat for each person.",
+  "Správy z notifikácií Bumpu v telefóne, chat ku každému človeku.": "Messages from Bump's notifications on the phone, a chat for each person.",
+  "Notifikácie BeRealu v telefóne, chat ku každému človeku.": "BeReal's notifications on the phone, a chat for each person.",
+  "Notifikácie Locketu v telefóne, chat ku každému človeku.": "Locket's notifications on the phone, a chat for each person.",
+  "Odíde cez poslednú notifikáciu ({}) v telefóne (beta), kým tam ešte je.": "Goes through the latest notification ({}) on the phone (beta), while it is still there.",
+  "Snapchat, TikTok, Threads, Bump, BeReal a Locket nemajú most, ktorý by účet neohrozil. Keď ich v appke zaškrtneš, ich notifikácie prídu ako chat ku každému človeku (aj s jeho obrázkom) a spoja sa s jeho chatmi na iných sieťach. Snap samotný sa otvára v Snapchate.": "Snapchat, TikTok, Threads, Bump, BeReal and Locket have no bridge that would not put the account at risk. Tick them in the app and their notifications come as a chat for each person (with their picture), merged with their chats on other networks. A Snap itself opens in Snapchat.",
 };

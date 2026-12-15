@@ -37,6 +37,17 @@ export class Matrix {
     return data;
   }
 
+  /** Uploads a file to the homeserver's media repository as `user`; its mxc:// address. */
+  async upload(bytes: Buffer, type: string, user: string) {
+    const res = await fetch(`${this.homeserver}/_matrix/media/v3/upload?user_id=${encodeURIComponent(user)}`, {
+      method: 'POST', body: new Blob([new Uint8Array(bytes)]), signal: AbortSignal.timeout(60_000),
+      headers: { Authorization: `Bearer ${user === this.admin ? this.puppetToken : this.asToken}`, 'Content-Type': type },
+    });
+    const data: Record<string, unknown> = await res.json().catch(() => ({}));
+    if (!res.ok || typeof data.content_uri !== 'string') throw new MatrixError(res.status, String(data.errcode ?? ''), String(data.error ?? 'no content_uri'));
+    return data.content_uri;
+  }
+
   /** A token of Karchi's own device, logged in through the double puppet's appservice (no password). */
   async login(device: string, name: string) {
     const res = await fetch(`${this.homeserver}/_matrix/client/v3/login`, {

@@ -13,6 +13,15 @@ type Down = { id: string; name: string; icon: string; app?: LinkApp; out: Partia
 /** Connectors (server/connect): chats made from the mails a platform sends (read-only) or from Karchi's phone (`phone`;
  *  beta: what he writes there goes out from the phone, see phoneChat). The host on asus has the rules; here are
  *  their name, icon, page and what Settings → Účty says about them. */
+const social = (id: string, name: string, link: string | undefined, about: string) => ({ id, name, icon: `/${id}.svg`, phone: true, social: true, link, about });
+export const SOCIAL_NETS = [
+  social('snapchat', 'Snapchat', 'https://www.snapchat.com/web', T('Snapy a správy z notifikácií Snapchatu v telefóne, chat ku každému človeku.')),
+  social('tiktok', 'TikTok', 'https://www.tiktok.com/messages', T('Správy z notifikácií TikToku v telefóne, chat ku každému človeku.')),
+  social('threads', 'Threads', 'https://www.threads.com/', T('Správy z notifikácií Threads v telefóne, chat ku každému človeku.')),
+  social('bump', 'Bump', undefined, T('Správy z notifikácií Bumpu v telefóne, chat ku každému človeku.')),
+  social('bereal', 'BeReal', undefined, T('Notifikácie BeRealu v telefóne, chat ku každému človeku.')),
+  social('locket', 'Locket', undefined, T('Notifikácie Locketu v telefóne, chat ku každému človeku.')),
+];
 export const CONNECTORS = [
   { id: 'vinted', name: 'Vinted', icon: '/vinted.png', link: 'https://www.vinted.sk/inbox', about: T('Nákupy, ponuky a nové správy, chat ku každej veci.') },
   { id: 'packeta', name: 'Packeta', icon: '/packeta.png', link: 'https://tracking.packeta.com/', about: T('Zásielky: kde sú, do kedy a kód na Z-BOX.') },
@@ -20,11 +29,16 @@ export const CONNECTORS = [
   { id: 'cofounder', name: 'Co-Founder Matching', icon: '/cofounder.svg', link: 'https://www.startupschool.org/cofounder-matching/inbox', about: T('YC Co-Founder Matching: chat ku každému človeku s jeho profilom a správami; čo mu napíšeš, odíde ako odpoveď na mail od YC.') },
   { id: 'sms', name: 'SMS', icon: '/sms.svg', phone: true, about: T('SMS z telefónu, chat ku každému číslu.') },
   { id: 'phone', name: T('Telefón'), icon: '/phone.svg', phone: true, about: T('Notifikácie appiek, ktoré si v telefóne vybral, chat ku každej appke.') },
+  // Networks without a safe bridge (docs/navrhy/2026-12-zabavne-siete/): their app's notifications on the phone, a chat
+  // per person or group, which merges with the person's other chats; an answer goes through the notification (beta).
+  ...SOCIAL_NETS,
 ];
 export const isConnector = (r: Room | null | undefined) => !!r && CONNECTORS.some((c) => c.id === r.app);
 /** Beta: the phone's chats take messages. An SMS chat's go out as SMS; in an app's chat (many conversations in one)
  *  each answers one message, through its notification on the phone (server/connect/outbox.ts). */
-export const phoneChat = (r: Room | null | undefined) => !!r && (r.app === 'sms' || r.app === 'phone');
+export const phoneChat = (r: Room | null | undefined) => !!r && (r.app === 'sms' || r.app === 'phone' || isSocial(r));
+/** A person's or group's chat on a network the phone brings (Snapchat…): one conversation, so an answer needs no pick. */
+export const isSocial = (r: Room | null | undefined) => !!r && SOCIAL_NETS.some((c) => c.id === r.app);
 /** What a message in an app's chat answers when none was picked: the newest that came from someone. */
 export function phoneTarget(r: Room) {
   const t = timelineOf(r);

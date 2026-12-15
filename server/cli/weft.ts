@@ -90,10 +90,13 @@ const NETWORKS: Record<string, string> = {
   facebookgo: 'messenger', facebook: 'messenger', instagramgo: 'instagram', instagram: 'instagram',
   discordgo: 'discord', discord: 'discord', whatsapp: 'whatsapp', teams: 'teams',
   vinted: 'vinted', packeta: 'packeta', orders: 'orders', cofounder: 'cofounder', sms: 'sms', phone: 'phone',
+  // networks Karchi's phone brings from their app's notifications, a chat per person (server/connect/connectors/phone.ts)
+  snapchat: 'snapchat', tiktok: 'tiktok', threads: 'threads', bump: 'bump', bereal: 'bereal', locket: 'locket',
 };
 const READ_ONLY = new Set(['vinted', 'packeta', 'orders', 'cofounder']); // connectors (server/connect) made from mail: nothing goes back,
 // except into a chat whose mails take replies (its room state sk.karchi.connect.reply)
-const PHONE = new Set(['sms', 'phone']); // beta: Karchi's phone sends it (server/connect/outbox.ts), an app's chat only as an answer
+const PHONE = new Set(['sms', 'phone', 'snapchat', 'tiktok', 'threads', 'bump', 'bereal', 'locket']); // beta: Karchi's phone sends it
+// (server/connect/outbox.ts): an app's chat only as an answer, a person's chat on a social network to their newest notification
 const BOT = /^@(messenger|instagram|discord|edupage|whatsapp|gmail|telegram|teams)bot:/;
 const EDU_FILES = 'sk.karchi.edupage.files'; // files of an EduPage message, as Weft sends them
 const EDU_TO = 'sk.karchi.edupage.to'; // the teacher's name a new EduPage message shows

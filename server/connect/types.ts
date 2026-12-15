@@ -17,6 +17,7 @@ export type Item = {
   keep?: boolean; // the mail stays in the mailbox even when its connector trashes mail (it carries a problem)
   profile?: Profile; // who the chat is with: the room's PROFILE state, shown at the top of the chat, never a message
   answer?: boolean; // the mail takes replies (its Reply-To reaches the person): Karchi's messages in the chat answer it
+  avatar?: string; // the person's picture as the phone saw it (base64 PNG): their ghost's avatar
 };
 
 /** A person's profile as the platform's mail shows it; `facts` are short „label: value“ lines, `sections` longer texts,
@@ -44,4 +45,7 @@ export type PhoneItem = {
   id: string; kind: 'sms' | 'notification'; ts: number; text: string;
   address?: string; name?: string; out?: boolean; // sms: the number, its contact's name on the phone, sent by Karchi
   app?: string; appName?: string; title?: string; // notification: package, its label, the notification's title
+  category?: string; // the notification's Android category: "msg" when a person wrote it, else the app's own notice
+  sender?: string; conversation?: string; // a chat notification's (MessagingStyle) writer and its group's name
+  avatar?: string; // the writer's picture the notification shows (a Bitmoji), base64 PNG, at most 96 px
 };

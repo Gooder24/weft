@@ -15,6 +15,7 @@ import { cofounder, parse as cofounderParse, profileOf } from './connectors/cofo
 import { CONNECTORS } from './connectors/index.ts';
 import { Host } from './host.ts';
 import { items, Phones } from './phone.ts';
+import type { PhoneItem } from './types.ts';
 import { flatten } from './mail.ts';
 import { Matrix } from './matrix.ts';
 import { addrOf, groupOf, offer, offerAnswer, OPTOUT_GRACE, OPTOUT_STUCK, unwanted } from './unsubscribe.ts';
@@ -339,6 +340,7 @@ function fakeHomeserver(seen: Record<string, unknown> | null = { keep: 5 }) {
       if (path.includes('/receipt/') && fail.receipts > 0 && fail.receipts--) return Response.json({ errcode: 'M_UNKNOWN' }, { status: fail.status });
       if (path.includes('/send/') && fail.sends > 0 && fail.sends--) return Response.json({ errcode: 'M_UNKNOWN' }, { status: fail.status });
       if (path === '/createRoom') return Response.json({ room_id: `!r${++n}:test` });
+      if (path === '/_matrix/media/v3/upload') return Response.json({ content_uri: `mxc://test/up${++n}` });
       if (path === '/login') return Response.json({ access_token: `tok${++n}` });
       if (path.includes('/send/')) {
         const event_id = `$e${++n}`;
@@ -848,6 +850,50 @@ describe('phone', () => {
     expect(number('Packeta')).toBe('packeta');
   });
 
+  test('a social app\'s notifications go one chat per person or group on its network, wearing their picture; typing and the app\'s own notices do not', async () => {
+    const { hs, host } = setup();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString('base64');
+    const snap = (id: string, ts: number, more: Partial<PhoneItem>): PhoneItem =>
+      ({ id, kind: 'notification', ts, app: 'com.snapchat.android', appName: 'Snapchat', text: 'sent you a Snap', ...more });
+    const got = await host.phone('p1', [
+      snap('s1', NOW - 50_000, { title: 'Jana Kováčová', category: 'msg', avatar: png }),
+      snap('s2', NOW - 40_000, { sender: 'Jana Kováčová', text: 'ideš von?', avatar: png }), // the same person, the same picture
+      snap('s3', NOW - 30_000, { sender: 'Peter', conversation: 'Výlet', text: 'o 6:30' }),
+      snap('s4', NOW - 20_000, { title: 'Jana Kováčová', category: 'msg', text: 'is typing...' }),
+      snap('s5', NOW - 10_000, { title: 'Snapchat', text: 'Máš nové spomienky' }), // no person: the app's chat
+      { id: 't1', kind: 'notification', ts: NOW - 5_000, app: 'com.zhiliaoapp.musically', appName: 'TikTok', title: 'Jana Kováčová', category: 'msg', text: 'haha' },
+      // The app's own notices name no person even with a title: not a message („msg“), or the app in it.
+      { id: 'b1', kind: 'notification', ts: NOW - 4_000, app: 'com.bereal.ft', appName: 'BeReal.', title: '⚠️ Time to BeReal. ⚠️', category: 'reminder', text: '2 min left' },
+      { id: 't2', kind: 'notification', ts: NOW - 3_000, app: 'com.zhiliaoapp.musically', appName: 'TikTok', title: 'LIVE now', text: 'someone is live' },
+    ]);
+    expect(got).toEqual({ taken: ['s1', 's2', 's3', 's4', 's5', 't1', 'b1', 't2'], posted: 7 });
+    const rooms = host.db.query<{ connector: string; thread: string }, []>('SELECT connector, thread FROM rooms ORDER BY rowid').all();
+    expect(rooms).toEqual([
+      { connector: 'snapchat', thread: 'person:jana kováčová' }, { connector: 'snapchat', thread: 'group:výlet' },
+      { connector: 'phone', thread: 'com.snapchat.android' }, { connector: 'tiktok', thread: 'person:jana kováčová' },
+      { connector: 'phone', thread: 'com.bereal.ft' }, { connector: 'phone', thread: 'com.zhiliaoapp.musically' }]);
+    const made = hs.calls.filter((c) => c.path === '/createRoom');
+    expect(made.map((c) => c.body.name)).toEqual(['Jana Kováčová', 'Výlet', 'Snapchat', 'Jana Kováčová', 'BeReal.', 'TikTok']);
+    expect((made[0]!.body.initial_state as { content: { protocol: Record<string, string> } }[])[0]!.content.protocol).toEqual(
+      { id: 'snapchat', displayname: 'Snapchat', external_url: 'https://www.snapchat.com/web' });
+    // Her picture is set once, as her ghost, from the upload; Peter sent none.
+    const avatars = hs.calls.filter((c) => c.path.endsWith('/avatar_url'));
+    expect(avatars).toHaveLength(1);
+    expect(avatars[0]!.body).toEqual({ avatar_url: expect.stringMatching(/^mxc:\/\/test\/up\d+$/) });
+    expect(avatars[0]!.user).toMatch(/^@cx_snapchat_[0-9a-f]{12}:test$/);
+    expect(sends(hs.calls).map((c) => [c.user?.startsWith('@cx_snapchat_') ? 'snap' : c.user, c.body.body])).toEqual([
+      ['snap', 'sent you a Snap'], ['snap', 'ideš von?'], ['snap', 'o 6:30'], ['@cx_phone:test', 'Máš nové spomienky'], [expect.stringMatching(/^@cx_tiktok_/), 'haha'],
+      [expect.stringMatching(/^@cx_phone_/), '2 min left'], [expect.stringMatching(/^@cx_phone_/), 'someone is live']]);
+    // Not a PNG: no picture, the message still goes.
+    expect((await host.phone('p1', [snap('s6', NOW - 1_000, { title: 'Ema', category: 'msg', avatar: Buffer.from('GIF89a').toString('base64') })])).posted).toBe(1);
+    expect(hs.calls.filter((c) => c.path.endsWith('/avatar_url'))).toHaveLength(1);
+    // The same person spelled otherwise writes as the same ghost into the same chat.
+    expect((await host.phone('p1', [snap('s7', NOW - 500, { sender: 'JANA  Kováčová', text: 'halo' })])).posted).toBe(1);
+    const jana = sends(hs.calls).filter((c) => c.body.body === 'ideš von?' || c.body.body === 'halo');
+    expect(new Set(jana.map((c) => c.user)).size).toBe(1);
+    expect(new Set(jana.map((c) => c.path.split('/rooms/')[1]?.split('/')[0])).size).toBe(1);
+  });
+
   test('a switched-off SMS connector takes the item without posting it; empty texts are dropped', async () => {
     const { hs, host } = setup();
     host.setOn('sms', false);
@@ -946,6 +992,16 @@ describe('outbox', () => {
     expect(notices(hs.calls)).toEqual(['Odpovedz na konkrétnu správu (Odpovedať), aby odišla správnemu človeku.']);
     await say(appRoom, '$k2', { msgtype: 'm.text', body: '> <@cx:test> Kedy?\n\nZajtra', 'm.relates_to': { 'm.in_reply_to': { event_id: event } } });
     expect(await host.outbox.next(dev, [])).toEqual([{ id: '$k2', kind: 'reply', to: 'n:com.app:1:a', text: 'Zajtra' }]);
+  });
+
+  test('in a person\'s Snapchat chat a message answers their newest notification without picking one', async () => {
+    const s = await chats();
+    await s.host.phone(s.dev, [
+      { id: 'n:com.snapchat.android:1:a', kind: 'notification', ts: NOW - 50_000, app: 'com.snapchat.android', appName: 'Snapchat', sender: 'Jana', text: 'ahoj' },
+      { id: 'n:com.snapchat.android:2:b', kind: 'notification', ts: NOW - 40_000, app: 'com.snapchat.android', appName: 'Snapchat', sender: 'Jana', text: 'ideš?' }]);
+    const room = s.host.db.query<{ room: string }, []>("SELECT room FROM rooms WHERE connector = 'snapchat'").get()!.room;
+    await s.say(room, '$k1', { msgtype: 'm.text', body: 'Idem' });
+    expect(await s.host.outbox.next(s.dev, [])).toEqual([{ id: '$k1', kind: 'reply', to: 'n:com.snapchat.android:2:b', text: 'Idem' }]);
   });
 
   test('what the phone could not send is said under the message; files, edits and others\' messages never go', async () => {

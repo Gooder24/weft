@@ -85,6 +85,9 @@ export function items(body: unknown): PhoneItem[] | null {
     out.push({
       id, kind: x.kind, ts: x.ts, text,
       address: str(x.address, 100), name: str(x.name, 100), out: x.out === true, app: str(x.app, 200), appName: str(x.appName, 100), title: str(x.title, 200),
+      sender: str(x.sender, 200), conversation: str(x.conversation, 200), category: str(x.category, 40),
+      // A picture too big is left out, not cut (a cut one is no picture).
+      avatar: typeof x.avatar === 'string' && x.avatar.length <= 64_000 && /^[A-Za-z0-9+/=]+$/.test(x.avatar) ? x.avatar : undefined,
     });
   }
   return out;

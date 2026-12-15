@@ -673,10 +673,12 @@ export function phoneSettings() {
       h('p', {}, T('Kód'), ' ', h('code', { class: 'big' }, code.code)),
       h('small', {}, T`Platí do ${timeLabel(code.expires)}, len pre jeden telefón. Keď sa telefón spojí, objaví sa tu.`),
       h('p', {}, T('Appku si stiahneš v telefóne z tejto adresy:'), ' ', h('code', {}, `${base}/_connect/phone/weft-telefon.apk`))) : null,
-    CONNECTORS.filter((c) => c.phone).map(connectorRow),
+    // SMS, the apps' chats, then the networks from notifications (Snapchat…): a long list shows its first five.
+    sk.list('phone-nets', CONNECTORS.filter((c) => c.phone).map(connectorRow)),
     sk.more({ id: 'phone-how', label: T('Čo appka Weft Telefón robí') }, () => [
       h('p', {}, T('Appka Weft Telefón (Android 8 a novší, s Tailscale) posiela SMS a notifikácie appiek, ktoré si v nej vyberieš. Číta len to, čo už máš v telefóne, takže ti žiadny účet nezablokujú.')),
-      h('p', {}, T('Keď v nej zapneš „Posielať z Weftu“, odpíšeš odtiaľto: v chate SMS ako SMS, v chate appky na konkrétnu správu cez jej notifikáciu. Beta: zatiaľ neodskúšané na skutočnom telefóne.'))]));
+      h('p', {}, T('Keď v nej zapneš „Posielať z Weftu“, odpíšeš odtiaľto: v chate SMS ako SMS, v chate appky na konkrétnu správu cez jej notifikáciu. Beta: zatiaľ neodskúšané na skutočnom telefóne.')),
+      h('p', {}, T('Snapchat, TikTok, Threads, Bump, BeReal a Locket nemajú most, ktorý by účet neohrozil. Keď ich v appke zaškrtneš, ich notifikácie prídu ako chat ku každému človeku (aj s jeho obrázkom) a spoja sa s jeho chatmi na iných sieťach. Snap samotný sa otvára v Snapchate.'))]));
 }
 
 /** Settings → Prístupnosť: where links this computer blocks and a person's profile open (this device only; Weft's

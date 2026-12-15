@@ -6,7 +6,7 @@
 import { Database } from 'bun:sqlite';
 import { flatten } from './mail.ts';
 import { Matrix, MatrixError } from './matrix.ts';
-import { key as phoneKey, parse as phoneItem } from './connectors/phone.ts';
+import { key as phoneKey, parse as phoneItem, same, SOCIAL_NETS } from './connectors/phone.ts';
 import { MARK, Outbox } from './outbox.ts';
 import { Answers, REPLY, type Sent, type Target } from './answer.ts';
 import type { Connector, Item, Mail, PhoneItem } from './types.ts';
@@ -65,6 +65,8 @@ export class Host {
         grp TEXT NOT NULL, error TEXT NOT NULL, at INTEGER NOT NULL, tries INTEGER NOT NULL);`);
     // The phone an item came from: an answer to it goes back through the same phone (outbox.ts).
     if (!this.db.query<{ name: string }, []>('PRAGMA table_info(posted)').all().some((c) => c.name === 'device')) this.db.exec('ALTER TABLE posted ADD COLUMN device TEXT');
+    // The picture a ghost wears, by its hash: a phone's notification shows the person's (outbox, SOCIAL).
+    if (!this.db.query<{ name: string }, []>('PRAGMA table_info(ghosts)').all().some((c) => c.name === 'avatar')) this.db.exec('ALTER TABLE ghosts ADD COLUMN avatar TEXT');
     this.archive = new Database(opts.archive, { readonly: true, strict: true });
     this.outbox = new Outbox(this.db, opts.matrix, () => this.now());
     this.answers = new Answers(this.db, opts.matrix, () => this.now(), (to, text) => this.answerMail(to, text),
@@ -639,7 +641,7 @@ export class Host {
       this.db.query('INSERT INTO posted (key, connector, room, event, ts, device) VALUES (?, ?, ?, ?, ?, NULL)').run(key, c.id, room, echo, ts);
       return false;
     }
-    const sender = item.mine ? this.opts.matrix.admin : await this.ghost(c, item.from); // his own SMS as himself, joined with the room
+    const sender = item.mine ? this.opts.matrix.admin : await this.ghost(c, item.from, item.avatar); // his own SMS as himself, joined with the room
     await this.join(room, sender);
     const txn = `cx-${new Bun.CryptoHasher('sha256').update(key).digest('hex').slice(0, 32)}`;
     // A shipment's ordinary progress is a notice, which no unread count includes: its chat shows the new state, and
@@ -670,14 +672,16 @@ export class Host {
     return true;
   }
 
-  /** The connector's own ghost („Vinted“) or a person's in it („kupec42“). */
-  private async ghost(c: Connector, person?: string) {
+  /** The connector's own ghost („Vinted“) or a person's in it („kupec42“), wearing `avatar` (base64 PNG) when given. */
+  private async ghost(c: Connector, person?: string, avatar?: string) {
     const m = this.opts.matrix;
-    const local = person ? `cx_${c.id}_${new Bun.CryptoHasher('sha256').update(person).digest('hex').slice(0, 12)}` : `cx_${c.id}`;
+    // A social network's chat is one per person however the phone spells the name („Jana“, „JANA“), so is its ghost.
+    const seed = person && SOCIAL_NETS.some((n) => n.id === c.id) ? same(person) : person;
+    const local = seed ? `cx_${c.id}_${new Bun.CryptoHasher('sha256').update(seed).digest('hex').slice(0, 12)}` : `cx_${c.id}`;
     const mxid = `@${local}:${m.server}`;
     const name = person ?? c.name;
-    const known = this.db.query<{ name: string }, [string]>('SELECT name FROM ghosts WHERE mxid = ?').get(mxid);
-    if (known?.name === name) return mxid;
+    const known = this.db.query<{ name: string; avatar: string | null }, [string]>('SELECT name, avatar FROM ghosts WHERE mxid = ?').get(mxid);
+    if (known?.name === name) return this.wear(mxid, known.avatar, avatar);
     if (!known) {
       try {
         await m.call('POST', '/register', { type: 'm.login.application_service', username: local }, { user: null });
@@ -686,7 +690,26 @@ export class Host {
       }
     }
     await m.call('PUT', `/profile/${q(mxid)}/displayname`, { displayname: name }, { user: mxid });
-    this.db.query('INSERT INTO ghosts VALUES (?, ?) ON CONFLICT (mxid) DO UPDATE SET name = excluded.name').run(mxid, name);
+    this.db.query('INSERT INTO ghosts (mxid, name) VALUES (?, ?) ON CONFLICT (mxid) DO UPDATE SET name = excluded.name').run(mxid, name);
+    return this.wear(mxid, known?.avatar ?? null, avatar);
+  }
+
+  /** A new picture for a ghost, once per picture: uploaded as the ghost and set as its avatar. One that fails (not a
+   *  PNG, the homeserver refuses it) leaves the old one; the message still goes. */
+  private async wear(mxid: string, had: string | null, avatar?: string) {
+    if (!avatar) return mxid;
+    const hash = new Bun.CryptoHasher('sha256').update(avatar).digest('hex').slice(0, 32);
+    if (hash === had) return mxid;
+    const bytes = Buffer.from(avatar, 'base64');
+    const png = bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    try {
+      if (!png) throw new Error('not a PNG');
+      const url = await this.opts.matrix.upload(bytes, 'image/png', mxid);
+      await this.opts.matrix.call('PUT', `/profile/${q(mxid)}/avatar_url`, { avatar_url: url }, { user: mxid });
+      this.db.query('UPDATE ghosts SET avatar = ? WHERE mxid = ?').run(hash, mxid);
+    } catch (err) {
+      console.log(`picture of ${mxid} not set: ${err instanceof Error ? err.message : err}`);
+    }
     return mxid;
   }
 

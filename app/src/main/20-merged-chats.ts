@@ -23,7 +23,7 @@ type ArchiveMemo = { nicks: Obj | undefined; name: string | undefined; e: Entry 
 // { groups: [{ id, rooms: [room id], name?, via?: room id Karchi picked to write to, viaAt?, at, auto?: 'name'|'people' }],
 //   dismissed: ['a|b'], auto?: false (Settings → Správy: no automatic merging) }
 export const MERGES = 'sk.karchi.merges';
-export const MERGE_APPS = ['messenger', 'instagram', 'whatsapp', 'discord', 'teams', 'matrix', 'priamo'];
+export const MERGE_APPS = ['messenger', 'instagram', 'whatsapp', 'discord', 'teams', 'matrix', 'priamo', 'snapchat', 'tiktok', 'threads', 'bump', 'bereal', 'locket'];
 export const mergeData = (): MergeData => (S.account[MERGES] || {}) as MergeData;
 /** A chat that can be merged: a live one-to-one chat on a messaging network (no group, EduPage, mail or archive). */
 export const canMerge = (r: Room | null | undefined) => !!r && isChat(r) && !r.archiveOnly && MERGE_APPS.includes(r.app as string) && !!dmPartner(r);

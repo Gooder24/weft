@@ -5,7 +5,7 @@
 // bridge: the bot's com.beeper.message_send_status once the phone sent it (✓), the mautrix bridges' „⚠️ Your message
 // was not bridged: <why>“ notice when it did not (Weft marks the message Neodoslané with the reason).
 import type { Database } from 'bun:sqlite';
-import { number } from './connectors/phone.ts';
+import { number, PHONE_NETS } from './connectors/phone.ts';
 import type { Matrix } from './matrix.ts';
 import type { PhoneItem } from './types.ts';
 
@@ -43,8 +43,8 @@ export class Outbox {
       if (ev?.type !== 'm.room.message' || ev.sender !== this.matrix.admin || typeof ev.event_id !== 'string' || typeof ev.room_id !== 'string') continue;
       const c = (ev.content ?? {}) as Content;
       if (c[MARK]) continue; // his SMS from the phone, which the host posted as him
-      const chat = this.db.query<{ connector: string; thread: string }, [string]>("SELECT connector, thread FROM rooms WHERE room = ? AND connector IN ('sms', 'phone')").get(ev.room_id);
-      if (!chat || this.db.query('SELECT 1 FROM outbox WHERE event = ?').get(ev.event_id)) continue;
+      const chat = this.db.query<{ connector: string; thread: string }, [string]>('SELECT connector, thread FROM rooms WHERE room = ?').get(ev.room_id);
+      if (!chat || !PHONE_NETS.has(chat.connector) || this.db.query('SELECT 1 FROM outbox WHERE event = ?').get(ev.event_id)) continue;
       // Written more than an hour ago (the homeserver delivers late, or again after a long outage): never sent now.
       const ts = typeof ev.origin_server_ts === 'number' ? ev.origin_server_ts : this.now();
       const why = this.now() - ts > HOUR ? 'Správa prišla k telefónu až po hodine, tak som ju už neposlal.' : this.refuse(chat, ev.room_id, c);
@@ -77,11 +77,14 @@ export class Outbox {
       return { kind: 'sms', target: chat.thread, text, device: known(last?.device) };
     }
     // An app's chat holds many conversations: the answer goes only to the message of this chat it answers, from the
-    // phone that has its notification, never to a guess.
+    // phone that has its notification, never to a guess. A person's chat on a social network (Snapchat…) is one
+    // conversation: without a picked message the answer goes to its newest notification.
     const to = rel?.['m.in_reply_to']?.event_id;
     const row = typeof to === 'string'
       ? this.db.query<{ key: string; device: string | null }, [string, string]>("SELECT key, device FROM posted WHERE event = ? AND room = ? AND key LIKE 'phone:n:%'").get(to, room)
-      : null;
+      : chat.connector !== 'phone'
+        ? this.db.query<{ key: string; device: string | null }, [string]>("SELECT key, device FROM posted WHERE room = ? AND key LIKE 'phone:n:%' ORDER BY ts DESC LIMIT 1").get(room)
+        : null;
     if (!row) return 'Odpovedz na konkrétnu správu (Odpovedať), aby odišla správnemu človeku.';
     if (row.device && !known(row.device)) return 'Telefón, z ktorého táto správa prišla, už nie je spárovaný.';
     // Posted before phones were told apart: with one phone it is that one, with more no one knows which has it.

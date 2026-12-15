@@ -42,6 +42,8 @@ const PEOPLE: Record<string, [string, string]> = {
   teacher: [`@edupage_ucitel_1001:${HS}`, 'Mgr. Eva Šimková'],
   teacher2: [`@edupage_ucitel_1002:${HS}`, 'Mgr. Juraj Kollár'],
   nina: [`@cx_cofounder_nina:${HS}`, 'Nina Horváthová'],
+  zora_i: [`@instagram_200005:${HS}`, 'Zora Pekárová'],
+  zora_s: [`@cx_snapchat_5a7a1b2c3d4e:${HS}`, 'Zora Pekárová'], // her Snapchat as the phone's notifications bring it
   ali: [`@cx_orders_ali:${HS}`, 'AliExpress'],
   packeta: [`@cx_packeta:${HS}`, 'Packeta'],
 };
@@ -50,6 +52,7 @@ const BRIDGES: Record<string, [string, string]> = {
   discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'],
   cofounder: ['cofounder', 'Co-Founder Matching'], // a connector's chat (server/connect): read-only, made from mails
   orders: ['orders', 'Objednávky'], packeta: ['packeta', 'Packeta'],
+  snapchat: ['snapchat', 'Snapchat'], // from the phone's notifications (server/connect/connectors/phone.ts SOCIAL)
 };
 const CHATS: Chat[] = [
   { id: 'tomas-m', net: 'messenger', people: ['tomas_m'], messages: [
@@ -91,6 +94,11 @@ const CHATS: Chat[] = [
   { id: 'ema', net: 'matrix', people: ['ema'], messages: [
     [9 * 60, 'ema', 'Skúšam ten tvoj most na Matrix, ide to aj šifrovane?'], [8 * 60, null, 'Áno, Weft má vlastné zariadenie s kľúčmi'],
     [50, 'ema', 'Paráda, tak píšem sem']] },
+  // One person on Instagram and on Snapchat (the phone's notifications): the same full name merges them into one row.
+  { id: 'zora-i', net: 'instagram', people: ['zora_i'], messages: [
+    [3 * DAY / MIN, 'zora_i', 'pozri si môj príbeh'], [3 * DAY / MIN - 30, null, 'pozriem večer']] },
+  { id: 'zora-s', net: 'snapchat', people: ['zora_s'], messages: [
+    [3 * DAY / MIN + 20, 'zora_s', 'sent you a Snap'], [3 * DAY / MIN + 10, 'zora_s', 'ideš zajtra von?']] },
   { id: 'cofounder-nina', net: 'cofounder', people: ['nina'], messages: [
     [5 * DAY / MIN, 'nina', 'Ahoj, videla som tvoj profil. Máš čas na krátky hovor?'], [5 * DAY / MIN - 90, null, 'Ahoj, jasné, zajtra večer?'],
     [4 * DAY / MIN, 'nina', 'Zajtra o 19:00 mi vyhovuje.']],
@@ -686,7 +694,8 @@ location.replace('/');
   const CONNECTORS = [['vinted', 'Vinted', 0, 0], ['packeta', 'Packeta', 1, 2], ['orders', 'Objednávky', 1, 2], ['cofounder', 'Co-Founder Matching', 1, 3]] as const;
   const connectors = () => json({ connectors: [
     ...CONNECTORS.map(([id, name, chats, items]) => ({ id, name, on: true, chats, items, last: items ? Date.now() - 4 * DAY : null, trash: false, trashed: 0 })),
-    ...[['sms', 'SMS'], ['phone', 'Telefón']].map(([id, name]) => ({ id, name, on: true, chats: 0, items: 0, last: null })),
+    ...[['sms', 'SMS'], ['phone', 'Telefón'], ['snapchat', 'Snapchat'], ['tiktok', 'TikTok'], ['threads', 'Threads'], ['bump', 'Bump'], ['bereal', 'BeReal'], ['locket', 'Locket']]
+      .map(([id, name]) => ({ id, name, on: true, chats: id === 'snapchat' ? 1 : 0, items: id === 'snapchat' ? 2 : 0, last: null })),
   ] });
 
   /** The connector host's /_connect/unsubscribe, as the real one answers once its rounds ran: every Nechcem sender
@@ -790,6 +799,8 @@ location.replace('/');
       if (path.startsWith('/_bridges/')) return bridge(req, path);
       if (path.startsWith('/_connect/unsubscribe')) return connect(req, path);
       if (path === '/_connect/connectors' && req.method === 'GET') return connectors();
+      // One paired phone (Settings → Účty → Telefón), which brought Zora's Snapchat.
+      if (path === '/_connect/phones' && req.method === 'GET') return json({ phones: [{ id: 'f1', name: 'Pixel', created: Date.now() - 9 * DAY, seen: Date.now() - 3 * DAY, items: 2 }] });
       // as the archive: its imports stamp beside the list, and `end` under the last page of a chat no bridge serves
       if (path.startsWith('/_archive/') && /\bweft_guest=1\b/.test(req.headers.get('Cookie') || '')) return json({ error: 'not found' }, 404);
       if (path === '/_archive/test/arrive' && req.method === 'POST') { const { cid } = await req.json() as { cid: string }; world.arrived.set(cid, Date.now()); return json({}); }

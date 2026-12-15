@@ -589,7 +589,7 @@ export function chatView(r: Room, e: Entry | null = null) {
       h('div', { class: 'tonew', 'data-key': '__tonew' }, h('button', { type: 'button', title: T('Na najnovšie správy (Ctrl+↓)'), 'aria-label': T('Na najnovšie správy'), hidden: !S.chatAway, onclick: chatToNew }, icon('arrow-down'), h('kbd', {}, 'Ctrl+↓')))),
     rail,
     forwardBar(t.parts),
-    r.archiveOnly ? archiveCompose(r) : phoneChat(r) ? [phoneNote(r, m), chatCompose(r, m)] : isConnector(r) ? [shipmentCard(r), connectorTakes(r) ? chatCompose(r, m) : null] : chatCompose(r, m, merged ? t as MergedTimeline : null));
+    r.archiveOnly ? archiveCompose(r) : phoneChat(r) ? [phoneNote(r, m), chatCompose(r, m, merged ? t as MergedTimeline : null)] : isConnector(r) ? [shipmentCard(r), connectorTakes(r) ? chatCompose(r, m) : null] : chatCompose(r, m, merged ? t as MergedTimeline : null));
 }
 
 /** A contact the bridge found (a search hit or an identifier lookup), as its fields are used here. */
@@ -650,6 +650,9 @@ export async function reachArchived(r: Room) {
 /** Over the message box of a phone's chat: where the message goes (beta). */
 export function phoneNote(r: Room, m: RoomModel) {
   if (r.app === 'sms') return h('div', { class: 'cnote', 'data-key': 'phonenote' }, T('Odíde ako SMS z tvojho telefónu (beta). Ak neodíde, pri správe uvidíš prečo.'));
+  if (r.app !== 'phone') return h('div', { class: 'cnote', 'data-key': 'phonenote' }, phoneTarget(r)
+    ? T`Odíde cez poslednú notifikáciu (${appOf(r.app)?.name || ''}) v telefóne (beta), kým tam ešte je.`
+    : T('Odpovedať sa dá len na správu, ktorá prišla z telefónu.'));
   const picked = S.replyTo?.room === r.id;
   const to = picked ? m.byId.get(S.replyTo!.event) : phoneTarget(r);
   return h('div', { class: 'cnote', 'data-key': 'phonenote' }, !to ? T('Odpovedať sa dá len na správu, ktorá prišla z telefónu.')
