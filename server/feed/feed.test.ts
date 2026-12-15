@@ -277,7 +277,7 @@ describe('feed', () => {
   test("YouTube: the bell's videos and unlisted streams join their channel's tile, once", async () => {
     const yt = 'https://www.youtube.com';
     const home = `${yt}/?hl=en&persist_hl=1`;
-    const menu = `${yt}/youtubei/v1/notification/get_notification_menu?prettyPrint=false`;
+    const menu = `${yt}/youtubei/v1/browse?prettyPrint=false`;
     const signedIn = reply('<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261210.01.00-canary_control_2.20261210","LOGGED_IN":true})</script>'); // as YouTube sends it to some
     const notice = (videoId: string, message: string, ago: string, url = `/watch?v=${videoId}`) => ({ notificationRenderer: {
       shortMessage: { simpleText: message }, sentTimeText: { simpleText: ago }, read: false,
@@ -324,7 +324,7 @@ describe('feed', () => {
     expect(asked.method).toBe('POST');
     expect(asked.headers.Cookie).toBe('SOCS=CAI; SAPISID=sap; SID=sid; __Secure-3PAPISID=sap3');
     expect(asked.headers.Authorization).toMatch(/^SAPISIDHASH \d+_[0-9a-f]{40} SAPISID3PHASH \d+_[0-9a-f]{40}$/);
-    expect(JSON.parse(asked.body!)).toMatchObject({ context: { client: { clientName: 'WEB', clientVersion: '2.20261210.01.00' } } });
+    expect(JSON.parse(asked.body!)).toMatchObject({ context: { client: { clientName: 'WEB', clientVersion: '2.20261210.01.00' } }, browseId: 'FEnotifications_inbox' });
 
     // Signed out on YouTube: the error says so, the videos read before stay.
     clock += 601_000;

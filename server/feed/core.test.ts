@@ -91,10 +91,11 @@ test("YouTube's bell: a live stream, a premiere and a shorts upload in its runs;
   const n = (message: unknown, videoId: string, ago = '3 days ago') => ({ notificationRenderer: { shortMessage: message, sentTimeText: { simpleText: ago }, navigationEndpoint: { watchEndpoint: { videoId } } } });
   expect(youtubeNotices({ deep: [{ x: n({ runs: [{ text: 'Theo - t3.gg' }, { text: ' is live now: ' }, { text: 'Building T3' }] }, 'abcdefghijk', '12 minutes ago') }],
     more: [n({ simpleText: 'Chan premiering now: Film' }, 'premiere123'), n({ simpleText: 'Chan uploaded: a #shorts' }, 'shorts12345', '1 week ago'),
-      n({ simpleText: 'Chan uploaded: again' }, 'abcdefghijk'), n({ simpleText: 'Your video got 100 views' }, 'myvideo1234'), n({ simpleText: 'Chan uploaded: bad id' }, 'short')] })).toEqual([
+      n({ simpleText: 'Chan uploaded: again' }, 'abcdefghijk'), { notificationRenderer: { shortMessage: { simpleText: 'Chan uploaded: a short' }, navigationEndpoint: { commandMetadata: { webCommandMetadata: { url: '/shorts/reelShort01' } }, reelWatchEndpoint: { videoId: 'reelShort01' } } } }, n({ simpleText: 'Your video got 100 views' }, 'myvideo1234'), n({ simpleText: 'Chan uploaded: bad id' }, 'short')] })).toEqual([
     { videoId: 'abcdefghijk', channel: 'Theo - t3.gg', title: 'Building T3', live: true, ago: 12 * 60000 },
     { videoId: 'premiere123', channel: 'Chan', title: 'Film', live: true, ago: 3 * 86400000 },
     { videoId: 'shorts12345', channel: 'Chan', title: 'a #shorts', live: false, ago: 7 * 86400000 },
+    { videoId: 'reelShort01', channel: 'Chan', title: 'a short', live: false, ago: null },
   ]);
   expect(channelKey('Theo - t3․gg')).toBe(channelKey(' theo -  T3.gg'));
 });

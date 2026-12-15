@@ -257,7 +257,7 @@ export function ytText(v: unknown): string {
   return Array.isArray(v.runs) ? v.runs.map((r) => (isRecord(r) && typeof r.text === 'string' ? r.text : '')).join('') : '';
 }
 
-/** The videos and streams in YouTube's notification menu (youtubei/v1/notification/get_notification_menu), in its order.
+/** The videos and streams in YouTube's bell (youtubei/v1/browse of FEnotifications_inbox), in its order.
  *  Every notificationRenderer anywhere in the answer counts, so a moved wrapper does not lose them. */
 export function youtubeNotices(menu: unknown): YoutubeNotice[] {
   const found: Obj[] = [];
@@ -279,7 +279,8 @@ export function youtubeNotices(menu: unknown): YoutubeNotice[] {
     const path = typeof meta.url === 'string' ? meta.url : '';
     // A comment or a reply opens the video at it (lc=…): not a video of its own.
     if (/[?&]lc=/.test(path)) continue;
-    const videoId = typeof watch.videoId === 'string' ? watch.videoId : /[?&]v=([\w-]{11})/.exec(path)?.[1] ?? '';
+    // A short opens /shorts/<id> (reelWatchEndpoint), a video /watch?v=<id>.
+    const videoId = typeof watch.videoId === 'string' ? watch.videoId : /(?:[?&]v=|^\/shorts\/)([\w-]{11})/.exec(path)?.[1] ?? '';
     if (!/^[\w-]{11}$/.test(videoId) || seen.has(videoId)) continue;
     const m = NOTICE.exec(clean(ytText(n.shortMessage)));
     if (!m) continue;

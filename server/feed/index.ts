@@ -15,7 +15,7 @@
 // once a day; expired stories are never shown. The Instagram feed has its own session (instagram-session.json), never
 // the message bridge's; only POST /unfollow changes anything on Instagram, collecting only reads.
 // YouTube's notifications (the bell: videos and streams, unlisted ones too, which a channel's RSS never lists) are read
-// with a session of their own (youtube-session.json) on each refresh of the sources; their videos join the tile of the
+// (YouTube's browse of FEnotifications_inbox) with a session of their own (youtube-session.json) on each refresh of the sources; their videos join the tile of the
 // channel's source. Connecting takes YouTube's own cookies, or Google's whole session from a browser that signed in
 // (`google`), which YouTube's sign-in redirects turn into YouTube's own, as in a browser; Google's is never kept.
 //
@@ -709,9 +709,11 @@ export function feedService(opts: FeedOptions): Service {
   /** The bell's newest videos and streams, unlisted ones too, which no channel's RSS lists. */
   async function ytNotices(cookies: Obj) {
     const clientVersion = await ytClient(cookies);
-    const answer = await ytRequest(cookies, '/youtubei/v1/notification/get_notification_menu?prettyPrint=false', {
+    // The bell as YouTube's web opens it (2026-12): a browse of FEnotifications_inbox; get_notification_menu now
+    // answers only the comments' inbox.
+    const answer = await ytRequest(cookies, '/youtubei/v1/browse?prettyPrint=false', {
       context: { client: { clientName: 'WEB', clientVersion, hl: 'en', gl: 'SK' } },
-      notificationsMenuRequestType: 'NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX',
+      browseId: 'FEnotifications_inbox',
     });
     try {
       return youtubeNotices(loads(answer));
