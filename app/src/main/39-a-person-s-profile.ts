@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { CallError, Entry, Ev, Member, Room } from '../types.ts';
 import { icon } from '../icons.ts';
-import { LINKS, S, appOf, avatar, call, dayLabel, dmPartner, entryOf, entryPeople, h, isRedacted, loadRoomHistory, lookPicker, mediaInPlace, memberName, pointerAt, q, render, roomAvatar, roomModel, timeLabel } from './all.ts';
+import { profileLocation, LINKS, S, appOf, avatar, call, dayLabel, dmPartner, entryOf, entryPeople, h, isRedacted, loadRoomHistory, lookPicker, mediaInPlace, memberName, pointerAt, q, render, roomAvatar, roomModel, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ a person's profile
 
 // What WhatsApp and Discord say about the person of a one-to-one chat (each network of a merged chat): WhatsApp's
@@ -241,6 +241,7 @@ export function profileView() {
     bigPic ? h('button', { type: 'button', class: 'prof-big', 'data-key': `big:${bigPic}`, title: T('Zavrieť'), onclick: () => { bigPic = null; render(); } },
       mediaInPlace(bigPic, 0, (url) => h('img', { src: url, alt: '' }), () => h('div', { class: 'prof-bigwait' }, T('Načítavam…')))) : null,
     lookUser ? lookPicker(lookUser, title) : null,
+    profileLocation(e?.key, who.user),
     parts.map((p) => (p.app === 'whatsapp' ? waProfile(p, { name: title, avatar: pic }) : discordProfile(p))));
 }
 /** The picture of a merged person shown large in their profile (a click on it again closes it). */

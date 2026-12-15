@@ -1,4 +1,5 @@
 import { T, LANG } from '../i18n.ts';
+import { BEACON, BEACON_INFO } from '../location.ts';
 import type { Child, Content, Ev, Member, Obj, Room } from '../types.ts';
 import type { RoomSync } from './05-sync.ts';
 import type { Sent } from './03-offline.ts';
@@ -147,10 +148,11 @@ export function roomEvent(r: Room, ev: Ev, old: boolean = false) {
   if (ev.state_key !== undefined) {
     if (!old || !r.state.has(`${ev.type}|${ev.state_key}`)) roomState(r, ev);
     if (ev.type === 'm.room.member' && ev.event_id) { r.events.set(ev.event_id, ev); if (!old) arrived(r, ev.event_id); } // for "X je teraz v skupine"
+    else if (BEACON_INFO.includes(ev.type) && ev.event_id) r.events.set(ev.event_id, ev); // every live share, also stopped ones (56-location.ts)
     return;
   }
   if (ev.type === SEND_STATUS) return sendStatusIn(r, ev);
-  if (!['m.room.message', 'm.sticker', 'm.reaction', 'm.room.redaction', ...POLL_TYPES].includes(ev.type)) return;
+  if (!['m.room.message', 'm.sticker', 'm.reaction', 'm.room.redaction', ...POLL_TYPES, ...BEACON].includes(ev.type)) return;
   const txn = ev.unsigned?.transaction_id;
   if (txn) { r.pending.delete(txn); r.events.delete(txn); retryEchoed(txn); leftOutbox(txn); }
   r.events.set(ev.event_id, ev);
@@ -183,6 +185,8 @@ export function updateRoom(r: Room, data: RoomSync) {
   // A gap after a long time offline: drop what is held and page back from the new start.
   if (tl.limited && r.events.size) { r.events.clear(); r.historyDone = r.matrixDone = r.keptAll = r.island = false; r.prevBatch = null; r.epoch = (r.epoch || 0) + 1; r.archiveRetry = 0; }
   if (!r.prevBatch && !r.matrixDone) r.prevBatch = tl.prev_batch || null;
+  // A live share running since before this sync's timeline: its beacons reference it (56-location.ts).
+  for (const ev of data.state?.events || []) if (BEACON_INFO.includes(ev.type) && ev.event_id) r.events.set(ev.event_id, ev);
   for (const ev of tl.events || []) roomEvent(r, ev);
   if (data.unread_notifications) r.unread = data.unread_notifications.notification_count || 0;
   for (const ev of data.ephemeral?.events || []) {

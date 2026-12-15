@@ -2041,3 +2041,19 @@ button.prof-status:hover { background: var(--hover); }
 .shipcard .shiptitle b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shipcard .shiptitle button { flex: none; white-space: nowrap; }
 .feed-launch .shipneed { color: var(--warning); }
+/* A location in a chat and the list of where people are (main/56-location.ts). */
+.mloc { display: flex; flex-direction: column; gap: 6px; max-width: 320px; }
+.mloc-map { display: block; border-radius: var(--radius-s); overflow: hidden; }
+.mloc-map img { display: block; width: 100%; height: auto; }
+.mloc-text { display: flex; align-items: flex-start; gap: 6px; }
+.mloc-text svg { flex: none; }
+.mloc-text b, .mloc-text small { display: block; }
+.mloc-text small { color: var(--muted); font-size: var(--fs); }
+.mloc-open { color: var(--link); }
+.cmd.poloha .res .av { flex: none; width: 32px; height: 32px; }
+.cmd.poloha .res { display: flex; align-items: center; gap: 8px; }
+.cmd.poloha .rmeta { flex: 1; min-width: 0; }
+.loc-net { flex: none; width: 16px; height: 16px; }
+.loc-live { margin-left: 6px; padding: 0 4px; border-radius: var(--radius-s); background: var(--accent); color: var(--accent-text); }
+.loc-foot { margin: 8px 0 0; }
+.prof-sec .loc-place { margin: 4px 0 0; }

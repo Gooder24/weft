@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { Content, Ev, MediaInfo, Room, RoomModel } from '../types.ts';
-import { ARCHIVE_KINDS, S, archiveDownload, archiveMedia, callLabel, callOf, carouselOf, carouselStrip, contentOf, download, fetchReel, findIn, forwardOf, forwardView, gifVideo, h, isRedacted, linkCards, linkified, media, mediaInPlace, mediaLabel, memberName, mentionParts, mentionText, openViewer, pollIn, pollView, reelContent, reelState, shareLink, sharedVideo, sharedWords, sizeNote, videoStill, voiceView } from './all.ts';
+import { locationCard, ARCHIVE_KINDS, S, archiveDownload, archiveMedia, callLabel, callOf, carouselOf, carouselStrip, contentOf, download, fetchReel, findIn, forwardOf, forwardView, gifVideo, h, isRedacted, linkCards, linkified, media, mediaInPlace, mediaLabel, memberName, mentionParts, mentionText, openViewer, pollIn, pollView, reelContent, reelState, shareLink, sharedVideo, sharedWords, sizeNote, videoStill, voiceView } from './all.ts';
 // ------------------------------------------------------------------ open chat
 
 export function bubbleBody(r: Room, m: RoomModel, ev: Ev) {
@@ -53,6 +53,10 @@ export function bubbleBody(r: Room, m: RoomModel, ev: Ev) {
     return [h('button', { class: 'mimg video', style: size(c.info), onclick: view, 'aria-label': mediaLabel(T('Video'), c.body) },
       thumb ? h('img', { src: thumb, alt: '' }) : still ? videoStill(ev.event_id, still) : null,
       h('span', { class: 'play' }, icon('play', 48))), carouselStrip(r, ev, c), caption, shared];
+  }
+  if (c.msgtype === 'm.location' || c.msgtype === 'm.notice') {
+    const place = locationCard(r, ev, c);
+    if (place) return place;
   }
   const poll = pollIn(ev, c);
   if (poll) return pollView(r, m, ev, poll);

@@ -61,6 +61,9 @@ const CHATS: Chat[] = [
     [4 * DAY / MIN + 3, 'tomas_w', 'vylet.mp4', { msgtype: 'm.video', url: `mxc://${HS}/video1`, info: { mimetype: 'video/mp4', w: 320, h: 240, size: 5, thumbnail_url: `mxc://${HS}/video1t` } }],
     [4 * DAY / MIN + 2, 'tomas_w', 'hlasovka.ogg', { msgtype: 'm.audio', url: `mxc://${HS}/hlas1`, info: { mimetype: 'audio/ogg', size: 4, duration: 3000 } }],
     [4 * DAY / MIN + 1, 'tomas_w', 'trasa.gpx', { msgtype: 'm.file', url: `mxc://${HS}/subor1`, info: { mimetype: 'application/gpx+xml', size: 5 } }],
+    // a one-time location as the WhatsApp bridge sends it (geo_uri, a body with its name, address and maps address)
+    [3 * DAY / MIN + 1, 'tomas_w', 'Location: Chata pod Kriváňom\nHorská 12, Podbanské\nhttps://maps.google.com/?q=49.14211,19.91234',
+      { msgtype: 'm.location', geo_uri: 'geo:49.14211,19.91234' }],
     [3 * DAY / MIN, 'tomas_w', 'Pošli mi potom tie fotky z výletu'], [3 * DAY / MIN - 5, null, 'Jasné, večer']] },
   { id: 'lucia', net: 'instagram', people: ['lucia'], messages: [
     [300, 'lucia', 'videla si ten reel o kreslení svetla? 😄'], [290, null, 'hahaha áno, skúsim to cez víkend'],
@@ -72,7 +75,9 @@ const CHATS: Chat[] = [
     [8 * 60, 'marek', 'Máš ešte ten kábel na projektor?'], [7 * 60, null, 'Mám, prinesiem ho zajtra'],
     [6 * 60, 'marek', 'Ďakujem!']] },
   { id: 'rodina', net: 'whatsapp', name: 'Rodina', people: ['mama', 'oco'], messages: [
-    [5 * 60, 'mama', 'Kto príde v nedeľu na obed?'], [4 * 60, 'oco', 'Ja určite'], [61, 'mama', 'Upečiem koláč 🍰']] },
+    [5 * 60, 'mama', 'Kto príde v nedeľu na obed?'], [4 * 60, 'oco', 'Ja určite'],
+    // a live location the WhatsApp bridge cannot carry: only its notice comes
+    [4 * 60 - 1, 'oco', 'Started sharing live location: idem z práce\n\nUse the WhatsApp app to see the location.', { msgtype: 'm.notice' }], [61, 'mama', 'Upečiem koláč 🍰']] },
   // After his receipt: a message Dano deleted (30 min ago) and then Jana's 👍 on Karchi's message (20 min ago).
   // Karchi wrote there days ago, so a closed reading window holds both (what answers him today would not wait).
   { id: 'kurz', net: 'whatsapp', name: 'Kurz kreslenia', people: ['jana', 'dano'], messages: [
@@ -342,6 +347,16 @@ export class World {
         r.timeline.splice(r.timeline.indexOf(was) + 1, 0, ...then.map((now, i) => this.event(rid, was.sender, was.origin_server_ts + 1000 * (i + 1), 'm.room.message', { msgtype: 'm.text', body: `* ${now}`,
           'm.new_content': { msgtype: 'm.text', body: now }, 'm.relates_to': { rel_type: 'm.replace', event_id: was.event_id } })));
       }
+      if (c.id === 'ema') {
+        // Ema shares her live location over Matrix (MSC3489): her beacon_info, live for an hour, and her newest beacon.
+        const ema = person('ema')[0];
+        const info = this.event(rid, ema, this.now - 20 * MIN, 'org.matrix.msc3672.beacon_info', { live: true, timeout: HOUR, description: 'Na ceste do mesta',
+          'org.matrix.msc3488.ts': this.now - 20 * MIN, 'org.matrix.msc3488.asset': { type: 'm.self' } }, ema);
+        r.state.push(info);
+        for (const [ago, geo] of [[15, 'geo:48.71640,21.26110;u=20'], [5, 'geo:48.72050,21.25790;u=12']] as const)
+          r.timeline.push(this.event(rid, ema, this.now - ago * MIN, 'org.matrix.msc3672.beacon', { 'm.relates_to': { rel_type: 'm.reference', event_id: info.event_id },
+            'org.matrix.msc3488.location': { uri: geo }, 'org.matrix.msc3488.ts': this.now - ago * MIN }));
+      }
       if (c.profile) {
         r.state.push(this.event(rid, `@connectbot:${HS}`, this.now, 'sk.karchi.connect.profile', c.profile, ''));
         r.state.push(this.event(rid, `@connectbot:${HS}`, this.now, 'sk.karchi.connect.reply', { how: 'mail' }, ''));
@@ -437,6 +452,18 @@ export class World {
     const other = [...r.members.keys()].find((u) => u !== ME);
     if (answer && type === 'm.room.message' && other && !rid.startsWith('!edupage')) void this.answer(rid, other);
     return e.event_id;
+  }
+
+  /** `who` sends a location into `chat` now, as the WhatsApp bridge does (GET /_demo/location?chat=…&who=…&geo=…&name=…). */
+  location(chat: string, who: string, geo: string, name: string) {
+    const rid = `!${chat}:${HS}`;
+    const r = this.rooms.get(rid);
+    const sender = PEOPLE[who]?.[0];
+    if (!r || !sender) return false;
+    const e = this.event(rid, sender, Date.now(), 'm.room.message', { msgtype: 'm.location', geo_uri: geo, body: `Location: ${name}` });
+    r.timeline.push(e);
+    this.change(rid, 'timeline', e);
+    return true;
   }
 
   /** The other side types for a moment and answers with a canned line. */
@@ -752,6 +779,7 @@ location.replace('/');
       // weft-api's typing service: every network shows Karchi's typing (Discord's chats are never asked)
       if (path === '/_typing/wait') { await Bun.sleep(200); return json({ state: 'shown', net: 'demo' }); }
       if (path === '/_demo/joinlag') { world.joinLag = Number(u.searchParams.get('ms')) || 0; return json({ joinLag: world.joinLag }); }
+      if (path === '/_demo/location') return json({ sent: world.location(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('geo') || '', u.searchParams.get('name') || '') });
       if (path === '/_demo/remove') return json({ removed: world.remove(u.searchParams.get('text') || '\0') });
       if (path === '/_demo/media') { const asked = world.asked; if (u.searchParams.has('reset')) world.asked = []; return json({ asked }); }
       // /demo?guest: an invited person's account, which the server gives no archive (the cookie stays with the browser's profile)

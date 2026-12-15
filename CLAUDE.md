@@ -311,6 +311,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   over the whole archive and every network of a merged chat (archive `GET /_archive/stats?room=…`, which first copies
   the rooms' newest messages from the homeserver); in a group it is Karchi's own chat with that person. Its name opens
   the profile. Check: `overenie/profil-karta/run.sh` (`stats_test.py`, `ui.cjs`).
+- Where people are („Poloha ľudí“; design `docs/navrhy/2026-12-poloha/`): `app/src/location.ts` reads every position
+  someone shared into one shape with where from and when: `m.location` from any bridge (WhatsApp, Messenger, Instagram,
+  Matrix and Priamo), MSC3489 live location (`m.beacon_info` kept in `r.events`, `m.beacon`) and the WhatsApp bridge's
+  notice that a live location runs only in its app. `app/src/main/56-location.ts` draws it: a card in the chat (the
+  map, OpenStreetMap, opens only on a click: no tile is fetched), Ctrl+J „Poloha ľudí“ (each person once, newest,
+  live first; Enter opens the chat there), the profile's „Poloha“, Settings → Správy → Poloha ľudí (account data
+  `sk.karchi.location` `{ off?, days? }`, 1/7/30 days). It stores nothing beside the chats and leaves out what waits
+  for a reading window. Not built yet, each waits for Karchi's yes: beacons through the Matrix bridge, the WhatsApp
+  live location's first position, the phone's own location (Weft Telefón, OwnTracks) for guests. Checks:
+  `bun test tests/location`, `features/poloha-ludi`.
 - New chats (Ctrl+N, or „Nová“ in the inbox head): first one row of chips, one per connected network, that start on it
   (Karchi, 2026-12-06: „siete hore“), then recent people; the mark starts on the newest person, so Enter opens them and
   ↑ reaches the chips (Karchi, 2026-11-27) (`START_NETS`: EduPage

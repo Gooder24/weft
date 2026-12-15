@@ -55,3 +55,4 @@ export * from './52-search-in-the-device.ts';
 export * from './53-sidebar.ts';
 export * from './54-look-custom.ts';
 export * from './55-connector-profile.ts';
+export * from './56-location.ts';

@@ -4,6 +4,7 @@
 // APIs under /_bridges/<app>. The EduPage bridge puts all of EduPage into one room, where replies
 // in a thread are Matrix replies to its first message; every other chat is a bridge portal room.
 import { LANG, T } from '../i18n.ts';
+import { BEACON, BEACON_INFO } from '../location.ts';
 import type { Ev, Pick, State } from '../types.ts';
 
 document.documentElement.lang = LANG;
@@ -105,7 +106,7 @@ export const isPriamo = (id: string | null | undefined) => PRIAMO_SERVER.test(St
 // Marks of a message Karchi wrote in the network's own app: it came from the network, so the network has it.
 // What came from the network itself (sk.karchi.connect: what the connector host posted, also his own line written on a platform's site).
 export const FROM_NETWORK = ['fi.mau.double_puppet_source', 'sk.karchi.teams', 'sk.karchi.matrix.remote', 'sk.karchi.connect'];
-export const TIMELINE_TYPES = ['m.room.message', 'm.sticker', 'm.reaction', 'm.room.redaction', 'm.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.bridge', ROOM_FEATURES, SEND_STATUS, 'sk.karchi.connect.track', 'sk.karchi.connect.profile', 'sk.karchi.connect.reply', ...POLL_TYPES];
+export const TIMELINE_TYPES = ['m.room.message', 'm.sticker', 'm.reaction', 'm.room.redaction', 'm.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.bridge', ROOM_FEATURES, SEND_STATUS, 'sk.karchi.connect.track', 'sk.karchi.connect.profile', 'sk.karchi.connect.reply', ...POLL_TYPES, ...BEACON_INFO, ...BEACON];
 export const DEFAULT_PREFS = { polls: true, arrivals: false, meals: false };
 export const DAYS = [T('Nedeľa'), T('Pondelok'), T('Utorok'), T('Streda'), T('Štvrtok'), T('Piatok'), T('Sobota')];
 export const MONTHS = LANG === 'en' ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] : ['jan', 'feb', 'mar', 'apr', 'máj', 'jún', 'júl', 'aug', 'sep', 'okt', 'nov', 'dec']; // i18n-ignore: each language's own names
