@@ -99,7 +99,7 @@ export function beaconInfoOf(ev: LooseEvent) {
   const asset = firstOf(c, ['m.asset', 'org.matrix.msc3488.asset']) as { type?: string } | undefined;
   // A pin someone dropped (m.pin) is a place, not where they are.
   if (asset?.type && asset.type !== 'm.self' && asset.type !== 'org.matrix.msc3488.asset.self') return null;
-  return { who: ev.state_key, event: ev.event_id, live: c.live === true, start, until: start + (finite(timeout) && timeout > 0 ? timeout : 0), name: textOf(c.description).slice(0, 160) };
+  return { who: ev.state_key, event: ev.event_id, live: c.live === true, start, sent: ev.origin_server_ts, until: start + (finite(timeout) && timeout > 0 ? timeout : 0), name: textOf(c.description).slice(0, 160) };
 }
 
 /** Each live share's newest position: `infos` are the room's beacon_info state events (current and earlier),
@@ -108,8 +108,9 @@ export function beaconInfoOf(ev: LooseEvent) {
 export function beaconSpots(room: string, infos: LooseEvent[], beacons: LooseEvent[]): Spot[] {
   const shares = new Map(infos.map(beaconInfoOf).filter((x): x is NonNullable<typeof x> => !!x).map((x) => [x.event, x]));
   // A share ends at its timeout, or earlier when its sharer stopped it: a later beacon_info of theirs with live false.
+  // Element's stop repeats the share's own start in its content, so the stop's time is when the server got it.
   const endOf = new Map([...shares.values()].map((share) => {
-    const stop = [...shares.values()].filter((x) => x.who === share.who && !x.live && x.start >= share.start && x.event !== share.event).map((x) => x.start);
+    const stop = [...shares.values()].filter((x) => x.who === share.who && !x.live && x.start >= share.start && x.event !== share.event).map((x) => Math.max(x.start, x.sent));
     const timeout = share.until > share.start ? share.until : Infinity;
     return [share.event, Math.min(timeout, ...stop)];
   }));
