@@ -171,14 +171,22 @@ export function nextUnread() {
   if (next) select(next.key);
 }
 
+/** The chat whose message box Karchi emptied by deleting (Ctrl+Shift+Backspace, Ctrl+A Backspace, Ctrl+X): there
+ *  Ctrl+Z brings the text back, as in any field, until he types again or opens another chat. */
+let emptiedIn: string | null = null;
+document.addEventListener('input', (e) => {
+  const box = e.target;
+  if (!(box instanceof HTMLTextAreaElement) || !box.closest('.ccompose')) return;
+  emptiedIn = !box.value && (e as InputEvent).inputType?.startsWith('delete') ? S.selected as string : null;
+}, true);
 /** Whether Ctrl+Z now means „edit my last message“: a chat is open, nothing is being edited, and the keys are in
- *  its empty message box without files or in no field at all. */
+ *  its empty message box without files (not one he just emptied himself) or in no field at all. */
 export function editLastKey(typing: boolean) {
   const r = S.rooms.get(S.selected as string);
   if (!r || S.editing || S.attach.get(r.id)?.length) return false;
   if (!typing) return true;
   const box = document.activeElement as HTMLTextAreaElement;
-  return !!box.closest('.ccompose') && !box.value;
+  return !!box.closest('.ccompose') && !box.value && emptiedIn !== r.id;
 }
 export function editLast() {
   const r = S.rooms.get(S.selected as string);
