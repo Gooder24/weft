@@ -83,7 +83,9 @@ export default async function (w: Weft) {
   if (!(await page.$eval('.side', (e) => (e as HTMLElement).innerText)).includes('Všetky')) await key('Control+Shift+S'); // all chats, not only unread
   await page.waitForFunction(() => document.querySelector('.side')?.textContent?.includes('Všetky'), { timeout: 5000 }).catch(() => fail('Ctrl+Shift+S neukázal všetky chaty'));
   const rows = w.naozaj ? 15 : 10; // the inbox's top chats, the ones Weft pages first
-  const top = await page.$$eval('.side .item[data-key]', (els, n) => els.slice(0, n).map((e) => [e.getAttribute('data-key') ?? '', e.querySelector('.who span')?.textContent?.trim() ?? ''] as const), rows);
+  // Chats only: an EduPage thread (key `$event`, e.g. one an earlier check sent on the shared pretend server) is no room
+  // the kept copy pages.
+  const top = await page.$$eval('.side .item[data-key]:not([data-key^="$"])', (els, n) => els.slice(0, n).map((e) => [e.getAttribute('data-key') ?? '', e.querySelector('.who span')?.textContent?.trim() ?? ''] as const), rows);
   const t0 = Date.now();
   const say = (s: string) => process.env.DEBUG_CHECK && console.error(`  ${((Date.now() - t0) / 1000).toFixed(1)} s ${s}`);
   // Karchi's real chats are counted by asus's archive (scrolling online to a long chat's start asks the bridges and

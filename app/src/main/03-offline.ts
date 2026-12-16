@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { BEACON_INFO } from '../location.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { S, accountOut, bridgeChannel, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, failLocal, feed, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
+import { S, accountOut, bridgeChannel, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -58,6 +58,7 @@ export function flushAll() {
   S.readLater = null;
   for (const [type, content] of Object.entries(accountOut())) putAccount(type, content as Obj).catch(() => {});
   flushOut();
+  flushEdu();
   flushCal();
 }
 
@@ -452,6 +453,7 @@ export function hydrate(snap: Snapshot) {
     r.version++;
   }
   for (const it of outbox()) roomOf(it.room).pending.set(it.txn, waitingEvent(it));
+  eduOutShow();
 }
 
 export const readJson = <R>(key: string, empty: R): R => { try { return JSON.parse(localStorage.getItem(key) as string) || empty; } catch { return empty; } };

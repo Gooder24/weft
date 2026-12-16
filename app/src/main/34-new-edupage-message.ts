@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { Content, EduChip, EduRecipient, Ev, Overlay, ViewNode } from '../types.ts';
 import { icon } from '../icons.ts';
-import { EDU_FILES, MAIL, ONLY_ASK, OPTIONS_KEY, RECIPIENTS_KEY, RECIPIENT_KEY, S, TO_KEY, avatar, boxNow, call, closeThread, cmdInput, deleteDraft, echoOf, eduAtts, eduBridge, eduUpload, h, highlighted, keepRetry, listScroll, mailFrom, mailLimit, nameScore, norm, openOverlay, q, render, resultRow, retryOf, select, setDraft, takeFiles, threads, txnId } from './all.ts';
+import { EDU_FILES, MAIL, ONLY_ASK, OPTIONS_KEY, RECIPIENTS_KEY, RECIPIENT_KEY, S, TO_KEY, avatar, boxNow, closeThread, cmdInput, deleteDraft, eduAtts, eduBridge, eduOutStart, eduPut, h, highlighted, keepRetry, listScroll, mailFrom, mailLimit, nameScore, norm, openOverlay, render, resultRow, retryOf, select, setDraft, takeFiles, threads, txnId } from './all.ts';
 // ------------------------------------------------------------------ new EduPage message („Komu“)
 
 export const EDU_NEW = 'edu:new'; // S.selected and the draft's key for the new EduPage message
@@ -255,30 +255,45 @@ export async function sendEdu() {
   const box = boxNow(key); // the box as this message left it: recipients added meanwhile keep it from being emptied
   const again = retryOf(key, sig, files);
   const txn = again?.txns[0] || txnId();
-  S.pending.set(txn, { event_id: txn, pending: true, sender: S.userId!, origin_server_ts: Date.now(), content: { ...content, [EDU_FILES]: files.map((f) => ({ name: f.name })) } } as unknown as Ev); // shown until the echo comes: no type yet
+  if (files.length && again?.uploaded) content[EDU_FILES] = again.uploaded;
+  const choice = JSON.stringify(eduChoice(n));
+  const to = structuredClone(n);
+  const it = eduOutStart({ txn, key, room: S.roomId, text, content, files: files.map((f) => f.name), uploaded: !files.length || !!again?.uploaded, to }, files);
   deleteDraft(key);
   S.attach.delete(key);
   render();
-  const sent = (id: string) => {
-    Object.assign(n, { to: [], important: false, replies: 'all' });
-    saveEduNew();
-    S.justSent = id;
-    select(id);
-  };
-  try {
-    if (files.length) content[EDU_FILES] = again?.uploaded || await eduUpload(files);
-    const { event_id: id } = await call<{ event_id: string }>('PUT', `/rooms/${q(S.roomId)}/send/m.room.message/${txn}`, content);
-    sent(id);
-  } catch {
-    const echo = echoOf(txn);
-    if (echo) return sent(echo.event_id); // the server has it, only the answer was lost
-    S.pending.delete(txn);
+  const went = await eduPut(it);
+  if (went === 'busy') return;
+  if (went === 'sent' || went === 'waiting') {
+    // The message is on its way: the next one starts with an empty „Komu“, unless Karchi already changed it.
+    if (JSON.stringify(eduChoice(n)) === choice) { Object.assign(n, { to: [], important: false, replies: 'all' }); saveEduNew(); }
+    // Still on the new message: it opens as its thread (waiting, it says so there). Gone elsewhere: Weft stays there.
+    if (S.selected === EDU_NEW) {
+      const id = it.id || txn;
+      S.justSent = id;
+      select(id);
+    }
+    return render();
+  }
+  // Refused: back into the box with its files and „Komu“, unless a new message was started meanwhile.
+  const fresh = !(S.drafts.get(key) || '').trim() && !(S.attach.get(key) || []).length;
+  if (fresh) {
     setDraft(key, text);
     if (files.length) S.attach.set(key, files);
-    keepRetry(key, { sig, box, files, txns: [txn], uploaded: content[EDU_FILES] });
-    alert(T('Správa sa neodoslala. Skús to znova.'));
-    render();
+    eduTakeBackTo(key, to);
+    keepRetry(key, { sig, box, files, txns: [txn], uploaded: it.content[EDU_FILES] });
   }
+  alert(fresh ? T('Správa sa neodoslala. Skús to znova.') : T`Správa sa neodoslala: ${text || files.map((f) => f.name).join(', ')}`);
+  render();
+}
+
+/** A new message that came back: its „Komu“ and options too, when the new message's list is empty. */
+export function eduTakeBackTo(key: string, to: unknown) {
+  if (key !== EDU_NEW || eduNew().to.length) return;
+  const was = to as Partial<EduNew> | null;
+  if (!Array.isArray(was?.to) || !was.to.length) return;
+  Object.assign(eduNew(), { to: was.to, important: was.important === true, replies: was.replies || 'all' });
+  saveEduNew();
 }
 
 export function autosize(el: HTMLTextAreaElement) {

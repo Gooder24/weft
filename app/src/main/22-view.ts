@@ -484,7 +484,7 @@ export function detailView(t: Thread | null | undefined) {
       h('div', { class: 'dhead' },
         h('button', { class: 'back', title: T('Späť'), onclick: closeThread }, '‹'),
         iconOf(t),
-        h('div', {}, h('b', {}, titleOf(t)), h('small', {}, `${dayLabel(root.origin_server_ts)} ${timeLabel(root.origin_server_ts)}`, root.sender === S.userId ? eduMark(root) : null, copyNote ? ` · ${copyNote}` : null))),
+        h('div', {}, h('b', {}, titleOf(t)), h('small', {}, `${dayLabel(root.origin_server_ts)} ${timeLabel(root.origin_server_ts)}`, root.sender === S.userId ? eduMark(root) : null, root.waiting ? ` · ${T('čaká na sieť, odíde sama')}` : null, copyNote ? ` · ${copyNote}` : null))),
       h('div', { class: 'text', oncontextmenu: eduMenu(root, true) },
         notice ? null : [h('b', {}, nameOf(root.sender)), to && !eduToMe(to) ? [' → ', h('b', {}, to)] : null, ': '],
         signinCard(root) || linkified(eduParts(root).text, findIn(root)), eduFiles(root), eduActions(root)),
@@ -499,7 +499,7 @@ export function detailView(t: Thread | null | undefined) {
         },
         bot ? null : h('div', { class: 'sq', style: { background: color, color: textOn(color) } }, initials(r.sender)),
         h('div', { class: 'rt' }, bot ? null : [h('b', {}, nameOf(r.sender)), ': '], linkified(eduParts(r).text, findIn(r)), eduFiles(r), eduActions(r)),
-        h('div', { class: 'rd' }, r.pending ? 'odosielam' : `${shortDate(r.origin_server_ts)} ${timeLabel(r.origin_server_ts)}`, r.sender === S.userId ? eduMark(r) : null));
+        h('div', { class: 'rd' }, r.waiting ? T('čaká na sieť') : r.pending ? T('odosielam') : `${shortDate(r.origin_server_ts)} ${timeLabel(r.origin_server_ts)}`, r.sender === S.userId ? eduMark(r) : null));
       }), eduLaterRows(t.id)),
       notice ? null : composeView(t.id, root)));
 }
@@ -508,7 +508,7 @@ export function detailView(t: Thread | null | undefined) {
 export function eduMark(ev: Ev) {
   const state = ev.pending ? 'sending' : S.eduSent.has(ev.event_id) ? 'sent' : ev.origin_server_ts >= SEND_STATUS_SINCE ? 'server' : null;
   if (!state) return null;
-  const why = state === 'sending' ? T('Ide na server Weftu') : state === 'sent' ? T`${'EduPage'} ju prijal, doručenie nehlási` : T`Je na serveri Weftu, ${'EduPage'} zatiaľ nepotvrdil, že ju prijal`;
+  const why = ev.waiting ? T('Čaká, kým bude spojenie s Weftom, potom odíde sama') : state === 'sending' ? T('Ide na server Weftu') : state === 'sent' ? T`${'EduPage'} ju prijal, doručenie nehlási` : T`Je na serveri Weftu, ${'EduPage'} zatiaľ nepotvrdil, že ju prijal`;
   return h('span', { class: `mstate ${state}`, title: why, 'aria-label': why }, icon(SEND_ICONS[state] as IconName));
 }
 

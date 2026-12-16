@@ -1,5 +1,5 @@
 import type { Ev } from '../types.ts';
-import { ARCHIVE_URL, S, SEEN, SEND_STATUS, call, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, roomAvatar, roomModel, saveSeen } from './all.ts';
+import { ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, roomAvatar, roomModel, saveSeen } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -374,7 +374,7 @@ export function addEvent(ev: Ev) {
   }
   if (ev.type !== 'm.room.message' || !ev.content?.body) return;
   const txn = ev.unsigned?.transaction_id;
-  if (txn) { S.pending.delete(txn); retryEchoed(txn); }
+  if (txn) { S.pending.delete(txn); retryEchoed(txn); eduOutDone(txn); eduSettled(txn, ev.event_id); }
   S.events.set(ev.event_id, ev);
 }
 
