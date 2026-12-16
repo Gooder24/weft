@@ -16,6 +16,7 @@
 //   bun main.ts instagram-media ZIP...            only the attachments of messages already imported
 //   bun main.ts messenger ZIP... [--dry-run]      Messenger's end-to-end messages.zip (messenger.ts)
 //   bun main.ts beeper DIR [--media] [--dry-run]  a copy of Beeper Desktop's data folder (beeper-import.ts)
+//   bun main.ts whatsapp-ios DIR [--media] [--dry-run] [--list]  an iPhone backup's WhatsApp (whatsapp-ios.ts)
 //   bun main.ts collect discord|whatsapp          old history into ~/exports/weft-history/history.db (history.ts)
 //   bun main.ts import-history [SOURCE]           that history into archive.db
 //   bun main.ts estimate SOURCE [PATHS...]        how much room an import would take (estimate.ts)
@@ -25,6 +26,7 @@ import { join } from 'node:path';
 import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
 import { pyDumps, PyOverflow } from '../lib/py.ts';
 import { importBeeper } from './beeper-import.ts';
+import { importWhatsappIos, wantedFiles } from './whatsapp-ios.ts';
 import { BridgeDown, HISTORY_AHEAD, historyAhead } from './bridges.ts';
 import { joinChat, unlinkChat } from './core.ts';
 import { open } from './db.ts';
@@ -60,6 +62,10 @@ function parser() {
   p.command('beeper').positional('source', { help: "copy of Beeper Desktop's data folder (holds index.db)" }).option('--db', { default: cfg.db })
     .option('--spike', { default: cfg.spike, help: "folder with Weft's bridges" }).flag('--media', { help: 'also copy the photos and files Beeper kept' })
     .option('--media-dir', { default: cfg.media }).flag('--dry-run', { help: 'only count; write nothing' });
+  p.command('whatsapp-ios').positional('source', { help: "an iPhone backup's folder (…/<UDID>), or a copy of its WhatsApp files" })
+    .option('--db', { default: cfg.db }).option('--spike', { default: cfg.spike, help: "folder with Weft's bridges" })
+    .flag('--media', { help: 'also copy the photos and files' }).option('--media-dir', { default: cfg.media })
+    .flag('--dry-run', { help: 'only count; write nothing' }).flag('--list', { help: "only print the backup's files the import reads" });
   p.command('collect').positional('network', { help: 'discord or whatsapp' }).option('--root', { default: cfg.spike }).option('--store', { default: STORE })
     .option('--guild', { default: guild, help: 'authorized Discord guild ID (default: WEFT_DISCORD_GUILD in ~/.config/weft/weft.env)' })
     .flag('--no-dms', { help: "only the guild's channels, not direct messages" });
@@ -86,7 +92,7 @@ function asArchivePy(argv: string[]): Parsed | null {
   if (cmd === 'export') return { cmd, dir: args[0] ?? null };
   if (cmd === 'unlink' && args.length) return { cmd, chat: args[0]! };
   if (cmd === 'join' && args.length === 2) return { cmd, chat: args[0]!, into: args[1]! };
-  if (['messenger', 'beeper', 'collect', 'import-history', 'estimate'].includes(cmd)) return null;
+  if (['messenger', 'beeper', 'whatsapp-ios', 'collect', 'import-history', 'estimate'].includes(cmd)) return null;
   try {
     parser().parse(['--help']);
   } catch (e) {
@@ -120,6 +126,10 @@ async function main() {
       return;
     case 'beeper':
       console.log(pyDumps(await importBeeper(str('source'), str('db'), str('spike'), a.media ? str('media_dir') : null, Boolean(a.dry_run)), 2));
+      return;
+    case 'whatsapp-ios':
+      if (a.list) console.log(wantedFiles(str('source')).join('\n'));
+      else console.log(pyDumps(await importWhatsappIos(str('source'), str('db'), str('spike'), a.media ? str('media_dir') : null, Boolean(a.dry_run)), 2));
       return;
     case 'collect': {
       const network = str('network');

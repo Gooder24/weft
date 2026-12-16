@@ -93,14 +93,14 @@ const FILE_NAME = new RegExp(`^[^${PY_SPACE}/:]+\\.(jpe?g|png|gif|webp|heic|bmp|
   + '|docx?|xlsx?|pptx?|odt|ods|zip|rar|7z|txt|csv|apk)$', 'u');
 const len = (s: string) => [...s].length;
 /** ts // 1000 + d as a key of the seconds maps: exact for ints past 2^53, a REAL's second equal to the same int's. */
-const secKey = (ts: PyV, d = 0) => {
+export const secKey = (ts: PyV, d = 0) => {
   const sec = pyFloorDiv(ts, 1000);
   return pyNumKey(typeof sec === 'bigint' ? sec + BigInt(d) : sec + d);
 };
 
 /** Whether the room already has this message. Bridges stamp the same message up to a few seconds apart, a reply or
  *  edit may carry extra text, and an attachment is a file name in one and a label in the other. */
-function sameMessage(have: Map<string, string[]>, ts: bigint, text: string, media: boolean) {
+export function sameMessage(have: Map<string, string[]>, ts: bigint, text: string, media: boolean) {
   const x = norm(text);
   for (const d of [0, -1, 1, -2, 2, -3, 3]) {
     for (const h of have.get(secKey(ts, d)) ?? []) {
