@@ -4,8 +4,7 @@ Gmail is the Go bridge [github.com/Gooder24/matrix-gmail](https://github.com/Goo
 what it does (sign-in, sending, one-time codes with Web Push, the All Mail import into the archive, the Promotions and
 Social cleanup with `state/cleanup-policy.json`). This folder holds what asus runs of it: the three units (`serve`,
 `import`, `cleanup` with its timer) and the commit `tools/deploy-gmail` builds and deploys
-(`matrix-gmail.commit`). The way back to the Python bridge is at the top of that script; its code is in git until
-b7ab56b.
+(`matrix-gmail.commit`). The Python bridge before it is in git until b7ab56b.
 
 ## Cleanup
 

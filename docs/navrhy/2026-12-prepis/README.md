@@ -7,8 +7,9 @@ najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (rozhodnutie z 3
 30. 11., fázy 1 až 4 1. 12. (klient v typovanom TS, `deploy-app` s `--check`, `--back`, `--restore`), 6 a 7 2. 12.
 (nástroje a testy na Buni; Gmail a Outlook s Teams bežia na asuse v Go). 5a je overená (Tauri na Windowse, CI zelené) a
 čaká na Karchiho dve áno: vydanie do release `windows` a tiché odinštalovanie Electronu u priateľov. 5b čaká na
-stabilné Tauri 3. Z 8 je preč mŕtvy kód na asuse a Python mosty v repe; units `*.bak-python` idú preč po 14 dňoch
-(od 15. a 16. 12.), `desktop/*.js` a Electron v CI po 5b. Každá fáza končí celá, takže medzi fázami je časť, ktorej
+stabilné Tauri 3. Z 8 je preč mŕtvy kód na asuse a Python mosty v repe; units `*.bak-python` a Python súbory na
+asuse sú od 16. 12. v `backups/python-20261216/` a cesty späť z nasadzovacích skriptov preč,
+`desktop/*.js` a Electron v CI po 5b. Každá fáza končí celá, takže medzi fázami je časť, ktorej
 sa týkala, už len v novom jazyku.
 
 ## Hlavná myšlienka

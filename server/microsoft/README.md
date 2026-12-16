@@ -3,8 +3,7 @@
 Outlook and Teams are the Go bridge [github.com/Gooder24/matrix-microsoft](https://github.com/Gooder24/matrix-microsoft):
 its README says what it does (Microsoft sign-in, the Outlook import and sending, Teams chats as rooms, the features an
 account allows). This folder holds what asus runs of it: the unit and the commit `tools/deploy-microsoft` builds and
-deploys (`matrix-microsoft.commit`). The way back to the Python bridge is at the top of that script; its code is in
-git until b7ab56b.
+deploys (`matrix-microsoft.commit`). The Python bridge before it is in git until b7ab56b.
 
 ## Which app signs in
 

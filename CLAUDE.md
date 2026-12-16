@@ -20,8 +20,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `server/lib/` holds what the services share (`users.ts` who a person is and where their data lives, `public-net.ts` downloads that
   reach only the internet, `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`). `server/api/main.ts` is weft-api (unit `matrix-spike-weft-api`):
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
-  deploys it to asus `~/matrix-spike/api/` and stops a moved service's Python unit (kept as `*.service.bak-python`;
-  the way back for one, step by step, is at the top of `tools/deploy-api`). Moved so far: typing, when, sendlater,
+  deploys it to asus `~/matrix-spike/api/` (`WEFT_API_OFF` in its unit switches a service off). Moved so far: typing, when, sendlater,
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
   server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`). The people map (`server/people/people.ts`, Ctrl+M's
   data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm package (`entities`) comes from `bun.lock`, installed on asus by the deploy.
@@ -143,9 +142,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   once Weft shows its message in an open thread, so a file shows with its size (`POST /v3/weft/attachment`, kept in `bridge.db`). Upcoming tests (exam events, homework titled as a test) go into the calendar „Testy“ at their lesson (uid `edupage-test-*`; the bridge writes through the calendar as Karchi's double puppet); a test naming pupils only when it names Karchi. A new substitution or school event notice in the timeline makes the bridge ask the timetable backend to read EduPage again at once (`timetable_url`).
   The sign-in's English steps and errors are Weft's Slovak by their ids (`eduStep`, `EDU_ERRORS`, `EDU_STATES` in
   app.js); Weft and `weft` call `/weft/<what>` first and the Python bridge's `/<what>` on its 404. The Python bridge
-  (in git until d553aa4, `server/edupage/bridge.py`) and its state stay in asus `~/matrix-spike/edupage/` untouched for a way back: its old
-  unit is `~/.config/systemd/user/matrix-spike-edupage.service.bak-python`. Going back: stop `matrix-spike-edupage`,
-  copy that file over the unit, `daemon-reload`, start it; it reposts what came meanwhile.
+  is in git until d553aa4 (`server/edupage/bridge.py`); its state stays in asus `~/matrix-spike/edupage/state/`.
   `weft-import` (in that repo) took its state over: the login, the room as the portal, every message and notice by its
   EduPage id, people, kept items, attachments and the Testy and timetable records. The archive keeps the EduPage
   history it collected from the Python bridge before; it collects no more. Checks: the bridge's own tests in its repo (`go test ./...`,
@@ -155,8 +152,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   built with `-tags=sqlite_fts5` for archive.db's full-text index, units `matrix-spike-gmail` (`serve`), `-gmail-import`
   (`import`) and `-gmail-cleanup` (`cleanup`) from `server/gmail/`, provisioning on 127.0.0.1:29323 behind Caddy's
   `/_bridges/gmail/`, state in asus `~/matrix-spike/gmail/state/`). `tools/deploy-gmail` tests and builds the commit in
-  `server/gmail/matrix-gmail.commit` on asus and switches to it, going back by itself when it is not healthy (way back to
-  the Python bridge, in git until b7ab56b, kept as `*.service.bak-python`: at the top of the script). It connects any number of Gmail
+  `server/gmail/matrix-gmail.commit` on asus and switches to it, going back by itself when it is not healthy (the Python
+  bridge before it is in git until b7ab56b). It connects any number of Gmail
   accounts over IMAP, each signed in through Google (OAuth with Karchi's own Desktop client from
   `gmail/state/google-client.json`; he pastes the loopback address Google redirects to) or with a Google app
   password (state in `gmail/state/accounts.json`, mode 600).
@@ -214,7 +211,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - Outlook and Teams are the bridge github.com/Gooder24/matrix-microsoft (Go since 2026-12-02, the port of the Python bridge in git until b7ab56b;
   asus binary `~/matrix-spike/bin/matrix-microsoft`, unit `matrix-spike-microsoft` from `server/microsoft/`, state in
   `~/matrix-spike/microsoft/state/`, 127.0.0.1:29330 behind Caddy's `/_bridges/outlook/` and `/_bridges/teams/`;
-  `tools/deploy-microsoft` like Gmail's, pinned in `server/microsoft/matrix-microsoft.commit`, way back to Python at its top). Any number of Microsoft accounts of
+  `tools/deploy-microsoft` like Gmail's, pinned in `server/microsoft/matrix-microsoft.commit`). Any number of Microsoft accounts of
   each, signed in on Microsoft's page through Microsoft Graph Command Line Tools (no own app needed; an Entra app in
   `microsoft/state/microsoft-client.json` replaces it; he pastes the `http://localhost` address it redirects to). A work sign-in asks at once for the permissions of every Outlook and Teams feature Karchi left ticked (Settings → Účty → Outlook or Teams → „Čo smie Weft“, one choice for both, `POST /features`, `state/features.json`; mail and chats always; the bridge never uses what is off); where users may not consent, an admin grants all of it for the whole organization with one link (`weft ms-consent`, `GET /consent`, also in the refusal), and the next sign-in asks only for mail and chats. Outlook works like Gmail: all mail read-only into the
   archive (`archive:outlook:…`, „Odpovedať mailom“; new mail every 30 s), Nový mail and `weft mail` send through Graph (20 MB of files).
@@ -504,8 +501,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   line as argparse did, `zoned.ts` keeps Europe/Bratislava times): chats, read, search, draft, send (with files;
   EduPage `--to` a teacher or `--reply`), Gmail mail, calendar. `tools/deploy-api` copies it with weft-api and writes
   asus `~/matrix-spike/cli/weft`, the launcher every machine runs through karchi-skills `weft/` (over `ssh asus`); its
-  own device „Weft: agenti“, token in `~/matrix-spike/cli/token`. The old `~/matrix-spike/cli/weft.py` stays there as
-  the way back (comment at the top of `tools/deploy-api`). Drafts go to account data `sk.karchi.drafts`; Weft puts
+  own device „Weft: agenti“, token in `~/matrix-spike/cli/token`. Drafts go to account data `sk.karchi.drafts`; Weft puts
   each on top of the chat's stash once (only `weft` prunes that list). Checks: `server/cli/weft.test.ts`,
   `overenie/weft-cli/sends.sh`, `mail-drafts.sh`, `wrapper.sh`, `writes.ts` (on asus: a copy of the calendar, test
   account-data keys, sends intercepted).

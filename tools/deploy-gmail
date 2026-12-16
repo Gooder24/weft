@@ -1,19 +1,13 @@
 #!/usr/bin/env bash
 # Deploy Gmail's Go bridge to asus: github.com/Gooder24/matrix-gmail at the commit in server/gmail/matrix-gmail.commit,
 # tested and built there into ~/matrix-spike/bin/matrix-gmail, and the three units of server/gmail (the bridge, the
-# import, the cleanup) that run it. The Python units are kept once as *.service.bak-python and the Python files stay
-# in ~/matrix-spike/gmail/, which holds the state both read (state/, untouched by a deploy).
+# import, the cleanup) that run it. Its state is in ~/matrix-spike/gmail/state/, untouched by a deploy.
 # One deploy at a time (a lock on asus); each has its own staged binary and units. Nothing live changes until the
 # build of exactly that commit (its embedded revision is checked), its tests and the copy of the new units worked.
 # Then the switch: when any step fails or the bridge is not healthy afterwards (each unit active, the processes run the
 # very binary just built, it answers on 29323 with 403 without a token), the units and binary from before go back by
 # themselves (copies in ~/matrix-spike/backups/gmail-units-<time>/old), each by a rename, and the deploy fails (1).
 # If even that fails it says ROLLBACK FAILED and exits 2: then put back what that old/ folder holds by hand.
-# Way back to Python by hand (the state is the same, so nothing is lost; attached mails the Go import kept have
-# other file names than Python would give them):
-#   for u in matrix-spike-gmail matrix-spike-gmail-import matrix-spike-gmail-cleanup; do
-#     cp ~/.config/systemd/user/$u.service.bak-python ~/.config/systemd/user/$u.service; done
-#   systemctl --user daemon-reload; systemctl --user restart matrix-spike-gmail matrix-spike-gmail-import
 set -euo pipefail
 cd "$(dirname "$0")/.."
 commit=$(tr -d '[:space:]' < server/gmail/matrix-gmail.commit)
@@ -45,7 +39,6 @@ had_bin=0
 if [ -f $bin ]; then cp -a $bin $B/old/matrix-gmail || exit 1; had_bin=1; fi
 for u in $units; do
   cp -a $U/$u.service $B/old/ || exit 1
-  if [ ! -f $U/$u.service.bak-python ] && grep -q python $U/$u.service; then cp -a $U/$u.service $U/$u.service.bak-python || exit 1; fi
 done
 # build exactly the commit asked for (nothing else touches the source while the lock is held)
 src=~/build/matrix-gmail-src
@@ -93,7 +86,7 @@ echo "bridge answers: $code"; [ "$code" = 403 ] || back "the bridge answered $co
 for u in matrix-spike-gmail matrix-spike-gmail-import matrix-spike-gmail-cleanup.timer; do
   s=$(systemctl --user is-active $u); echo "$u: $s"; [ "$s" = active ] || back "$u is $s"
 done
-# the processes are the binary just built, not a Python bridge or another build left from before
+# the processes are the binary just built, not another build left from before
 for u in matrix-spike-gmail matrix-spike-gmail-import; do
   pid=$(systemctl --user show -p MainPID --value $u)
   [ "$(readlink -f /proc/$pid/exe 2>/dev/null)" = "$(readlink -f $bin)" ] || back "$u does not run $bin"

@@ -1,7 +1,7 @@
 // weft-api: Weft's small services in one Bun process (plan docs/navrhy/2026-12-prepis/, R3), unit matrix-spike-weft-api.
 //
 //   bun server/api/main.ts                              every service on its own port
-//   WEFT_API_OFF=typing bun server/api/main.ts          all but these (the unit's drop-in; the way back for one)
+//   WEFT_API_OFF=typing bun server/api/main.ts          all but these (the unit's drop-in)
 //   bun server/api/main.ts --only typing --port 39334   one service, for a test
 //
 // Each service answers on 127.0.0.1 only. A request that throws gets a 500 alone; background work that throws is

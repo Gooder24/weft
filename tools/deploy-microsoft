@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
 # Deploy Outlook and Teams' Go bridge to asus: github.com/Gooder24/matrix-microsoft at the commit in
 # server/microsoft/matrix-microsoft.commit, tested and built there into ~/matrix-spike/bin/matrix-microsoft, and the unit
-# of server/microsoft that runs it. The Python unit is kept once as matrix-spike-microsoft.service.bak-python and the
-# Python bridge stays in ~/matrix-spike/microsoft/, which holds the state both read (state/: logins, teams.db). Right
-# before the switch the bridge stops for a moment and that state is copied, file by file, into the backup folder.
+# of server/microsoft that runs it. Its state is in ~/matrix-spike/microsoft/state/ (logins, teams.db): right before the
+# switch the bridge stops for a moment and that state is copied, file by file, into the backup folder.
 # One deploy at a time (a lock on asus); each has its own staged binary and unit. Nothing live changes until the
 # build of exactly that commit (its embedded revision is checked), its tests and the copy of the new unit worked.
 # Then the switch: when any step fails or the bridge is not healthy afterwards (the unit active, its process runs the
 # very binary just built, it owns 29330 and answers there with 403 without a token), the unit and binary from before go
 # back by themselves (copies in ~/matrix-spike/backups/microsoft-units-<time>/old), each by a rename, and the deploy
 # fails (1). If even that fails it says ROLLBACK FAILED and exits 2: then put back what that old/ folder holds by hand.
-# Way back to Python by hand (the state is the same, so nothing is lost):
-#   cp ~/.config/systemd/user/matrix-spike-microsoft.service.bak-python ~/.config/systemd/user/matrix-spike-microsoft.service
-#   systemctl --user daemon-reload; systemctl --user restart matrix-spike-microsoft
 set -euo pipefail
 cd "$(dirname "$0")/.."
 commit=$(tr -d '[:space:]' < server/microsoft/matrix-microsoft.commit)
@@ -44,7 +40,6 @@ had_bin=0
 if [ -f $bin ]; then cp -a $bin $B/old/matrix-microsoft || exit 1; had_bin=1; fi
 for u in $units; do
   cp -a $U/$u.service $B/old/ || exit 1
-  if [ ! -f $U/$u.service.bak-python ] && grep -q python $U/$u.service; then cp -a $U/$u.service $U/$u.service.bak-python || exit 1; fi
 done
 # the state both bridges read must be there (copied below, with the bridge stopped)
 S=~/matrix-spike/microsoft/state
@@ -114,7 +109,7 @@ echo "bridge answers: $code"; [ "$code" = 403 ] || back "the bridge answered $co
 for u in matrix-spike-microsoft; do
   s=$(systemctl --user is-active $u); echo "$u: $s"; [ "$s" = active ] || back "$u is $s"
 done
-# the processes are the binary just built, not a Python bridge or another build left from before
+# the processes are the binary just built, not another build left from before
 # still the same process a quarter of a minute later: no panic once Teams and Outlook were first polled
 first=$(systemctl --user show -p MainPID --value matrix-spike-microsoft)
 sleep 15

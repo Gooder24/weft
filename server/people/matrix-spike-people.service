@@ -1,5 +1,4 @@
-# Rebuilds the people map (sk.karchi.friends) from the history. Installed on asus by tools/deploy-api (the Python one
-# before it: matrix-spike-people.service.bak-python, with ~/matrix-spike/people/people.py).
+# Rebuilds the people map (sk.karchi.friends) from the history. Installed on asus by tools/deploy-api.
 [Unit]
 Description=Weft people map
 After=matrix-spike-homeserver.service
