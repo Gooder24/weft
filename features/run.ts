@@ -79,10 +79,9 @@ buildApp(ROOT, stage);
 if (naozaj) {
   base = realBase();
   login = await realLogin(base);
-} else {
-  demo = serve({ app: stage, extra: 1, perChat: 200 });
-  base = demo.url;
-}
+} else base = '';
+// Each feature gets a pretend server of its own, as made: what one check read, archived or sent never changes the next
+// one's chats (a check after others that read its chat failed on 2026-12-17).
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: true, defaultViewport: { width: 1366, height: 768 }, acceptInsecureCerts: naozaj,
   args: ['--no-sandbox', '--password-store=basic', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
@@ -91,6 +90,11 @@ const browser = await puppeteer.launch({
 let broken = 0;
 try {
   for (const f of list) {
+    if (!naozaj) {
+      demo?.server.stop(true);
+      demo = serve({ app: stage, extra: 1, perChat: 200 });
+      base = demo.url;
+    }
     const ctx = await browser.createBrowserContext();
     const page = await ctx.newPage();
     const cut = { api: false };
