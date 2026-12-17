@@ -77,26 +77,42 @@ const USES: Record<string, Record<string, number>> = {
   'sendWords(': { 'main/30-gallery.ts': 2, 'main/22-view.ts': 0 },
   'markSig(': { 'main/30-gallery.ts': 1 },
   'readFurther(': { 'main/30-gallery.ts': 2 },
+  'sendMark(': { 'main/30-gallery.ts': 2 },
+  // What the state is made of: the bridges' word (Room.sent), the network's own marks and which networks tell.
+  'sent?.get(': { 'main/30-gallery.ts': 1, 'main/07-batches.ts': 1 },
+  'sent.get(': { 'main/06-bridged-chats.ts': 1 },
+  'sent?.has(': {},
+  'sent.has(': { 'main/03-offline.ts': 2 },
+  'FROM_NETWORK': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
+  'STATUS_APPS': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 3 },
+  'TELLS_MORE': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
+  'delivered_to_users': { 'types.ts': 1, 'main/00-head.ts': 1, 'main/06-bridged-chats.ts': 2 },
+  'SEND_STATUS_SINCE': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2, 'main/22-view.ts': 2 },
+  'DISCORD_DM_': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
+  // The marks' own pictures, which only SEND_ICONS names.
+  "'send-circle'": { 'icons.ts': 1, 'main/30-gallery.ts': 1 },
+  "'check-question'": { 'icons.ts': 1, 'main/30-gallery.ts': 1 },
+  "'check-circle'": { 'icons.ts': 1, 'main/30-gallery.ts': 1 },
 };
-// The classes a message itself can carry (30-gallery.ts, `class: \`msg…`), besides lookClass's: one more is a new
-// look of a message, so it is added here only when it has nothing to do with how far the message got.
-const MSG_CLASSES = new Set(['mine', 'mirrored', 'grouped', 'pending', 'failed', 'focus', 'acts', 'picked']);
-const msgLine = splitLines(gallery).findIndex((l) => l.includes('class: `msg${'));
-if (msgLine < 0) bad.push('src/main/30-gallery.ts: no `class: `msg${…` line for ui-check to read a message\'s classes from');
-else {
-  const line = splitLines(gallery)[msgLine]!;
-  for (const m of line.matchAll(/'\s+([\w-]+)'/gu)) if (!MSG_CLASSES.has(m[1]!)) bad.push(`src/main/30-gallery.ts:${msgLine + 1}: a message's class ${m[1]} is new; how far it got shows only in its mark (ui-check's MSG_CLASSES)`);
-}
+// A message's own element, its bubble and what counts as refused are frozen as they are: one more class, a style or
+// another condition there is a new look of a message, so it changes only with Karchi's yes (and here).
+const FROZEN = [
+  "    class: `msg${mine ? ' mine' : lookClass(r, ev.sender)}${mirrorMark(ev) ? ' mirrored' : ''}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`,\n    'data-event': ev.event_id,\n",
+  "    h('div', { class: `bubble${ev.type === 'm.sticker' && !gone ? ' sticker' : ''}` },\n",
+  "  const fail = mine && !gone ? (ev.pending ? (ev.failed ? { reason: ev.failed as string, sure: true } : null) : m.failed?.get(ev.event_id)) : null;\n",
+];
+for (const f of FROZEN) if (gallery.split(f).length !== 2) bad.push(`src/main/30-gallery.ts: changed or gone: ${f.trim().split('\n')[0]!.slice(0, 60)}…; a message, its bubble and its refusal look as they do (ui-check's FROZEN)`);
+if (gallery.split('class: `msg${').length !== 2 || gallery.split('class: `bubble${').length !== 2) bad.push('src/main/30-gallery.ts: a second message or bubble element; a message is drawn once (ui-check\'s FROZEN)');
 // No element's class (a message's, its bubble's, any other) reads how far a message got on its network; Weft's own
 // states (`pending`: still in Weft, `failed`: refused) stay as they are (OWN_STATES).
-const CLASS_VALUE = /\bclass:\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)/gu;
-const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b/u;
+const CLASS_VALUE = /\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)/gu;
+const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has)\(|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_|send-circle|check-question|check-circle/u;
 const MSTATE = /class: [^,}]*\bmstate\b/u;
 const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
 for (const rel of files) {
   const text = readText(join(APP, 'src', rel));
   for (const [name, allowed] of Object.entries(USES)) {
-    const n = text.split(name).length - 1;
+    const n = text.match(new RegExp(`${/^\w/u.test(name) ? '(?<![\\w$])' : ''}${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`, 'gu'))?.length ?? 0;
     if (n > (allowed[rel] ?? 0)) bad.push(`src/${rel}: ${name.replace('(', '')} used ${n}×; a sent message's state is shown only by sendMark`);
   }
   splitLines(text).forEach((line, i) => {
