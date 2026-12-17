@@ -450,6 +450,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   settings. A Messenger or Instagram group without a picture of its own has none from the network (Instagram sends it
   empty and draws two members' faces), so Weft draws the same: the first two members with a picture (`groupFaces`,
   `roomPic` in `22-view.ts`), and its copy gets those two as one picture (`pictureFor`; „Dať fotku“ in the settings of a copy without one).
+  With „Ukázať skupine, pokiaľ čítajú“ (`seen`, off until he turns it on; Karchi, 2026-12-17) `server/mirror/eye.ts` keeps
+  Karchi's reaction 👁️ on the newest message of the group they read (their receipts in the copy, or whatever they write
+  or react there), moved at most once in 15 s. More such people have a sign each and one message in the group says whose is
+  whose; they pick another by „/znak 🦊“ in the copy (never forwarded; one the group often reacts with is taken with a
+  better one offered). Networks that keep one reaction a person share 👀 where several stand on one message, and his own
+  reaction is never replaced. Check: `features/skupina-oko-precitane`.
   Check: `features/skupina-hlavicky`. Never try it on real people: checks `bun test server/mirror`, `TUWUNEL=… bun
   server/mirror/tuwunel-check.ts`, `features/skupina-pre-cloveka-bez-uctu` (the pretend server runs the real service).
 - Copying (Karchi, 2026-12-06: „každá message alebo fotka alebo hocičo“): every message's ⋯ and right click offer

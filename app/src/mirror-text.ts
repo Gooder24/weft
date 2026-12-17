@@ -24,6 +24,8 @@ export type MirrorItem = {
   announce?: boolean;
   /** The group's whole history goes there too: also its photos and files, or only their names; `stop` while he holds it. */
   history?: { files: boolean; stop?: boolean };
+  /** The group sees how far they read it: Karchi's reaction with their sign stands on the newest message they read. */
+  seen?: boolean;
   /** Names Karchi gave its members for the copy: user id -> name. */
   names?: Record<string, string>;
   /** When it began, and when it last went on after a pause: nothing older is copied. */
@@ -41,6 +43,8 @@ export type MirrorState = {
   /** The history: how many old messages there are and how many still wait. Without `ready` they are being gathered;
    *  `tomorrow`: today's share of them is gone; `lost`: how many the network or the server refused. */
   history?: { total: number; left: number; ready?: boolean; tomorrow?: boolean; lost?: number };
+  /** With `seen`: whose sign is whose. */
+  signs?: { name: string; sign: string }[];
 };
 
 type Json = Record<string, unknown>;
@@ -292,7 +296,20 @@ export function announceText(item: Pick<MirrorItem, 'people' | 'to_net' | 'write
   const start = `${and(names)} tu ${many ? 'nemajú' : 'nemá'} účet, správy z tejto skupiny ${many ? 'čítajú' : 'číta'} ${onNet(item.to_net)}.`;
   return item.write && item.sign ? `${start} Keď ${many ? 'niekto z nich napíše' : 'sem napíše'}, správa sa začína menom („${names[0]}:“).` : start;
 }
+/** What the group is told about the reactions that show how far somebody without an account there reads (server/mirror/
+ *  eye.ts); `shared` stands where several of them read up to the same message. */
+export function eyeText(people: { name: string; sign: string }[], shared: string) {
+  const [one] = people;
+  if (people.length < 2) return `${one?.sign} na správe = ${one?.name} ju má prečítanú, aj všetko nad ňou. Reakciu dávam ja, lebo ${one?.name} tu nemá účet.`;
+  return `Kto pokiaľ číta: ${people.map((p) => `${p.sign} ${p.name}`).join(', ')}. Znak je na najnovšej správe, ktorú ten človek má prečítanú.${shared ? ` ${shared} = viacerí naraz, tí, ktorých znak nie je inde.` : ''} Reakcie dávam ja, lebo tu nemajú účet.`;
+}
+const instead = (free: string[]) => (free.length > 1 ? `${free.slice(0, -1).join(', ')} alebo ${free.at(-1)}` : free.join(''));
 export const SAY = {
+  signs: (here: { name: string; sign: string }[], group: string) => `Skupina${group ? ` ${group}` : ''} teraz vidí, pokiaľ to ${here.length > 1 ? 'máte' : 'máš'} prečítané: ${here.length > 1 ? here.map((p) => `${p.sign} ${p.name}`).join(', ') : `tvoj znak je ${here[0]?.sign}`}. Iný znak: napíš sem /znak a emoji, napríklad /znak ${here[0]?.sign === '🦊' ? '🦉' : '🦊'}`,
+  signSet: (sign: string, better: string[]) => `Tvoj znak v skupine je odteraz ${sign}.${better.length ? ` Skupina ním často reaguje, takže sa môže pliesť. Lepší je ${instead(better)}.` : ''}`,
+  signTaken: (sign: string, name: string, free: string[]) => `${sign} už má ${name}. Voľný je napríklad ${instead(free)}.`,
+  signBad: (free: string[]) => `Za /znak patrí jedno emoji, napríklad /znak ${free[0] ?? '🦊'}`,
+  signNow: (sign: string, free: string[]) => `Tvoj znak v skupine je ${sign}. Iný vyberieš napríklad správou /znak ${free[0] ?? '🦊'}`,
   held: 'Toto ostalo medzi nami. Ak to patrí skupine, daj na svoju správu 👍.',
   failed: '⚠️ Toto do skupiny neprišlo. Pošli to, prosím, ešte raz.',
   poll: 'Anketa do skupiny nejde. Napíš ju textom.',

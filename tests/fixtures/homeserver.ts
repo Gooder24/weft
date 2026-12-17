@@ -382,7 +382,7 @@ export class World {
   }
   private async mirrored(room: string | null, kind: Change['kind'], payload: unknown) {
     if (kind === 'account' && (payload as Json).type === MIRROR) {
-      this.mirror ??= new Mirror((method, path, body) => this.mirrorCall(method, path, body), { user: ME, token: TOKEN }, ':memory:', { gap: 50, reacts: 500, pastGap: 300,
+      this.mirror ??= new Mirror((method, path, body) => this.mirrorCall(method, path, body), { user: ME, token: TOKEN }, ':memory:', { gap: 50, reacts: 500, pastGap: 300, eye: 200,
         past: { archive: async () => new Response('{"messages":[]}'), upload: async () => { throw new Error('the demo has no archived files to send'); } } });
       this.mirror.take((payload as Json).content);
     } else if (kind === 'timeline' && this.mirror) this.mirror.ingest(new Map([[room!, [payload as MirrorEvent]]]));
@@ -392,14 +392,26 @@ export class World {
     await this.mirror.report();
     void this.history();
   }
+  /** Someone reads a chat to its end (GET /_demo/read?chat=…&who=marek): their read receipt comes by sync. */
+  read(chat: string, who: string) {
+    const r = this.rooms.get(chat.startsWith('!') ? chat : `!${chat}:${HS}`)!;
+    const user = PEOPLE[who]![0], event = r.timeline.at(-1)!.event_id;
+    r.receipts.set(user, event);
+    this.mirror?.receipts(r.id, { [event]: { 'm.read': { [user]: { ts: Date.now() } } } });
+    void this.mirror?.work().then(() => this.history());
+    return event;
+  }
   private telling = false;
+  private idle = 0;
   /** The history, as the service's own loop sends it. */
   private async history() {
+    this.idle = 0; // asked again: the loop that runs goes on for it
     if (this.telling) return;
     this.telling = true;
     try {
-      for (let idle = 0; idle < 5;) {
-        if (await this.mirror!.past!.step()) { idle = 0; await this.mirror!.work(); await this.mirror!.report(); } else idle++;
+      while (this.idle < 5) {
+        if (await this.mirror!.past!.step()) { this.idle = 0; await this.mirror!.work(); await this.mirror!.report(); } else this.idle++;
+        if (await this.mirror!.work()) await this.mirror!.report(); // a sign of who read the group moves on by its own time
         await Bun.sleep(100);
       }
     } finally { this.telling = false; }
@@ -980,6 +992,7 @@ location.replace('/');
       // weft-api's typing service: every network shows Karchi's typing (Discord's chats are never asked)
       if (path === '/_typing/wait') { await Bun.sleep(200); return json({ state: 'shown', net: 'demo' }); }
       if (path === '/_demo/say') return json({ said: world.say(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('text') || '', u.searchParams.get('answer') || '') });
+      if (path === '/_demo/read') return json({ read: world.read(u.searchParams.get('chat') || '', u.searchParams.get('who') || '') });
       if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
       if (path === '/_demo/facegroup') return json({ room: world.faceGroup() });
       if (path === '/_demo/groups') return json({ groups: world.groups });

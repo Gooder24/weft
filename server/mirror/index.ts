@@ -32,6 +32,7 @@ import { logger, type Service } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
 import { type Call, HttpError, homeserver, homeserverRaw, MINT, q, tokenLogin } from '../lib/hs.ts';
 import { openDb } from '../lib/sqlite.ts';
+import { EYE_SCHEMA, Eye, type Read } from './eye.ts';
 import { PAST_SCHEMA, PastSender, type PastSource, Stopped } from './past.ts';
 
 type Json = Record<string, unknown>;
@@ -94,7 +95,9 @@ const SCHEMA = `
 
 export type MirrorOptions = { gap?: number; reacts?: number; now?: () => number; wait?: (ms: number) => Promise<void>;
   /** Where older messages and their files come from; without it no history is sent. */
-  past?: PastSource; pastGap?: number; pastDay?: number };
+  past?: PastSource; pastGap?: number; pastDay?: number;
+  /** How long a sign of who read the group stays before it moves on. */
+  eye?: number };
 
 export class Mirror {
   readonly db: Database;
@@ -108,15 +111,17 @@ export class Mirror {
   private gap: number;
   private reacts: number;
   readonly past: PastSender | null;
+  readonly eye: Eye;
 
   constructor(readonly call: Call, readonly me: { user: string; token: string }, dbPath: string, opts: MirrorOptions = {}) {
     this.db = openDb(dbPath);
-    this.db.exec(SCHEMA + PAST_SCHEMA);
+    this.db.exec(SCHEMA + PAST_SCHEMA + EYE_SCHEMA);
     this.now = opts.now ?? Date.now;
     this.wait = opts.wait ?? ((ms) => Bun.sleep(ms));
     this.gap = opts.gap ?? 1500;
     this.reacts = opts.reacts ?? REACTS;
     this.past = opts.past ? new PastSender(this, opts.past, this.now, opts.pastGap, opts.pastDay) : null;
+    this.eye = new Eye(this, this.now, opts.eye);
     for (const { json } of this.all<{ json: string }>('SELECT json FROM item')) { const it: unknown = JSON.parse(json); if (isItem(it)) this.items.set(it.id, it); }
   }
 
@@ -168,7 +173,7 @@ export class Mirror {
     return shortNames([[user, str(m.displayname) || 'Niekto']]).get(user)!;
   }
   /** Who writes in the copy: the person picked when it was made, else the name their network shows. */
-  private async guestName(it: MirrorItem, user: string) {
+  async guestName(it: MirrorItem, user: string) {
     const names = await this.names(it);
     const p = it.people.find((x) => x.id === user);
     if (p) return names.get(`guest:${p.id}`)!;
@@ -185,6 +190,9 @@ export class Mirror {
     return 'Niekto';
   }
 
+  /** Who is in the copy besides Karchi. */
+  async readers(it: MirrorItem) { return Object.keys(obj(obj(await this.api('GET', `/rooms/${q(it.to_room)}/joined_members`)).joined)).filter((id) => this.person(id)); }
+
   // ---------------------------------------------------------------- what Weft asks for
 
   /** Takes the list as Weft keeps it; returns the items whose rooms have to be read back to where they began. */
@@ -200,6 +208,7 @@ export class Mirror {
           if (this.now() - it.at < 864e5) {
             this.begin(it);
           } else this.setMeta(`floor:${it.id}`, String(this.now())); // known before this database was: its past is not sent again
+          if (it.seen) this.eye.soon(it.room, true);
           begun.push(it);
         } else if (it.status === 'ended' && was.status !== 'ended') {
           this.run("DELETE FROM job WHERE item = ?", it.id);
@@ -211,12 +220,15 @@ export class Mirror {
           if (was.write !== it.write) this.note(it, it.write ? SAY.writeOn : SAY.writeOff);
           if (it.status === 'on' && was.status === 'paused') { this.run('DELETE FROM meta WHERE key = ?', `told-paused:${it.id}`); begun.push(it); }
         }
+        if (was && (!!was.seen !== !!it.seen || (it.seen && was.status !== it.status))) this.eye.soon(it.room, true);
         this.items.set(it.id, it);
         this.run('INSERT INTO item VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json', it.id, JSON.stringify(it));
       }
       // Gone from the list whole: nothing more is sent for it.
       for (const id of [...this.items.keys()]) if (!next.some((x) => x.id === id)) {
+        if (this.items.get(id)!.seen) this.eye.soon(this.items.get(id)!.room, true);
         this.items.delete(id);
+        this.eye.forget(id);
         for (const table of ['job', 'sent', 'react', 'fail']) this.run(`DELETE FROM ${table} WHERE item = ?`, id);
         this.past?.forget(id);
         this.run('DELETE FROM item WHERE id = ?', id);
@@ -271,8 +283,9 @@ export class Mirror {
     const other = MIRROR in c && mark.item !== it.id && (mark.kind === 'out' || (mark.kind === 'edit' && !!mark.from));
     if (MIRROR in c && !other) return;
     if (BOT.test(ev.sender)) return this.refusal(it, c, 'out');
-    if (ev.type === 'm.room.redaction') return this.removed(it, ev.redacts || str(c.redacts), ev);
+    if (ev.type === 'm.room.redaction') { this.eye.gone(it.room, ev.redacts || str(c.redacts)); return this.removed(it, ev.redacts || str(c.redacts), ev); }
     const rel = relOf(c);
+    if (ev.type === 'm.reaction' && ev.sender === this.me.user) this.eye.own(it.room, ev.event_id, str(rel.event_id), str(rel.key));
     if (it.status !== 'on' || ev.origin_server_ts < this.since(it)) {
       // Nothing goes now, but what still waits goes later as it reads then.
       const to = str(rel.event_id), now = obj(other ? unsigned(obj(c['m.new_content']), mark).content : c['m.new_content']);
@@ -377,10 +390,13 @@ export class Mirror {
     if (ev.type === 'm.room.member') {
       // The last one left: copies would go to an empty group.
       if (it.kind === 'group' && this.person(ev.state_key || '') && ['join', 'leave', 'ban'].includes(str(c.membership))) this.queue(it.id, 'members', ev.event_id, {});
+      if (it.seen) this.eye.soon(it.room);
       return;
     }
     if (ev.type === 'm.room.redaction') return ev.sender === this.me.user ? undefined : this.removed(it, ev.redacts || str(c.redacts), ev);
     const rel = relOf(c);
+    // Whoever writes or reacts there has read it, also when their network sends no receipts.
+    if (ev.sender !== this.me.user && ev.type !== 'com.beeper.message_send_status') this.readThere(it, ev.type === 'm.reaction' ? { who: ev.sender, event: str(rel.event_id) } : { who: ev.sender, ts: ev.origin_server_ts });
     if (ev.type === 'm.reaction') {
       if (!str(rel.key).startsWith('👍')) return;
       const freed = this.run("UPDATE job SET state = 'wait', due = ? WHERE item = ? AND src = ? AND kind = 'out' AND state = 'held'", this.now(), it.id, str(rel.event_id)).changes;
@@ -391,8 +407,21 @@ export class Mirror {
     if (rel.rel_type === 'm.replace') { if (ev.sender !== this.me.user && this.mayWrite(it)) this.edited(it, ev, 'out'); return; }
     if (kind === 'none' || kind === 'call') return;
     this.setMeta(`last:${it.to_room}`, JSON.stringify({ item: '', at: ev.origin_server_ts })); // a copy after this names its group again
+    const sign = it.seen && ev.sender !== this.me.user ? this.eye.command(textOf(c).text) : undefined;
+    if (sign !== undefined) return this.queue(it.id, 'sign', ev.event_id, { who: ev.sender, sign });
     if (ev.sender === this.me.user) { if (it.kind === 'group') this.setMeta(`aside:${it.id}`, String(ev.origin_server_ts)); return; }
     this.written(it, ev, kind);
+  }
+
+  /** The read receipts of a room (an m.receipt event's content). */
+  receipts(room: string, content: Json) {
+    for (const it of this.active()) if (it.to_room === room) for (const [event, by] of Object.entries(content)) for (const who of Object.keys(obj(obj(by)['m.read']))) if (this.person(who)) this.readThere(it, { who, event });
+  }
+  /** Only their newest reading counts: one waits at a time. */
+  private readThere(it: MirrorItem, r: Read) {
+    if (!this.eye.counts(it)) return;
+    this.run("DELETE FROM job WHERE item = ? AND kind = 'read' AND src = ? AND batch IS NULL", it.id, r.who);
+    this.queue(it.id, 'read', r.who, r);
   }
 
   /** What the person wrote in the copy: into the group, held for their 👍, or only for Karchi. */
@@ -466,6 +495,7 @@ export class Mirror {
           done += ids.length;
         }
       }
+      while (await this.eye.step()) done++;
     } finally {
       this.busy = false;
     }
@@ -509,6 +539,8 @@ export class Mirror {
       else if (job.kind === 'members') await this.whoIsThere(it);
       else if (job.kind === 'tick') await this.send(it, it.to_room, this.mark({ type: 'm.reaction', content: { 'm.relates_to': { rel_type: 'm.annotation', event_id: str(data.target), key: '✅' } } }, it, 'tick'), job.src);
       else if (job.kind === 'note') await this.say(it, job.src, str(data.text), str(data.reply));
+      else if (job.kind === 'read') await this.eye.read(it, data as Read);
+      else if (job.kind === 'sign') await this.eye.choose(it, str(data.who), str(data.sign), job.src);
       else if (job.kind === 'intro') await this.intro(it, job);
       else if (job.kind === 'announce') {
         const id = await this.send(it, it.room, this.mark({ type: 'm.room.message', content: { msgtype: 'm.text', body: announceText(it), 'm.mentions': {} } }, it, 'announce'), job.src);
@@ -656,7 +688,8 @@ export class Mirror {
     keep();
   }
   /** Whether the network still lets a sent message change. */
-  private changeable(sent: Sent[]) { return sent.length === 1 && !FILES.includes(sent[0]!.kind) && this.now() - sent[0]!.at < EDITABLE; }
+  private changeable(sent: Sent[]) { return sent.length === 1 && !FILES.includes(sent[0]!.kind) && this.canChange(sent[0]!.at); }
+  canChange(at: number) { return this.now() - at < EDITABLE; }
   /** Rewrites one sent message (`to`: its words and reactions now); in a joined one only that line. */
   private async change(it: MirrorItem, at: Sent, to: Pick<Sent, 'text' | 'html' | 'line'>, txn: string, extra: Json = {}) {
     const out = at.dir === 'out';
@@ -769,6 +802,7 @@ export class Mirror {
       failed: this.all<{ room: string; event: string; why: string; at: number; out: number }>('SELECT * FROM fail WHERE item = ? ORDER BY at DESC LIMIT 5', it.id)
         .map((f) => ({ room: f.room, event: f.event, why: f.why, at: f.at, ...(f.out ? { out: true } : {}) })),
       ...(this.meta(`left:${it.id}`) ? { left: true } : {}),
+      ...(this.eye.on(it) ? { signs: this.eye.stateOf(it) } : {}),
       ...(it.history && this.past ? { history: this.past.stateOf(it) } : {}),
     };
   }
@@ -787,7 +821,7 @@ export class Mirror {
     const rooms = [...new Set(this.active().flatMap((it) => [it.room, it.to_room]))];
     return JSON.stringify({
       presence: { types: [] }, account_data: { types: [MIRROR] },
-      room: { ...(rooms.length ? { rooms } : { rooms: ['!none:none'] }), ephemeral: { types: [] }, account_data: { types: [] }, state: { types: [] }, timeline: { limit: 100, types: TYPES } },
+      room: { ...(rooms.length ? { rooms } : { rooms: ['!none:none'] }), ephemeral: { types: this.active().some((it) => it.seen) ? ['m.receipt'] : [] }, account_data: { types: [] }, state: { types: [] }, timeline: { limit: 100, types: TYPES } },
     });
   }
   /** A room's events from `since` on, read back from its end (a new item, or a sync that left some out). */
@@ -819,7 +853,10 @@ export class Mirror {
     }
     // A new copy starts at the moment Weft made it, which this sync's filter did not cover yet.
     for (const it of begun) for (const room of [it.room, it.to_room]) byRoom.set(room, [...await this.back(room, this.since(it)), ...(byRoom.get(room) || [])]);
-    this.ingest(byRoom, () => this.setMeta('since', str(r.next_batch)));
+    this.ingest(byRoom, () => {
+      for (const [room, data] of Object.entries(obj(obj(r.rooms).join))) for (const ev of arr(obj(obj(data).ephemeral).events).map(obj)) if (ev.type === 'm.receipt') this.receipts(room, obj(ev.content));
+      this.setMeta('since', str(r.next_batch));
+    });
     this.run('DELETE FROM seen WHERE at < ?', this.now() - 60 * 864e5);
   }
 }
@@ -831,7 +868,7 @@ export default function mirror(): Service {
   });
 }
 
-export function mirrorService(o: { base: string; dir: string; mint: string; gap?: number; reacts?: number; archive?: string; pastGap?: number }): Service {
+export function mirrorService(o: { base: string; dir: string; mint: string; gap?: number; reacts?: number; archive?: string; pastGap?: number; eye?: number }): Service {
   let stopped = false;
   return {
     name: 'mirror',

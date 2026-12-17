@@ -532,7 +532,7 @@ export function roomModel(r: Room): RoomModel {
       if ((byKey.get(rel.key) || []).includes(ev.sender)) continue;
       byKey.set(rel.key, [...(byKey.get(rel.key) || []), ev.sender]);
       reactions.set(rel.event_id!, byKey);
-      lastReaction = ev;
+      if (mirrorMark(ev)?.kind !== 'eye') lastReaction = ev; // how far somebody read through a copy is no news
       if (ev.sender === S.userId) ownReacts.set(`${rel.event_id}|${rel.key}`, ev.event_id);
     } else if (POLL_RESPONSE.includes(ev.type)) {
       // A vote replaces the sender's earlier one; votes after the end do not count.

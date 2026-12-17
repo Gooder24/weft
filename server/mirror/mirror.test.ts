@@ -55,7 +55,7 @@ function world(over: Partial<MirrorItem> = {}, opts: MirrorOptions = {}) {
     if (st) return w.roomState.get(`${st[1]}|${st[2]}`) ?? {};
     if (p.includes('/account_data/')) { w.state = body as Json; return {}; }
     if (p.startsWith('/sync')) return w.syncs.shift() ?? {};
-    if (p.includes('/messages')) return { chunk: p.startsWith(`/rooms/${GROUP}/`) ? [...w.events.values()].reverse()
+    if (p.includes('/messages')) return { chunk: p.startsWith(`/rooms/${GROUP}/`) ? [...w.all.filter((x) => x.room === GROUP && x.type === 'm.reaction').map((x) => ({ event_id: x.id, type: x.type, sender: ME, origin_server_ts: x.at, content: w.redacted.includes(x.id) ? {} : x.content })).reverse(), ...[...w.events.values()].reverse()]
       : w.all.filter((x) => p.startsWith(`/rooms/${x.room}/`)).map((x) => ({ event_id: x.id, type: x.type, sender: ME, origin_server_ts: x.at, content: w.redacted.includes(x.id) ? {} : x.content })).reverse() };
     throw new Error(`unexpected ${method} ${p}`);
   };
@@ -858,5 +858,250 @@ describe('the whole history', () => {
     const out = bodies(await a.all()).slice(0, -1);
     expect(out.length).toBeGreaterThan(2);
     expect(out.every((b) => b.length <= 950 && b.startsWith('História · utorok 12. 1. 2027\n'))).toBe(true);
+  });
+});
+
+describe('how far they read, shown to the group', () => {
+  const EVA = '@whatsapp_2:weft.test';
+  function eyed(over: Partial<MirrorItem> = {}, more = false, opts: MirrorOptions = {}) {
+    const a = world({ seen: true, ...(more ? { people: [{ id: JANO, name: 'Jano Horský' }, { id: EVA, name: 'Eva Dubová' }] } : {}), ...over }, { eye: 1000, ...opts });
+    if (more) a.w.people[COPY]![EVA] = { display_name: 'Eva Dubová (WA)' };
+    /** What Karchi's signs stand on in the group: the message's text with the sign. */
+    const signs = () => a.w.reactions.filter((x) => x.room === GROUP && (x.content[MIRROR] as Json)?.kind === 'eye' && !a.w.redacted.includes(x.id))
+      .map((x) => { const r = x.content['m.relates_to'] as Json; return `${a.w.events.get(String(r.event_id))?.content.body} ${r.key}`; }).sort();
+    const settle = async () => { for (let i = 0; i < 5; i++) { a.w.clock += 5000; await a.mirror.work(); } };
+    const copyOf = (body: string) => a.w.all.find((x) => x.room === COPY && String(x.content.body).includes(body))!.id;
+    const read = (who: string, body: string) => a.mirror.receipts(COPY, { [copyOf(body)]: { 'm.read': { [who]: { ts: a.w.clock } } } });
+    const told = (room: string) => a.w.all.filter((x) => x.room === room && x.type === 'm.room.message' && !a.w.redacted.includes(x.id)).map((x) => String((x.content['m.new_content'] as Json ?? x.content).body));
+    return { ...a, get mirror() { return a.mirror; }, signs, settle, read, copyOf, told };
+  }
+  const three = async (a: ReturnType<typeof eyed>) => { for (const t of ['prvá', 'druhá', 'tretia']) { a.post(GROUP, PETER, a.text(t)); await a.settle(); } };
+
+  test('the eye stands on the newest message they read and moves on; the group and they are told what it is', async () => {
+    const a = eyed(); await a.settle(); await three(a);
+    expect(a.signs()).toEqual([]);
+    a.read(JANO, 'druhá'); await a.settle();
+    expect(a.signs()).toEqual(['druhá 👁️']);
+    a.read(JANO, 'prvá'); await a.settle(); // never back
+    expect(a.signs()).toEqual(['druhá 👁️']);
+    a.read(JANO, 'tretia'); await a.settle();
+    expect(a.signs()).toEqual(['tretia 👁️']);
+    expect(a.told(GROUP)).toEqual(['👁️ na správe = Jano ju má prečítanú, aj všetko nad ňou. Reakciu dávam ja, lebo Jano tu nemá účet.']);
+    expect(a.told(COPY).filter((x) => x.includes('/znak'))).toHaveLength(1);
+    expect(a.mirror.stateOf(a.mirror.items.get('one')!).signs).toEqual([{ name: 'Jano', sign: '👁️' }]);
+    a.restart(); await a.settle();
+    expect(a.signs()).toEqual(['tretia 👁️']);
+    expect(a.told(GROUP)).toHaveLength(1);
+  });
+  test('it moves at most once a while, however fast they read', async () => {
+    const a = world({ seen: true }, { eye: 15_000 }); await a.mirror.work();
+    a.w.clock += 20_000; await a.mirror.work();
+    for (let i = 0; i < 10; i++) {
+      a.post(GROUP, PETER, a.text(`správa ${i}`)); await a.mirror.work();
+      a.mirror.receipts(COPY, { [a.w.sent.findLast((x) => x.room === COPY)!.id]: { 'm.read': { [JANO]: { ts: a.w.clock } } } });
+      a.w.clock += 1000; await a.mirror.work();
+    }
+    expect(a.w.reactions.length).toBeLessThanOrEqual(2);
+  });
+  test('what they write or react says they read it, without any receipt', async () => {
+    const a = eyed({ write: true }); await a.settle(); await three(a);
+    a.post(COPY, JANO, { 'm.relates_to': { rel_type: 'm.annotation', event_id: a.copyOf('prvá'), key: '😂' } }, 'm.reaction'); await a.settle();
+    expect(a.signs()).toEqual(['prvá 👁️']);
+    a.post(COPY, JANO, a.text('idem')); await a.settle();
+    expect(a.signs()).toEqual(['tretia 👁️']);
+  });
+  test('two people: a sign each, one shared on the same message, and everybody once on Discord', async () => {
+    const a = eyed({}, true); await a.settle(); await three(a);
+    a.read(JANO, 'druhá'); a.read(EVA, 'tretia'); await a.settle();
+    expect(a.signs()).toEqual(['druhá 👁️', 'tretia 🦊']);
+    a.read(JANO, 'tretia'); await a.settle();
+    expect(a.signs()).toEqual(['tretia 👀']);
+    expect(a.told(GROUP).at(-1)).toContain('👁️ Jano, 🦊 Eva');
+    expect(a.told(GROUP).at(-1)).toContain('👀 = viacerí naraz');
+    const b = eyed({ net: 'discord' }, true); await b.settle(); await three(b);
+    b.read(JANO, 'tretia'); b.read(EVA, 'tretia'); await b.settle();
+    expect(b.signs()).toEqual(['tretia 👁️', 'tretia 🦊']);
+    expect(b.told(GROUP).at(-1)).not.toContain('👀');
+  });
+  test('/znak changes the sign: in the group at once, its legend too, and the group never reads the command', async () => {
+    const a = eyed({ write: true }, true); await a.settle(); await three(a);
+    a.read(JANO, 'druhá'); await a.settle();
+    for (let i = 0; i < 4; i++) a.post(GROUP, PETER, { 'm.relates_to': { rel_type: 'm.annotation', event_id: '$e1', key: '😂' } }, 'm.reaction');
+    const say = async (body: string, who = JANO) => { a.post(COPY, who, a.text(body)); await a.settle(); return a.told(COPY).at(-1)!; };
+    expect(await say('/znak 🐢')).toBe('Tvoj znak v skupine je odteraz 🐢.');
+    expect(a.signs()).toEqual(['tretia 🐢']);
+    expect(a.told(GROUP).at(-1)).toContain('🐢 Jano, 🦊 Eva');
+    expect(await say('/znak 😂')).toContain('Skupina ním často reaguje, takže sa môže pliesť. Lepší je 👁️');
+    expect(await say('/znak 🦊')).toContain('🦊 už má Eva');
+    for (const t of ['/znak 🦉 dík', '/znak🦉', '/ZNAK: 🦉.', '/znak 🦉🐼']) expect(await say(t)).toBe('Tvoj znak v skupine je odteraz 🦉.');
+    expect(await say('/znak 😂')).toContain('Lepší je');
+    expect(await say('/znak ahoj')).toContain('patrí jedno emoji');
+    expect(await say('/znak 👀')).toContain('patrí jedno emoji');
+    expect(await say('/znak')).toContain('Tvoj znak v skupine je 😂');
+    expect(a.told(GROUP).some((x) => x.includes('/znak'))).toBe(false);
+    // Too late to change the legend: it is said again.
+    // There and back within the time a message can be changed: the legend follows.
+    await say('/znak 🐼'); await say('/znak 🐝'); await say('/znak 🐼');
+    expect([a.signs(), a.told(GROUP).at(-1)]).toEqual([['tretia 🐼'], expect.stringContaining('🐼 Jano')]);
+    const before = a.w.all.filter((x) => x.room === GROUP && x.type === 'm.room.message' && !x.content['m.relates_to']).length;
+    a.w.clock += 20 * 60e3;
+    await say('/znak 🦉');
+    expect(a.w.all.filter((x) => x.room === GROUP && x.type === 'm.room.message' && !x.content['m.relates_to']).length).toBe(before + 1);
+  });
+  test('Karchi\'s own reaction is never replaced', async () => {
+    const a = eyed(); await a.settle(); await three(a);
+    a.read(JANO, 'tretia'); await a.settle();
+    const id = [...a.w.events.values()].find((e) => e.content.body === 'tretia')!.event_id;
+    const own = a.post(GROUP, ME, { 'm.relates_to': { rel_type: 'm.annotation', event_id: id, key: '❤️' } }, 'm.reaction'); await a.settle();
+    expect(a.signs()).toEqual(['druhá 👁️']);
+    a.post(GROUP, ME, {}, 'm.room.redaction', { redacts: own }); a.post(GROUP, PETER, a.text('štvrtá')); await a.settle();
+    a.read(JANO, 'štvrtá'); await a.settle();
+    expect(a.signs()).toEqual(['štvrtá 👁️']);
+  });
+  test('nor one from before the service noted them', async () => {
+    const a = eyed({ seen: false }); await a.settle(); await three(a);
+    const id = [...a.w.events.values()].find((e) => e.content.body === 'tretia')!.event_id;
+    a.post(GROUP, ME, { 'm.relates_to': { rel_type: 'm.annotation', event_id: id, key: '❤️' } }, 'm.reaction'); await a.settle();
+    a.mirror.db.exec('DELETE FROM eye_own');
+    a.set({ seen: true }); await a.settle();
+    a.read(JANO, 'tretia'); await a.settle();
+    expect(a.signs()).toEqual(['druhá 👁️']);
+  });
+  test('turned off, ended or deleted: no sign stays; off from the start nothing is said', async () => {
+    for (const patch of [{ seen: false }, { status: 'ended' as const }]) {
+      const a = eyed(); await a.settle(); await three(a);
+      a.read(JANO, 'tretia'); await a.settle();
+      a.set(patch); await a.settle();
+      expect(a.signs()).toEqual([]);
+    }
+    const a = eyed(); await a.settle(); await three(a);
+    a.read(JANO, 'tretia'); await a.settle();
+    a.mirror.take({ items: [] }); await a.settle();
+    expect(a.signs()).toEqual([]);
+    const b = eyed({ seen: false, write: true }); await b.settle(); await three(b);
+    b.read(JANO, 'tretia'); await b.settle();
+    expect([b.signs(), b.told(GROUP)]).toEqual([[], []]);
+  });
+  test('a lost answer or a server that is away leaves one sign', async () => {
+    const a = eyed(); await a.settle(); await three(a);
+    a.read(JANO, 'druhá');
+    a.w.lose = true;
+    let lost = 0;
+    for (let i = 0; i < 5; i++) { a.w.clock += 5000; await a.mirror.work().catch(() => { lost++; a.restart(); }); }
+    expect(lost).toBe(1);
+    expect(a.signs()).toEqual(['druhá 👁️']);
+    a.w.down = true; a.read(JANO, 'tretia');
+    for (let i = 0; i < 3; i++) { a.w.clock += 5000; await a.mirror.work().catch(() => lost++); }
+    expect(lost).toBeGreaterThan(1);
+    a.w.down = false; await a.settle();
+    expect(a.signs()).toEqual(['tretia 👁️']);
+  });
+  /** Works until the eye's own reaction went out and its answer was lost. */
+  const loseEye = async (a: ReturnType<typeof eyed>) => {
+    a.w.lose = true;
+    for (let i = 0; i < 6 && a.w.lose; i++) { a.w.clock += 5000; await a.mirror.work().catch(() => {}); }
+    expect(a.signs()).toEqual(['druhá 👁️']);
+  };
+  test('a reaction whose answer was lost never stays behind: they read on, it is turned off, the copy ends', async () => {
+    for (const then of ['read', 'off', 'ended', 'deleted', 'restart']) {
+      const a = eyed(); await a.settle(); await three(a);
+      a.read(JANO, 'druhá'); await loseEye(a);
+      if (then === 'restart') a.restart();
+      if (then === 'read' || then === 'restart') a.read(JANO, 'tretia');
+      if (then === 'off') a.set({ seen: false });
+      if (then === 'ended') a.set({ status: 'ended' });
+      if (then === 'deleted') a.mirror.take({ items: [] });
+      await a.settle();
+      expect([then, a.signs()]).toEqual([then, then === 'read' || then === 'restart' ? ['tretia 👁️'] : []]);
+    }
+  });
+  /** What happens in the pause right before the eye goes out. */
+  const inThePause = async (change: (a: ReturnType<typeof eyed>) => void, first = '') => {
+    let hook: (() => void) | null = null;
+    const a: ReturnType<typeof eyed> = eyed({}, false, { gap: 1500, wait: async (ms) => { a.w.clock += ms; const h = hook; hook = null; h?.(); } });
+    await a.settle(); await three(a);
+    if (first) { a.read(JANO, first); await a.settle(); }
+    a.read(JANO, 'tretia'); await a.mirror.work(); a.w.clock += 5000;
+    (a.mirror as unknown as { lastSend: Map<string, number> }).lastSend.set(GROUP, a.w.clock);
+    hook = () => change(a);
+    await a.mirror.work();
+    expect(hook).toBeNull();
+    await a.settle();
+    return a;
+  };
+  const love = (a: ReturnType<typeof eyed>, body: string, key = '❤️') => a.post(GROUP, ME, { 'm.relates_to': { rel_type: 'm.annotation', event_id: [...a.w.events.values()].find((e) => e.content.body === body)!.event_id, key } }, 'm.reaction');
+  test('turned off, ended, deleted or reacted by Karchi himself in the pause before it goes', async () => {
+    for (const change of [(a) => a.set({ seen: false }), (a) => a.set({ status: 'ended' }), (a) => a.mirror.take({ items: [] })] as ((a: ReturnType<typeof eyed>) => void)[]) expect((await inThePause(change, 'druhá')).signs()).toEqual([]);
+    const a = await inThePause((x) => { love(x, 'tretia'); });
+    expect(a.signs()).toEqual(['druhá 👁️']);
+    expect(a.w.reactions.filter((x) => x.room === GROUP)).toHaveLength(1);
+  });
+  test('paused, it shows nothing and says nothing; their sign and the eye come back with it', async () => {
+    const a = eyed(); await a.settle(); await three(a); a.read(JANO, 'druhá'); await a.settle();
+    a.set({ status: 'paused' }); await a.settle();
+    expect(a.signs()).toEqual([]);
+    const said = a.told(GROUP);
+    a.post(COPY, JANO, a.text('/znak 🦊')); a.read(JANO, 'tretia'); await a.settle();
+    expect([a.signs(), a.told(GROUP)]).toEqual([[], said]);
+    a.set({ status: 'on' }); await a.settle();
+    expect(a.signs()).toEqual(['tretia 🦊']);
+    expect(a.told(GROUP).at(-1)).toStartWith('🦊 na správe = Jano');
+    a.set({ status: 'paused' }); await a.settle(); const now = a.told(GROUP).length; a.set({ status: 'on' }); await a.settle();
+    expect([a.signs(), a.told(GROUP).length]).toEqual([['tretia 🦊'], now]);
+    const b = eyed({ seen: false }); await b.settle(); await three(b); b.set({ status: 'paused', seen: true }); b.read(JANO, 'tretia'); await b.settle();
+    expect([b.signs(), b.told(GROUP)]).toEqual([[], []]);
+  });
+  test('two copies of one group, the first paused: the second one is shown and explained', async () => {
+    const COPY2 = '!copy2:weft.test';
+    const a = eyed(); await a.settle(); await three(a); a.read(JANO, 'tretia'); await a.settle(); a.set({ status: 'paused' });
+    a.w.people[COPY2] = { [ME]: { display_name: 'Adam Vrba' }, [EVA]: { display_name: 'Eva Dubová' } };
+    const two: MirrorItem = { ...a.item, id: 'two', to_room: COPY2, people: [{ id: EVA, name: 'Eva Dubová' }], at: a.w.clock, status: 'on' };
+    a.mirror.take({ items: [{ ...a.item }, two] }); a.post(GROUP, PETER, a.text('štvrtá')); await a.settle();
+    a.mirror.receipts(COPY2, { [a.w.all.find((x) => x.room === COPY2 && String(x.content.body).includes('štvrtá'))!.id]: { 'm.read': { [EVA]: {} } } }); await a.settle();
+    expect(a.signs()).toEqual(['štvrtá 🦊']);
+    expect(a.told(GROUP).at(-1)).toStartWith('🦊 na správe = Eva');
+    expect(a.told(COPY2).filter((x) => x.includes('/znak'))).toHaveLength(1);
+  });
+  test('the message under the eye is removed: it steps back; on Discord it never joins his own same reaction', async () => {
+    const a = eyed(); await a.settle(); await three(a); a.read(JANO, 'tretia'); await a.settle();
+    const id = [...a.w.events.values()].find((e) => e.content.body === 'tretia')!.event_id;
+    a.post(GROUP, PETER, {}, 'm.room.redaction', { redacts: id }); await a.settle();
+    expect(a.signs()).toEqual(['druhá 👁️']);
+    const b = eyed({ net: 'discord' }); await b.settle(); await three(b); love(b, 'druhá'); love(b, 'tretia', '👁'); b.read(JANO, 'tretia'); await b.settle();
+    expect(b.signs()).toEqual(['druhá 👁️']);
+  });
+  test('one sign never stands for two, a lost answer of taking it away leaves no gap, his reaction that replaced it steps it back', async () => {
+    const COPY2 = '!copy2:weft.test';
+    const a = eyed(); a.w.people[COPY2] = { [ME]: { display_name: 'Adam Vrba' }, [EVA]: { display_name: 'Eva Dubová' } };
+    const two: MirrorItem = { ...a.item, id: 'two', to_room: COPY2, people: [{ id: EVA, name: 'Eva Dubová' }] };
+    const both = (seen: boolean) => a.mirror.take({ items: [{ ...a.item, seen }, two] });
+    both(true); await a.settle(); both(false); await a.settle();
+    a.post(COPY2, EVA, a.text('/znak 👁️')); await a.settle(); both(true); await a.settle();
+    const signs = ['one', 'two'].map((id) => a.mirror.stateOf(a.mirror.items.get(id)!).signs![0]!.sign);
+    expect(new Set(signs).size).toBe(2);
+    for (const s of signs) expect(a.told(GROUP).at(-1)).toContain(s);
+
+    const b = eyed(); await b.settle(); await three(b); b.read(JANO, 'tretia'); await b.settle();
+    b.set({ seen: false });
+    const m = b.mirror as unknown as { call: Call }, call = m.call; let lost = false;
+    m.call = async (method, path, ...rest) => { const r = await call(method, path, ...rest); if (!lost && path.includes('/redact/')) { lost = true; throw new Error('the answer was lost'); } return r; };
+    b.w.clock += 5000; await b.mirror.work().catch(() => {}); expect(lost).toBe(true);
+    b.set({ seen: true }); await b.settle();
+    expect(b.signs()).toEqual(['tretia 👁️']);
+
+    const c = eyed(); await c.settle(); await three(c); c.read(JANO, 'tretia'); await c.settle();
+    const eye = c.w.reactions.findLast((x) => x.room === GROUP)!.id; c.w.redacted.push(eye);
+    c.post(GROUP, ME, {}, 'm.room.redaction', { redacts: eye }); love(c, 'tretia'); await c.settle();
+    expect(c.signs()).toEqual(['druhá 👁️']);
+  });
+  test('a chat Karchi left holds up nobody else', async () => {
+    for (const room of [COPY, GROUP]) {
+      const a = eyed(); await a.settle(); await three(a); a.read(JANO, 'druhá'); await a.settle();
+      const m = a.mirror as unknown as { call: Call }, call = m.call;
+      m.call = async (method, path, ...rest) => { if (decodeURIComponent(path).includes(`/rooms/${room}/`)) throw new HttpError(403, { errcode: 'M_FORBIDDEN' }); return call(method, path, ...rest); };
+      a.read(JANO, 'tretia');
+      for (let i = 0; i < 10; i++) { a.w.clock += 11 * 60e3; await a.mirror.work(); }
+      a.set({ seen: false }); a.w.clock += 60e3; await a.mirror.work();
+    }
   });
 });
