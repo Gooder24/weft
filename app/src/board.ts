@@ -1,6 +1,6 @@
 // The board („Nástenka“, Ctrl+B) of the desktop app: files and text go to Karchi's own devices that run the LocalSend
 // app, without picking one (the default devices get it), and what they send stays here until it is deleted. The shell
-// speaks LocalSend (desktop/localsend.js, desktop/main.js) and saves arrivals in Downloads/Weft; this file is the
+// speaks LocalSend (desktop/localsend.js, desktop/main.js) and saves arrivals in Downloads; this file is the
 // view, its keys and the corner window an arrival shows. In a browser there is no board (window.desktop is missing).
 // Other people get it through Weft Priamo (docs/navrhy/2026-11-priamo/): a contact with a Priamo chat is a target too,
 // never by default, and the item goes into that chat as Karchi's messages (`toChat`), to come to the contact's Weft.

@@ -95,7 +95,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   from anywhere with the same certificate (one without a certificate moves only over the tailnet). „Aj v miestnej sieti“ is on unless Karchi turns it off (Karchi,
   2026-11-27): it listens on every interface with multicast, and files and text from outside the tailnet wait for
   Prijať in the corner (Enter only after it was a second in sight); off, it listens only on the Tailscale address. Arrivals
-  go to Downloads/Weft and show in the corner window like codes (photos and a song's cover as pictures; Enter opens or
+  go to Downloads (no folder of its own: Karchi, 2026-12-17) and show in the corner window like codes (photos and a song's cover as pictures; Enter opens or
   copies). The board reads like a paper (Karchi, 2026-12-13: „menej textu“): items under day headings, each its content
   with one line under it (from or to whom, the hour, a state only when something did not go), its buttons only for the
   pointer or the keyboard's choice, the head quiet while receiving works. On the board a photo shows as

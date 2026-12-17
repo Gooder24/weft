@@ -1,5 +1,5 @@
 // LocalSend (protocol v2, github.com/localsend/protocol) inside Weft's desktop shell: the board („Nástenka“) sends
-// files and text to Karchi's own devices that run the LocalSend app, and keeps what they send in Downloads/Weft.
+// files and text to Karchi's own devices that run the LocalSend app, and keeps what they send in Downloads.
 //
 // It takes what devices of the tailnet send without asking. „Aj v miestnej sieti“ (st.lan, on until Karchi switches
 // it: st.lanChosen; opts.lan until then, for tests) listens on every interface with LocalSend's multicast discovery, like the LocalSend

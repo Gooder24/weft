@@ -1636,7 +1636,7 @@ ipcMain.handle('copy-file', (event, { name, bytes }) => {
 });
 
 // The board („Nástenka“, localsend.js): LocalSend in the shell, so files and text go to Karchi's own devices with the
-// LocalSend app and theirs land in Downloads/Weft. The window sees the board's state and asks through 'board'.
+// LocalSend app and theirs land in Downloads. The window sees the board's state and asks through 'board'.
 const { createPeer, STOP_MS } = require('./localsend.js');
 const BOARD_SCAN_MS = 2 * 60_000;
 let board = null;
@@ -1662,7 +1662,7 @@ const boardOut = () => path.join(app.getPath('userData'), 'board-out');
 function startBoard(test = {}) {
   if (board) return;
   board = createPeer({
-    dir: path.join(app.getPath('downloads'), 'Weft'),
+    dir: app.getPath('downloads'),
     statePath: path.join(app.getPath('userData'), 'board.json'),
     alias: `Weft ${os.hostname()}`,
     tailnet,
@@ -1754,7 +1754,7 @@ ipcMain.handle('board', async (event, op, ...args) => {
     case 'respond': return board.respond(String(a), !!b);
     case 'remove': {
       const gone = board.remove(String(a));
-      // A pasted picture's copy goes with its item; received files stay in Downloads/Weft.
+      // A pasted picture's copy goes with its item; received files stay in Downloads.
       for (const f of gone?.dir === 'out' ? gone.files || [] : []) {
         if (f.path && path.dirname(path.dirname(f.path)) === boardOut()) fs.rmSync(path.dirname(f.path), { recursive: true, force: true });
       }

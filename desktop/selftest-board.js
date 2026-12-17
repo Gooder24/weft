@@ -67,7 +67,7 @@ module.exports = async function selftestBoard(t) {
     const st = await until(async () => { const s = await run(`window.desktop.board.call('scan')`); return s.devices.find((d) => d.alias === 'Telefón') && s; });
     const phone = st?.devices.find((d) => d.alias === 'Telefón');
     check('nájde LocalSend na zariadení v tailnete a je predvolené', !!phone && phone.default && phone.online && got.registered > 0, JSON.stringify(phone));
-    check('stav hovorí, kde prijíma a kam ukladá', st?.me.listening && st.me.port === boardPort && st.me.dir === path.join(tmp, 'Downloads', 'Weft'), JSON.stringify(st?.me));
+    check('stav hovorí, kde prijíma a kam ukladá', st?.me.listening && st.me.port === boardPort && st.me.dir === path.join(tmp, 'Downloads'), JSON.stringify(st?.me));
 
     // A file picked in the input: its path goes, the shell reads it from the disk.
     const photo = path.join(tmp, 'foto z výletu.jpg');
@@ -107,7 +107,7 @@ module.exports = async function selftestBoard(t) {
     check('stránka nepošle cestu, ktorú si sama vymyslí', forged.every((s) => s === 'rejected') && !got.files.hostname, JSON.stringify(forged));
     check('a nemá ipcRenderer', await run(`typeof window.ipcRenderer === 'undefined' && typeof window.require === 'undefined'`));
 
-    // The phone sends a file: it lands in Downloads/Weft and the window hears of it.
+    // The phone sends a file: it lands in Downloads and the window hears of it.
     const meta = { info: { alias: 'Telefón', fingerprint: 'phone-fp', port: phonePort, protocol: 'http' }, files: { a: { id: 'a', fileName: 'z mobilu.txt', size: 5, fileType: 'text/plain' } } };
     const post = (p, data) => new Promise((resolve, reject) => {
       const buf = Buffer.isBuffer(data) ? data : Buffer.from(JSON.stringify(data));
@@ -116,8 +116,8 @@ module.exports = async function selftestBoard(t) {
     });
     const prep = await post(`${API}/prepare-upload`, meta);
     const up = await post(`${API}/upload?sessionId=${prep.data.sessionId}&fileId=a&token=${prep.data.files.a}`, Buffer.from('ahoj!'));
-    const landed = path.join(tmp, 'Downloads', 'Weft', 'z mobilu.txt');
-    check('súbor z mobilu je v Stiahnutých/Weft', up.status === 200 && fs.existsSync(landed) && fs.readFileSync(landed, 'utf8') === 'ahoj!');
+    const landed = path.join(tmp, 'Downloads', 'z mobilu.txt');
+    check('súbor z mobilu je v Stiahnutých', up.status === 200 && fs.existsSync(landed) && fs.readFileSync(landed, 'utf8') === 'ahoj!');
     check('okno počulo, že prišiel', await until(() => run(`window.events.some((e) => e.type === 'arrived' && e.item.files?.[0]?.name === 'z mobilu.txt')`)));
 
     // A photo, a video and an MP3 from the phone: the page gets an address of each (weft-board://) that its <img>,
@@ -150,7 +150,7 @@ module.exports = async function selftestBoard(t) {
       check('časť súboru (Range) pre obal MP3', part[0] === 206 && part[1] === `bytes 0-9/${mp3.length}` && part[2] === '73,68,51', JSON.stringify(part));
       const none = await run(`Promise.all([window.desktop.board.call('media', 'nič', 0), fetch('weft-board://file/ni%C4%8D/0').then((r) => r.status, () => 'refused')])`);
       check('súbor, ktorý nástenka nemá, nedostane', none[0] === null && none[1] === 404, JSON.stringify(none));
-      fs.renameSync(path.join(tmp, 'Downloads', 'Weft', 'fotka.png'), path.join(tmp, 'presunutá.png'));
+      fs.renameSync(path.join(tmp, 'Downloads', 'fotka.png'), path.join(tmp, 'presunutá.png'));
       const moved = await run(`window.desktop.board.call('media', ${JSON.stringify(item.id)}, 0)`);
       check('súbor, ktorý Karchi medzitým presunul, adresu nedostane (ukáže sa len názov)', moved === null, JSON.stringify(moved));
     }

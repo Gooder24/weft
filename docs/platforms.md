@@ -64,7 +64,7 @@ above.
 2. Sign in to Messenger or Instagram in its window; the session reaches the bridge.
 3. Turn on calendar reminders and make an event in two minutes; a Windows notification comes and opens the event.
 4. With Tailscale and LocalSend on another device, send a file through Nástenka both ways; it lands in
-   Downloads\Weft. Note whether Windows Firewall asked.
+   Downloads. Note whether Windows Firewall asked.
 5. „Prejsť z Beeperu“ with a real Beeper Desktop of someone who uses it (not the owner's): the count, the import,
    photos in the chats, and nothing changed in `%APPDATA%\BeeperTexts`.
 6. A call window: the camera and microphone prompts, and the call ends when the window closes.

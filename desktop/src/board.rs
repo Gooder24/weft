@@ -1,5 +1,5 @@
 //! The board („Nástenka“, crate weft-board) in the shell: LocalSend, so files and text go to Karchi's own devices with
-//! the LocalSend app and theirs land in Downloads/Weft. The page sees its state and asks through `window.desktop.board`
+//! the LocalSend app and theirs land in Downloads. The page sees its state and asks through `window.desktop.board`
 //! (main.rs): `board_call` for everything but sending; a file goes as its bytes, in pieces, into a copy in
 //! <app data>/board-out that the board then sends and that goes with its item, so the page never names a path.
 //!
@@ -95,7 +95,7 @@ pub fn start(app: &AppHandle) {
         .or_else(|| paths.download_dir().ok())
         .or_else(|| paths.home_dir().ok().map(|h| h.join("Downloads")))
         .unwrap_or_else(|| data.join("Downloads"));
-    let mut o = Options::new(downloads.join("Weft"), state, format!("Weft {}", hostname()));
+    let mut o = Options::new(downloads, state, format!("Weft {}", hostname()));
     let events = app.clone();
     o.on_event = Arc::new(move |ev: Value| {
         if let Some(w) = events.get_webview_window("main") {
@@ -216,7 +216,7 @@ pub async fn board_call(app: AppHandle, window: WebviewWindow, shell: tauri::Sta
         }
         "remove" => {
             let gone = b.remove(&s(0));
-            // A sent file's copy goes with its item; received files stay in Downloads/Weft.
+            // A sent file's copy goes with its item; received files stay in Downloads.
             if let (Some(it), Some(out)) = (&gone, shell.board.out.get()) {
                 if it.dir == "out" {
                     for f in it.files.iter().flatten() {

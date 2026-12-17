@@ -99,7 +99,7 @@ const report = (name, ok, detail) => fetch('/report', { method: 'POST', body: JS
     const st = await until(async () => { const s = await desktop.board.call('scan'); return s.devices.find((d) => d.alias === 'Telefón') && s; });
     const phone = st?.devices.find((d) => d.alias === 'Telefón');
     await report('the board finds LocalSend on a tailnet device and makes it a default', !!phone && phone.default && phone.online, JSON.stringify(phone));
-    await report('it says where it listens and saves', st?.me.listening && st.me.port === ${boardPort} && st.me.dir === ${JSON.stringify(join(downloads, 'Weft'))}, JSON.stringify(st?.me));
+    await report('it says where it listens and saves', st?.me.listening && st.me.port === ${boardPort} && st.me.dir === ${JSON.stringify(downloads)}, JSON.stringify(st?.me));
     await report("what Electron's board had is there", !!st?.items.find((x) => x.id === 'stary' && x.text === 'z Electronu'), JSON.stringify(st?.items.map((x) => x.id)));
     const done = (id) => until(async () => (await desktop.board.call('state')).items.find((x) => x.id === id && x.status === 'done'));
     // picked in a file input
@@ -247,8 +247,8 @@ results.push({ name: 'the phone has the picked, dropped and pasted files whole',
 results.push({ name: 'Electron\'s export is gone once taken, its cookies wait for their profile', ok: !existsSync(exportFile) && existsSync(join(tauriData, 'profiles', 'login-login.weft.test', 'import-cookies.json')) });
 results.push({ name: 'a profile that already took Electron\'s cookies in does not get them again, a file left beside its mark goes', ok: !existsSync(join(doneProfile, 'import-cookies.json')) });
 results.push({ name: 'the phone has the text', ok: got.texts[0] === 'kód 4821 https://example.com', detail: JSON.stringify(got.texts) });
-const landed = join(downloads, 'Weft', 'z mobilu.txt');
-results.push({ name: 'the phone\'s file is in Downloads/Weft', ok: existsSync(landed) && readFileSync(landed, 'utf8') === 'ahoj!' });
+const landed = join(downloads, 'z mobilu.txt');
+results.push({ name: 'the phone\'s file is in Downloads', ok: existsSync(landed) && readFileSync(landed, 'utf8') === 'ahoj!' });
 let kept = false;
 try { kept = !!lastId && JSON.parse(readFileSync(join(tauriData, 'board.json'), 'utf8')).items.some((x: { id: string }) => x.id === lastId); } catch {}
 results.push({ name: 'a change right before quitting is in board.json', ok: kept, detail: lastId });
