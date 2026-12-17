@@ -544,8 +544,6 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .bubble { min-width: 0; padding: 7px 11px 5px; border-radius: var(--radius-l); background: var(--soft); overflow-wrap: anywhere; }
 .msg.mine .bubble { background: var(--accent); color: var(--accent-text); }
 .msg.mine .bubble a { color: var(--accent-text); }
-/* Grey until the network took it, as Discord itself shows it. */
-.msg.pending .bubble { opacity: .6; }
 .msg.focus .bubble { box-shadow: 0 0 0 var(--bw) var(--warning); }
 .mtext { white-space: pre-wrap; }
 .mcall { display: flex; align-items: center; gap: 6px; }

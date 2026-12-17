@@ -1,6 +1,6 @@
 import { fail, until, type Weft } from './weft.ts';
 
-export default async function ({ page, base, openChat }: Weft) {
+export default async function ({ page, base, openChat, offline }: Weft) {
   const taken = (q: string) => page.evaluate(async (url) => { await fetch(url); }, `${base}/_demo/taken?${q}`);
   const write = async (text: string) => {
     await page.waitForSelector('.ccompose textarea', { timeout: 5000 }).catch(() => fail('v chate nie je políčko na správu'));
@@ -20,6 +20,15 @@ export default async function ({ page, base, openChat }: Weft) {
   await openChat('nova_byte');
   const old = await page.$$eval('.msg.mine .bubble', (els) => els.map((e) => getComputedStyle(e).opacity));
   if (!old.length || old.some((o) => o !== '1')) fail(`staré správy na Discorde sú šedé (${old})`);
+  // Still on its way to Weft's server (no connection): only the plane says so, the bubble is not grey either.
+  await offline(true);
+  await write('idem na vlak');
+  await settled('idem na vlak', 'sending');
+  const going = await look('idem na vlak');
+  if (going.opacity !== 1) fail(`kým ide na server Weftu, správa je šedá (${going.opacity}): má to povedať len znak`);
+  if (!going.icon) fail('kým ide na server Weftu, správa nemá znak „posiela sa“');
+  await page.screenshot({ path: 'features/out/stav-spravy-posiela-sa.png' });
+  await offline(false);
   await taken('ms=2500');
   await write('kedy ideš hrať?');
   await settled('kedy ideš hrať?', 'server');
