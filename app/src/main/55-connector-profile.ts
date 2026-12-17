@@ -21,6 +21,17 @@ export function connectorProfile(r: Room | null | undefined): ConnectorProfile |
 /** The chat takes Karchi's messages (its mails take replies). */
 export const connectorTakes = (r: Room) => !!r.state.get(`${REPLY}|`);
 
+/** Under the chat of a person who only invited Karchi: why he cannot write yet, and their invitation on the platform
+ *  (the host's INVITE). Their first mail that takes replies brings the message box instead. */
+export const INVITE = 'sk.karchi.connect.invite';
+export function inviteNote(r: Room) {
+  const link = (r.state.get(`${INVITE}|`) as { link?: unknown } | undefined)?.link;
+  if (typeof link !== 'string' || !/^https:\/\//.test(link)) return null;
+  return h('div', { class: 'cnote cinvite', 'data-key': 'invite' },
+    h('span', {}, T('Odtiaľto sa dá písať, až keď pozvánku prijmeš a príde odpoveď. Prvú správu pošli na ich stránke.')),
+    h('a', { class: 'primary', href: link, target: '_blank', rel: 'noopener noreferrer' }, T('Otvoriť pozvánku')));
+}
+
 /** The platform's labels in Weft's words; one it does not know stays as the platform wrote it. */
 function label(k: string) {
   const words: Record<string, string> = {

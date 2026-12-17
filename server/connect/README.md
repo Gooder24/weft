@@ -7,6 +7,8 @@ appservice `appservices/connect.yaml`. So no connector can get an account blocke
 (the platform's page in the chat menu) and in `weft send`, except where the platform's mails take replies: a connector
 with `answers` marks such items `answer`, the room gets the state `sk.karchi.connect.reply`, and Karchi's messages there
 go out once as a mail answering the chat's newest such mail, to its Reply-To (`answer.ts`, through the Gmail bridge).
+An item's `invite` (the page of an invitation not accepted yet) is the room state `sk.karchi.connect.invite`: Weft opens it
+from the chat until a mail that takes replies comes.
 An item's `profile` is the room state `sk.karchi.connect.profile` (who the chat is with), never a message. A connector's
 `rev`, when bumped, reads its `back` again and edits what it posted before to its new words.
 

@@ -2,7 +2,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage } from './all.ts';
+import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -15,7 +15,7 @@ type Receipt = { user: string; event: string; event_ts?: number; ts: number | nu
 /** Where each person of a chat stopped reading Karchi's messages (readMarks). */
 export type Reads = { at: Map<string, [string, number | null][]>; far: Map<string, number>; pos: Map<string, number> };
 /** How far Karchi's message got, as sendState says it. */
-export type SendState = 'sending' | 'server' | 'sent' | 'delivered';
+export type SendState = 'sending' | 'server' | 'sent' | 'untold' | 'delivered';
 
 export const GAL_HEAD = 44;
 export const GAL_FILTERS: [string, string][] = [['', T('Všetko')], ['image', T('Fotky')], ['video', T('Videá')]];
@@ -516,7 +516,7 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   const acts = !(gone || ev.pending);
   const fail = mine && !gone ? (ev.pending ? (ev.failed ? { reason: ev.failed as string, sure: true } : null) : m.failed?.get(ev.event_id)) : null;
   return h('div', {
-    class: `msg${mine ? ' mine' : lookClass(r, ev.sender)}${mirrorMark(ev) ? ' mirrored' : ''}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`,
+    class: `msg${mine ? ' mine' : lookClass(r, ev.sender)}${mirrorMark(ev) ? ' mirrored' : ''}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${!fail && mine && !gone && !read?.at.get(ev.event_id)?.length && !readFurther(r, ev, read) && sendState(r, ev) === 'server' ? ' waits' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`,
     'data-event': ev.event_id,
     oncontextmenu: (e: MouseEvent & { target: Element }) => {
       // Someone else's name or picture in a group: the menu offers a nickname for them.
@@ -596,20 +596,23 @@ export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
 }
 
 /** How far Karchi's message `ev` got, as far as anything says: 'sending' (not yet on Weft's server), 'server' (on it,
- *  the network has not said it took it), 'sent' (the network took it), 'delivered' (it reached the person's phone),
- *  or null when nothing is known (one sent from Weft before the bridges said, an archived one, a network without a
+ *  the network has not said it took it), 'sent' (the network took it), 'untold' (it took it and is one that never
+ *  tells more, neither delivered nor read), 'delivered' (it reached the person's phone), or null when nothing is known (one sent from Weft before the bridges said, an archived one, a network without a
  *  bridge that tells). Seen comes from receipts and reactions (readMarks, seenOf). */
 export function sendState(r: Room, ev: Ev): SendState | null {
   if (ev.pending) return 'sending';
   const said = r.sent?.get(ev.event_id);
   if (said?.to.length) return 'delivered';
-  if (said?.ok || FROM_NETWORK.some((k) => ev.content?.[k])) return 'sent';
+  const taken = TELLS_MORE.has(r.app as string) ? 'sent' : 'untold';
+  if (said?.ok || FROM_NETWORK.some((k) => ev.content?.[k])) return taken;
   if (ev.archived) return null;
   if ((Object.values(AGENTS) as (string | null)[]).includes(r.app)) return 'sent'; // an agent on Weft's own server has it
   if (!STATUS_APPS.has(r.app as string) || ev.origin_server_ts < SEND_STATUS_SINCE) return null;
+  // One Discord refused came with the bridge's notice too, which the chat shows (bridgeFailure): the others it took.
+  if (r.app === 'discord' && dmPartner(r) && ev.origin_server_ts < DISCORD_DM_SINCE) return taken;
   return 'server';
 }
-export const SEND_ICONS: Record<SendState, IconName> = { sending: 'send', server: 'send-circle', sent: 'check', delivered: 'check-circle' };
+export const SEND_ICONS: Record<SendState, IconName> = { sending: 'send', server: 'send-circle', sent: 'check', untold: 'check-question', delivered: 'check-circle' };
 /** One word for the state under Karchi's newest message, and the whole truth for the icon's tooltip. */
 export function sendWords(r: Room, state: SendState): [string, string] {
   const net = appOf(r.app)?.name || r.app;
@@ -617,12 +620,15 @@ export function sendWords(r: Room, state: SendState): [string, string] {
   if (state === 'sending') return [T('Odosiela sa'), T('Ide na server Weftu')];
   if (state === 'server') return [T('Na serveri'), T`Je na serveri Weftu, ${net} zatiaľ nepotvrdil, že ju prijal`];
   if (state === 'delivered') return [T('Doručené'), T('Doručené do zariadenia')];
+  if (state === 'untold') return [T('Odoslané'), T('Odišla. Či prišla a či ju niekto videl, sa tu nedá zistiť')];
   if (!STATUS_APPS.has(r.app as string)) return [T('Odoslané'), T('Je na serveri Weftu')];
   return [T('Odoslané'), tells && dmPartner(r) ? T`${net} ju prijal, doručenie zatiaľ nehlási` : T`${net} ju prijal, doručenie nehlási`];
 }
+/** Someone read past the message: their face is lower. */
+const readFurther = (r: Room, ev: Ev, read: Reads | null) => (read?.pos.get(ev.event_id) ?? Infinity) <= (read?.far.get(r.id) ?? -1);
 /** Left of the time in each of Karchi's bubbles: the face of whoever read up to exactly it (and wrote nothing since;
  *  its title says when), nothing when someone read further (their face is lower), else the 12 px icon of how far it
- *  got. `read` from readMarks. */
+ *  got (on a network that never tells, ✓?). `read` from readMarks. */
 export function sendMark(r: Room, ev: Ev, read: Reads | null) {
   const here = read?.at.get(ev.event_id);
   if (here?.length) {
@@ -633,13 +639,13 @@ export function sendMark(r: Room, ev: Ev, read: Reads | null) {
       (ids.length > 3 ? ids.slice(0, 2) : ids).map((id) => avatar(r.members.get(id)?.avatar!, memberName(r, id), 14, 'reader-av')),
       ids.length > 3 ? h('span', { class: 'reader-more' }, ids.length > 101 ? '99+' : `+${ids.length - 2}`) : null);
   }
-  if (read && (read.pos.get(ev.event_id) ?? Infinity) <= (read.far.get(r.id) ?? -1)) return h('span', { class: 'mstate' });
+  if (readFurther(r, ev, read)) return h('span', { class: 'mstate' });
   const state = sendState(r, ev);
   if (!state) return h('span', { class: 'mstate' });
   const [, why] = sendWords(r, state);
   return h('span', { class: `mstate ${state}`, title: why, 'aria-label': why }, icon(SEND_ICONS[state], 12)); // ui-ignore: the mark sits in an 11 px text line
 }
-export const markSig = (r: Room, ev: Ev, read: Reads | null) => `${sendState(r, ev)}|${(read?.at.get(ev.event_id) || []).map(([id, ts]) => `${id}@${ts}`).join()}|${(read?.pos.get(ev.event_id) ?? Infinity) <= (read?.far.get(r.id) ?? -1)}`;
+export const markSig = (r: Room, ev: Ev, read: Reads | null) => `${sendState(r, ev)}|${(read?.at.get(ev.event_id) || []).map(([id, ts]) => `${id}@${ts}`).join()}|${readFurther(r, ev, read)}`;
 /** Where each person of a chat's rooms stopped reading Karchi's messages (receipts and reactions, readsOf): `at`
  *  own event id -> [[mxid, ts]] of the people whose newest read message of his it is (left out when they wrote after
  *  it: their answer says they saw it), `far` room id -> the time of the furthest anyone read. */

@@ -8,7 +8,7 @@ import { flatten } from './mail.ts';
 import { Matrix, MatrixError } from './matrix.ts';
 import { key as phoneKey, parse as phoneItem, same, SOCIAL_NETS } from './connectors/phone.ts';
 import { MARK, Outbox } from './outbox.ts';
-import { Answers, REPLY, type Sent, type Target } from './answer.ts';
+import { Answers, INVITE, REPLY, type Sent, type Target } from './answer.ts';
 import type { Connector, Item, Mail, PhoneItem } from './types.ts';
 import { publicPost } from '../lib/public-net.ts';
 import { addrOf, offer, OPTOUT_GRACE, OPTOUT_PER_ROUND, OPTOUT_STUCK, OPTOUT_TRIES, SENDERS, unwanted, type Offer, type Optout, type OptState } from './unsubscribe.ts';
@@ -516,6 +516,15 @@ export class Host {
     this.db.query('INSERT INTO profiles VALUES (?, ?, ?) ON CONFLICT (connector, thread) DO UPDATE SET state = excluded.state').run(c.id, item.thread, json);
   }
 
+  /** Where the person's invitation waits, for their chat (INVITE), written only when it changed. */
+  private async putInvite(c: Connector, item: Item) {
+    const key = `invite:${c.id}:${item.thread}`;
+    if (this.db.query<{ value: string }, [string]>('SELECT value FROM kv WHERE key = ?').get(key)?.value === item.invite) return;
+    const room = await this.room(c, item);
+    await this.opts.matrix.call('PUT', `/rooms/${q(room)}/state/${INVITE}/`, { link: item.invite });
+    this.db.query('INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, item.invite!);
+  }
+
   /** A chat that takes Karchi's messages says so in its room (REPLY) once its first mail that takes replies came. */
   private async noteAnswer(c: Connector, item: Item, mail: Mail, chat: string) {
     if (!c.answers || !item.answer || !chat) return;
@@ -588,6 +597,7 @@ export class Host {
           // One mail's items a millisecond apart, ending at the mail's time: every reader keeps their order.
           if (item.text && await this.post(c, key, mail.ts - (items.length - 1 - i), one, { mail: mail.id })) posted++;
           if (item.profile) await this.putProfile(c, one);
+          if (item.invite) await this.putInvite(c, one);
           await this.noteAnswer(c, one, mail, row.chat);
           if (item.ref && item.ref !== thread) this.db.query('INSERT OR IGNORE INTO links VALUES (?, ?, ?)').run(c.id, item.ref, thread);
           if (item.track) await this.putTrack(c, thread, fold(this.track(c.id, thread), item.track, mail.ts));

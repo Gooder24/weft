@@ -542,6 +542,11 @@ export class World {
         const like = this.event(rid, person('jana')[0], this.now - 20 * MIN, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: mineMsg.event_id, key: '👍' } });
         r.timeline.push(gone, redaction, like);
       }
+      // Each network said it took what he wrote.
+      r.timeline = r.timeline.flatMap((e) => {
+        const said = e.sender === ME && e.type === 'm.room.message' && this.taken(r, e.event_id, e.origin_server_ts + 1);
+        return said ? [e, said] : [e];
+      });
     }
   }
 
@@ -605,6 +610,31 @@ export class World {
     return OLD_IG_ROOM;
   }
 
+  /** How long a network takes to take his message (GET /_demo/taken?ms=…), and whether it refuses it (&refuse=why). */
+  takeLag = 150;
+  refuse = '';
+
+  /** What a chat's bridge says of his message `id`: as its bot, the legacy Discord bridge in a DM as the other person. */
+  private taken(r: Room, id: string, ts: number, refused = ''): MEvent | null {
+    const bridge = r.state.find((s) => s.type === 'm.bridge')?.content;
+    if (!bridge) return null;
+    const others = [...r.members.keys()].filter((u) => u !== ME);
+    const by = (bridge.protocol as Json).id === 'discord' && others.length === 1 && !bridge.network ? others[0]! : String(bridge.bridgebot);
+    return this.event(r.id, by, ts, 'com.beeper.message_send_status', { 'm.relates_to': { rel_type: 'm.reference', event_id: id },
+      ...(refused ? { status: 'FAIL_PERMANENT', reason: 'm.event_not_handled', message: refused } : { status: 'SUCCESS' }) });
+  }
+
+  /** Someone of Co-Founder Matching who only invited him: no message box, their invitation's page (GET /_demo/invite). */
+  invite() {
+    const rid = `!cofounder-oto:${HS}`;
+    const oto: [string, string] = [`@cx_cofounder_oto:${HS}`, 'Oto Kováčik'];
+    const r = this.room(rid, ME, [oto], undefined, { bridgebot: `@connectbot:${HS}`, protocol: { id: 'cofounder', displayname: 'Co-Founder Matching' }, channel: { id: oto[0], displayname: oto[1] } });
+    r.state.push(this.event(rid, `@connectbot:${HS}`, Date.now(), 'sk.karchi.connect.invite', { link: 'https://www.startupschool.org/cofounder-matching/inbox?conversation=demo1' }, ''));
+    r.timeline.push(this.event(rid, oto[0], Date.now(), 'm.room.message', { msgtype: 'm.text', body: 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke.' }));
+    this.change(rid, 'join', null);
+    return rid;
+  }
+
   send(rid: string, type: string, content: Json, txn: string, answer: boolean): string {
     const r = this.rooms.get(rid)!;
     const e = this.event(rid, ME, Date.now(), type, content);
@@ -612,6 +642,11 @@ export class World {
     r.timeline.push(e);
     r.receipts.set(ME, e.event_id);
     this.change(rid, 'timeline', e);
+    const refused = this.refuse;
+    if (type === 'm.room.message') setTimeout(() => {
+      const said = this.taken(r, e.event_id, Date.now(), refused);
+      if (said) { r.timeline.push(said); this.change(rid, 'timeline', said); }
+    }, this.takeLag);
     const other = [...r.members.keys()].find((u) => u !== ME);
     if (answer && type === 'm.room.message' && other && !rid.startsWith('!edupage')) void this.answer(rid, other);
     return e.event_id;
@@ -987,6 +1022,8 @@ location.replace('/');
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (path === '/_demo/paged') { world.paged = Number(u.searchParams.get('n')) || 0; return json({ paged: world.paged }); }
       if (path === '/_demo/profiles') { if (u.searchParams.has('ms')) world.profileLag = Number(u.searchParams.get('ms')); return json(world.profiles); }
+      if (path === '/_demo/invite') return json({ room: world.invite() });
+      if (path === '/_demo/taken') { world.takeLag = Number(u.searchParams.get('ms') ?? 150); world.refuse = u.searchParams.get('refuse') || ''; return json({ ms: world.takeLag }); }
       if (path === '/_demo/edit') return json({ edited: world.edit(u.searchParams.get('text') || '\0', u.searchParams.get('to') || '') });
       if (path === '/_demo/typing') return json({ typing: world.typing(u.searchParams.get('chat') || '', (u.searchParams.get('who') || '').split(',').filter(Boolean)) });
       // weft-api's typing service: every network shows Karchi's typing (Discord's chats are never asked)

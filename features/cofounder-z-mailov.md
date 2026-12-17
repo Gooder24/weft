@@ -8,3 +8,5 @@ Vidím: v časti „Z mailov“ riadok Co-Founder Matching s počtom chatov a ke
 znova prihlásiť do Gmailu); chat toho človeka má hore pod menom jeho profil (odkiaľ je, čo o sebe píše, nápad,
 vzdelanie, záujmy…), nie ako správu, potom jeho správy aj moje odpovede a dole políčko na správu bez pruhu „Z mailov
 YC…“; moja správa sa v chate ukáže a odíde mailom ako odpoveď na jeho posledný mail od YC.
+Kto ma len pozval (pozvánka ešte nie je prijatá), má v chate namiesto políčka vetu, odkedy sa dá písať, a tlačidlo
+„Otvoriť pozvánku“, ktoré otvorí práve jeho pozvánku na stránke YC.

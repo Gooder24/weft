@@ -396,13 +396,14 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Discord logs no success, so it shows nothing. Checks: `overenie/typing-out/run.sh`, `server/typing/typing.test.ts`.
 - How far Karchi's message got (`sendState`/`sendMark` in app.js), left of the time in each of his bubbles (12 px): paper plane = on its way
   to Weft's server, plane in a circle = on it but the network has not taken it, ✓ = the network took it, ✓ in a circle
-  = delivered to the person's device, then the face of whoever read up to it (Messenger-like: only at the newest message
+  = delivered to the person's device, ✓? = the network took it and never tells more (Discord, Teams, EduPage, Co-Founder
+  Matching, the phone's chats: not in `TELLS_MORE`; Karchi, 2026-12-17), then the face of whoever read up to it (Messenger-like: only at the newest message
   each person read; its title says when; a person's reaction counts as reading the message it is on, as
-  people who turned read receipts off send none); the mark's title says it in words (`sendWords`). Only what something says: the bridges' `com.beeper.message_send_status`
-  from the room's own bridge bot (mautrix `message_status_events: true` on asus since 2026-11-27, also the guests'
+  people who turned read receipts off send none); the mark's title says it in words (`sendWords`). Until the network took it the bubble is grey, as in Discord (`.msg.waits`). Only what something says: the bridges' `com.beeper.message_send_status`
+  from the room's own bridge bot, in a Discord DM from the other person's ghost, as whom the legacy bridge speaks there (mautrix `message_status_events: true` on asus since 2026-11-27, also the guests'
   bridges; Teams, Matrix and EduPage send SUCCESS themselves), `delivered_to_users` only from WhatsApp and Messenger's
   encrypted chats and only one-to-one, read receipts. Weft's messages from before `SEND_STATUS_SINCE` have no mark.
-  Checks: `overenie/stav-spravy/ui.cjs` (and `merged.cjs`, a merged chat), `overenie/videli/faces.cjs` (reactions), `tests/edupage/go_ui.ts`,
+  Checks: `features/stav-spravy-neznamy`, `overenie/stav-spravy/ui.cjs` (and `merged.cjs`, a merged chat), `overenie/videli/faces.cjs` (reactions), `tests/edupage/go_ui.ts`,
   `tests/matrix/go_ui.ts`, `overenie/microsoft/check.py`.
 - Mentions (like Beeper): „@“ in a Messenger, Instagram, WhatsApp or Discord chat lists its people; a picked or fully
   typed „@Name“ goes out as a Matrix mention (`formatted_body` matrix.to link + `m.mentions`), which the mautrix
@@ -611,7 +612,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   menu), except a chat whose mails take replies: Co-Founder Matching's person (Karchi, 2026-12-14: „nemôžem mu napísať“)
   has the message box, and the host mails each message as the answer to that person's newest message or match mail, to
   its Reply-To, in its Gmail thread (`server/connect/answer.ts`, room state `sk.karchi.connect.reply`; the Gmail bridge's
-  `unsubscribe/headers` gives `reply_to`, with `trash: true` also of a mail moved to Trash, as Nechcem on YC's address does); a later mail's „Past messages“ never posts it twice. That person's profile is
+  `unsubscribe/headers` gives `reply_to`, with `trash: true` also of a mail moved to Trash, as Nechcem on YC's address does); a later mail's „Past messages“ never posts it twice. Who only invited him has no message box: the invitation's mail has
+  no Reply-To and YC sends no mail when he accepts, so the chat says so and opens that invitation on the site (room
+  state `sk.karchi.connect.invite`, `inviteNote`); their first message brings the box. That person's profile is
   room state `sk.karchi.connect.profile`, shown at the top of the chat, never a message (`55-connector-profile.ts`;
   a connector's `rev` rewords what it posted before). Settings → Účty → „Z mailov“ switches each. „Objednávky“
   (`connectors/orders.ts`) tracks purchases: AliExpress one chat per thing bought (its order and package mails in

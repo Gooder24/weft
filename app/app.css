@@ -523,6 +523,8 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 /* Someone came into or left a group. */
 .cnote { align-self: center; margin: 8px 0 2px; font-size: var(--fs); color: var(--muted); text-align: center; }
 .cnote > .primary { margin: 2px 0 10px; }
+.cnote.cinvite { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.cnote.cinvite .primary { text-decoration: none; }
 /* An old chat's people to write to, one click each (archiveCompose). */
 .reach { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 6px; width: min(420px, 100%); margin: 8px 0 10px; font-size: var(--fs); color: var(--muted); text-align: center; }
 .reach .row { display: flex; align-items: center; gap: 12px; }
@@ -542,7 +544,8 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .bubble { min-width: 0; padding: 7px 11px 5px; border-radius: var(--radius-l); background: var(--soft); overflow-wrap: anywhere; }
 .msg.mine .bubble { background: var(--accent); color: var(--accent-text); }
 .msg.mine .bubble a { color: var(--accent-text); }
-.msg.pending .bubble { opacity: .6; }
+/* Grey until the network took it, as Discord itself shows it. */
+.msg.pending .bubble, .msg.waits .bubble { opacity: .6; }
 .msg.focus .bubble { box-shadow: 0 0 0 var(--bw) var(--warning); }
 .mtext { white-space: pre-wrap; }
 .mcall { display: flex; align-items: center; gap: 6px; }

@@ -1,6 +1,6 @@
 import { fail, until, type Weft } from './weft.ts';
 
-export default async function ({ page, key, texts }: Weft) {
+export default async function ({ page, base, key, texts, openChat }: Weft) {
   await key('Control+,');
   await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
   // Settings is drawn whole on each render: the click finds the tab in the page, not a handle a render may have replaced.
@@ -37,4 +37,13 @@ export default async function ({ page, key, texts }: Weft) {
   await page.keyboard.press('Enter');
   await until(page, () => [...document.querySelectorAll('[data-scroll=chat] [data-event]')].some((e) => (e as HTMLElement).innerText.includes('Môžeme aj v piatok?')),
     'odoslaná správa sa v jej chate neukáže');
+  // Someone who only invited him cannot be written to yet: the chat says since when, and opens their invitation.
+  await page.evaluate(async (url) => { await fetch(url); }, `${base}/_demo/invite`);
+  await until(page, () => [...document.querySelectorAll('.side .item')].some((e) => (e as HTMLElement).innerText.includes('Oto Kováčik')), 'pozvánka od Ota Kováčika nie je v inboxe');
+  await openChat('Oto Kováčik');
+  await until(page, () => !!document.querySelector('.cinvite a.primary'), 'pod chatom človeka, ktorý ma len pozval, nie je tlačidlo Otvoriť pozvánku');
+  if (await page.$('.ccompose textarea')) fail('pod neprijatou pozvánkou je políčko, z ktorého sa nedá nič poslať');
+  const href = await page.$eval('.cinvite a.primary', (e) => (e as HTMLAnchorElement).href);
+  if (!href.endsWith('/cofounder-matching/inbox?conversation=demo1')) fail(`Otvoriť pozvánku neotvorí jeho pozvánku: ${href}`);
+  if (!(await texts('.cinvite')).join(' ').includes('keď pozvánku prijmeš')) fail('chat nepovie, kedy sa bude dať písať');
 }

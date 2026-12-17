@@ -312,7 +312,7 @@ logging:
     const tick = await until(() => page.evaluate(() => {
       const { S } = window.__weft;
       const ev = [...S.events.values()].find((e) => e.content?.body === 'Bring a calculator' && e.sender === S.userId);
-      return ev && S.eduSent.has(ev.event_id) && S.selected === ev.event_id && !!document.querySelector('.mstate.sent');
+      return ev && S.eduSent.has(ev.event_id) && S.selected === ev.event_id && !!document.querySelector('.mstate.untold');
     }), 30);
     check('the bridge\'s ✓ shows beside it in Weft', !!tick, await page.evaluate(() => {
       const { S } = window.__weft;

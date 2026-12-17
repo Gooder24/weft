@@ -14,6 +14,9 @@ const MAX = 10_000; // characters of one message
 /** Room state of a chat that takes messages: `{ how: 'mail' }`, put once its first mail that takes replies came. */
 export const REPLY = 'sk.karchi.connect.reply';
 
+/** Room state of a chat whose person only invited Karchi: `{ link }`, the invitation on the platform. Weft shows it until REPLY. */
+export const INVITE = 'sk.karchi.connect.invite';
+
 /** The mail an answer goes to: its archive id, its thread's (the archive's chat id) and its subject. */
 export type Target = { mail: string; chat: string; subject: string };
 /** How sending went: unsure when the bridge took the request but never answered. */

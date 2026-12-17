@@ -4,7 +4,8 @@
 // messages whole, each with its time, and under „Past messages“ the conversation before them, Karchi's own replies too
 // („… - You, September 30, 2026“): those come into the chat as his, once the person writes again after them. A message
 // or match mail takes replies („-- Reply above this line --“, „You can also reply directly to this email“): what
-// Karchi writes in the person's chat goes out as its answer (answer.ts) and reaches them on the site. The mails' links
+// Karchi writes in the person's chat goes out as its answer (answer.ts) and reaches them on the site. An invitation's
+// mail has no Reply-To and YC sends none when he accepts it, so until the person writes the chat only opens it there. The mails' links
 // log in by themselves (`sus_t`): none of them goes into a chat.
 import type { Connector, Item, Mail, Profile } from '../types.ts';
 import { between } from '../mail.ts';
@@ -126,10 +127,13 @@ export function parse(m: Mail): Item[] {
     // The invitation's own words end where the profile below it starts, with the person's name.
     const said = clean(between(m.text, /\bsays,\s*/, new RegExp(`${escape(name)}|${FOOT.source}`, 'i')));
     const about = profile(m.text, name, /\bsays,\s*/);
+    // The invitation's page without the mail's login token: Karchi's own browser is signed in there.
+    const id = m.text.match(/inbox\?conversation=([\w-]+)/)?.[1];
+    const link = id ? { invite: `${LINK}?conversation=${id}` } : {};
     return [
       person(name, invite
-        ? { text: 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke.', once: `invite:${name}`, ...(about ? { profile: about } : {}) }
-        : { text: 'Pozvánka stále čaká na tvoju odpoveď.', once: `wait:${name}` }),
+        ? { text: 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke.', once: `invite:${name}`, ...link, ...(about ? { profile: about } : {}) }
+        : { text: 'Pozvánka stále čaká na tvoju odpoveď.', once: `wait:${name}`, ...link }),
       ...(said ? [person(name, { from: name, text: said, once: `invite-msg:${name}` })] : []),
     ];
   }
@@ -148,6 +152,7 @@ export const cofounder: Connector = {
   link: LINK,
   back: 365 * DAY, // few mails, and old matches still matter: the first start reads a year back
   answers: true,
-  rev: '1', // 1: the profile left the match and invitation lines for the top of the chat
+  // 1: the profile left the match and invitation lines for the top of the chat; 2: an invitation's page (INVITE)
+  rev: '2',
   mail: { from: (sender) => /YC Co-Founder Matching/i.test(sender) && /@ycombinator\.com>?\s*$/i.test(sender), parse },
 };

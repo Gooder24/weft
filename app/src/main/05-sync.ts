@@ -11,7 +11,7 @@ export const FILTER = JSON.stringify({
   room: {
     timeline: { limit: 40, types: TIMELINE_TYPES },
     // m.room.topic: the only mark of a bridge's management room (its topic „<Network> bridge management room“).
-    state: { types: ['m.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.room.topic', 'm.bridge', ROOM_FEATURES, 'sk.karchi.connect.track', 'sk.karchi.connect.profile', 'sk.karchi.connect.reply', ...BEACON_INFO] }, // a shipment's state (50-shipments.ts), a connector chat's person and whether it takes messages (55-connector-profile.ts)
+    state: { types: ['m.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.room.topic', 'm.bridge', ROOM_FEATURES, 'sk.karchi.connect.track', 'sk.karchi.connect.profile', 'sk.karchi.connect.reply', 'sk.karchi.connect.invite', ...BEACON_INFO] }, // a shipment's state (50-shipments.ts), a connector chat's person and whether it takes messages (55-connector-profile.ts)
     ephemeral: { types: ['m.receipt', 'm.typing'] },
     account_data: { not_types: ['*'] },
   },

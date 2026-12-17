@@ -18,6 +18,8 @@ export const ICONS = {
   'check': 'M10 18H8v-2h2v2Zm-2-2H6v-2h2v2Zm4-2v2h-2v-2h2Zm-6 0H4v-2h2v2Zm8 0h-2v-2h2v2Zm2-2h-2v-2h2v2Zm2-2h-2V8h2v2Zm2-2h-2V6h2v2Z',
   // Drawn for Weft (pixelarticons has no such icon): `circle` with a small check inside. Delivered.
   'check-circle': 'M6 2h12v2H6zm0 18h12v2H6zM2 6h2v12H2zm18 0h2v12h-2zm-2-2h2v2h-2zm0 14h2v2h-2zM4 4h2v2H4zm0 14h2v2H4z M16 8h2v2h-2zm-2 2h2v2h-2zM6 10h2v2H6zm2 2h2v2H8zm4 0h2v2h-2zm-2 2h2v2h-2z',
+  // Drawn for Weft (pixelarticons has no such icon): `check` with a small question mark. Sent, the rest cannot be known.
+  'check-question': 'M14 4h6v2h-6zM12 6h2v2h-2zM20 6h2v2h-2zM20 8h2v2h-2zM18 10h2v2h-2zM8 12h2v2h-2zM16 12h2v2h-2zM6 14h2v2h-2zM0 16h2v2h-2zM4 16h2v2h-2zM16 16h2v2h-2zM2 18h2v2h-2z',
   'chevron-left': 'M8 13v-2h2v2H8Zm2-2V9h2v2h-2Zm0 4v-2h2v2h-2Zm2-6V7h2v2h-2Zm0 8v-2h2v2h-2Zm2-10V5h2v2h-2Zm0 12v-2h2v2h-2Z',
   'chevron-right': 'M16 13v-2h-2v2h2Zm-2-2V9h-2v2h2Zm0 4v-2h-2v2h2Zm-2-6V7h-2v2h2Zm0 8v-2h-2v2h2ZM10 7V5H8v2h2Zm0 12v-2H8v2h2Z',
   'chevron-up': 'M11 8h2v2h-2zM9 10h2v2H9zm4 0h2v2h-2zm-6 2h2v2H7zm8 0h2v2h-2zm-10 2h2v2H5zm12 0h2v2h-2z',

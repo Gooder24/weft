@@ -100,6 +100,10 @@ export const SEND_STATUS = 'com.beeper.message_send_status';
 export const SEND_STATUS_SINCE = Date.UTC(2026, 10, 27, 5, 53);
 // Networks whose bridge says when it took a message (cofounder: the connector host, once Gmail sent the mail); on the others Weft's server is as far as Weft can see.
 export const STATUS_APPS = new Set(['whatsapp', 'messenger', 'instagram', 'discord', 'teams', 'matrix', 'priamo', 'cofounder']);
+// Until then Weft dropped what the Discord bridge said in a DM (sendStatusIn), so the devices' copies lack it.
+export const DISCORD_DM_SINCE = Date.UTC(2026, 11, 17, 21, 31);
+// Networks that tell how far a message got once they took it: delivered, read or both. On any other Weft never learns more.
+export const TELLS_MORE = new Set(['whatsapp', 'messenger', 'instagram', 'matrix', 'priamo']);
 /** Weft Priamo (docs/navrhy/2026-11-priamo/): a homeserver named by its Yggdrasil address, [2xx:…] or [3xx:…] (200::/7).
  *  The Matrix bridge's login on it is the account there; its chats are the network „Priamo“, not Matrix. */
 export const PRIAMO_SERVER = /^\[[23][0-9a-f]{2}:[0-9a-f:]*\](?::\d+)?$/i;
@@ -107,7 +111,7 @@ export const isPriamo = (id: string | null | undefined) => PRIAMO_SERVER.test(St
 // Marks of a message Karchi wrote in the network's own app: it came from the network, so the network has it.
 // What came from the network itself (sk.karchi.connect: what the connector host posted, also his own line written on a platform's site).
 export const FROM_NETWORK = ['fi.mau.double_puppet_source', 'sk.karchi.teams', 'sk.karchi.matrix.remote', 'sk.karchi.connect'];
-export const TIMELINE_TYPES = ['m.room.message', 'm.sticker', 'm.reaction', 'm.room.redaction', 'm.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.bridge', ROOM_FEATURES, SEND_STATUS, 'sk.karchi.connect.track', 'sk.karchi.connect.profile', 'sk.karchi.connect.reply', ...POLL_TYPES, ...BEACON_INFO, ...BEACON];
+export const TIMELINE_TYPES = ['m.room.message', 'm.sticker', 'm.reaction', 'm.room.redaction', 'm.room.create', 'm.room.member', 'm.room.name', 'm.room.avatar', 'm.bridge', ROOM_FEATURES, SEND_STATUS, 'sk.karchi.connect.track', 'sk.karchi.connect.profile', 'sk.karchi.connect.reply', 'sk.karchi.connect.invite', ...POLL_TYPES, ...BEACON_INFO, ...BEACON];
 export const DEFAULT_PREFS = { polls: true, arrivals: false, meals: false };
 export const DAYS = [T('Nedeľa'), T('Pondelok'), T('Utorok'), T('Streda'), T('Štvrtok'), T('Piatok'), T('Sobota')];
 export const MONTHS = LANG === 'en' ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] : ['jan', 'feb', 'mar', 'apr', 'máj', 'jún', 'júl', 'aug', 'sep', 'okt', 'nov', 'dec']; // i18n-ignore: each language's own names

@@ -534,9 +534,9 @@ export function detailView(t: Thread | null | undefined) {
 
 /** Beside Karchi's EduPage reply: on its way to Weft's server, on it, or taken by EduPage (the bridge's SEND_STATUS). */
 export function eduMark(ev: Ev) {
-  const state = ev.pending ? 'sending' : S.eduSent.has(ev.event_id) ? 'sent' : ev.origin_server_ts >= SEND_STATUS_SINCE ? 'server' : null;
+  const state = ev.pending ? 'sending' : S.eduSent.has(ev.event_id) ? 'untold' : ev.origin_server_ts >= SEND_STATUS_SINCE ? 'server' : null;
   if (!state) return null;
-  const why = ev.waiting ? T('Čaká, kým bude spojenie s Weftom, potom odíde sama') : state === 'sending' ? T('Ide na server Weftu') : state === 'sent' ? T`${'EduPage'} ju prijal, doručenie nehlási` : T`Je na serveri Weftu, ${'EduPage'} zatiaľ nepotvrdil, že ju prijal`;
+  const why = ev.waiting ? T('Čaká, kým bude spojenie s Weftom, potom odíde sama') : state === 'sending' ? T('Ide na server Weftu') : state === 'untold' ? T('Odišla. Či prišla a či ju niekto videl, sa tu nedá zistiť') : T`Je na serveri Weftu, ${'EduPage'} zatiaľ nepotvrdil, že ju prijal`;
   return h('span', { class: `mstate ${state}`, title: why, 'aria-label': why }, icon(SEND_ICONS[state] as IconName));
 }
 
