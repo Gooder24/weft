@@ -168,6 +168,9 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .prev em.draftmark { padding: 0; margin: 0; border-radius: 0; background: none; font-size: inherit; color: var(--warning); }
 .prev em.typingmark { padding: 0; margin: 0; border-radius: 0; background: none; font-size: inherit; color: var(--link); }
 .prev em.failmark { padding: 0; margin: 0; border-radius: 0; background: none; font-size: inherit; font-style: normal; color: var(--error); }
+/* A draft whose time came brought the chat back: all of what he wanted to write is orange. */
+.prev .backdraft { color: var(--warning); }
+.item.sel .prev .backdraft { color: inherit; }
 .item.sel .prev em.typingmark { color: inherit; }
 .item.sel .prev em.failmark { padding: 0 3px; border-radius: 3px; color: var(--page); background: var(--error); }
 .item.unread .who span { font-weight: 700; }
@@ -1658,6 +1661,7 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .stashtext { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--text); }
 .stashrow.on .stashtext { -webkit-line-clamp: 8; } /* the chosen row shows more, never more than the list; E shows all */
 .stashrow small { color: var(--muted); font-size: var(--fs); }
+.stashrow.stashdue .stashtext { color: var(--warning); }
 .stashrow.twin small { color: var(--warning); }
 .stashacts { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 2px; }
 .stashacts .ghost, .stashinfo .ghost { display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-s); font: inherit; font-size: var(--fs); color: var(--link); }

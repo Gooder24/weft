@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { BEACON_INFO } from '../location.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { S, accountOut, bridgeChannel, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
+import { inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, bridgeChannel, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -50,7 +50,93 @@ export function offlineBanner() {
   return h('div', { class: 'banner offline' }, h('span', {}, text));
 }
 
+// ---- what Karchi read or archived after the copy was last written
+// The copy is up to 15 s behind (keepSoon), so a window closed right after he read a chat opened with it unread again.
+// Both are noted at once in localStorage, laid over the copy at the next start (hydrate) and forgotten once a newer copy
+// holds them; a read whose receipt never left (closed or offline meanwhile) goes out after the next first sync.
+interface SinceCopy { reads: Record<string, { ev: string; at: number; sent?: boolean }>; account: Record<string, { at: number; content: Obj }> }
+const sinceKey = () => `ep_since_copy:${S.userId}`;
+const sinceCopy = (): SinceCopy => ({ reads: {}, account: {}, ...readJson<Partial<SinceCopy>>(sinceKey(), {}) });
+function sinceSave(it: SinceCopy) {
+  try {
+    if (Object.keys(it.reads).length || Object.keys(it.account).length) localStorage.setItem(sinceKey(), JSON.stringify(it));
+    else localStorage.removeItem(sinceKey());
+  } catch { /* no room: the copy alone, as late as it is */ }
+}
+/** Karchi read the room up to this event; `sent` once the server took the receipt. */
+export function noteRead(room: string, ev: string, sent = false) {
+  const it = sinceCopy();
+  if (sent && it.reads[room]?.ev !== ev) return;
+  it.reads[room] = sent ? { ...it.reads[room]!, sent } : { ev, at: Date.now() };
+  sinceSave(it);
+}
+/** Account data that says what is read or archived (the inbox state, EduPage's seen threads) changed here. */
+export function noteAccount(type: string) {
+  const it = sinceCopy();
+  it.account[type] = { at: Date.now(), content: S.account[type] as Obj };
+  sinceSave(it);
+}
+/** The copy written now holds what was noted up to `at`. */
+function sinceKept(at: number) {
+  const it = sinceCopy();
+  for (const [id, x] of Object.entries(it.reads)) if (x.at <= at && (x.sent || at - x.at > 7 * 864e5)) delete it.reads[id];
+  for (const [type, x] of Object.entries(it.account)) if (x.at <= at) delete it.account[type];
+  sinceSave(it);
+}
+/** After the first sync: reads whose receipt never left go out, unless the server already knows a later one. */
+function resumeReads() {
+  for (const [id, x] of Object.entries(sinceCopy().reads)) {
+    const r = S.rooms.get(id);
+    if (x.sent || !r || S.readLater?.has(id)) continue;
+    const known = r.receipts.get(S.userId!), to = r.events.get(x.ev)?.origin_server_ts;
+    // Only a receipt the server told of counts: hydrate sets the noted one without a time (a chat may have none yet).
+    if (r.receiptAt.has(S.userId!) && (known === x.ev || (r.receiptAt.get(S.userId!) || 0) >= x.at || (to && (r.events.get(known!)?.origin_server_ts || 0) >= to))) { noteRead(id, x.ev, true); continue; }
+    (S.readLater ||= new Map<string, string>()).set(id, x.ev);
+    // Nothing came after it: the chat is read here at once, not only when the receipt comes back.
+    if (to && ![...r.events.values()].some((ev) => ev.sender !== S.userId && ev.origin_server_ts > to)) { r.unread = 0; r.readAt = Math.max(r.readAt, x.at); r.version++; }
+  }
+}
+// Closed while a change waited for its debounce or the server's answer: it goes out after the next first sync, laid over
+// what the server has by then, chat by chat, so what another device changed meanwhile stays.
+interface Late { inbox: typeof inboxLate; seen?: Record<string, number> }
+const lateKey = () => `ep_late:${S.userId}`;
+addEventListener('pagehide', () => {
+  if (!S.userId) return;
+  const seen = S.account[SEEN] && (accountPending.has(SEEN) || accountSending.has(SEEN)) ? S.account[SEEN] as Record<string, number> : lateSeen;
+  try {
+    if (inboxLate.length || seen) localStorage.setItem(lateKey(), JSON.stringify({ inbox: inboxLate, ...(seen ? { seen } : {}) } satisfies Late));
+    else localStorage.removeItem(lateKey());
+  } catch { /* no room */ }
+});
+let lateSeen: Record<string, number> | undefined;
+/** With the copy drawn: what the window before left, for the first sync (applySync sends previewPatches). */
+function takeLate() {
+  const it = readJson<Partial<Late>>(lateKey(), {});
+  if (it.inbox?.length) {
+    inboxLate.unshift(...it.inbox);
+    (S.previewPatches ||= []).unshift(...it.inbox);
+    (S.previewOut ||= new Map<string, unknown>()).set(INBOX, S.account[INBOX]);
+  }
+  lateSeen = it.seen;
+}
+/** At the first sync, before it is drawn: reads, and EduPage threads seen, that never reached the server. */
+export function resumeLate() {
+  resumeReads();
+  const server = (S.account[SEEN] || {}) as Record<string, number>;
+  const more = Object.entries(lateSeen || {}).filter(([id, ts]) => ts > (server[id] || 0));
+  lateSeen = undefined;
+  if (more.length) saveSeen({ ...server, ...Object.fromEntries(more) });
+}
+
+/** A start online draws the inbox from the copy seconds before asus says what Karchi read since, also on his phone: an
+ *  unread chat of the copy waits for that answer (Karchi, 2026-12-17: „vždy keď nanovo launchne weft tak sa zobrazí
+ *  nejaké recent seen správy“). Offline, or when asus takes longer than this, the copy is all there is and shows. */
+const COPY_WAIT = 15000;
+let copyShown = 0;
+export const copyUnsure = () => preview() && Date.now() - copyShown < COPY_WAIT;
+
 export function flushAll() {
+  resumeReads();
   for (const [room, ev] of S.readLater || []) {
     const r = S.rooms.get(room);
     if (r && r.readCheck !== `${ev} ${roomCut(r)}`) sendReceipt(r, ev);
@@ -122,6 +208,7 @@ export async function keepNow() {
     const have = new Set(edu.map((ev) => ev.event_id));
     edu = [...((await readSnapshot())?.edu || []).filter((ev) => !have.has(ev.event_id)), ...edu];
   }
+  const at = Date.now();
   const rooms: SnapRoom[] = [];
   for (const r of S.rooms.values()) {
     // Old chats only in the archive (thousands) come back from asus; reading them needs asus anyway.
@@ -136,9 +223,9 @@ export async function keepNow() {
       bridgebot: r.bridgebot, sent: [...r.sent].filter(([id]) => kept.has(id)), talk: talkOf(r) });
   }
   const eduIds = new Set(edu.map((ev) => ev.event_id));
-  const snap: Snapshot = { user: S.userId, at: Date.now(), account: S.account, logins: S.logins, links: S.links,
+  const snap: Snapshot = { user: S.userId, at, account: S.account, logins: S.logins, links: S.links,
     roomId: S.roomId, edu, eduSent: [...S.eduSent].filter((id) => eduIds.has(id)), names: S.names, rooms };
-  kvDo('readwrite', (st) => st.put(snap, 'snapshot')).catch(() => {});
+  kvDo('readwrite', (st) => st.put(snap, 'snapshot')).then(() => { if (S.userId === snap.user) sinceKept(at); }).catch(() => {});
   histAll ||= keepAllHistory().catch(() => {}).then(keepAllFiles).catch(() => {}).then(() => new Promise((done) => setTimeout(done, 3600e3))).then(() => { histAll = null; });
 }
 
@@ -433,7 +520,11 @@ export async function readKeptHistory(r: Room) {
 export function hydrate(snap: Snapshot) {
   S.fromSnapshot = true; // until the first sync: rooms only the copy had are dropped then, nothing is marked read
   S.snapRooms = new Set((snap.rooms || []).map((x) => x.id));
-  S.account = { ...snap.account, ...accountOut() } as Record<string, Obj | undefined>;
+  copyShown = Date.now();
+  setTimeout(() => { if (preview()) render(); }, COPY_WAIT);
+  const since = sinceCopy();
+  const noted = Object.entries(since.account).filter(([, x]) => x.at > snap.at).map(([type, x]) => [type, x.content]);
+  S.account = { ...snap.account, ...Object.fromEntries(noted), ...accountOut() } as Record<string, Obj | undefined>;
   if (!S.logins.length) S.logins = snap.logins || [];
   S.links = snap.links || {};
   S.roomId = snap.roomId;
@@ -450,8 +541,11 @@ export function hydrate(snap: Snapshot) {
     for (const ev of x.events) r.events.set(ev.event_id, ev);
     if (r.archiveOnly) r.matrixDone = true;
     r.statusRoom = r.app === 'whatsapp' && bridgeChannel(r) === 'status@broadcast'; // a copy kept before it was left out
+    const read = since.reads[r.id];
+    if (read && read.at > snap.at) { r.unread = 0; r.receipts.set(S.userId!, read.ev); r.receiptAt.delete(S.userId!); r.readAt = Math.max(r.readAt, read.at); }
     r.version++;
   }
+  takeLate();
   for (const it of outbox()) roomOf(it.room).pending.set(it.txn, waitingEvent(it));
   eduOutShow();
 }

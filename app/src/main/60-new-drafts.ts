@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { Entry, MailDraft, Overlay, StashItem } from '../types.ts';
 import { icon } from '../icons.ts';
-import { bringFiles, EDU_NEW, MAIL, S, boxStash, ctxItem, ctxMenu, deleteDraft, doneBoxStash, eduNew, eduOf, eduToLabel, entryOf, fileContent, hiddenApps, hiddenHere, imageSize, mailApp, newStashId, openStashAsk, render, saveNew, select, selectAfter, setChatState, setDraft, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeMailDraft, wakeWith, h, avatar, EDU_GROUPS } from './all.ts';
+import { backPreview, bringFiles, EDU_NEW, MAIL, S, boxStash, ctxItem, ctxMenu, deleteDraft, doneBoxStash, eduNew, eduOf, eduToLabel, entryOf, fileContent, hiddenApps, hiddenHere, imageSize, mailApp, newStashId, openStashAsk, render, saveNew, select, selectAfter, setChatState, setDraft, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeMailDraft, wakeWith, h, avatar, EDU_GROUPS } from './all.ts';
 // ------------------------------------------------------------------ new messages begun and left
 // A new EduPage message or mail has no chat yet, but its draft is kept like any chat's (Karchi, 2026-12-17: „nefunguje to
 // tým istým štýlom ako ostatné drafty“): each has a key of its own (`edu:new~…`, `mail:new~…`; S.selected while it is
@@ -55,6 +55,7 @@ export function newPreview(key: string) {
   const mark = newMark(key);
   const files = S.attach.get(key) || [];
   const text = newText(key).trim().replace(/\s+/g, ' ') || [...(S.mails.get(key)?.lost || []), ...files].map((f) => f.name).join(', ');
+  if (key.startsWith('stash:')) return backPreview(text); // back from „Odložené“
   return [mark === 'failed' ? h('em', { class: 'failmark' }, T('Neodoslané: ')) : mark ? `${T('Odosielam…')} ` : h('em', { class: 'draftmark' }, T('Koncept: ')), text];
 }
 /** Its picture: the person it goes to, several as a group, a mail without a name as a mail. */

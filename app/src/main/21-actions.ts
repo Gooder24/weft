@@ -1,6 +1,6 @@
 import type { CallError, Content, Ev, Login, Obj, Thread } from '../types.ts';
 import { T } from '../i18n.ts';
-import { EDU_FILES, EDU_REPLIES, OPENED, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduTakeBackTo, eduUpload, goOffline, isNetErr, readJson, refresh, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl, chatFind, isEduNew, newHas, addEdu, takeStashKey } from './all.ts';
+import { noteAccount, accountPending, EDU_FILES, EDU_REPLIES, OPENED, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduTakeBackTo, eduUpload, goOffline, isNetErr, readJson, refresh, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl, chatFind, isEduNew, newHas, addEdu, takeStashKey } from './all.ts';
 // ------------------------------------------------------------------ actions
 /** The sign-in steps of the EduPage bridge: its step id, instructions and the fields Karchi types. */
 type EduStep = { step_id?: string; type?: string; login_id?: string; instructions?: string; user_input?: { fields?: { id: string; [k: string]: unknown }[]; [k: string]: unknown }; [k: string]: unknown };
@@ -191,8 +191,10 @@ document.addEventListener('visibilitychange', () => S.view === 'main' && render(
 export let seenTimer: ReturnType<typeof setTimeout> | undefined;
 export function saveSeen(next: Obj) {
   S.account[SEEN] = next;
+  noteAccount(SEEN);
+  accountPending.add(SEEN);
   clearTimeout(seenTimer);
-  seenTimer = setTimeout(() => putAccount(SEEN, S.account[SEEN]).catch(() => {}), 400);
+  seenTimer = setTimeout(() => { accountPending.delete(SEEN); putAccount(SEEN, S.account[SEEN]).catch(() => {}); }, 400);
 }
 
 let openedTimer: ReturnType<typeof setTimeout> | undefined;

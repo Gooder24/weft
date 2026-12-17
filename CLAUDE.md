@@ -278,7 +278,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `matrix-spike-when-llm`, set up by `server/when/setup.sh`; without it Weft offers only the
   undoubted ones); the click opens the editor filled over the chat, ✕ and Settings → Kalendár turn it off (`sk.karchi.calendar` `dismissed`, `suggest`); check `overenie/kalendar-navrh/run.sh`. `weft cal-*` reads and writes
   the same rules. Checks: `overenie/calendar-repeat/` (`ui.cjs`, `check_ops.py`, `live.cjs`), `server/cli/weft.test.ts` (`weft cal-*` and its repetition against `app/src/calendar.ts`). Offline: `app/src/sw.ts` keeps the app's files,
-  app.js keeps the inbox in IndexedDB; check: `overenie/offline/offline.cjs`. Each device also keeps every chat's whole
+  app.js keeps the inbox in IndexedDB; check: `overenie/offline/offline.cjs`. That copy is up to 15 s behind, so what Karchi
+  reads or archives is noted at once (localStorage `ep_since_copy:<user>`, laid over it at the next start; a read whose
+  receipt never left goes out then, as do the chats' changes `ep_late:<user>` keeps, one by one over the server's), and a start online keeps the copy's unread chats back („Sťahujem správy…“) until
+  asus's first sync, at most 15 s (`copyUnsure`; Karchi, 2026-12-17; check `features/start-bez-precitanych`). Each device also keeps every chat's whole
   stored history there (`app/src/main/03-offline.ts`: live chats, the archive's old chats and mail threads; never asking a
   bridge) and, once a chat is whole, reads its older messages from that copy instead of asus (`keptReaches`, `readKept`);
   an import into the archive (`X-Weft-Imports` of `/_archive/chats`) makes it read them again. Settings → Správy → „Správy v
@@ -541,7 +544,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   „Vlastný čas“, last 0 „Natrvalo“; Ctrl+S again picks the marked row. The chat leaves the inbox for the section
   „Odložené“ at the bottom of the side list, under „Na chvíľu“, like T3's Working / Snoozed (each a row with its count
   and ›, closed by default, open per device in localStorage `ep_side_open`; `sideFoot`), which says when each
-  comes back, and returns then with the draft chosen (item `remind`, chat state `remind`, for good = 8.64e15). Taking,
+  comes back, and returns then with the draft chosen (item `remind`, chat state `remind`, for good = 8.64e15). Its
+  row then shows what he wanted to write there, all in orange, as does the draft in the chat (`entryBack`; check
+  `features/odlozeny-koncept-oranzovo`). Taking,
   sending or deleting the last draft stashed with it brings the chat back at once; so does „Vrátiť do inboxu“. Times
   follow Settings → Správy → Čas: 24 h, 12 h (AM/PM) or the system's (`sk.karchi.snooze`
   `{ presets, timeFormat }`, `app/src/snooze.ts`). In the chat its drafts are quiet rows: a click or Enter puts one in

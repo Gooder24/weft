@@ -1,16 +1,20 @@
 import { T } from '../i18n.ts';
 import type { Inbox, InboxEntry } from '../types.ts';
-import { INBOX, S, preview, putAccount, render } from './all.ts';
+import { noteAccount, INBOX, S, preview, putAccount, render } from './all.ts';
 // ------------------------------------------------------------------ inbox
 
 export const inboxState = () => (S.account[INBOX] || {}) as Inbox;
 export let inboxTimer: ReturnType<typeof setTimeout> | undefined;
 /** A change of one chat's inbox state: a field set, or null or false to clear it. */
 export type InboxPatch = { [K in keyof InboxEntry]?: InboxEntry[K] | null };
+/** Changes the server has not confirmed yet, in order: a window closed meanwhile leaves them for the next start (03-offline.ts). */
+export const inboxLate: [string, InboxPatch][] = [];
 /** Changes a chat's inbox state (null clears a field) and saves it a moment later. */
 export function setChatState(key: string, patch: InboxPatch) {
   if (preview()) (S.previewPatches ||= []).push([key, patch]); // laid over the server's inbox state after the first sync
+  inboxLate.push([key, patch]);
   S.account[INBOX] = patchInbox({ ...inboxState() }, key, patch);
+  noteAccount(INBOX);
   saveInboxSoon();
   render();
 }

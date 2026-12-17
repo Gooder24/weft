@@ -1,7 +1,7 @@
 import type { Content, Ev, Obj, Overlay, Room, RoomModel } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, workMailUnread } from './all.ts';
+import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, workMailUnread } from './all.ts';
 // ------------------------------------------------------------------ forward: a message again, in another chat
 /** The content a forwarded copy carries: its text (msgtype m.text) or its file, as Matrix keeps it. */
 type FwdContent = { msgtype: string; body: string; [k: string]: unknown };
@@ -259,6 +259,7 @@ export function markRoomRead(r: Room, force = false) {
   if (!r.unread && r.receipts.get(S.userId as string) === last.event_id) return;
   r.unread = 0;
   r.readAt = Math.max(r.readAt, cut === Infinity ? Date.now() : 0, last.origin_server_ts);
+  noteRead(r.id, last.event_id);
   // Offline only this window knows; the receipt goes out after reconnecting, checked again then.
   if (S.offline) return (S.readLater ||= new Map<string, string>()).set(r.id, last.event_id);
   if (r.readCheck !== `${last.event_id} ${cut}`) return sendReceipt(r, last.event_id);
@@ -275,6 +276,7 @@ export async function sendReceipt(r: Room, eventId: string) {
     if (r.readCheck !== check) return;
     r.readSent = eventId;
     await call('POST', `/rooms/${q(r.id)}/receipt/m.read/${q(eventId)}`, {});
+    noteRead(r.id, eventId, true);
   } catch {
     if (r.readSent === eventId) r.readSent = '';
     // The server did not answer: asked again in half a minute, not on every render.

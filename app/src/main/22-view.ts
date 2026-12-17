@@ -238,6 +238,12 @@ export function entryAvatar(e: Entry) {
 export const entryDraft = (e: Entry) => (e.rooms ? e.rooms.map((r) => draftOf(r.id)).find((d) => d.trim()) || '' : e.kind === 'new' ? newText(e.key) : draftOf(e.key));
 /** What is stashed for an entry (a merged chat: for any of its networks). */
 export const entryStash = (e: Entry) => (e.kind !== 'room' ? [] : stashFor(e.rooms ? e.rooms.map((r) => r.id) : [e.key]));
+/** The draft an entry came back from „Odložené“ with: its time has come. */
+export const entryBack = (e: Entry) => entryStash(e).find((it) => isBack(it));
+export const isBack = (it: { remind?: unknown }) => !!it.remind && Number(it.remind) <= Date.now();
+/** What Karchi wanted to write there, in orange (Karchi, 2026-12-17). */
+export const backPreview = (text: string) => h('span', { class: 'backdraft' }, T('Koncept: '), text.replace(/\s+/g, ' '));
+const backText = (e: Entry) => { const it = entryBack(e); return it ? String(it.body || '').trim() || ((it.files || []) as { name?: string }[]).map((f) => f.name).join(', ') : ''; };
 /** The files waiting in an entry's message box (a relayed answer's picture with no text is a draft too). */
 export const entryFiles = (e: Entry) => ((e.rooms || [{ id: e.key }]) as { id: string }[]).flatMap((r) => S.attach.get(r.id) || []);
 export function entryPreview(e: Entry) {
@@ -246,6 +252,8 @@ export function entryPreview(e: Entry) {
   if (draft) return [h('em', { class: 'draftmark' }, T('Koncept: ')), draft.replace(/\s+/g, ' ')];
   const files = entryFiles(e);
   if (files.length) return [h('em', { class: 'draftmark' }, T('Koncept: ')), files.map((f) => f.name).join(', ')];
+  const back = backText(e);
+  if (back) return backPreview(back);
   if (e.kind === 'thread') {
     const t = e.thread!;
     const last = t.newest && t.newest !== t.root ? t.newest : null;
@@ -300,7 +308,7 @@ export const rowMemo = new Map<string, { sig: string; el: HTMLElement & ViewNode
 export function rowSig(e: Entry, today: unknown) {
   const r = e.room;
   const t = e.thread;
-  return [today, snoozeNow().timeFormat, entryDraft(e), e.kind === 'new' ? newMark(e.key) : '', entryFiles(e).map((f) => f.name).join(), entryStash(e).length, e.unread, e.count, e.sortTs, e.remind, e.flag, e.title, e.work, selKey() === e.key, e.app, e.lastMsg?.event_id, e.lastMsg?.pending, e.apps?.join(),
+  return [today, snoozeNow().timeFormat, entryDraft(e), e.kind === 'new' ? newMark(e.key) : '', entryFiles(e).map((f) => f.name).join(), entryStash(e).length, backText(e), e.unread, e.count, e.sortTs, e.remind, e.flag, e.title, e.work, selKey() === e.key, e.app, e.lastMsg?.event_id, e.lastMsg?.pending, e.apps?.join(),
     // A row out of sight misses its picture arriving in place: whether it has arrived is part of what it shows.
     // The batch cut too: an edit held for the batch changes the preview when the batch comes, with no new version.
     ...(e.rooms || (r ? [r] : [])).map((r) => `${r.version}|${roomCut(r)}|${typingIn(r).length}|${workVer}|${r.pending.size}|${roomAvatar(r)}|${mediaReady(`${roomAvatar(r)}|64`)}`),
@@ -324,7 +332,7 @@ export function itemRow(e: Entry, today: unknown) {
 export function itemView(e: Entry) {
   const now = (el: HTMLElement & ViewNode) => el._e || e;
   return h('button', {
-    class: `item${e.unread ? ' unread' : ''}${selKey() === e.key ? ' sel' : ''}${entryDraft(e).trim() ? ' has-draft' : ''}${personChat(e) ? ' person' : ''}`,
+    class: `item${e.unread ? ' unread' : ''}${selKey() === e.key ? ' sel' : ''}${entryDraft(e).trim() || entryBack(e) ? ' has-draft' : ''}${personChat(e) ? ' person' : ''}`,
     'data-key': e.key,
     // The picture of a person's chat opens the chat with their profile beside it.
     onclick: (ev: MouseEvent) => { const x = now(ev.currentTarget as HTMLElement & ViewNode); select(x.key); if ((ev.target as Element).closest('.avwrap') && personChat(x)) (openProfile as (e: Entry) => void)(x); },

@@ -2,7 +2,7 @@ import type { SideSections } from './53-sidebar.ts';
 import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle } from './all.ts';
+import { copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle } from './all.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
 type Point = { x: number; y: number };
@@ -138,7 +138,9 @@ export function visibleEntries(list: Entry[] = entries(mailBox())) {
   const pool = mine.filter(inBox(S.box));
   // As in Beeper, a chat leaves the unread list as soon as it is read, even while it stays open. One whose newest
   // message of Karchi's did not go stays, so it is not forgotten.
-  const listed = S.showAll || S.box !== 'inbox' ? pool : pool.filter((e) => e.unread || e.kind === 'new' || !!entryDraft(e).trim() || entryFiles(e).length > 0 || entryStash(e).length > 0 || lastFailed(e));
+  // Just started, what the kept copy calls unread may be read long since: it waits for asus (copyUnsure).
+  const unsure = copyUnsure();
+  const listed = S.showAll || S.box !== 'inbox' ? pool : pool.filter((e) => (e.unread && !unsure) || e.kind === 'new' || !!entryDraft(e).trim() || entryFiles(e).length > 0 || entryStash(e).length > 0 || lastFailed(e));
   // The inbox's sections (53-sidebar.ts) take their chats out of its rows; `order` is how the keys go through both.
   const { sections, rows: shown } = splitSections(mine, listed);
   return { mine, pool, shown, sections, order: sideOrder(sections, shown) };
@@ -575,7 +577,7 @@ export function mainView() {
   const { mine, pool, shown, sections } = visibleEntries(list);
   sideLast = { shown, pool, sections };
   const quiet = eduQuiet();
-  const unread = mine.filter((e) => e.unread && inBox('inbox')(e) && !(quiet && e.app === 'edupage')).length;
+  const unread = copyUnsure() ? 0 : mine.filter((e) => e.unread && inBox('inbox')(e) && !(quiet && e.app === 'edupage')).length;
   scheduleBatch();
   const pendingRoom = !open && (S.selected?.startsWith('!') || (S.selected && S.selected === S.justSent));
   if (S.selected?.startsWith('edu:@')) eduFromGhost(S.selected.slice(4)); // an older window's one-person message
@@ -647,7 +649,7 @@ export function sideItems() {
   items.push(...shown.slice(from, to).map((e) => itemRow(e, today)));
   if (shown.length > SIDE_ALL) items.push(h('div', { 'data-key': '__end', 'aria-hidden': 'true', style: { height: `${(shown.length - to) * rowH}px` } }));
   // Without EduPage (a new server) the first sync is the end of loading; with it, its room's history.
-  if (!shown.length && !(S.edupage === false ? S.homeSynced : S.roomId && S.historyDone)) {
+  if (!shown.length && (copyUnsure() || !(S.edupage === false ? S.homeSynced : S.roomId && S.historyDone))) {
     items.push(h('div', { class: 'empty' }, T('Sťahujem správy…')));
   } else if (!pool.length && !sections.chvila.length && !sections.odlozene.length) {
     items.push(h('div', { class: 'empty' }, S.box === 'inbox' ? T('Zatiaľ žiadne správy.') : T('Nič tu nie je.')));

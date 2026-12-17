@@ -4,7 +4,7 @@ import type { LaterItem } from './13-send-later.ts';
 import { STASH, applyStash, stashOf, stashHas, GONE_MS } from '../stash.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { AGENT_DRAFTS, S, hmDrafts, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel, snoozeWhen, snoozeView, openRemind, entryStash, isNew, newCanWait } from './all.ts';
+import { isBack, INBOX, inboxLate, AGENT_DRAFTS, S, hmDrafts, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel, snoozeWhen, snoozeView, openRemind, entryStash, isNew, newCanWait } from './all.ts';
 // ------------------------------------------------------------------ stash („Odložené“, app/stash.js)
 // What Karchi stashes, and what agents draft, lives in account data on asus and shows in every window. This window
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy
@@ -470,7 +470,7 @@ export function stashRow(r: Room, it: Item, on: boolean) {
     net ? T`cez ${net}` : '',
   ].filter(Boolean).join(' · ');
   return h('div', {
-    class: `stashrow${on ? ' on' : ''}${it.twin ? ' twin' : ''}`, id: `stash-${it.id}`, 'data-key': it.id, role: 'option', 'aria-selected': String(on),
+    class: `stashrow${on ? ' on' : ''}${it.twin ? ' twin' : ''}${isBack(it) ? ' stashdue' : ''}`, id: `stash-${it.id}`, 'data-key': it.id, role: 'option', 'aria-selected': String(on),
     title: isMailDraft(it) ? T('Otvoriť ako mail (Enter)') : T('Do poľa správy (Enter)'),
     onclick: (e: Hit<MouseEvent>) => {
       if (e.target.closest('button, textarea')) return;
@@ -501,8 +501,10 @@ export function putAccount(type: string, content: Obj | undefined) {
   // server's (applySync), so it never overwrites what another device changed meanwhile.
   if (preview()) { (S.previewOut ||= new Map<string, unknown>()).set(type, content); return Promise.resolve(); }
   accountSending.set(type, content);
+  const carried = type === INBOX ? inboxLate.length : 0;
   const answered = () => { if (accountSending.get(type) === content) accountSending.delete(type); };
   return call('PUT', `/user/${q(S.userId as string)}/account_data/${type}`, content).finally(answered).then(() => {
+    if (carried) inboxLate.splice(0, carried); // the server has these changes now
     const out = accountOut();
     if (JSON.stringify(out[type]) !== JSON.stringify(content)) return;
     delete out[type];
