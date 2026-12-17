@@ -21,6 +21,16 @@ jobs:
       - if: runner.environment == 'github-hosted'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: bun install --frozen-lockfile
+      # The link window's check runs the desktop shell. Only its Electron, kept on the machine for the next run.
+      - name: Electron for the link window
+        run: |
+          V=$(bun -p 'require("./desktop/package.json").devDependencies.electron')
+          D="$RUNNER_TOOL_CACHE/weft-electron/$V"
+          if [ ! -x "$D/node_modules/electron/dist/electron" ]; then
+            mkdir -p "$D" && echo '{"private":true}' > "$D/package.json"
+            (cd "$D" && bun add --exact "electron@$V" && bun node_modules/electron/install.js)
+          fi
+          echo "WEFT_ELECTRON=$D/node_modules/electron/dist/electron" >> "$GITHUB_ENV"
       - name: The list keeps every feature unless Karchi said otherwise
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
