@@ -13,7 +13,7 @@ import { between } from '../mail.ts';
 const DAY = 86_400_000;
 const LINK = 'https://www.startupschool.org/cofounder-matching/inbox';
 /** Where the mail's own text ends: its footer, or the profile it shows below a message. */
-const FOOT = /\s*(?:P\.S\. For your convenience|Y Combinator Logo|Email Preferences|Spam, a sales pitch|View conversation|For your convenience|Report this message|Past messages|Send them a message|You can also reply directly)|$/;
+const FOOT = /\s*(?:P\.S\. For your convenience|Y Combinator Logo|Email Preferences|Spam, a sales pitch|View conversation|For your convenience|Report this message|Past messages|Send them a message|You can also reply directly|Accept\s*\(\s*https?:|Don't reply to this email)|$/;
 /** A message's time as the mail prints it after the message: „4:18 PM on December 7, 2026“. */
 const TIME = /(\d{1,2}:\d{2}\s?[AP]M on [A-Z][a-z]+ \d{1,2}, \d{4})/;
 const LINKS = /\s*\(\s*https?:\/\/[^)\s]*\s*\)/g; // „Nicolas's profile ( https://…?sus_t=… )“
@@ -152,7 +152,8 @@ export const cofounder: Connector = {
   link: LINK,
   back: 365 * DAY, // few mails, and old matches still matter: the first start reads a year back
   answers: true,
-  // 1: the profile left the match and invitation lines for the top of the chat; 2: an invitation's page (INVITE)
-  rev: '2',
+  // 1: the profile left the match and invitation lines for the top of the chat; 2: an invitation's page (INVITE);
+  // 3: an invitation's Accept and Ignore buttons and „Don't reply to this email“ are not the profile's
+  rev: '3',
   mail: { from: (sender) => /YC Co-Founder Matching/i.test(sender) && /@ycombinator\.com>?\s*$/i.test(sender), parse },
 };

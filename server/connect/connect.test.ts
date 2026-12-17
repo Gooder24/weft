@@ -65,6 +65,9 @@ describe('cofounder', () => {
     expect(invite[0]!.invite).toBe('https://www.startupschool.org/cofounder-matching/inbox?conversation=x'); // its page, without the login
     expect(match!.invite).toBeUndefined();
     expect(JSON.stringify([match, invite])).not.toContain('sus_t');
+    // Since December an invitation ends with its buttons and a line that it takes no reply: neither is the profile's.
+    const [buttons] = cofounderParse(yc('Eva Veselá wants to match with you on co-founder matching!', 'Hi Adam, Eva says, Ahoj! Eva VeseláNitra, SlovakiaDizajnérka.InterestsGaming, Financial/Fintech ( https://startupschool.org/cofounder-matching/inbox?conversation=x&sus_t=SECRET )Accept ( https://startupschool.org/cofounder-matching/inbox?conversation=x&sus_t=SECRET )Ignore ( https://startupschool.org/x )Don\'t reply to this email: Eva won\'t see it. To respond, use Accept or Ignore above.'));
+    expect(buttons!.profile).toEqual({ location: 'Nitra, Slovakia', about: 'Dizajnérka.', sections: [['Interests', 'Gaming, Financial/Fintech']] });
   });
   test('a profile splits into the place, what they say, short facts and sections, labels glued as the mail has them', () => {
     expect(profileOf('Brno, CzechiaAhoj, som Jana a staviam veci.Has idea: Committed to an ideaTechnical: YesTiming: I\'m already full-timeEducationVUT Brno, 2026EmploymentFounder, Appka, 2025 - PresentImpressive accomplishmentPostavila som appku.ResponsibilitiesEngineering, ProductInterestsEducation/Edtech, Fintech'))
