@@ -28,6 +28,11 @@ export default async function ({ page, openChat }: Weft) {
     tick();
   }));
   await settle();
+  // The pretend person answers everything he sends 3 s later, which moves the chat: measure only once that came.
+  const answered = (what: string) => page.waitForFunction((what: string) => {
+    const last = [...document.querySelectorAll<HTMLElement>('[data-scroll=chat] .msg')].slice(-2);
+    return last.length === 2 && last[0]!.innerText.includes(what) && !last[1]!.classList.contains('mine');
+  }, { timeout: 10_000 }, what).catch(() => fail(`na správu „${what}“ neprišla odpoveď`));
   // Ids of messages whose bar is visible now.
   const shown = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-scroll=chat] .macts')]
     .filter((b) => getComputedStyle(b).visibility === 'visible')
@@ -158,6 +163,7 @@ export default async function ({ page, openChat }: Weft) {
   await page.keyboard.type('Zoberiem aj mapu, termosku, náhradné ponožky, čelovku s batériami, lekárničku, pršiplášť a niečo sladké na vrchol, aby sme mali čo jesť, keď budeme čakať na ostatných pri chate.');
   await page.keyboard.press('Enter');
   await until(page, () => [...document.querySelectorAll('[data-scroll=chat] .msg.mine:not(.pending)')].some((e) => (e as HTMLElement).innerText.includes('niečo sladké')), 'dlhá správa sa neodoslala');
+  await answered('niečo sladké');
   const vp = page.viewport()!;
   await page.setViewport({ ...vp, width: 1200 });
   await settle();
@@ -169,10 +175,12 @@ export default async function ({ page, openChat }: Weft) {
   await page.keyboard.type('A ešte jedna dlhá: kto zoberie plynový varič, kartušu, hrnček, čaj, cukor a zápalky, nech si to rozdelíme rovnomerne medzi všetkých, čo idú hore na chatu.');
   await page.keyboard.press('Enter');
   await until(page, () => [...document.querySelectorAll('[data-scroll=chat] .msg.mine:not(.pending)')].some((e) => (e as HTMLElement).innerText.includes('plynový varič')), 'druhá dlhá správa sa neodoslala');
+  await answered('plynový varič');
   await settle();
   await page.focus('.ccompose textarea');
   await page.keyboard.press('ArrowUp');
-  await until(page, () => !!document.querySelector('[data-scroll=chat] .msg.picked'), '↑ v prázdnom poli správy nevyberie správu');
+  await page.keyboard.press('ArrowUp'); // past the answer, to his own
+  await until(page, () => !!document.querySelector<HTMLElement>('[data-scroll=chat] .msg.picked')?.innerText.includes('plynový varič'), '↑ ↑ v prázdnom poli správy nevyberie dlhú správu');
   await frame();
   const pickedInside = () => page.evaluate(() => {
     const c = document.querySelector('[data-scroll=chat]')!.getBoundingClientRect();
@@ -203,11 +211,12 @@ export default async function ({ page, openChat }: Weft) {
   }
   await page.keyboard.press('Enter');
   await until(page, () => [...document.querySelectorAll('[data-scroll=chat] .msg.mine:not(.pending)')].some((e) => (e as HTMLElement).innerText.includes('Riadok 60')), 'vysoká správa sa neodoslala');
+  await answered('Riadok 60');
   await settle();
   const tallId = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-scroll=chat] .msg.mine')].find((e) => e.innerText.includes('Riadok 60'))!.dataset.event!);
   const tb = (await box(sel(tallId, '> .mrow .bubble')))!;
   if (tb.h < pair.chat.h) fail(`vysoká správa nie je vyššia ako chat (${tb.h} < ${pair.chat.h}), kontrola to neoverila`);
-  await page.mouse.move(tb.x + tb.w / 2, pair.chat.y + pair.chat.h - 60, { steps: 3 });
+  await page.mouse.move(tb.x + tb.w / 2, Math.min(tb.y + tb.h, pair.chat.y + pair.chat.h) - 60, { steps: 3 });
   await frame();
   const tall = await page.evaluate((s) => {
     const bar = document.querySelector(s)!, a = bar.getBoundingClientRect();
