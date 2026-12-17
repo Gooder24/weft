@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Weft's look check (DESIGN.md): colours only as tokens, no shadows, no endless animation, every icon from
-// app/src/icons.ts at 24 or 48 px, Settings' rows only from app/src/set-kit.ts (no checkbox rows of their own), and the
-// language check (tools/i18n-check.ts). Prints what breaks a rule and exits 1.
+// app/src/icons.ts at 24 or 48 px, Settings' rows only from app/src/set-kit.ts (no checkbox rows of their own), one set
+// of marks for how far a message got (never a bubble of another look), and the language check (tools/i18n-check.ts). Prints what breaks a rule and exits 1.
 // A deliberate exception carries `/* brand */` (a network's own colour) or `ui-ignore: <why>` on its line.
 // Usage: bun tools/ui-check.ts
 import { join } from 'node:path';
@@ -59,6 +59,34 @@ for (const rel of files) {
     }
   });
 }
+
+// How far a message got has one set of marks for every network (CLAUDE.md, „How far Karchi's message got“; Karchi,
+// 2026-12-18: „musí byť zjednotené a nič nové sa nebude vymýšľať“). A network fits onto these; the bubble itself never
+// shows it (no grey, no colour), and no view draws a mark of its own. Changing this list needs Karchi's yes.
+const SEND_STATES = "export type SendState = 'sending' | 'server' | 'sent' | 'untold' | 'delivered';";
+const SEND_MARKS = "export const SEND_ICONS: Record<SendState, IconName> = { sending: 'send', server: 'send-circle', sent: 'check', untold: 'check-question', delivered: 'check-circle' };";
+const gallery = readText(join(APP, 'src', 'main', '30-gallery.ts'));
+if (!gallery.includes(SEND_STATES)) bad.push(`src/main/30-gallery.ts: the states of a sent message changed (only sending, server, sent, untold, delivered; a new network fits onto these)`);
+if (!gallery.includes(SEND_MARKS)) bad.push('src/main/30-gallery.ts: the marks of a sent message changed (SEND_ICONS: send, send-circle, check, check-question, check-circle)');
+for (const rel of files) {
+  if (rel === 'main/30-gallery.ts' || rel === 'main/22-view.ts') continue; // sendMark and EduPage's eduMark, both from SEND_ICONS
+  splitLines(readText(join(APP, 'src', rel))).forEach((line, i) => {
+    if (/class: [`'"]mstate\b/u.test(line) && !line.includes('ui-ignore')) bad.push(`src/${rel}:${i + 1}: a sent message's mark of its own; it comes from sendMark (SEND_ICONS)`);
+  });
+}
+// The bubble's own look: only a message still in Weft (`.msg.pending`, not yet on asus) is faded; nothing else fades
+// or greys a message, and no state of a sent message colours it (a refused one says „neodoslané“ in its mark line).
+const STATE_CLASS = /^(waits|server|sending|sent|untold|delivered|unsent|queued|taken|unknown)$/u;
+splitLines(readText(join(APP, 'app.css'))).forEach((line, i) => {
+  const rule = /^([^{]*\.msg\b[^{]*)\{([^}]*)\}/u.exec(line);
+  if (!rule || line.includes('ui-ignore')) return;
+  const sel = rule[1]!.trim(), body = rule[2]!;
+  if (/(^|;)\s*(opacity|filter)\s*:/u.test(body) && /\.bubble\b|\.msg(\.[\w-]+)*\s*$/u.test(sel) && sel !== '.msg.pending .bubble')
+    bad.push(`app.css:${i + 1}: ${sel} fades a message; a message's state shows only in its mark (only .msg.pending .bubble may)`);
+  const classes = [...sel.matchAll(/\.msg((?:\.[\w-]+)+)/gu)].flatMap((m) => m[1]!.split('.').filter(Boolean));
+  if (classes.some((c) => STATE_CLASS.test(c)) && /(^|;)\s*(background|background-color|color|border-color)\s*:/u.test(body))
+    bad.push(`app.css:${i + 1}: ${sel} colours a message by its state; that shows only in its mark`);
+});
 
 console.log(bad.join('\n'));
 const i18n = Bun.spawnSync(['bun', join(ROOT, 'tools', 'i18n-check.ts')], { stdout: 'inherit', stderr: 'inherit' }).exitCode;

@@ -57,7 +57,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   the same theme Kalendarix takes, with Kalendarix's rounding. New CSS uses the tokens at the top of `app.css`
   (`--accent` is a fill with `--accent-text` on it, `--link` the accent as text), no other colours, no shadows.
   Every button, row, icon and text follows `DESIGN.md` (icons only from `app/src/icons.ts`, pixelarticons at 24 px;
-  texts Slovak in `T()` with English in `app/src/i18n-en.ts`, Settings → Správy → Jazyk); `bun tools/ui-check.ts` checks it.
+  texts Slovak in `T()` with English in `app/src/i18n-en.ts`, Settings → Správy → Jazyk); `bun tools/ui-check.ts` checks it
+  (part of `bun run check`).
   Settings have one shape, like Beeper's (Karchi, 2026-12-13: „štruktúra a pravidlá, nech každý to nemá inak“): every pane
   builds with `app/src/set-kit.ts` (`sk`): sections over cards of rows, a row its name with one short note and its
   control at the right (a switch, segments, a select or a button), what is not needed all the time behind an arrow row
@@ -394,12 +395,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `features/pise-privesok`). `server/typing/` (in weft-api,
   127.0.0.1:29334 behind Caddy's `/_typing/`) follows the bridgev2 bridges' journal for „Sent typing event“; legacy
   Discord logs no success, so it shows nothing. Checks: `overenie/typing-out/run.sh`, `server/typing/typing.test.ts`.
-- How far Karchi's message got (`sendState`/`sendMark` in app.js), left of the time in each of his bubbles (12 px): paper plane = on its way
+- How far Karchi's message got (`sendState`/`sendMark` in app.js), left of the time in each of his bubbles (12 px). One set of marks for
+  every network, and nothing new is invented (Karchi, 2026-12-18: „musí byť zjednotené a nič nové sa nebude vymýšľať“): a
+  new network or bridge fits onto these five and the faces; the bubble never shows it (no grey, no colour), no view draws
+  a mark of its own, and changing the set needs his yes. `tools/ui-check.ts` (in `bun run check`, so CI on every push and
+  pull request) refuses anything else. The marks: paper plane = on its way
   to Weft's server, plane in a circle = on it but the network has not taken it, ✓ = the network took it, ✓ in a circle
   = delivered to the person's device, ✓? = the network took it and never tells more (Discord, Teams, EduPage, Co-Founder
   Matching, the phone's chats: not in `TELLS_MORE`; Karchi, 2026-12-17), then the face of whoever read up to it (Messenger-like: only at the newest message
   each person read; its title says when; a person's reaction counts as reading the message it is on, as
-  people who turned read receipts off send none); the mark's title says it in words (`sendWords`). Until the network took it only the mark says so, the bubble stays as it is (Karchi, 2026-12-17: „šedé … nikde inde to nemajú“). Only what something says: the bridges' `com.beeper.message_send_status`
+  people who turned read receipts off send none); the mark's title says it in words (`sendWords`). Until the network took it only the mark says so (Karchi, 2026-12-17: „šedé … nikde inde to nemajú“). Only what something says: the bridges' `com.beeper.message_send_status`
   from the room's own bridge bot, in a Discord DM from the other person's ghost, as whom the legacy bridge speaks there (mautrix `message_status_events: true` on asus since 2026-11-27, also the guests'
   bridges; Teams, Matrix and EduPage send SUCCESS themselves), `delivered_to_users` only from WhatsApp and Messenger's
   encrypted chats and only one-to-one, read receipts. Weft's messages from before `SEND_STATUS_SINCE` have no mark.
