@@ -7,7 +7,8 @@ import { LINKS, S, avatar, call, cmdInput, dmGhosts, followWindow, h, listScroll
  * kontaktov"): one network and login at a time, and only when Karchi presses Enter. What each bridge can do was
  * read from its /v3/capabilities on 16. 11. 2026 (mautrix-meta v26.10+dev, mautrix-whatsapp v26.10):
  *   Messenger, Instagram: search by name or username (search_users), a numeric id (resolve_identifier), new DM;
- *                          no username or phone lookup, no friend or follow requests.
+ *                          no username or phone lookup, no friend or follow requests. What tells the people found
+ *                          apart is Weft's own route in both (server/bridges/*-weft-profile.patch).
  *   WhatsApp:            only a full phone number (lookup_phone, resolve_identifier), new DM; no search.
  *   Teams (server/microsoft): people of Karchi's school or work directory by name or mail, a full address, new DM. */
 export const HOME_CC = '421'; // the country code of a number typed without one
@@ -19,13 +20,56 @@ export const REMOTE: Record<string, { hint: string; note: string }> = {
 };
 // The same notes when profiles open in Weft's follow window (Settings → Prístupnosť).
 export const FOLLOW_NOTE: Record<string, string> = {
-  instagram: T('Kto ťa nesleduje, dostane správu ako žiadosť o správu. Sledovať ho môžeš v okne Weftu: napíš jeho @používateľa a klikni na „Sledovať @…“.'),
+  instagram: T('Kto ťa nesleduje, dostane správu ako žiadosť o správu. Sledovať ho môžeš v okne Weftu: klikni na „Sledovať…“ pri človeku.'),
   messenger: T('Kto nie je tvoj priateľ, dostane správu ako žiadosť o správu, ak ju jeho súkromie pustí. Žiadosť o priateľstvo pošleš v okne Weftu cez „Pridať priateľa…“ pri človeku.'),
 };
 export const REMOTE_TIMEOUT = 15e3;
 export const REMOTE_TTL = 60e3; // the same question to the same login is answered from memory this long
 export const REMOTE_MAX = 20;
 export const remoteCache = new Map<string, { at: number; results: RemoteResult[] }>(); // `${app}|${login}|${kind}:${value}` → { at, results }
+/** What a bridge says about one person found (GET /weft/profile/{id}): Instagram who of the people Karchi follows follows
+ *  them (`mutual`, the few it names, of `mutual_count`), Messenger the line its own search shows under the name. */
+type RemoteInfo = { mutual?: string[]; mutual_count?: number; you_follow?: boolean; follows_you?: boolean; context?: string; at?: number };
+const INFO_TTL = 10 * 60e3;
+/** How many rows are asked about by themselves: Instagram answers one person a request, the bridge one in 1.5 s. The
+ *  rest are asked about once marked. Messenger's line came with the search, so all its rows have it at once. */
+const INFO_ROWS: Record<string, number> = { instagram: 5, messenger: REMOTE_MAX };
+const remoteInfo = new Map<string, RemoteInfo>(); // `${target}|${id}` → what the network said
+let infoAsking = ''; // the key asked about now, one at a time
+
+/** What tells two people of one name apart: an @username, a phone number or a mail address (a bridge's identifiers:
+ *  "instagram:x", "tel:+421…", "teams:x@school"). An internal number is not shown. */
+export const reachHandle = (ids: string[] | undefined) => (ids || []).map(String).map((x) => {
+  const [, kind, value] = /^([^:]+):(.+)$/.exec(x) || [];
+  return !value ? '' : kind === 'tel' || value.includes('@') ? value : /^\d+$/.test(value) ? '' : `@${value}`;
+}).find(Boolean) || '';
+
+/** Asks about the next person of the list who has no line yet, the marked one first; the answer draws and asks on. */
+function remoteInfoNext(o: Overlay, t: RemoteTarget, rows: RemoteResult[]) {
+  const rem = o.remote!;
+  if (infoAsking || rem.infoDown !== undefined || !INFO_ROWS[t.app.id] || !t.login) return;
+  const key = (c: RemoteResult) => `${rem.target}|${c.id}`;
+  const c = [rows[o.index!], ...rows.slice(0, INFO_ROWS[t.app.id])].find((x) => x && !(Date.now() - (remoteInfo.get(key(x))?.at || 0) < INFO_TTL));
+  if (!c) return;
+  const asked = infoAsking = key(c);
+  const seq = rem.seq;
+  call<RemoteInfo>('GET', `/weft/profile/${q(c.id)}?user_id=${q(S.userId!)}&login_id=${q(t.login.id)}`, undefined, t.app.base, AbortSignal.timeout(REMOTE_TIMEOUT))
+    .then((info) => { if (remoteInfo.size > 500) remoteInfo.clear(); remoteInfo.set(asked, { ...info, at: Date.now() }); },
+      (err: CallError) => { if (rem.seq === seq) rem.infoDown = err.status === 404 ? '' : err.status === 429 ? T`${t.app.name} teraz viac profilov neukáže, skús o hodinu.` : T`Spoločných sledovateľov ${t.app.name} teraz neukázal.`; })
+    .finally(() => { infoAsking = ''; if (S.overlay?.kind === 'new' && S.overlay.remote) render(); } /* also a window opened again meanwhile: it waits for its turn */);
+}
+/** The line under a found person's name: who it is, then what the network says of them. */
+function remoteLine(o: Overlay, app: string, c: RemoteResult, room: string | undefined, marked: boolean) {
+  const key = `${o.remote!.target}|${c.id}`;
+  const info = remoteInfo.get(key);
+  const handle = reachHandle(c.identifiers);
+  const more = info?.mutual ? info.mutual_count ? T`spoloční sledovatelia: ${info.mutual.join(', ') || info.mutual_count}` + (info.mutual.length && info.mutual_count > info.mutual.length ? ` +${info.mutual_count - info.mutual.length}` : '') : T('žiadni spoloční sledovatelia')
+    : info?.context || (infoAsking === key && app === 'instagram' ? T('zisťujem spoločných sledovateľov…') : marked && o.remote!.infoDown || '');
+  const parts = [handle, room ? T('Už máte chat · otvorí ho') : '', more, info?.you_follow ? T('sleduješ') : '', info?.follows_you ? T('sleduje ťa') : ''].filter(Boolean);
+  // Without anything of the person's own, what a new chat there means.
+  return parts.length ? parts.join(' · ') : app === 'whatsapp' ? T('Nový chat') : T('Nový chat · môže prísť ako žiadosť o správu');
+}
+
 export let remoteLast = ''; // the network chosen last, offered first next time
 
 /** What remoteAsk() makes of the typed text: a request (its `kind`, `value`, `user` for Instagram's own @name) or an `error`. */
@@ -107,7 +151,7 @@ export async function remoteSearch(o: Overlay) {
   if (key && rem.state === 'loading' && rem.asked === key) return;
   remoteDrop(o);
   const seq = rem.seq;
-  Object.assign(rem, { asked: key, query: o.query!.trim(), user: ask.user || '', error: '', code: 0, results: [] });
+  Object.assign(rem, { asked: key, query: o.query!.trim(), user: ask.user || '', error: '', code: 0, results: [], infoDown: undefined });
   o.index = 0;
   if (t.down) { rem.state = 'down'; return render(); }
   if (ask.error) { rem.state = 'unsupported'; rem.error = ask.error; return render(); }
@@ -124,7 +168,7 @@ export async function remoteSearch(o: Overlay) {
     const data = await call<RemoteAnswer>(ask.kind === 'id' ? 'GET' : 'POST', `${path}?user_id=${q(S.userId!)}&login_id=${q(t.login!.id)}`,
       ask.kind === 'id' ? undefined : { query: ask.value }, t.app.base, abort.signal);
     results = (ask.kind === 'id' ? [data] : data.results || []).filter((c) => typeof c?.id === 'string')
-      .slice(0, REMOTE_MAX).map((c) => ({ id: c.id, name: c.name || '', avatar_url: c.avatar_url, dm_room_mxid: c.dm_room_mxid }));
+      .slice(0, REMOTE_MAX).map((c) => ({ id: c.id, name: c.name || '', avatar_url: c.avatar_url, dm_room_mxid: c.dm_room_mxid, identifiers: c.identifiers }));
     remoteCache.set(key, { at: Date.now(), results });
   } catch (err) {
     if (abort.signal.aborted && abort.signal.reason !== 'timeout') return; // Karchi moved on
@@ -159,6 +203,7 @@ export function remoteView(o: Overlay) {
   const rows = fresh && rem.state === 'done' ? rem.results : [];
   o.flat = rows.map((c) => () => startChat({ app: app.id, login: t.login?.id, contact: { ...c, dm_room_mxid: c.dm_room_mxid || dms.get(`${app.id}:${c.id}`) } }));
   if (o.index! >= o.flat.length) o.index = 0;
+  remoteInfoNext(o, t, rows);
   const many = targets.filter((x) => x.app.id === app.id).length > 1;
   const label = (x: RemoteTarget) => `${x.app.name}${targets.filter((y) => y.app === x.app).length > 1 ? ` · ${x.login?.name || x.login?.id}` : ''}${x.down ? ` · ${x.down}` : ''}`;
   const where = many ? label(t) : app.name;
@@ -177,8 +222,12 @@ export function remoteView(o: Overlay) {
     : !rows.length ? h('div', { class: 'rnote' }, app.id === 'whatsapp' ? T('Toto číslo WhatsApp nemá, alebo ho most nenašiel.') : T`Na ${where} sa nikto nenašiel.`)
     : null;
   // A profile page in the network's own app, for what Weft cannot do (follow, friend request). Only links that are
-  // certain: the profile of the username Karchi typed, a Facebook profile by its id.
-  const profile = (c: RemoteResult) => app.id === 'messenger' && /^\d+$/.test(c.id) ? `https://www.facebook.com/profile.php?id=${c.id}` : '';
+  // certain: an Instagram username (the bridge's, or the one Karchi typed), a Facebook profile by its id.
+  const profile = (c: RemoteResult) => {
+    const user = app.id === 'instagram' ? reachHandle(c.identifiers).slice(1) : '';
+    return user ? profileLink('instagram', user, `https://www.instagram.com/${encodeURIComponent(user)}/`, { class: 'rlink', title: T`Profil @${user}` }, T('Profil ↗'), T('Sledovať…'))
+      : app.id === 'messenger' && /^\d+$/.test(c.id) ? profileLink('facebook', c.id, `https://www.facebook.com/profile.php?id=${c.id}`, { class: 'rlink', title: T('Profil na Facebooku') }, T('Profil ↗'), T('Pridať priateľa…')) : null;
+  };
   const typedUser = fresh && app.id === 'instagram' && rem.user;
   return [
     cmdInput(o, REMOTE[app.id]!.hint),
@@ -189,14 +238,13 @@ export function remoteView(o: Overlay) {
       status,
       rows.length ? [h('div', { class: 'rsec' }, T`Na ${where}`), rows.map((c, i) => {
         const room = c.dm_room_mxid || dms.get(`${app.id}:${c.id}`);
-        const link = profile(c);
         return h('div', { class: 'rrow', 'data-key': c.id },
           resultRow(o, c, i, [
             h('div', { class: 'avwrap' }, avatar(c.avatar_url!, c.name || c.id, 40), h('img', { class: 'badge', src: app.icon, alt: '' })),
             h('div', { class: 'rmeta' }, h('b', {}, c.name || c.id),
-              h('small', {}, room ? T('Už máte chat · otvorí ho') : app.id === 'whatsapp' ? T('Nový chat') : T('Nový chat · môže prísť ako žiadosť o správu'))),
+              h('small', {}, remoteLine(o, app.id, c, room, i === o.index))),
           ]),
-          link ? profileLink('facebook', c.id, link, { class: 'rlink', title: T('Profil na Facebooku') }, T('Profil ↗'), T('Pridať priateľa…')) : null);
+          profile(c));
       })] : null,
       typedUser ? profileLink('instagram', rem.user!, `https://www.instagram.com/${encodeURIComponent(rem.user!)}/`, { class: 'rnote rlink' }, T`Profil @${rem.user} v Instagrame ↗`, T`Sledovať @${rem.user}…`) : null,
       h('div', { class: 'rnote dim' }, (followWindow(app.id === 'messenger' ? 'facebook' : app.id) && FOLLOW_NOTE[app.id]) || REMOTE[app.id]!.note)),

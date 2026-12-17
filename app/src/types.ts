@@ -169,11 +169,13 @@ export type GifResult = { id: string; title?: string; content_description?: stri
 /** Where Ctrl+N's network mode stands: idle until Enter, then its answer (main/36-people-outside-the-contacts.ts). */
 export type RemoteStatus = 'idle' | 'loading' | 'done' | 'down' | 'unsupported' | 'timeout' | 'limit' | 'error';
 /** A person a network found for Ctrl+N's search (main/36-people-outside-the-contacts.ts remoteSearch). */
-export type RemoteResult = { id: string; name?: string; avatar_url?: string; dm_room_mxid?: string };
+export type RemoteResult = { id: string; name?: string; avatar_url?: string; dm_room_mxid?: string; identifiers?: string[] };
 /** Ctrl+N's network mode (main/36-people-outside-the-contacts.ts): the login chosen (`target`), the question asked and its answer. */
 export type RemoteState = {
   target: string; seq: number; state: RemoteStatus; results: RemoteResult[]; asked: string; query?: string; user?: string;
   error?: string; code?: number; abort?: AbortController | null;
+  /** Why the network tells nothing more about the people found, once it refused ('' when it simply cannot). */
+  infoDown?: string;
 };
 /** Ctrl+K's search over a chat's messages (main/35-search-new-chat-menus.ts searchRows): the message, its words and content. */
 export type SearchHit = { ev: Ev; text: string; words: string[]; content?: Content };

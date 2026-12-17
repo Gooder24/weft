@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
+import { mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
 // A chat falls into blocks: each day, and within a day whatever comes after an hour of silence. A block starts under
@@ -623,10 +623,7 @@ export async function reachArchived(r: Room) {
     if (!login) return got({ state: 'down', hits: [] });
     const ask = <R = ReachContact>(method: string, path: string, body?: unknown) => inTime(app, prov<R>(app, method, `${path}${path.includes('?') ? '&' : '?'}login_id=${q(login.id)}`, body));
     const dms = dmGhosts();
-    // What tells two people of one name apart: an @username, or a phone number (identifiers like "instagram:x", "tel:+421…").
-    const handle = (c: ReachContact) => (c.identifiers || []).map(String).map((x) => (x.startsWith('tel:') ? x.slice(4) : x.includes(':') && !/:\d+$/.test(x) ? `@${x.split(':').slice(1).join(':')}` : ''))
-      .find(Boolean) || '';
-    const hit = (c: ReachContact) => ({ id: c.id, name: c.name || to.query, avatar: c.avatar_url || '', handle: handle(c), room: c.dm_room_mxid || dms.get(`${app.id}:${c.id}`) || '' });
+    const hit = (c: ReachContact) => ({ id: c.id, name: c.name || to.query, avatar: c.avatar_url || '', handle: reachHandle(c.identifiers), room: c.dm_room_mxid || dms.get(`${app.id}:${c.id}`) || '' });
     if (to.id) {
       // WhatsApp keeps the person's number: exactly one, no choice to make.
       const c = await ask('GET', `/resolve_identifier/${q(to.id)}`);

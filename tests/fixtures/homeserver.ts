@@ -245,6 +245,20 @@ const SOURCES = [{ id: 'blog', url: 'https://blog.example.org/feed.xml', name: '
   { id: 'kanal', url: 'https://www.youtube.com/feeds/videos.xml?channel_id=UCdemo', name: 'Kreslenie svetlom', kind: 'youtube' },
   { id: 'x', url: 'https://x.com/opensource_sk', name: '@opensource_sk', kind: 'x', category: 'Open-source platby' }];
 
+const jana = (n: number, user: string, about?: Json) => ({ id: `77000${n}`, name: 'Jana Kováčová', identifiers: [`instagram:${user}`], about });
+const FOUND: Record<string, ({ id: string; name: string; identifiers?: string[]; about?: Json })[]> = {
+  instagram: [
+    jana(1, 'jana.kvcv', { username: 'jana.kvcv', mutual_count: 5, mutual: ['evka.b', 'ivo_h'], you_follow: false, follows_you: true }),
+    jana(2, 'kovacova_jana', { username: 'kovacova_jana', mutual_count: 0, mutual: [], you_follow: false, follows_you: false }),
+    jana(3, 'janka.k', { username: 'janka.k', mutual_count: 1, mutual: ['tomas.r'], you_follow: true, follows_you: false }),
+    jana(4, 'jk_foto', { username: 'jk_foto', mutual_count: 0, mutual: [] }),
+    jana(5, 'jana5', { username: 'jana5', mutual_count: 0, mutual: [] }),
+    jana(6, 'kovacovaj', { username: 'kovacovaj', mutual_count: 2, mutual: ['evka.b', 'tomas.r'] }),
+    jana(7, 'jana.nikto'), // Instagram has had enough by then
+  ],
+  messenger: [{ id: '880001', name: 'Jana Kováčová', about: { context: 'Košice · 3 spoloční priatelia' } }, { id: '880002', name: 'Jana Kováčová', about: { context: '' } }],
+  whatsapp: [],
+};
 const LOGINS: Record<string, Json[]> = {
   edupage: [{ id: 'demo', name: 'Ty (Gymnázium Príklad)', state: { state_event: 'CONNECTED' } }],
   messenger: [{ id: '100000', name: 'Ty', state: { state_event: 'CONNECTED' } }],
@@ -305,6 +319,10 @@ export class World {
       mode: 'video', state: 'pending', created: new Date().toISOString(), token: 'demotoken' }] };
   })();
   meetings: Json[] = [];
+  /** Whom the page asked a bridge about beside a search, as `net:id`, in order (GET /_demo/profiles). */
+  profiles: string[] = [];
+  /** How long a bridge takes to tell about one of them (GET /_demo/profiles?ms=…). */
+  profileLag = 0;
   bookingStore(): BookingStore {
     const c = this.calendar;
     const cals = () => c.doc.calendars as { id: string; events: { uid: string }[] }[];
@@ -841,6 +859,16 @@ location.replace('/');
       await Bun.sleep(5000); // a long poll that never brings a code
       return json({ seq: 0, codes: [], ttl: 600, now: Date.now() });
     }
+    // People of one name a search finds (Ctrl+N → Hľadať mimo kontaktov) and what each bridge tells about one of them.
+    const found = FOUND[net];
+    if (found && path.endsWith('/search_users')) return json({ results: found.map(({ about: _, ...c }) => c) });
+    const who = /\/v3\/weft\/profile\/([^/]+)$/.exec(path)?.[1];
+    if (found && who) {
+      world.profiles.push(`${net}:${who}`);
+      await Bun.sleep(world.profileLag);
+      const about = found.find((c) => c.id === who)?.about;
+      return about ? json(about) : json({ errcode: 'M_LIMIT_EXCEEDED', error: 'Too many profiles in an hour' }, 429);
+    }
     if (req.method === 'GET') return json({});
     world.writes++;
     if (net === 'teams' && /\/meeting\/[^/]+$/.test(path) && req.method === 'POST') {
@@ -920,6 +948,7 @@ location.replace('/');
       const path = decodeURIComponent(u.pathname);
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (path === '/_demo/paged') { world.paged = Number(u.searchParams.get('n')) || 0; return json({ paged: world.paged }); }
+      if (path === '/_demo/profiles') { if (u.searchParams.has('ms')) world.profileLag = Number(u.searchParams.get('ms')); return json(world.profiles); }
       if (path === '/_demo/edit') return json({ edited: world.edit(u.searchParams.get('text') || '\0', u.searchParams.get('to') || '') });
       if (path === '/_demo/typing') return json({ typing: world.typing(u.searchParams.get('chat') || '', (u.searchParams.get('who') || '').split(',').filter(Boolean)) });
       // weft-api's typing service: every network shows Karchi's typing (Discord's chats are never asked)

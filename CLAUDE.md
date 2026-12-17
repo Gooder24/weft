@@ -351,8 +351,15 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Check: `overenie/nova-sprava/run.sh`. „Nová
   skupina na WhatsAppe“ (also Ctrl+J) makes a group through the bridge's `POST /v3/create_group/group` after Karchi
   confirms; whom WhatsApp would not add gets the bridge's invitation in their chat only on a second yes. Check:
-  `overenie/whatsapp-skupina/run.sh` (the bridge faked). Following on Instagram and friend requests on Facebook have
-  no bridge API (a ban risk): the profile link (a typed @username, a person found on Messenger) opens the page in the
+  `overenie/whatsapp-skupina/run.sh` (the bridge faked). What tells people of one name apart (Karchi, 2026-12-17) stands
+  under each name: the @username, number or address from the bridge's identifiers, and from Weft's own route
+  `GET /v3/weft/profile/<id>` who of the people Karchi follows follows them (Instagram, one query a person as an opened
+  profile makes: the first five rows by themselves, others once marked; the bridge keeps an answer an hour, asks once in
+  1.5 s and 60 times an hour) or the line Messenger's search gave with the name (nothing asked). Patches
+  `server/bridges/instagram-weft-profile.patch` (asus build/meta-ig-profile, branch `weft-ig-profile` on
+  `weft-ig-open-thread`) and `messenger-weft-profile.patch` (asus build/meta-fb-profile, branch `weft-fb-profile` on
+  `weft-calls`). Check: `features/ludia-mimo-kontaktov`. Following on Instagram and friend requests on Facebook have
+  no bridge API (a ban risk): the profile link (a typed @username, a person found on either) opens the page in the
   system's browser, or with Settings → Prístupnosť → „Odkazy a profily“ „Vo Wefte“ (the default; per device, desktop app only) in the
   shell's follow window (`FOLLOW_NETS` in `desktop/main.js`): only the name and the follow / add-friend button, the
   rest hidden and unclickable, locked to the profile, out through asus and with the call window's login like a call

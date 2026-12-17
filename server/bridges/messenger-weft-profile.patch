@@ -1,0 +1,157 @@
+From 30d2fc1ddc519d3d3e02e26ef4c45df9915a4d4e Mon Sep 17 00:00:00 2001
+From: Gooder24 <162874774+Gooder24@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 16:49:44 +0100
+Subject: [PATCH] connector: the line Messenger's search shows under a name,
+ for Weft
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pkg/connector/connector.go        |  3 ++
+ pkg/connector/startchat.go        |  1 +
+ pkg/connector/weftprofile.go      | 74 +++++++++++++++++++++++++++++++
+ pkg/connector/weftprofile_test.go | 19 ++++++++
+ 4 files changed, 97 insertions(+)
+ create mode 100644 pkg/connector/weftprofile.go
+ create mode 100644 pkg/connector/weftprofile_test.go
+
+diff --git a/pkg/connector/connector.go b/pkg/connector/connector.go
+index d3c1fc8..1751d0e 100644
+--- a/pkg/connector/connector.go
++++ b/pkg/connector/connector.go
+@@ -16,6 +16,8 @@ import (
+ )
+ 
+ type MetaConnector struct {
++	weftContexts weftContexts // the lines of the people found (weftprofile.go)
++
+ 	Bridge      *bridgev2.Bridge
+ 	Config      Config
+ 	MsgConv     *msgconv.MessageConverter
+@@ -56,6 +58,7 @@ func (m *MetaConnector) Start(ctx context.Context) error {
+ 	if err != nil {
+ 		return bridgev2.DBUpgradeError{Err: err, Section: "meta"}
+ 	}
++	m.registerWeftProfile()
+ 	go m.mediaEditCacheExpireLoop(m.Bridge.BackgroundCtx)
+ 	return nil
+ }
+diff --git a/pkg/connector/startchat.go b/pkg/connector/startchat.go
+index 76173bd..c01371b 100644
+--- a/pkg/connector/startchat.go
++++ b/pkg/connector/startchat.go
+@@ -231,6 +231,7 @@ func (m *MetaClient) SearchUsers(ctx context.Context, search string) ([]*bridgev
+ 			if !seen.Add(userID) {
+ 				continue
+ 			}
++			m.Main.weftContexts.put(m.UserLogin.ID, userID, result)
+ 			ghost, _ := m.Main.Bridge.GetGhostByID(ctx, userID)
+ 			users = append(users, &bridgev2.ResolveIdentifierResponse{
+ 				UserID:   userID,
+diff --git a/pkg/connector/weftprofile.go b/pkg/connector/weftprofile.go
+new file mode 100644
+index 0000000..20fd724
+--- /dev/null
++++ b/pkg/connector/weftprofile.go
+@@ -0,0 +1,74 @@
++package connector
++
++// Weft's Ctrl+N tells people of one name apart by the line Messenger's own search shows under a name:
++//
++//	GET /_matrix/provision/v3/weft/profile/{userID}?login_id=…   (userID is the ghost's id, as search_users gives it)
++//	→ {"context": "…"}
++//
++// The line came with the search itself: nothing is asked of Facebook for it. It is "" for a person no search of this
++// run found, or whom Facebook gave none.
++
++import (
++	"net/http"
++	"strings"
++	"sync"
++
++	"go.mau.fi/util/exhttp"
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/networkid"
++
++	"go.mau.fi/mautrix-meta/pkg/messagix/table"
++)
++
++type weftContextKey struct {
++	login networkid.UserLoginID
++	user  networkid.UserID
++}
++
++const weftContextMax = 2000 // past this many people the older searches are forgotten
++
++type weftContexts struct {
++	lock  sync.Mutex
++	lines map[weftContextKey]string
++}
++
++func (c *weftContexts) put(login networkid.UserLoginID, user networkid.UserID, result *table.LSInsertSearchResult) {
++	c.lock.Lock()
++	defer c.lock.Unlock()
++	if c.lines == nil || len(c.lines) >= weftContextMax {
++		c.lines = make(map[weftContextKey]string)
++	}
++	var parts []string
++	for _, part := range []string{result.ContextLine, result.SecondaryContextLine} {
++		if part = strings.TrimSpace(part); part != "" {
++			parts = append(parts, part)
++		}
++	}
++	c.lines[weftContextKey{login, user}] = strings.Join(parts, " · ")
++}
++
++func (c *weftContexts) get(login networkid.UserLoginID, user networkid.UserID) string {
++	c.lock.Lock()
++	defer c.lock.Unlock()
++	return c.lines[weftContextKey{login, user}]
++}
++
++func (m *MetaConnector) registerWeftProfile() {
++	mc, ok := m.Bridge.Matrix.(bridgev2.MatrixConnectorWithProvisioning)
++	if !ok || mc.GetProvisioning() == nil {
++		return
++	}
++	prov := mc.GetProvisioning()
++	prov.GetRouter().HandleFunc("GET /v3/weft/profile/{userID}", func(w http.ResponseWriter, r *http.Request) {
++		user := networkid.UserID(r.PathValue("userID"))
++		context := ""
++		for _, login := range prov.GetUser(r).GetUserLogins() { // only the caller's own logins
++			if id := r.URL.Query().Get("login_id"); id == "" || id == string(login.ID) {
++				if context = m.weftContexts.get(login.ID, user); context != "" {
++					break
++				}
++			}
++		}
++		exhttp.WriteJSONResponse(w, http.StatusOK, map[string]string{"context": context})
++	})
++}
+diff --git a/pkg/connector/weftprofile_test.go b/pkg/connector/weftprofile_test.go
+new file mode 100644
+index 0000000..d46f980
+--- /dev/null
++++ b/pkg/connector/weftprofile_test.go
+@@ -0,0 +1,19 @@
++package connector
++
++import (
++	"testing"
++
++	"go.mau.fi/mautrix-meta/pkg/messagix/table"
++)
++
++func TestWeftContextBelongsToTheLoginThatSearched(t *testing.T) {
++	var c weftContexts
++	c.put("me", "1", &table.LSInsertSearchResult{ContextLine: " Košice ", SecondaryContextLine: "3 spoloční priatelia"})
++	c.put("me", "2", &table.LSInsertSearchResult{})
++	if got := c.get("me", "1"); got != "Košice · 3 spoloční priatelia" {
++		t.Fatalf("%q", got)
++	}
++	if c.get("me", "2") != "" || c.get("someone else", "1") != "" {
++		t.Fatal("a line where none belongs")
++	}
++}
+-- 
+2.47.3
+

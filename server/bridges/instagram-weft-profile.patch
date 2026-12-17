@@ -1,0 +1,315 @@
+From 90c54f93d8bb9cfb8e4333e06602ff3212a11145 Mon Sep 17 00:00:00 2001
+From: Gooder24 <162874774+Gooder24@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 16:49:44 +0100
+Subject: [PATCH] igconnector: a found person's profile for Weft: who the login
+ follows follows them
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pkg/igconnector/connector.go            |   1 +
+ pkg/igconnector/weftprofile.go          | 168 ++++++++++++++++++++++++
+ pkg/igconnector/weftprofile_test.go     |  59 +++++++++
+ pkg/instameow/graphql.go                |   5 +
+ pkg/instameow/slidetypes/weftprofile.go |  21 +++
+ 5 files changed, 254 insertions(+)
+ create mode 100644 pkg/igconnector/weftprofile.go
+ create mode 100644 pkg/igconnector/weftprofile_test.go
+ create mode 100644 pkg/instameow/slidetypes/weftprofile.go
+
+diff --git a/pkg/igconnector/connector.go b/pkg/igconnector/connector.go
+index 37256c0..5f17c35 100644
+--- a/pkg/igconnector/connector.go
++++ b/pkg/igconnector/connector.go
+@@ -52,6 +52,7 @@ func (ic *IGConnector) Start(ctx context.Context) error {
+ 	if err != nil {
+ 		return bridgev2.DBUpgradeError{Err: err, Section: "meta"}
+ 	}
++	ic.registerWeftProfile()
+ 	return nil
+ }
+ 
+diff --git a/pkg/igconnector/weftprofile.go b/pkg/igconnector/weftprofile.go
+new file mode 100644
+index 0000000..efbc2cd
+--- /dev/null
++++ b/pkg/igconnector/weftprofile.go
+@@ -0,0 +1,168 @@
++package igconnector
++
++// Weft's Ctrl+N tells people of one name apart by what their Instagram profile shows Karchi:
++//
++//	GET /_matrix/provision/v3/weft/profile/{userID}?login_id=…   (userID is the ghost's id, as search_users gives it)
++//	→ {"username": "…", "followers": 76, "following": 81, "private": true, "you_follow": false, "follows_you": false,
++//	   "mutual_count": 5, "mutual": ["…", "…"], "fetched_at": 1797…}
++//
++// mutual are the people the login follows who follow this person, the few Instagram names itself; mutual_count is all
++// of them. It is the one query the website makes when a profile opens: nobody is told. Weft asks only for the person
++// marked in the list; here an answer is kept an hour, and a login asks at most once in weftProfileGap and weftProfileMax
++// times an hour (429 past that), whatever the caller does.
++
++import (
++	"context"
++	"errors"
++	"net/http"
++	"sync"
++	"time"
++
++	"go.mau.fi/util/exhttp"
++	"maunium.net/go/mautrix"
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/networkid"
++
++	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
++	"go.mau.fi/mautrix-meta/pkg/metaid"
++)
++
++type weftProfile struct {
++	Username    string   `json:"username"`
++	Followers   int      `json:"followers"`
++	Following   int      `json:"following"`
++	Private     bool     `json:"private"`
++	YouFollow   bool     `json:"you_follow"`
++	FollowsYou  bool     `json:"follows_you"`
++	MutualCount int      `json:"mutual_count"`
++	Mutual      []string `json:"mutual"`
++	FetchedAt   int64    `json:"fetched_at"`
++}
++
++const (
++	weftProfileTTL = time.Hour
++	weftProfileGap = 1500 * time.Millisecond
++	weftProfileMax = 60
++)
++
++var errWeftProfileLimit = errors.New("too many profiles in an hour")
++
++// weftProfiles keeps one login's answers and its pace.
++type weftProfiles struct {
++	lock  sync.Mutex // one query at a time
++	asked []time.Time
++	cache map[string]weftProfile
++	now   func() time.Time
++}
++
++func (p *weftProfiles) get(ctx context.Context, igid string, query func(context.Context, string) (weftProfile, error)) (weftProfile, error) {
++	p.lock.Lock()
++	defer p.lock.Unlock()
++	if err := ctx.Err(); err != nil {
++		return weftProfile{}, err // the caller moved on while it waited
++	}
++	if got, ok := p.cache[igid]; ok && p.now().Sub(time.UnixMilli(got.FetchedAt)) < weftProfileTTL {
++		return got, nil
++	}
++	for len(p.asked) > 0 && p.now().Sub(p.asked[0]) >= time.Hour {
++		p.asked = p.asked[1:]
++	}
++	if len(p.asked) >= weftProfileMax {
++		return weftProfile{}, errWeftProfileLimit
++	}
++	if len(p.asked) > 0 {
++		if wait := weftProfileGap - p.now().Sub(p.asked[len(p.asked)-1]); wait > 0 {
++			select {
++			case <-time.After(wait):
++			case <-ctx.Done():
++				return weftProfile{}, ctx.Err()
++			}
++		}
++	}
++	p.asked = append(p.asked, p.now())
++	got, err := query(ctx, igid)
++	if err != nil {
++		return weftProfile{}, err
++	}
++	got.FetchedAt = p.now().UnixMilli()
++	p.cache[igid] = got
++	return got, nil
++}
++
++func makeWeftProfile(user *slidetypes.WeftProfileUser) weftProfile {
++	out := weftProfile{
++		Username: user.Username, Followers: user.FollowerCount, Following: user.FollowingCount, Private: user.IsPrivate,
++		YouFollow: user.FriendshipStatus.Following, FollowsYou: user.FriendshipStatus.FollowedBy,
++		MutualCount: user.MutualFollowersCount, Mutual: []string{},
++	}
++	for _, link := range user.ProfileContextLinks {
++		if link.Username != "" { // the last one stands for „and 3 more“ and has no name
++			out.Mutual = append(out.Mutual, link.Username)
++		}
++	}
++	out.MutualCount = max(out.MutualCount, len(out.Mutual))
++	return out
++}
++
++func (ic *IGConnector) registerWeftProfile() {
++	mc, ok := ic.Bridge.Matrix.(bridgev2.MatrixConnectorWithProvisioning)
++	if !ok || mc.GetProvisioning() == nil {
++		return
++	}
++	prov := mc.GetProvisioning()
++	var lock sync.Mutex
++	logins := make(map[networkid.UserLoginID]*weftProfiles)
++	prov.GetRouter().HandleFunc("GET /v3/weft/profile/{userID}", func(w http.ResponseWriter, r *http.Request) {
++		var login *bridgev2.UserLogin
++		if id := r.URL.Query().Get("login_id"); id != "" {
++			for _, l := range prov.GetUser(r).GetUserLogins() {
++				if string(l.ID) == id {
++					login = l
++				}
++			}
++		} else {
++			login = prov.GetUser(r).GetDefaultLogin()
++		}
++		var client *IGClient
++		if login != nil {
++			client, _ = login.Client.(*IGClient)
++		}
++		if client == nil || client.Client == nil || client.LoginMeta.Cookies == nil {
++			mautrix.MNotFound.WithMessage("Instagram is not connected").Write(w)
++			return
++		}
++		userID := networkid.UserID(r.PathValue("userID"))
++		if metaid.ParseUserID(userID) <= 0 {
++			mautrix.MInvalidParam.WithMessage("Not an Instagram person").Write(w)
++			return
++		}
++		ghost, err := ic.Bridge.GetExistingGhostByID(r.Context(), userID)
++		if err != nil || ghost == nil || ghost.Metadata.(*metaid.GhostMetadata).IGID == "" {
++			mautrix.MNotFound.WithMessage("The bridge has not met this person").Write(w)
++			return
++		}
++		lock.Lock()
++		profiles := logins[login.ID]
++		if profiles == nil {
++			profiles = &weftProfiles{cache: make(map[string]weftProfile), now: time.Now}
++			logins[login.ID] = profiles
++		}
++		lock.Unlock()
++		got, err := profiles.get(r.Context(), ghost.Metadata.(*metaid.GhostMetadata).IGID, func(ctx context.Context, igid string) (weftProfile, error) {
++			resp, err := client.Client.GetWeftProfile(ctx, igid)
++			if err != nil {
++				return weftProfile{}, err
++			} else if resp.User == nil {
++				return weftProfile{}, errors.New("no such profile")
++			}
++			return makeWeftProfile(resp.User), nil
++		})
++		if errors.Is(err, errWeftProfileLimit) {
++			mautrix.MLimitExceeded.WithMessage("Too many profiles in an hour").Write(w)
++		} else if err != nil {
++			mautrix.MUnknown.WithMessage("Instagram did not answer: " + err.Error()).Write(w)
++		} else {
++			exhttp.WriteJSONResponse(w, http.StatusOK, got)
++		}
++	})
++}
+diff --git a/pkg/igconnector/weftprofile_test.go b/pkg/igconnector/weftprofile_test.go
+new file mode 100644
+index 0000000..e73627d
+--- /dev/null
++++ b/pkg/igconnector/weftprofile_test.go
+@@ -0,0 +1,59 @@
++package igconnector
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"testing"
++	"time"
++
++	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
++)
++
++func TestWeftProfileKeepsItsPace(t *testing.T) {
++	now := time.Unix(1_800_000_000, 0)
++	p := &weftProfiles{cache: make(map[string]weftProfile), now: func() time.Time { return now }}
++	calls := 0
++	query := func(context.Context, string) (weftProfile, error) { calls++; return weftProfile{Username: "jana"}, nil }
++	for i := 0; i < 3; i++ {
++		if got, err := p.get(context.Background(), "1", query); err != nil || got.Username != "jana" {
++			t.Fatalf("get = %+v, %v", got, err)
++		}
++	}
++	if calls != 1 {
++		t.Fatalf("a kept profile was asked %d times", calls)
++	}
++	for i := 1; i < weftProfileMax; i++ {
++		now = now.Add(weftProfileGap)
++		if _, err := p.get(context.Background(), string(rune('a'+i)), query); err != nil {
++			t.Fatal(err)
++		}
++	}
++	now = now.Add(weftProfileGap)
++	if _, err := p.get(context.Background(), "over", query); !errors.Is(err, errWeftProfileLimit) {
++		t.Fatalf("no limit an hour: %v", err)
++	}
++	now = now.Add(time.Hour)
++	if _, err := p.get(context.Background(), "over", query); err != nil {
++		t.Fatalf("still limited after an hour: %v", err)
++	}
++	gone, cancel := context.WithCancel(context.Background())
++	cancel()
++	before := calls
++	if _, err := p.get(gone, "gone", query); err == nil || calls != before {
++		t.Fatal("asked for a caller that moved on")
++	}
++}
++
++func TestWeftProfileReadsInstagramsAnswer(t *testing.T) {
++	var resp slidetypes.WeftProfileResponse
++	if err := json.Unmarshal([]byte(`{"user":{"username":"jana","is_private":true,"follower_count":76,"following_count":81,
++		"mutual_followers_count":5,"friendship_status":{"following":false,"followed_by":true},
++		"profile_context_links_with_user_ids":[{"username":"eva","id":null},{"username":"ivo","id":null},{"username":null,"id":null}]}}`), &resp); err != nil {
++		t.Fatal(err)
++	}
++	got := makeWeftProfile(resp.User)
++	if got.MutualCount != 5 || len(got.Mutual) != 2 || got.Mutual[1] != "ivo" || !got.FollowsYou || got.YouFollow || !got.Private || got.Followers != 76 {
++		t.Fatalf("%+v", got)
++	}
++}
+diff --git a/pkg/instameow/graphql.go b/pkg/instameow/graphql.go
+index 4207512..76b77ca 100644
+--- a/pkg/instameow/graphql.go
++++ b/pkg/instameow/graphql.go
+@@ -124,6 +124,11 @@ func (c *Client) GetProfile(ctx context.Context, igid string) (*slidetypes.Profi
+ 	return makeGraphQLRequest[*slidetypes.ProfilePageResponse](ctx, c, "PolarisProfilePageContentQuery", slidetypes.MakeProfilePageRequest(igid), true)
+ }
+ 
++// GetWeftProfile asks what GetProfile does and keeps what Weft shows beside a found person.
++func (c *Client) GetWeftProfile(ctx context.Context, igid string) (*slidetypes.WeftProfileResponse, error) {
++	return makeGraphQLRequest[*slidetypes.WeftProfileResponse](ctx, c, "PolarisProfilePageContentQuery", slidetypes.MakeProfilePageRequest(igid), true)
++}
++
+ func (c *Client) GetUserForNewDM(ctx context.Context, fbid int64) (*slidetypes.UserInfoResponse, error) {
+ 	return makeGraphQLRequest[*slidetypes.UserInfoResponse](ctx, c, "useIGDCreateOptimisticThreadUserQuery", &slidetypes.GetUserInfoByFBIDRequest{MessagingUserFBID: fbid}, true)
+ }
+diff --git a/pkg/instameow/slidetypes/weftprofile.go b/pkg/instameow/slidetypes/weftprofile.go
+new file mode 100644
+index 0000000..805af62
+--- /dev/null
++++ b/pkg/instameow/slidetypes/weftprofile.go
+@@ -0,0 +1,21 @@
++package slidetypes
++
++// WeftProfileResponse is PolarisProfilePageContentQuery's answer with the fields Weft shows beside a found person.
++type WeftProfileResponse struct {
++	User *WeftProfileUser `json:"user"`
++}
++
++type WeftProfileUser struct {
++	Username             string `json:"username"`
++	IsPrivate            bool   `json:"is_private"`
++	FollowerCount        int    `json:"follower_count"`
++	FollowingCount       int    `json:"following_count"`
++	MutualFollowersCount int    `json:"mutual_followers_count"`
++	ProfileContextLinks  []struct {
++		Username string `json:"username"`
++	} `json:"profile_context_links_with_user_ids"`
++	FriendshipStatus struct {
++		Following  bool `json:"following"`
++		FollowedBy bool `json:"followed_by"`
++	} `json:"friendship_status"`
++}
+-- 
+2.47.3
+

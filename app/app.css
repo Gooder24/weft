@@ -770,6 +770,8 @@ a.rnote.rlink { color: var(--link); text-decoration: none; }
 .rrow .res { flex: 1; min-width: 0; }
 .rrow > .rlink { flex: none; padding: 6px 8px; border-radius: var(--radius-s); color: var(--link); font-size: var(--fs); text-decoration: none; }
 .rrow > .rlink:hover, a.rnote.rlink:hover { background: var(--hover); }
+/* Who a found person is (username, who follows them) is never cut: a long line wraps. */
+.rrow .rmeta small { white-space: normal; overflow-wrap: anywhere; }
 .linkbtn { border: 0; padding: 0; background: none; color: var(--link); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 /* The name gives way to the network and account beside it, so a long mail subject never hides which account it is. */
 .res.mini .rmeta b { display: flex; }
