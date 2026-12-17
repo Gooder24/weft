@@ -4,7 +4,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, RoomModel, Thread, ViewNode } from '../types.ts';
-import { snoozeWhen, snoozeNow, APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
+import { mirrorMark, snoozeWhen, snoozeNow, APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer } from './all.ts';
 // ------------------------------------------------------------------ view
 
 // Every view function builds a fresh tree with h(); render() then patches the live DOM to match it, so only what
@@ -262,7 +262,8 @@ export function entryPreview(e: Entry) {
   if (!ev) return '';
   const m = roomModel(r);
   if (ev.sender === S.userId && (ev.failed || m.failed.has(ev.event_id))) return [h('em', { class: 'failmark' }, T('Neodoslané: ')), messageSummary(m, ev)];
-  const who = ev.sender === S.userId ? T('Ty: ') : dmPartner(r) ? '' : `${firstName(memberName(r, ev.sender))}: `;
+  const through = mirrorMark(ev); // a friend's words that went into the group through him (58-mirror.ts)
+  const who = through ? through.kind === 'out' && through.from && !String(ev.content?.body || '').startsWith(`${through.from}:`) ? `${through.from}: ` : '' : ev.sender === S.userId ? T('Ty: ') : dmPartner(r) ? '' : `${firstName(memberName(r, ev.sender))}: `;
   if (ev.type === 'm.reaction') return who + reactionSummary(m, ev);
   return who + messageSummary(m, ev);
 }

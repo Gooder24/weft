@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
+import { mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
 // A chat falls into blocks: each day, and within a day whatever comes after an hour of silence. A block starts under
@@ -550,10 +550,11 @@ export function chatView(r: Room, e: Entry | null = null) {
   const mailFrom = mail ? m.messages.findLast((ev) => ev.sender !== S.userId) : null;
   const title = merged && e?.merged ? e.title : mail ? (r.bridgeName?.includes(' · ') ? r.bridgeName.slice(r.bridgeName.indexOf(' · ') + 3) : '') || T('(bez predmetu)') : roomTitle(r);
   const apps: LinkApp[] = merged ? t.parts.map((x) => appOf(x.app)).filter((a, i, all) => a && all.indexOf(a) === i) as LinkApp[] : app ? [app] : [];
-  const hint = !r.archiveOnly && mergeHints(r)[0];
+  const copied = mirrorHint(t.parts);
+  const hint = !copied && !r.archiveOnly && mergeHints(r)[0];
   const call = callButtonTarget(r);
   const rail = chatRail(t);
-  return h('div', { class: `detail chat${hint ? ' hinted' : ''}${rail ? ' railed' : ''}` },
+  return h('div', { class: `detail chat${hint || copied ? ' hinted' : ''}${rail ? ' railed' : ''}` },
     // No header bar, as in Beeper: the chat's picture and name float centered above the messages.
     h('div', { class: 'chead float' },
       h('button', { class: 'back', title: T('Späť'), onclick: closeThread }, '‹'),
@@ -572,6 +573,7 @@ export function chatView(r: Room, e: Entry | null = null) {
         mail && r.mailAddress ? h('small', { title: T`Prišlo na účet ${r.mailAddress}` }, r.mailAddress) : null,
         group ? h('small', { title: memberCount(joinedPeople(r).length + 1) }, icon('users'), joinedPeople(r).length + 1) : null,
         isAnnouncements(r) ? h('small', { title: T('Oznamový kanál na Discorde') }, T('oznamy')) : null, '›')),
+      copied,
       // Beeper's prompt under the name: the same person on another network, one click to merge.
       hint ? h('div', { class: 'mergehint' },
         h('img', { src: appOf(hint.app)?.icon, alt: '' }), h('span', {}, T`Aj na ${appOf(hint.app)?.name}: `, h('b', {}, roomTitle(hint))),

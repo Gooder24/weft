@@ -2,7 +2,7 @@ import type { Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomMode
 import type { InboxPatch } from './19-inbox.ts';
 import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
-import { shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, avatar, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomAvatar, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl } from './all.ts';
+import { mirrorMark, shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, avatar, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomAvatar, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl } from './all.ts';
 // ------------------------------------------------------------------ merged chats
 /** Account data sk.karchi.merges (the header below): `groups` is missing until the first merge. */
 type MergeData = { groups?: MergeGroup[]; dismissed?: string[]; auto?: boolean };
@@ -461,7 +461,7 @@ export function chatEntries(all: boolean, extra: Set<string> | null = null): Ent
     }
     const lastMsg = inboxLast(m);
     // A bubble still sending or that failed is shown last; whether someone else wrote last is the server's order.
-    const lastIn = lastMsg?.pending ? m.messages.findLast((ev) => !ev.pending && !isRedacted(m, ev)) : lastMsg;
+    const lastIn = lastMsg?.pending || mirrorMark(lastMsg) ? m.messages.findLast((ev) => !ev.pending && !isRedacted(m, ev) && !mirrorMark(ev)) : lastMsg;
     list.push({
       key: r.id, kind: 'room', app: r.app, room: r, title: roomTitle(r), lastMsg,
       last: lastMsg?.origin_server_ts || 0,

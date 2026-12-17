@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { Child, Entry, LinkApp, Login, Overlay, Room, StashItem } from '../types.ts';
 import { icon } from '../icons.ts';
-import { isMarked, CONNECTORS, connectorProfile, LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeView, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
+import { mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeView, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -225,6 +225,7 @@ export function menuView(o: Overlay) {
       personChat(e) ? item(icon('user'), T('Profil'), null, () => openProfile(e)) : null,
       // A chat made from a platform's mails: its own page (the bar that offered it under the chat is gone; Karchi, 2026-12-14).
       room && platformLink(room) ? item(icon('arrow-right'), T`Otvoriť ${appOf(room.app)?.name || ''}`, null, () => window.open(platformLink(room), '_blank', 'noopener')) : null,
+      mirrorMenu(e).map((x) => item(icon('user'), x.label, null, x.run)),
       bcBeta() && bcKeyOf(e as Pick<Entry, 'kind' | 'key' | 'room' | 'rooms'>) ? item(icon('users'), T('Rozoslať…'), null, () => openBroadcast(bcKeyOf(e as Pick<Entry, 'kind' | 'key' | 'room' | 'rooms'>))) : null],
     // Merged chats: one more of the person's chats, or apart again.
     [room && canMerge(room) ? item(icon('link'), T('Spojiť s…'), null, () => openMergePick(room)) : null,

@@ -7,6 +7,9 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { answer, BookError, bookType, cancel, editTypes, ownerView, request, slots, status, type Booking, type BookingStore } from '../../server/calendar/booking.ts';
 import { bookAsset, bookHtml } from '../../server/calendar/book-html.ts';
+import { HttpError } from '../../server/lib/hs.ts';
+import { Mirror, type Event as MirrorEvent } from '../../server/mirror/index.ts';
+import { MIRROR, MIRROR_STATE } from '../../app/src/mirror-text.ts';
 
 export const HS = 'demo.localhost';
 export const ME = `@you:${HS}`;
@@ -332,6 +335,73 @@ export class World {
     this.account.set('sk.karchi.batches', { mode: 'manual', times: [], edupage: false });
     const gen = generated(extra, perChat);
     this.build({ ...PEOPLE, ...gen.people }, [...CHATS, ...gen.chats]);
+    this.account.set(MIRROR_STATE, { items: {} });
+  }
+
+  /** The real group mirror (server/mirror/) over this world's rooms, as weft-api runs it on asus: made once Weft asks
+   *  for the first copy, then given each event of every room. */
+  private mirror: Mirror | null = null;
+  private mirrorTxns = new Map<string, string>();
+  private async mirrorCall(method: string, path: string, body?: unknown): Promise<Json> {
+    const p = path.replace('/_matrix/client/v3', '').split('/').slice(1).map(decodeURIComponent);
+    if (p[0] === 'user') { this.account.set(p[3]!, body as Json); this.change(null, 'account', { type: p[3], content: body }); return {}; }
+    const r = p[0] === 'rooms' ? this.rooms.get(p[1]!) : undefined;
+    if (!r) throw new HttpError(404, { errcode: 'M_NOT_FOUND', error: 'no such room in the demo' });
+    if (p[2] === 'joined_members') return { joined: Object.fromEntries([...r.members].map(([u, n]) => [u, { display_name: n }])) };
+    if (p[2] === 'event') { const e = r.timeline.find((x) => x.event_id === p[3]); if (e) return e as unknown as Json; throw new HttpError(404, {}); }
+    if (p[2] === 'state' && method === 'PUT') { this.setState(r.id, p[3]!, body as Json); return {}; }
+    if (p[2] === 'state') return r.state.findLast((e) => e.type === p[3] && e.state_key === (p[4] ?? ''))?.content ?? {};
+    if (p[2] !== 'send' && p[2] !== 'redact') throw new HttpError(404, {});
+    const had = this.mirrorTxns.get(path);
+    if (had) return { event_id: had };
+    const e = p[2] === 'redact' ? this.event(r.id, ME, Date.now(), 'm.room.redaction', { redacts: p[3] }) : this.event(r.id, ME, Date.now(), p[3]!, body as Json);
+    if (p[2] === 'redact') { const gone = r.timeline.find((x) => x.event_id === p[3]); if (gone) { gone.content = {}; gone.unsigned = { redacted_because: e }; } }
+    this.mirrorTxns.set(path, e.event_id);
+    r.timeline.push(e);
+    this.change(r.id, 'timeline', e);
+    return { event_id: e.event_id };
+  }
+  private async mirrored(room: string | null, kind: Change['kind'], payload: unknown) {
+    if (kind === 'account' && (payload as Json).type === MIRROR) {
+      this.mirror ??= new Mirror((method, path, body) => this.mirrorCall(method, path, body), { user: ME, token: TOKEN }, ':memory:', { gap: 50, reacts: 500 });
+      this.mirror.take((payload as Json).content);
+    } else if (kind === 'timeline' && this.mirror) this.mirror.ingest(new Map([[room!, [payload as MirrorEvent]]]));
+    else return;
+    await Bun.sleep(0);
+    await this.mirror.work();
+    await this.mirror.report();
+  }
+  setState(rid: string, type: string, content: Json) {
+    const r = this.rooms.get(rid)!;
+    const e = this.event(rid, ME, Date.now(), type, content, '');
+    r.state = [...r.state.filter((x) => x.type !== type || x.state_key !== ''), e];
+    r.timeline.push(e);
+    this.change(rid, 'timeline', e);
+  }
+  /** A bridge makes a group of these people (POST …/create_group/group); what it was asked for is in `groups`. */
+  groups: Json[] = [];
+  createGroup(net: string, ask: Json) {
+    const rid = `!group${this.groups.push({ net, ...ask })}:${HS}`;
+    const people = (ask.participants as string[]).map((id): [string, string] => [id, [...this.rooms.values()].map((r) => r.members.get(id)).find(Boolean) ?? id]);
+    const name = (ask.name as { name?: string } | undefined)?.name;
+    const b = BRIDGES[net]!;
+    const r = this.room(rid, `@${net}bot:${HS}`, people, name, { bridgebot: `@${net}bot:${HS}`, protocol: { id: b[0], displayname: b[1] }, channel: { id: `1203630@g.us`, displayname: name ?? '' } }, Date.now());
+    const avatar = (ask.avatar as { url?: string } | undefined)?.url;
+    if (avatar) r.state.push(this.event(rid, ME, Date.now(), 'm.room.avatar', { url: avatar }, ''));
+    this.change(rid, 'join', null);
+    return rid;
+  }
+  /** Someone of a chat writes (GET /_demo/say?chat=krivan&who=peter&text=…[&answer=…]): `chat` is its id here or a whole room id,
+   *  `answer` words of the message it replies to. */
+  say(chat: string, who: string, text: string, answer: string) {
+    const r = this.rooms.get(chat.startsWith('!') ? chat : `!${chat}:${HS}`);
+    const sender = PEOPLE[who]?.[0];
+    if (!r || !sender) return false;
+    const to = answer && r.timeline.findLast((e) => String(e.content.body ?? '').includes(answer));
+    const e = this.event(r.id, sender, Date.now(), 'm.room.message', { msgtype: 'm.text', body: text, ...(to ? { 'm.relates_to': { 'm.in_reply_to': { event_id: to.event_id } } } : {}) });
+    r.timeline.push(e);
+    this.change(r.id, 'timeline', e);
+    return true;
   }
 
   private eid() { return `$demo${++this.n}`; }
@@ -423,6 +493,7 @@ export class World {
     this.changes.push({ seq: ++this.seq, room, kind, payload });
     for (const wake of this.waiting) wake();
     this.waiting.clear();
+    void this.mirrored(room, kind, payload);
   }
 
   /** The other side removes the message that says `text` (GET /_demo/remove?text=…): its removal comes by sync, and
@@ -515,7 +586,8 @@ export class World {
 
   private unread(r: Room) {
     const read = r.receipts.get(ME);
-    const at = r.timeline.findIndex((e) => e.event_id === read);
+    // His own message starts the count over, also one sent in his name (the group mirror's).
+    const at = Math.max(r.timeline.findIndex((e) => e.event_id === read), r.timeline.findLastIndex((e) => e.sender === ME && e.type === 'm.room.message'));
     // Messages notify (a deleted one too: it was counted when it came); reactions, redactions and notices do not
     // (the default push rule .m.rule.suppress_notices).
     return r.timeline.slice(at + 1).filter((e) => e.sender !== ME && e.type === 'm.room.message' && e.content.msgtype !== 'm.notice').length;
@@ -688,6 +760,7 @@ location.replace('/');
       if (rest === 'messages') return json({ chunk: [], start: q.get('from') ?? '', state: [] });
       if (rest === 'joined_members') return json({ joined: Object.fromEntries([...r.members].map(([u, n]) => [u, { display_name: n }])) });
       if (rest === 'members') return json({ chunk: r.state.filter((e) => e.type === 'm.room.member') });
+      if (rest.startsWith('state/') && m === 'PUT') { world.setState(rid, decodeURIComponent(rest.split('/')[1]!), await body()); return json({ event_id: '$state' }); }
       if (rest.startsWith('state')) return json(rest === 'state' ? r.state : {});
       const send = rest.match(/^send\/([^/]+)\/(.+)$/);
       if (send && m === 'PUT') return json({ event_id: world.send(rid, decodeURIComponent(send[1] ?? ''), await body(), send[2] ?? '', o.answer ?? true) });
@@ -774,6 +847,7 @@ location.replace('/');
       world.meetings.push(b);
       return json({ id: `meeting-${world.meetings.length}`, joinUrl: `https://teams.microsoft.com/l/meetup-join/demo-${world.meetings.length}`, start: b.start, end: b.end, attendees: [] });
     }
+    if (/\/create_group\/group$/.test(path) && req.method === 'POST') return json({ mxid: world.createGroup(net, (await req.json().catch(() => ({}))) as Json) });
     const thread = /^\/_bridges\/instagram\/_matrix\/provision\/v3\/create_dm\/thread:(\d+)$/.exec(path)?.[1];
     if (thread && req.method === 'POST') {
       const room = world.openThread(thread);
@@ -849,6 +923,9 @@ location.replace('/');
       if (path === '/_demo/typing') return json({ typing: world.typing(u.searchParams.get('chat') || '', (u.searchParams.get('who') || '').split(',').filter(Boolean)) });
       // weft-api's typing service: every network shows Karchi's typing (Discord's chats are never asked)
       if (path === '/_typing/wait') { await Bun.sleep(200); return json({ state: 'shown', net: 'demo' }); }
+      if (path === '/_demo/say') return json({ said: world.say(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('text') || '', u.searchParams.get('answer') || '') });
+      if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
+      if (path === '/_demo/groups') return json({ groups: world.groups });
       if (path === '/_demo/joinlag') { world.joinLag = Number(u.searchParams.get('ms')) || 0; return json({ joinLag: world.joinLag }); }
       if (path === '/_demo/location') return json({ sent: world.location(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('geo') || '', u.searchParams.get('name') || '') });
       if (path === '/_demo/remove') return json({ removed: world.remove(u.searchParams.get('text') || '\0') });

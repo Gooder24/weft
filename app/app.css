@@ -2063,3 +2063,22 @@ button.prof-status:hover { background: var(--hover); }
 .loc-live { margin-left: 6px; padding: 0 4px; border-radius: var(--radius-s); background: var(--accent); color: var(--accent-text); }
 .cmd.poloha .loc-foot { flex: none; margin: 0; padding: 8px 12px 12px; }
 .prof-sec .loc-place { margin: 4px 0 0; }
+/* A group's copy for someone without an account there (main/58-mirror.ts): the form, the line under the chat's name,
+   and the messages that went out in Karchi's name but are not his words. */
+.cmd.mirror { height: 76vh; }
+.mirrorform { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: none; }
+.mirrorform .setpane { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px; }
+.mirrorform .setpane > * { flex: none; }
+.mirrorform .setpane h3 { margin: 12px 0 0; }
+.mirrorhead { display: flex; align-items: center; gap: 12px; padding-right: 40px; }
+.mirrorhead .rmeta b { font-size: var(--fs-2); line-height: 28px; font-weight: 400; }
+.mirrorhead .rmeta small { display: flex; align-items: center; gap: 6px; }
+.mirrorhead .rmeta small img { flex: none; width: 16px; height: 16px; border-radius: var(--radius-s); }
+.mirrorhead .rmeta small svg { flex: none; width: 16px; height: 16px; }
+.mirrorwhere { margin: 0; line-height: var(--lh); }
+.mirrorpicks { display: flex; flex-wrap: wrap; gap: 6px; }
+.mirrorintro { padding: 10px 12px; border: var(--bw) solid var(--line); border-radius: var(--radius-l); background: var(--panel); white-space: pre-line; line-height: var(--lh); overflow-wrap: anywhere; }
+.mirrorerr { flex: 1; min-width: 0; color: var(--error); line-height: var(--lh); }
+.mirrorhint .ghost { color: var(--link); }
+.msg.mine.mirrored .bubble { background: var(--panel); color: var(--text); outline: var(--bw) solid var(--line-strong); outline-offset: calc(-1 * var(--bw)); }
+.msg.mine.mirrored .bubble a { color: var(--link); }

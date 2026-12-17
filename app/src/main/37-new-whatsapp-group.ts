@@ -54,7 +54,7 @@ export function groupPeople(o: Overlay) {
   return out;
 }
 
-export const groupFocus = () => document.querySelector<HTMLElement>('.cmd.new .cmdinput')?.focus();
+export const groupFocus = () => document.querySelector<HTMLElement>('.cmd.new .cmdinput, .cmd.mirror .cmdinput')?.focus();
 export function groupToggle(o: Overlay, x: GroupPerson) {
   const g = o.group!;
   g.picked = g.picked.some((p) => p.key === x.key) ? g.picked.filter((p) => p.key !== x.key) : [...g.picked, x];

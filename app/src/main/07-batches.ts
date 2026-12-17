@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import type { Content, Ev, Member, Obj, Room, RoomModel, Entry, Inbox } from '../types.ts';
-import { codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf } from './all.ts';
+import { mirrorMark, mirrorRoom, mirrorWords, ownLast, codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf } from './all.ts';
 // ------------------------------------------------------------------ batches
 
 /** Messages from others come when Karchi wants them: when he asks ('manual': the eye) or at the times he sets
@@ -273,8 +273,9 @@ export function talkOf(r: Room | null | undefined): number[] | null {
 // Outside a reading window nothing shows by itself (Karchi, 2026-12-13: „nemôže sa len tak žiadna konverzácia ukázať
 // mimo okna“). Only what he chose: a person marked work or „Na chvíľu“ (their times in workTimes), a group or account
 // (roomCut), „Ukázať teraz“ (roomCut). An answer in a chat he wrote into waits too; „Na chvíľu“ shows it. A bridge's
-// „not bridged“ notice is about his own message and never waits.
-export const isHeld = (ev: Ev, cut: number) => ev.origin_server_ts > cut && ev.sender !== S.userId && !bridgeFailure(ev)
+// „not bridged“ notice is about his own message and never waits. What a group's copy sends in his name (58-mirror.ts)
+// are other people's words, so it waits like them.
+export const isHeld = (ev: Ev, cut: number) => ev.origin_server_ts > cut && (ev.sender !== S.userId || mirrorWords(ev)) && !bridgeFailure(ev)
   && !(ev.origin_server_ts <= (workTimes().get(ev.sender) || 0));
 /** The time a bridged chat shows messages up to: the last batch, or later where Karchi chose "Ukázať teraz". */
 export function roomCut(r: Room) {
@@ -448,8 +449,10 @@ export const INBOX_EXTRAS = 'sk.karchi.inbox.extras';
 export const inboxExtras = () => S.account[INBOX_EXTRAS]?.show === true;
 /** The message an inbox row shows: the newest one, or with inboxExtras the newest reaction when it came later. */
 export function inboxLast(m: RoomModel) {
-  if (!inboxExtras()) return m.messages.findLast((ev) => !isRedacted(m, ev));
-  const last = m.messages.at(-1);
+  // What the group mirror copies here in Karchi's name is no news for him (58-mirror.ts); his friend's words in a group are.
+  const quiet = (ev: Ev) => !!mirrorMark(ev) && mirrorMark(ev)!.kind !== 'out';
+  if (!inboxExtras()) return m.messages.findLast((ev) => !isRedacted(m, ev) && !quiet(ev)) || m.messages.find((ev) => !isRedacted(m, ev));
+  const last = m.messages.findLast((ev) => !quiet(ev)) || m.messages[0];
   return m.lastReaction && (!last || m.lastReaction.origin_server_ts > last.origin_server_ts) ? m.lastReaction : last;
 }
 /** Unread count of a room: the server's, or for a muted room the messages from others since Karchi read it. */
@@ -457,12 +460,15 @@ export function roomUnread(r: Room, m: RoomModel, muted: Set<string>) {
   // The server counts held messages too; they are not unread until their batch comes.
   // A deleted message counts only when Karchi wants deleted messages in the inbox (Settings → Správy).
   const extras = inboxExtras();
-  if (r.unread || !muted.has(r.id)) return Math.max(0, r.unread - m.heldCounted - (extras ? 0 : m.goneCounted));
+  const mirrored = mirrorRoom(r.id); // each copy sent in his name starts the server's count over, so Weft counts itself
+  const served = Math.max(0, r.unread - m.heldCounted - (extras ? 0 : m.goneCounted));
+  if (!mirrored && (r.unread || !muted.has(r.id))) return served;
   // With batches the receipt's own message says how far he read: a receipt sent at 16:00 stops before a held 15:00
   // message, so the time it was sent (readAt) must not count that message as read.
   const at = r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts;
-  const read = m.cut !== Infinity && at ? at : Math.max(r.readAt, at || 0);
-  return m.messages.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > read && (extras || !isRedacted(m, ev))).length;
+  const read = Math.max(m.cut !== Infinity && at ? at : Math.max(r.readAt, at || 0), mirrored ? ownLast(m.messages) : 0);
+  const here = m.messages.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > read && (extras || !isRedacted(m, ev))).length;
+  return mirrored ? Math.max(here, served) : here;
 }
 
 /** Where a chat's unread messages start: others' first message after Karchi's read receipt and his own last one.
@@ -470,7 +476,7 @@ export function roomUnread(r: Room, m: RoomModel, muted: Set<string>) {
  *  Without the receipt's message the badge's `count` stands in; `short` means more are unread than loaded. */
 export function firstNew(r: Room, count: number, receipt: string | undefined) {
   const list = roomModel(r).messages;
-  const mine = list.findLastIndex((ev) => ev.sender === S.userId);
+  const mine = list.findLastIndex((ev) => ev.sender === S.userId && !mirrorMark(ev));
   const read = r.events.get(receipt!)?.origin_server_ts;
   // By position, not time: an album's photos share one timestamp. A receipt on a reaction falls back to its time.
   const at = list.findIndex((ev) => ev.event_id === receipt);
@@ -596,7 +602,7 @@ export function roomModel(r: Room): RoomModel {
   // it when it came), so a deleted one that waits is taken off too: else the chat stayed unread for good, as no
   // receipt passes a held message.
   const counted = Math.max(talk!.at(-1) || 0, r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts || 0);
-  const heldCounted = heldAll.filter((ev) => ev.origin_server_ts > counted).length;
+  const heldCounted = heldAll.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > counted).length;
   if (heldAll.length) messages = messages.filter((ev) => !isHeld(ev, cut));
   // Others' deleted messages the server still counts, taken off the count unless Karchi wants them in the inbox.
   const goneCounted = messages.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > counted && gone(ev)).length;

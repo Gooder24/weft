@@ -148,6 +148,8 @@ export interface Overlay {
   eduClass?: string | null; eduAdd?: boolean;
   /** Ctrl+N's WhatsApp group form (main/37-new-whatsapp-group.ts): null or absent outside it. */
   group?: NewGroup | null;
+  /** A group's copy for someone without an account there (main/58-mirror.ts): the form of a new one, or the id of one managed. */
+  mirror?: MirrorForm; item?: string;
   /** Ctrl+N's bridge contacts and search results (main/35-search-new-chat-menus.ts contactList), and the network its list is narrowed to (main/35 ONLY_ASK). */
   contacts?: BridgeContact[]; found?: BridgeContact[]; only?: string | null;
   /** Ctrl+K's search (main/35-search-new-chat-menus.ts): what it gathered, what a longer query reuses, the server's, the archive's and the device's messages, the rows still to draw. */
@@ -187,9 +189,11 @@ export type SearchRow = { e: Entry; ev?: Ev; text?: string; sender?: string; who
 /** A bridge's contact or search result as Ctrl+N keeps it (the overlay's `contacts` and `found`; main/35 contactList, main/33 writeOther). */
 export type BridgeContact = { id?: string; name?: string; app?: string; avatar_url?: string; dm_room_mxid?: string; note?: string; login?: string; discord?: unknown; discordProfile?: string; [k: string]: unknown };
 /** A person of Ctrl+N's WhatsApp group form (main/37-new-whatsapp-group.ts): the id the bridge takes, the person as ghostKey names them. */
-export type GroupPerson = { id: string; key: string; name: string; avatar?: string; sortTs?: number };
+export type GroupPerson = { id: string; key: string; name: string; avatar?: string; sortTs?: number; /** main/58-mirror.ts: their network and the chat with them */ app?: string; room?: string };
 /** Ctrl+N's WhatsApp group form (main/37-new-whatsapp-group.ts): the people picked, the name, and where creating stands. */
 export type NewGroup = { name: string; picked: GroupPerson[]; state: 'idle' | 'creating'; error: string; checking: string };
+/** The form (main/58-mirror.ts) of a new copy: who reads it, then how. `made` is the chat already made, so a retry never makes a second. */
+export type MirrorForm = { room: string; step: 'who' | 'how'; write: boolean; announce: boolean | null; made?: string };
 /** One login of a bridge (its provisioning API's whoami). */
 export type Login = { id: string; name?: string; state?: Obj; /** Gmail's code mode (main/47-one-time-codes.ts). */ 'sk.karchi.codes'?: string; [k: string]: unknown };
 /** A chat app's logins: null while its bridge does not answer, undefined before the first answer. */

@@ -11,7 +11,7 @@
 # The `weft` CLI (server/cli) runs from the same copy through the launcher ~/matrix-spike/cli/weft written here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-SERVICES=(typing when sendlater links relay calendar feed bridgeauth)
+SERVICES=(typing when sendlater links relay mirror calendar feed bridgeauth)
 bun run check
 stamp=$(date +%Y%m%d-%H%M%S)
 dirs=(server/api server/lib server/people server/cli server/archive server/homeserver server/connect)

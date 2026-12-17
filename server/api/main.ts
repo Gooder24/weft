@@ -11,6 +11,7 @@ import calendar from '../calendar/index.ts';
 import bridgeauth from '../bridgeauth/index.ts';
 import feed from '../feed/index.ts';
 import links from '../links/index.ts';
+import mirror from '../mirror/index.ts';
 import relay from '../relay/index.ts';
 import typing from '../typing/index.ts';
 import sendlater from '../sendlater/index.ts';
@@ -18,7 +19,7 @@ import when from '../when/index.ts';
 import { logger, type Service } from './service.ts';
 
 /** Each service by its name, the name WEFT_API_OFF and --only use. Created only when it runs. */
-export const SERVICES: Record<string, () => Service> = { typing, when, sendlater, links, relay, calendar, feed, bridgeauth };
+export const SERVICES: Record<string, () => Service> = { typing, when, sendlater, links, relay, mirror, calendar, feed, bridgeauth };
 const RETRY = 5_000;
 
 function option(name: string) {

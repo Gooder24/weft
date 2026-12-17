@@ -2,7 +2,7 @@ import type { Entry, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { FOREVER, MAX_MINUTES, MAX_PRESETS, SNOOZE, SNOOZE_DAYS, minutesLabel, presetTime, type SnoozeDay, type SnoozePreset } from '../snooze.ts';
-import { WORK, dmPartner, talkOf, type WorkEntry, MAIL, entryStash, stashDo, stashFor, takeMailDraft, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
+import { mirrorMark, mirrorRoom, WORK, dmPartner, talkOf, type WorkEntry, MAIL, entryStash, stashDo, stashFor, takeMailDraft, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
 // ------------------------------------------------------------------ the side list like T3 Code's sidebar
 // Karchi, 2026-12-13: „stashed funguje ako snoozed a ukazuje v T3 code v tom sidebare a človek to vie rozbaliť“. Under
 // the inbox's rows, at the bottom like T3's Working / Snoozed, stand two sections that open and close: „Na chvíľu“
@@ -106,7 +106,8 @@ export function endTempOnReply(now = Date.now()) {
     const e = entryOf(r.id);
     const keys = tempKeys(e).map(([k]) => k).filter((k) => runs.has(k));
     const since = Math.min(...keys.map((k) => runs.get(k)!));
-    const said = talkOf(r)?.find((t) => t > since);
+    const through = new Set(mirrorRoom(r.id) ? [...r.events.values()].filter((ev) => mirrorMark(ev)).map((ev) => ev.origin_server_ts) : []); // sent in his name, not by him
+    const said = talkOf(r)?.find((t) => t > since && !through.has(t));
     if (said) for (const k of keys) ends.set(k, Math.min(ends.get(k) ?? Infinity, said));
   }
   if (!ends.size) return;

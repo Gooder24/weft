@@ -22,7 +22,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
   deploys it to asus `~/matrix-spike/api/` (`WEFT_API_OFF` in its unit switches a service off). Moved so far: typing, when, sendlater,
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
-  server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`). The people map (`server/people/people.ts`, Ctrl+M's
+  server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`), mirror (a group's copy, below). The people map (`server/people/people.ts`, Ctrl+M's
   data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm package (`entities`) comes from `bun.lock`, installed on asus by the deploy.
   The archive (`server/archive/main.ts`, port 29324 behind `/_archive/`, data in asus `~/matrix-spike/archive/`) runs
   from the same copy as its own unit `matrix-spike-archive` (MemoryMax 384M): the API, the hourly mirror and `./local`
@@ -414,6 +414,21 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   A shared reel or story is its video alone, without the page's card or address; Preposlať (the hover bar, a right
   click on it, the viewer) shows the address without Instagram's tracking parameters and puts it into a picked chat's
   message box, unsent; „Kopírovať odkaz“ copies it. Check: `overenie/reels/ui.cjs`.
+- A group for someone without an account on its network („Pridať niekoho bez účtu…“ in a group's chat menu and Ctrl+J;
+  Karchi, 2026-12-17; his account only): `app/src/main/58-mirror.ts` makes a group of Karchi and them where they
+  do have one, with the same name and picture (WhatsApp, and Messenger or Instagram from two people on; elsewhere the
+  one-to-one chat), and `server/mirror/` (in weft-api, no port, state in asus `~/matrix-spike/mirror/`) copies every
+  message there as Karchi's, each starting with its author's name; text without a name is Karchi's own to them alone.
+  With „Môže písať do skupiny“ (off until he turns it on) what they write goes into the group through him, „Marek: …“ (their
+  answer to his own words only after a 👍; in a one-to-one chat only an answer to a copy or a text starting with #).
+  Replies, photos, edits, deletions and reactions (under the words they are on, by an edit while the network allows one,
+  as nobody's phone rings for it; under a file as a line) come too, each once, in order, also after an outage; nothing
+  from before the copy, nothing while it is paused. Turning writing off also drops what of theirs still waited. All it says to people is `app/src/mirror-text.ts` (always Slovak). Account data
+  `sk.karchi.mirror` (the copies, written by Weft only) and `sk.karchi.mirror.state` (counts, what failed or waits, by
+  the service only; without it Weft does not offer the feature). Its messages carry `sk.karchi.mirror` in their
+  content, so they never count as Karchi's own: no read mark, no jump in the inbox, no end of „Na chvíľu“
+  (`mirrorMark`, `ownLast`), and outside a reading window they wait like other people's (`mirrorWords` in `isHeld`). Never try it on real people: checks `bun test server/mirror`, `TUWUNEL=… bun
+  server/mirror/tuwunel-check.ts`, `features/skupina-pre-cloveka-bez-uctu` (the pretend server runs the real service).
 - Copying (Karchi, 2026-12-06: „každá message alebo fotka alebo hocičo“): every message's ⋯ and right click offer
   „Kopírovať“ (text as it reads, a poll with its answers, text marked in it), and Ctrl+C on a picked message or in the
   viewer does the same; a photo goes to the clipboard as PNG, another file (video, voice, document) only in the desktop
