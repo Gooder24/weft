@@ -82,7 +82,7 @@ export default async function (w: Weft) {
   const { page, openChat, offline, key } = w;
   if (!(await page.$eval('.side', (e) => (e as HTMLElement).innerText)).includes('Všetky')) await key('Control+Shift+S'); // all chats, not only unread
   await page.waitForFunction(() => document.querySelector('.side')?.textContent?.includes('Všetky'), { timeout: 5000 }).catch(() => fail('Ctrl+Shift+S neukázal všetky chaty'));
-  const rows = w.naozaj ? 15 : 10; // the inbox's top chats, the ones Weft pages first
+  const rows = 15; // the inbox's top chats, the ones Weft pages first
   // Chats only: an EduPage thread (key `$event`, e.g. one an earlier check sent on the shared pretend server) is no room
   // the kept copy pages.
   const top = await page.$$eval('.side .item[data-key]:not([data-key^="$"])', (els, n) => els.slice(0, n).map((e) => [e.getAttribute('data-key') ?? '', e.querySelector('.who span')?.textContent?.trim() ?? ''] as const), rows);
@@ -118,10 +118,18 @@ export default async function (w: Weft) {
     return;
   }
 
-  // The pretend chats: wait for most of the top ones and a long one among them (whichever place a run before this one
-  // left it at), then the longest kept whole against itself online.
-  const whole = new Set(await page.waitForFunction(wholeOf, { timeout: 60_000, polling: 2000 }, top.map(([k]) => k), 8, 80)
-    .then((h) => h.jsonValue() as Promise<string[]>, () => fail(`Weft si do 60 s neuložil celú históriu 8 z top ${rows} chatov, medzi nimi jedného s viac ako 80 správami`)));
+  // The pretend chats: wait for most of the top ten, then for a long one, which the runs before this one may have pushed
+  // below them (each chat they wrote in moves up). Then the longest kept whole against itself online.
+  const ten = top.slice(0, 10).map(([k]) => k);
+  const whole = new Set(await page.waitForFunction(wholeOf, { timeout: 60_000, polling: 2000 }, ten, 8)
+    .then((h) => h.jsonValue() as Promise<string[]>, () => fail('Weft si do 60 s neuložil celú históriu 8 z top 10 chatov')));
+  const longOne = async () => { for (const [k] of top) if (await page.evaluate(wholeOf, [k], 1, 80)) return k; return null; };
+  let long = await longOne();
+  for (const until = Date.now() + 20_000; !long; long = await longOne()) {
+    if (Date.now() > until) fail(`Weft si neuložil celú históriu žiadneho z top ${rows} chatov s viac ako 80 správami`);
+    await Bun.sleep(1000);
+  }
+  whole.add(long);
   const names = top.filter(([k, n]) => whole.has(k) && n).map(([, n]) => n);
   say(`celé: ${names.join(', ')}`);
   // The old chats and mail threads only the archive has are kept whole too, not only the chats of the inbox.
