@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, MergeGroup, Overlay, Room } from '../types.ts';
-import { RELAY, S, appOf, avatar, call, cmdInput, copyLink, endEdit, forwardCopyView, groupOf, groupRooms, h, highlighted, isChat, isNetErr, mergeData, norm, openOverlay, pickResults, putAccount, q, render, resultRow, roomAvatar, roomModel, roomTitle, saveMerges, select, serverOff, serversOff, setDraft, shownPart } from './all.ts';
+import { RELAY, S, appOf, avatar, call, cmdInput, copyLink, endEdit, forwardCopyView, groupOf, groupRooms, h, highlighted, isChat, isNetErr, mergeData, norm, openOverlay, pickResults, putAccount, q, render, resultRow, roomAvatar, roomPic, roomModel, roomTitle, saveMerges, select, serverOff, serversOff, setDraft, shownPart } from './all.ts';
 // ------------------------------------------------------------------ relay: an awaited answer, as a picture for a friend
 
 /** A relay item in account data (`sk.karchi.relay`): a message awaiting an answer in its chat(s), and where its picture or draft goes. */
@@ -23,7 +23,7 @@ export function chatPicks(query: string, skip: string[] = [], most: number = 40)
     .sort((a, b) => (roomModel(b).messages.at(-1)?.origin_server_ts || 0) - (roomModel(a).messages.at(-1)?.origin_server_ts || 0))
     .filter((x) => words.every((w) => norm(`${roomTitle(x)} ${appOf(x.app)?.name || ''}`).includes(w))).slice(0, most);
 }
-export const chatPickRow = (o: Overlay, x: Room, i: number, extra: string = '') => resultRow(o, null, i, [avatar(roomAvatar(x), roomTitle(x), 28),
+export const chatPickRow = (o: Overlay, x: Room, i: number, extra: string = '') => resultRow(o, null, i, [roomPic(x, roomTitle(x), 28),
   h('div', { class: 'rmeta' }, h('b', {}, highlighted(roomTitle(x), o.query)), h('small', {}, appOf(x.app)?.name || 'Matrix')),
   appOf(x.app) ? h('img', { class: 'rnet', src: appOf(x.app)!.icon, alt: '' }) : null], extra);
 

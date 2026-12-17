@@ -3,8 +3,8 @@ import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
-import type { CallError, Child, Entry, Ev, RoomModel, Thread, ViewNode } from '../types.ts';
-import { dropLost, filesComing, mirrorMark, snoozeWhen, snoozeNow, APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer, newAvatar, newText, newPreview, newMark } from './all.ts';
+import type { CallError, Child, Entry, Ev, RoomModel, Thread, ViewNode, Room } from '../types.ts';
+import { dropLost, filesComing, mirrorMark, snoozeWhen, snoozeNow, APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, isNetGroup, joinedPeople, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer, newAvatar, newText, newPreview, newMark } from './all.ts';
 // ------------------------------------------------------------------ view
 
 // Every view function builds a fresh tree with h(); render() then patches the live DOM to match it, so only what
@@ -228,10 +228,28 @@ export function avatar(mxc: string | null | undefined, name: string, size: numbe
   return mediaInPlace(mxc, size > 48 ? 96 : 64, (url: string) => h('img', { class: cls, src: url, alt: '' }),
     () => h('div', { class: `${cls} initials`, style: { background: `hsl(${hue(name)} 45% 64%)` } }, initialsOf(name)), true);
 }
+const facesMemo = new WeakMap<Room, { version: number; faces: [string, string][] }>();
+/** The two people whose pictures stand for a group that has none of its own, as Instagram and Messenger draw it there
+ *  (their bridges bring no picture then): [picture, name]. The networks do not say which two they show, so Weft takes
+ *  the first two by id, the same on every device. Empty for every other chat. */
+export function groupFaces(r: Room | null | undefined) {
+  if (!r || !['instagram', 'messenger'].includes(r.app!) || roomAvatar(r)) return [];
+  const had = facesMemo.get(r);
+  if (had?.version === r.version) return had.faces;
+  const two = isNetGroup(r) ? joinedPeople(r).filter(([, m]) => m.avatar).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, 2) : [];
+  const faces = two.length < 2 ? [] : two.map(([id, m]): [string, string] => [m.avatar!, memberName(r, id)]);
+  facesMemo.set(r, { version: r.version, faces });
+  return faces;
+}
+/** A chat's picture: its own, two of its people for a group without one, else its initials. */
+export function roomPic(r: Room, name: string, size: number) {
+  const faces = groupFaces(r);
+  return faces.length ? h('div', { class: 'av faces' }, faces.map(([mxc, who]) => avatar(mxc, who, size, 'face'))) : avatar(roomAvatar(r), name, size);
+}
 export function entryAvatar(e: Entry) {
   const app = APPS.find((a) => a.id === e.app);
   return h('div', { class: 'avwrap' },
-    e.kind === 'thread' ? iconOf(e.thread!) : e.kind === 'new' ? newAvatar(e.key, e.title) : avatar(roomAvatar(e.rooms?.find(roomAvatar) || e.room!), e.title, 40),
+    e.kind === 'thread' ? iconOf(e.thread!) : e.kind === 'new' ? newAvatar(e.key, e.title) : roomPic(e.rooms?.find(roomAvatar) || e.room!, e.title, 40),
     app ? h('img', { class: 'badge', src: app.icon, alt: app.name }) : null);
 }
 /** The unsent text of an entry; a merged chat's is in whichever of its chats it was written. */
@@ -311,7 +329,7 @@ export function rowSig(e: Entry, today: unknown) {
   return [today, snoozeNow().timeFormat, entryDraft(e), e.kind === 'new' ? newMark(e.key) : '', entryFiles(e).map((f) => f.name).join(), entryStash(e).length, backText(e), e.unread, e.count, e.sortTs, e.remind, e.flag, e.title, e.work, selKey() === e.key, e.app, e.lastMsg?.event_id, e.lastMsg?.pending, e.apps?.join(),
     // A row out of sight misses its picture arriving in place: whether it has arrived is part of what it shows.
     // The batch cut too: an edit held for the batch changes the preview when the batch comes, with no new version.
-    ...(e.rooms || (r ? [r] : [])).map((r) => `${r.version}|${roomCut(r)}|${typingIn(r).length}|${workVer}|${r.pending.size}|${roomAvatar(r)}|${mediaReady(`${roomAvatar(r)}|64`)}`),
+    ...(e.rooms || (r ? [r] : [])).map((r) => `${r.version}|${roomCut(r)}|${typingIn(r).length}|${workVer}|${r.pending.size}|${roomAvatar(r)}|${mediaReady(`${roomAvatar(r)}|64`)}|${groupFaces(r).map(([mxc]) => `${mxc}${mediaReady(`${mxc}|64`)}`)}`),
     t ? `${t.replies.length}|${t.last}|${t.newest?.event_id}|${t.root.content.msgtype === 'm.notice' ? Object.values(noticeLook(t.root)).join() : ''}` : ''].join('\u0001');
 }
 export function itemRow(e: Entry, today: unknown) {

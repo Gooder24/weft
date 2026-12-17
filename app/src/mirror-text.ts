@@ -22,6 +22,8 @@ export type MirrorItem = {
   write: boolean; sign: boolean;
   /** Tell the group once that they read it too. */
   announce?: boolean;
+  /** The group's whole history goes there too: also its photos and files, or only their names; `stop` while he holds it. */
+  history?: { files: boolean; stop?: boolean };
   /** Names Karchi gave its members for the copy: user id -> name. */
   names?: Record<string, string>;
   /** When it began, and when it last went on after a pause: nothing older is copied. */
@@ -36,6 +38,9 @@ export type MirrorState = {
   failed: MirrorFail[];
   /** Nobody else is in the copy any more: nothing goes there. */
   left?: boolean;
+  /** The history: how many old messages there are and how many still wait. Without `ready` they are being gathered;
+   *  `tomorrow`: today's share of them is gone; `lost`: how many the network or the server refused. */
+  history?: { total: number; left: number; ready?: boolean; tomorrow?: boolean; lost?: number };
 };
 
 type Json = Record<string, unknown>;
@@ -235,6 +240,8 @@ export function merged(lines: { name: string; words: Rich }[], style: Style): Pa
   const rows = lines.map((l, i) => (lines[i - 1]?.name === l.name ? l.words : named(l.name, l.words)));
   return { type: 'm.room.message', content: sentence({ text: rows.map((r) => r.text).join('\n'), html: rows.map((r) => r.html).join('<br>') }, style) };
 }
+/** Lines one under another, as they are: an old day under its date. */
+export const stacked = (rows: Rich[], style: Style): Part => ({ type: 'm.room.message', content: sentence({ text: rows.map((r) => r.text).join('\n'), html: rows.map((r) => r.html).join('<br>') }, style) });
 /** Whether an edit is worth a new message once the copy itself can no longer change: never a typo, always a number. */
 export function worthSaying(before: string, after: string) {
   const digits = (s: string) => s.replace(/\D+/g, ' ').trim();
@@ -256,15 +263,16 @@ export const onNet = (net: string) => ON[net] || '';
 const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} a ${names.at(-1)}`);
 
 /** The first message of the copy: what it is, how to read it, and where what they write goes. */
-export function introText(item: Pick<MirrorItem, 'kind' | 'net' | 'name' | 'write' | 'sign' | 'people'>, members: string[]) {
+export function introText(item: Pick<MirrorItem, 'kind' | 'net' | 'name' | 'write' | 'sign' | 'people' | 'history'>, members: string[]) {
   const many = item.people.length > 1;
   const from = [`skupina ${item.name}`, fromNet(item.net)].filter(Boolean).join(' ');
   const list = `V skupine: ${members.slice(0, 15).join(', ')}${members.length > 15 ? ` + ${members.length - 15}` : ''}`;
   const name = many ? 'Meno na začiatku = píše ten človek v skupine.\nBez mena = píšem len ja vám.' : 'Meno na začiatku = píše ten človek v skupine.\nBez mena = píšem len ja tebe.';
+  const past = item.history ? ['Postupne prídu aj staršie správy. Pri každej je čas, kedy bola napísaná.'] : [];
   if (item.kind === 'dm') {
     return [`Ahoj, odteraz ti sem chodí, čo kto napíše v skupine ${item.name} ${fromNet(item.net)}.`, name,
       item.write ? 'Do skupiny ide len odpoveď na jej správu alebo text, ktorý sa začína #. Ostatné je medzi nami.' : 'Do skupiny sa odtiaľto písať nedá. Čo sem napíšeš, vidím len ja.',
-      list].join('\n\n');
+      ...past, list].join('\n\n');
   }
   const signed = item.sign ? (many ? 'príde im s vaším menom' : 'príde im s tvojím menom') : 'príde im odo mňa';
   const what = many ? 'Ahojte' : 'Ahoj';
@@ -274,7 +282,7 @@ export function introText(item: Pick<MirrorItem, 'kind' | 'net' | 'name' | 'writ
     name,
     item.write ? (many ? 'Len mne píšte do nášho súkromného chatu. Vaše reakcie skupina nevidí.' : 'Len mne píš do nášho súkromného chatu. Tvoje reakcie skupina nevidí.')
       : many ? 'Do skupiny sa odtiaľto písať nedá. Čo sem napíšete, vidím len ja.' : 'Do skupiny sa odtiaľto písať nedá. Čo sem napíšeš, vidím len ja.',
-    list,
+    ...past, list,
   ].join('\n\n');
 }
 /** What the group itself is told, when Karchi wants it: who reads it too. */
@@ -295,5 +303,6 @@ export const SAY = {
   call: (state: string) => (/^Incoming/.test(state) ? 'V skupine sa začal hovor.' : 'V skupine bol hovor.'),
   joined: (name: string) => `${name} je v skupine.`,
   left: (name: string) => `${name} už nie je v skupine.`,
+  pastEnd: 'To boli všetky staršie správy.',
   skipped: (n: number) => `Staršie správy chýbajú: ${n}.`,
 };

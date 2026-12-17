@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
+import { mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomPic, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
 // A chat falls into blocks: each day, and within a day whatever comes after an hour of silence. A block starts under
@@ -554,7 +554,7 @@ export function chatView(r: Room, e: Entry | null = null) {
   const hint = !copied && !r.archiveOnly && mergeHints(r)[0];
   const call = callButtonTarget(r);
   const rail = chatRail(t);
-  return h('div', { class: `detail chat${hint || copied ? ' hinted' : ''}${rail ? ' railed' : ''}` },
+  return h('div', { class: `detail chat${hint || copied ? ' hinted' : ''}${copied ? ' forwarded' : ''}${rail ? ' railed' : ''}` },
     // No header bar, as in Beeper: the chat's picture and name float centered above the messages.
     h('div', { class: 'chead float' },
       h('button', { class: 'back', title: T('Späť'), onclick: closeThread }, '‹'),
@@ -568,7 +568,7 @@ export function chatView(r: Room, e: Entry | null = null) {
           if (ev.target.closest('.av') && personChat(x)) openProfile(x); else openMenu(ev, x);
         },
         ...(group ? membersHover(r, 'head') : {}),
-      }, mailFrom ? avatar(r.members.get(mailFrom.sender)?.avatar!, memberName(r, mailFrom.sender), 36) : avatar(roomAvatar(merged ? t.parts.find(roomAvatar) || r : r), title, 36),
+      }, mailFrom ? avatar(r.members.get(mailFrom.sender)?.avatar!, memberName(r, mailFrom.sender), 36) : roomPic(merged ? t.parts.find(roomAvatar) || r : r, title, 36),
       h('span', { class: 'ctitle' }, h('b', {}, title), apps.map((a) => h('img', { src: a.icon, alt: a.name })),
         mail && r.mailAddress ? h('small', { title: T`Prišlo na účet ${r.mailAddress}` }, r.mailAddress) : null,
         group ? h('small', { title: memberCount(joinedPeople(r).length + 1) }, icon('users'), joinedPeople(r).length + 1) : null,

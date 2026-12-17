@@ -1,8 +1,8 @@
-import { T } from '../i18n.ts';
+import { LANG, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { MIRROR, MIRROR_STATE, type MirrorItem, type MirrorState, announceText, cleanName, introText, shortNames } from '../mirror-text.ts';
 import type { CallError, Child, Entry, Ev, GroupPerson, MirrorForm, Obj, Overlay, Room } from '../types.ts';
-import { GROUP_NAME_MAX, LINKS, S, appOf, avatar, bareName, call, cmdInput, dmPartner, entries, ghostKey, groupInvites, groupNumber, groupPeople, h, hiddenApps, highlighted, isChat, isConnector, isDirect, isNetErr, isNetGroup, joinedPeople, listScroll, loadContacts, nameScore, networkName, norm, openOverlay, putAccount, q, remoteAsk, render, resultRow, roomAvatar, roomTitle, select, sk, waLogin } from './all.ts';
+import { GROUP_NAME_MAX, LINKS, S, appOf, archiveGet, avatar, bareName, call, cmdInput, dmPartner, entries, fileContent, ghostKey, groupFaces, groupInvites, groupNumber, groupPeople, h, hiddenApps, highlighted, isChat, isConnector, isDirect, isNetErr, isNetGroup, joinedPeople, listScroll, loadContacts, mediaFile, nameScore, networkName, norm, openOverlay, putAccount, q, remoteAsk, render, resultRow, roomPic, roomTitle, select, sk, waLogin } from './all.ts';
 // ------------------------------------------------------------------ a group for someone without an account there
 
 /* „Pridať niekoho bez účtu…“ in a group's menu (Karchi, 2026-12-16): someone who has no account on the group's network
@@ -28,7 +28,7 @@ const iconOf = (net: string) => h('img', { src: appOf(net)?.icon, alt: appOf(net
 /** What the service marks every message with that it sends as Karchi. */
 export const mirrorMark = (ev: Ev | null | undefined) => ev?.content?.[MIRROR] as { item: string; kind: string; from?: string } | undefined;
 /** Someone else's words that went out in Karchi's name: not the copy's first message nor its notes. */
-export const mirrorWords = (ev: Ev) => ['copy', 'out', 'edit', 'react'].includes(mirrorMark(ev)?.kind || '');
+export const mirrorWords = (ev: Ev) => ['copy', 'out', 'edit', 'react', 'history'].includes(mirrorMark(ev)?.kind || '');
 
 let roomsMemo: { of: unknown; ids: Set<string> } = { of: null, ids: new Set() };
 /** Whether messages go into this chat in Karchi's name: the server's unread count starts over at each of them. */
@@ -49,6 +49,58 @@ async function saveMirrors(change: (list: MirrorItem[]) => MirrorItem[]) {
 }
 const patch = (it: MirrorItem, to: Partial<MirrorItem>) => saveMirrors((list) => list.map((x) => (x.id === it.id ? { ...x, ...to } : x)))
   .catch((err: CallError) => { alert(T`Neuložilo sa: ${err.message}`); render(); });
+
+// ---- its picture and its history
+
+/** The group's picture for its copy: its own, else the two faces Weft shows for it, drawn into one; '' without any. */
+async function pictureFor(r: Room) {
+  const own = r.state.get('m.room.avatar|')?.url;
+  const faces = groupFaces(r);
+  if (own || !faces.length) return own || '';
+  const pics = await Promise.all(faces.map(async ([mxc]) => { const img = new Image(); img.src = (await mediaFile(mxc)) || ''; await img.decode(); return img; }));
+  const size = 640, d = size * 0.56;
+  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const g = canvas.getContext('2d')!;
+  const disc = (x: number, r2: number) => { g.beginPath(); g.arc(x, x, r2, 0, 2 * Math.PI); };
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, size, size);
+  // Both stay inside the circle every app cuts a group's picture to.
+  pics.forEach((img, i) => {
+    const at = size * (i ? 0.61 : 0.39), side = Math.min(img.naturalWidth, img.naturalHeight);
+    disc(at, d / 2 + size * 0.02);
+    g.fill();
+    g.save();
+    disc(at, d / 2);
+    g.clip();
+    g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, at - d / 2, at - d / 2, d, d);
+    g.restore();
+  });
+  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.92));
+  return blob ? (await fileContent(new File([blob], 'skupina.jpg', { type: 'image/jpeg' }))).url : '';
+}
+
+/** What asus holds of a group, read once its form or settings show: messages, files, the first one's time. */
+type Held = { total: number; files: number; first: number | null };
+const heldOf = new Map<string, Held | null>(); // null while it is asked or when it could not be read
+function groupHistory(room: string) {
+  if (!heldOf.has(room)) {
+    heldOf.set(room, null);
+    Promise.all([archiveGet<{ total?: number; first?: number | null }>(`/_archive/stats?room=${q(room)}`), archiveGet<{ total?: number }>(`/_archive/rooms/${q(room)}/media?limit=1`)])
+      .then(([s, m]) => { heldOf.set(room, { total: s.total || 0, files: m.total || 0, first: s.first ?? null }); if (S.overlay?.kind === 'mirror' || S.overlay?.kind === 'settings') render(); })
+      .catch(() => { setTimeout(() => heldOf.delete(room), 10e3); });
+  }
+  return heldOf.get(room);
+}
+/** How long it takes at the service's pace (server/mirror/past.ts: a message each 6 s, some ten old ones in it, 600 a day). */
+function howLong(total: number, files: number) {
+  const sends = Math.ceil(total / 10) + files, min = Math.ceil(sends / 10);
+  return sends > 600 ? T`${Math.ceil(sends / 600)} d` : min >= 60 ? T`${Math.round(min / 60)} h` : T`${min} min`;
+}
+function historyNote(room: string, files: boolean) {
+  const x = groupHistory(room);
+  return [x?.first ? T`Správ: ${x.total}, od ${new Date(x.first).toLocaleDateString(LANG === 'en' ? 'en-GB' : 'sk')}.` : '', T('Pri každej bude v texte jej čas.'), x?.first ? T`Potrvá asi ${howLong(x.total, files ? x.files : 0)}.` : ''].filter(Boolean).join(' ');
+}
+const filesNote = (room: string) => { const x = groupHistory(room); return x ? T`Spolu: ${x.files}` : null; };
 
 // ---- making one
 
@@ -87,7 +139,7 @@ function draftItem(o: Overlay, r: Room): MirrorItem {
   const f = o.mirror!, picked = o.group!.picked;
   return {
     id: crypto.randomUUID(), room: r.id, to_room: '', kind: kindFor(picked), net: r.app!, to_net: netOfPick(picked[0]!), name: roomTitle(r, false),
-    people: picked.map((x) => ({ id: x.id, name: publicName(x) })), write: f.write, sign: true, ...(f.announce ?? f.write ? { announce: true } : {}), at: Date.now(), status: 'on',
+    people: picked.map((x) => ({ id: x.id, name: publicName(x) })), write: f.write, sign: true, ...(f.announce ?? f.write ? { announce: true } : {}), ...(f.history ? { history: { files: f.files !== false } } : {}), at: Date.now(), status: 'on',
   };
 }
 
@@ -115,7 +167,7 @@ async function makeGroup(it: MirrorItem, r: Room, picked: GroupPerson[]) {
   const app = LINKS.find((a) => a.id === it.to_net)!;
   const login = loginFor(it.to_net);
   if (!login) throw new Error(T`${app.name} nie je pripojený.`);
-  const picture = r.state.get('m.room.avatar|')?.url || '';
+  const picture = await pictureFor(r).catch(() => ''); // without it the copy still works
   const whole = it.to_net === 'whatsapp';
   const data = await call<{ mxid?: string; failed_participants?: Record<string, Parameters<typeof groupInvites>[0][number][1]> }>('POST', `/create_group/group?user_id=${q(S.userId!)}&login_id=${q(login.id)}`,
     { ...(whole ? { name: { name: cut(it.name) }, ...(picture ? { avatar: { url: picture } } : {}) } : {}), participants: picked.map((x) => x.id) }, app.base);
@@ -213,14 +265,16 @@ function howView(o: Overlay, r: Room) {
       : T`${netName(it.to_net)} skupinu spraviť nedovolí, správy pôjdu do vášho chatu.`;
   return h('div', { class: 'mirrorform', tabindex: -1, 'data-root': '__overlay', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void createMirror(o); } } },
     h('div', { class: 'setpane', 'data-scroll': 'mirror:how' },
-      h('div', { class: 'mirrorhead' }, avatar(roomAvatar(r), roomTitle(r), 40), h('div', { class: 'rmeta' }, h('b', {}, it.name), h('small', {}, iconOf(it.net), icon('arrow-right'), iconOf(it.to_net), names(it)))),
+      h('div', { class: 'mirrorhead' }, roomPic(r, roomTitle(r), 40), h('div', { class: 'rmeta' }, h('b', {}, it.name), h('small', {}, iconOf(it.net), icon('arrow-right'), iconOf(it.to_net), names(it)))),
       h('p', { class: 'mirrorwhere' }, where),
       h('div', { class: 'mirrorpicks' },
         g.picked.map((p) => h('button', { class: 'chip on', 'data-key': p.key, title: T('Odobrať'), disabled: busy || !!f.made, onclick: () => pick(o, p) }, `${p.name} ×`)),
         min ? h('button', { class: 'chip', disabled: busy || !!f.made, onclick: () => toStep(o, 'who') }, T('Pridať ďalšieho')) : null),
       sk.section('',
         sk.toggle({ label: T('Môže písať do skupiny'), on: f.write, disabled: busy, change: (on) => { f.write = on; render(); }, note: f.write ? writeNote(it) : T('Do skupiny sa z kópie nič nedostane.') }),
-        sk.toggle({ label: T('Povedať to skupine'), on: !!(f.announce ?? f.write), disabled: busy, change: (on) => { f.announce = on; render(); }, note: T`Od teba tam príde: „${announceText(it)}“` })),
+        sk.toggle({ label: T('Povedať to skupine'), on: !!(f.announce ?? f.write), disabled: busy, change: (on) => { f.announce = on; render(); }, note: T`Od teba tam príde: „${announceText(it)}“` }),
+        sk.toggle({ label: T('Poslať celú históriu'), on: !!f.history, disabled: busy, change: (on) => { f.history = on; render(); }, note: f.history ? historyNote(r.id, f.files !== false) : T('Kópia začne až novými správami.') }),
+        f.history && groupHistory(r.id)?.files !== 0 ? sk.toggle({ label: T('Aj staré fotky a súbory'), on: f.files !== false, disabled: busy, change: (on) => { f.files = on; render(); }, note: f.files !== false ? filesNote(r.id) : T('Namiesto nich bude v texte, že tam boli.') }) : null),
       h('h3', {}, T('Prvá správa v kópii')),
       h('div', { class: 'mirrorintro' }, introText(it, members))),
     h('div', { class: 'grpform' },
@@ -234,7 +288,7 @@ export function mirrorView(o: Overlay): Child {
     if (!it || it.status === 'ended') return h('div', { class: 'empty' }, T('Táto kópia skončila.'));
     return h('div', { class: 'mirrorform', tabindex: -1, 'data-root': '__overlay' },
       h('div', { class: 'setpane', 'data-scroll': 'mirror:item' },
-        h('div', { class: 'mirrorhead' }, avatar(S.rooms.get(it.room) ? roomAvatar(S.rooms.get(it.room)!) : '', it.name, 40),
+        h('div', { class: 'mirrorhead' }, S.rooms.get(it.room) ? roomPic(S.rooms.get(it.room)!, it.name, 40) : avatar('', it.name, 40),
           h('div', { class: 'rmeta' }, h('b', {}, it.name), h('small', {}, iconOf(it.net), icon('arrow-right'), iconOf(it.to_net), names(it)))),
         sk.section('', mirrorRows(it))));
   }
@@ -252,6 +306,30 @@ function standing(it: MirrorItem) {
   if (s?.left) return T('V kópii okrem teba nikto nie je, správy stoja.');
   return !s?.sent && !s?.waiting ? T('Zatiaľ v skupine nič nové neprišlo.') : s.waiting ? T`Poslané: ${s.sent} · čaká: ${s.waiting}` : T`Poslané: ${s.sent}`;
 }
+/** The whole history of a copy that already runs: sent when Karchi turns it on, held when he turns it off. */
+function historyRows(it: MirrorItem): Child[] {
+  const p = stateOf(it)?.history, on = !!it.history && !it.history.stop;
+  const lost = p?.lost ? T` · neprešlo: ${p.lost}` : '';
+  if (it.history && p?.ready && !p.left) return [sk.row({ key: 'history', label: T('Celá história'), note: p.total ? T`Odoslaná, správ: ${p.total - (p.lost || 0)}` + lost : T('Staršie správy Weft nemá.') })];
+  const went = p?.ready ? T`Odoslané: ${p.total - p.left - (p.lost || 0)} z ${p.total}` + lost : '';
+  const turn = (yes: boolean) => {
+    if (yes && !it.history && !confirm(T`Poslať celú históriu skupiny „${it.name}“ pre: ${names(it)}? ${historyNote(it.room, true)}`)) return render();
+    void patch(it, { history: { files: it.history?.files ?? true, ...(yes ? {} : { stop: true }) } });
+  };
+  return [
+    sk.toggle({ key: 'history', label: T('Poslať celú históriu'), on, change: turn,
+      note: !it.history ? historyNote(it.room, true) : !on ? [T('Zastavené.'), went].filter(Boolean).join(' ') : p?.ready ? `${went}${p.tomorrow ? T(' · zvyšok zajtra') : ''}` : T('Zbieram staré správy…') }),
+    on && groupHistory(it.room)?.files !== 0 ? sk.toggle({ key: 'history-files', label: T('Aj staré fotky a súbory'), on: it.history!.files, change: (files) => void patch(it, { history: { files } }), note: it.history!.files ? filesNote(it.room) : T('Namiesto nich bude v texte, že tam boli.') }) : null,
+  ];
+}
+/** A copy made while Weft had no picture of the group (or whose network refused it) gets it by a click: its people see it change. */
+function pictureRow(it: MirrorItem): Child {
+  const group = S.rooms.get(it.room), copy = S.rooms.get(it.to_room);
+  if (it.kind !== 'group' || !group || !copy || copy.state.get('m.room.avatar|')?.url || !(group.state.get('m.room.avatar|')?.url || groupFaces(group).length)) return null;
+  return sk.row({ key: 'picture', label: T('Kópia nemá fotku'), note: T('Dostane tú istú, akú má skupina.'), control: h('button', { class: 'ghost', onclick: () => {
+    pictureFor(group).then((url) => call('PUT', `/rooms/${q(copy.id)}/state/m.room.avatar`, { url })).catch((err: CallError) => alert(T`Nepodarilo sa: ${err.message || T('neznáma chyba')}`));
+  } }, T('Dať fotku')) });
+}
 /** One copy's rows, the same over the chat and in Settings → Správy. */
 export function mirrorRows(it: MirrorItem): Child[] {
   const s = stateOf(it);
@@ -263,6 +341,8 @@ export function mirrorRows(it: MirrorItem): Child[] {
       h('button', { class: 'ghost', onclick: () => go(it.room) }, T('Skupina')), h('button', { class: 'ghost', onclick: () => go(it.to_room) }, T('Kópia'))] }),
     sk.toggle({ label: T('Posielať správy'), on: it.status === 'on', note: standing(it), change: (on) => void patch(it, on ? { status: 'on', since: Date.now() } : { status: 'paused' }) }),
     sk.toggle({ label: T('Môže písať do skupiny'), on: it.write, change: (on) => void patch(it, { write: on }), note: it.write ? writeNote(it) : T('Do skupiny sa z kópie nič nedostane.') }),
+    ...historyRows(it),
+    pictureRow(it),
     it.write ? sk.toggle({ label: T('Podpísať menom'), on: it.sign, change: (on) => void patch(it, { sign: on }), note: it.sign ? null : T('Skupina neuvidí, že to nepíšeš ty.') }) : null,
     s?.held.length ? sk.row({ label: T`Ostalo medzi vami: ${s.held.length}`, note: T('Odpoveď na tvoje slová v kópii. Do skupiny pôjde, keď na ňu príde 👍.') }) : null,
     (s?.failed || []).slice(0, 3).map((f) => sk.row({ key: `fail:${f.event}`, label: f.out ? T('Do skupiny neprešlo') : T('Do kópie neprešlo'), note: f.why })),
@@ -295,8 +375,12 @@ export function mirrorHint(parts: Room[]): Child {
   const list = copy ? [copy] : parts.flatMap(mirrorsOf);
   const it = list[0];
   if (!it) return null;
-  const words = copy ? [T('Kópia skupiny '), h('b', {}, it.name)] : [T('Vidí aj: '), h('b', {}, list.map(names).join(', ')), list.every((x) => x.status === 'paused') ? T(' · pozastavené') : ''];
-  return h('div', { class: 'mergehint mirrorhint' }, iconOf(copy ? it.net : it.to_net), h('span', {}, words),
+  const paused = list.every((x) => x.status === 'paused');
+  const words = copy ? [h('span', {}, T('Kópia skupiny ')), h('b', {}, it.name)]
+    : [h('span', {}, paused ? T`Pozastavené na ${netName(it.to_net)}: ` : T`Posiela sa na ${netName(it.to_net)}: `), h('b', {}, list.map(names).join(', '))];
+  const why = copy ? T`Čo kto napíše v skupine „${it.name}“, posiela Weft sem, aby to videli: ${names(it)}.`
+    : T`Čo tu kto napíše, posiela Weft na ${netName(it.to_net)}, lebo tu nemajú účet: ${list.map(names).join(', ')}.`;
+  return h('div', { class: 'mergehint mirrorhint', title: why }, iconOf(copy ? it.net : it.to_net), h('div', { class: 'what' }, words),
     copy ? h('button', { class: 'ghost', onclick: () => go(it.room) }, T('Otvoriť')) : null,
-    list.map((x) => h('button', { class: 'ghost', 'data-key': x.id, onclick: () => openMirrorItem(x.id) }, list.length > 1 ? T`Upraviť: ${names(x)}` : T('Upraviť'))));
+    list.map((x) => h('button', { class: 'ghost', 'data-key': x.id, onclick: () => openMirrorItem(x.id) }, list.length > 1 ? T`Nastaviť: ${names(x)}` : T('Nastaviť'))));
 }

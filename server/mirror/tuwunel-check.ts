@@ -1,13 +1,19 @@
 // The group mirror against a real, throwaway Tuwunel: a group with Peter and Zuzka, a copy with Jano, and the service
-// reading both as Karchi's own device, also over a restart and a burst larger than one sync. Nothing reaches a real
-// account.
-//   TUWUNEL=~/matrix-spike/bin/tuwunel bun server/mirror/tuwunel-check.ts
+// reading both as Karchi's own device, also over a restart and a burst larger than one sync; a second group with its whole
+// history (the homeserver's and a made-up archive's); a message removed there while the service was down and much else was
+// written. Nothing reaches a real account.
+//   TUWUNEL=~/matrix-spike/bin/tuwunel bun server/mirror/tuwunel-check.ts [live|history|down]   (all at once without a word)
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MIRROR, MIRROR_STATE, type MirrorItem, type MirrorState } from '../../app/src/mirror-text.ts';
 import { mirrorService } from './index.ts';
 
+const PART = process.argv[2];
+if (!PART) {
+  const codes = await Promise.all(['live', 'history', 'down'].map((part) => Bun.spawn([process.execPath, import.meta.path, part], { stdout: 'inherit', stderr: 'inherit' }).exited));
+  process.exit(codes.some(Boolean) ? 1 : 0);
+}
 const TUWUNEL = (process.env.TUWUNEL ?? 'tuwunel').replace(/^~/, process.env.HOME ?? '');
 const base = mkdtempSync(join(tmpdir(), 'weft-mirror-check-'));
 const free = () => {
@@ -20,8 +26,9 @@ const port = free();
 const hs = `http://127.0.0.1:${port}`;
 const reg = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('hex');
 let failed = 0;
+const began = Date.now();
 const check = (ok: boolean, what: string) => {
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${what} (${Math.round((Date.now() - began) / 1000)} s)`);
   if (!ok) failed++;
 };
 const until = async <T>(what: string, get: () => Promise<T | null | undefined | false>, ms = 60_000) => {
@@ -37,6 +44,7 @@ writeFileSync(join(base, 'tuwunel.toml'), ['[global]', 'server_name = "weft.test
   `port = ${port}`, 'allow_registration = true', `registration_token = "${reg}"`, 'allow_federation = false', 'log = "warn"', ''].join('\n'));
 const tuwunel = Bun.spawn([TUWUNEL, '-c', join(base, 'tuwunel.toml')], { stdout: 'ignore', stderr: 'ignore' });
 const service = { stop: () => {} };
+let archive: ReturnType<typeof Bun.serve> | undefined;
 try {
   await until('homeserver', async () => (await fetch(`${hs}/_matrix/client/versions`)).ok);
   const register = async (username: string) => {
@@ -71,77 +79,139 @@ try {
   const dir = join(base, 'mirror');
   mkdirSync(dir);
   writeFileSync(join(dir, 'token'), me, { mode: 0o600 });
-  const start = () => { const s = mirrorService({ base: hs, dir, mint: '/nonexistent', gap: 0, reacts: 500 }); service.stop = () => s.stop?.(); return s.start!(); };
-  await say(peter, group, 'toto je spred kópie');
-  let running = start();
-  check(!!await until('state', state), 'the service says it is here before anything is copied');
+  // An archive that holds what the homeserver does not: two messages from 2025 and a photo.
+  const OLD = [{ id: 'a3', ts: Date.parse('2025-10-05T08:30:00Z'), sender: 'Peter Malý', me: false, body: '[Fotka] náš stan', files: [{ id: 7, name: 'stan.png', kind: 'image', mime: 'image/png', size: 4, here: true }] },
+    { id: 'a2', ts: Date.parse('2025-10-04T18:05:00Z'), sender: 'Ja', me: true, body: 'ja beriem stan' }, { id: 'a1', ts: Date.parse('2025-10-04T18:00:00Z'), sender: 'Zuzana Poláková', me: false, body: 'kto berie stan?' }];
+  archive = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (r) => {
+    const u = new URL(r.url);
+    if (u.pathname === '/_archive/media/7') return new Response(new Uint8Array([1, 2, 3, 4]), { headers: { 'Content-Type': 'image/png' } });
+    if (!u.pathname.endsWith('/messages') || u.searchParams.get('stored') !== '1') return Response.json({ messages: [] });
+    const before = Number(u.searchParams.get('before')), id = u.searchParams.get('id') || '';
+    return Response.json({ messages: decodeURIComponent(u.pathname).includes(old) ? OLD.filter((m) => m.ts < before || (id && m.ts === before && m.id < id)) : [] });
+  } });
+  const old = await make('Stará partia', [[peter, 'peter'], [zuzka, 'zuzka']]), oldCopy = await make('Stará partia', [[jano, 'jano']]);
+  const start = () => { const s = mirrorService({ base: hs, dir, mint: '/nonexistent', gap: 0, reacts: 500, archive: `http://127.0.0.1:${archive!.port}`, pastGap: PART === 'down' ? 2500 : 400 }); service.stop = () => s.stop?.(); return s.start!(); };
   const item: MirrorItem = { id: 'one', room: group, to_room: copy, kind: 'group', net: 'messenger', to_net: 'whatsapp', name: 'Výlet na Kriváň', people: [{ id: '@jano:weft.test', name: 'Jano Horský' }], write: true, sign: true, announce: true, at: Date.now(), status: 'on' };
   const save = (patch: Partial<MirrorItem> = {}) => call(me, 'PUT', `${account}/${MIRROR}`, { items: [Object.assign(item, patch)] });
-  // Said in the same moment as the copy began: the sync that brings the copy did not watch the group yet.
-  const first = say(peter, group, 'ideme v piatok?');
-  await save();
-  await first;
-  await until('first copy', async () => (await bodies(jano, copy)).includes('Peter: ideme v piatok?'));
-  const start1 = await bodies(jano, copy);
-  check(start1[0]!.includes('toto je skupina Výlet na Kriváň z Messengera') && start1[0]!.includes('Adam, Peter, Zuzana'), 'Jano first reads what the group is');
-  check(!start1.some((b) => b.includes('spred kópie')), 'nothing from before the copy');
-  check((await bodies(peter, group)).some((b) => b.startsWith('Jano tu nemá účet')), 'the group was told who reads it too');
-  const q1 = (await seen(peter, group)).find((e) => e.content.body === 'ideme v piatok?')!.event_id;
-  await say(zuzka, group, 'ja áno', { 'm.relates_to': { 'm.in_reply_to': { event_id: q1 } } });
-  await until('answer', async () => (await bodies(jano, copy)).includes('Zuzana: ja áno'));
-  const copies = await seen(jano, copy);
-  const c1 = copies.find((e) => e.content.body === 'Peter: ideme v piatok?')!;
-  check(((copies.find((e) => e.content.body === 'Zuzana: ja áno')!.content['m.relates_to'] as Record<string, Record<string, string>>)['m.in_reply_to']!).event_id === c1.event_id, 'her answer answers Peter\'s copy');
-  const mine = await say(jano, copy, 'beriem gril');
-  await until('written', async () => (await bodies(peter, group)).includes('Jano: beriem gril'));
-  check((await seen(peter, group)).find((e) => e.content.body === 'Jano: beriem gril')!.sender === '@karchi:weft.test', 'what Jano writes comes into the group through Karchi with his name');
-  const there = (await seen(peter, group)).find((e) => e.content.body === 'Jano: beriem gril')!.event_id;
-  await put(zuzka, group, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: there, key: '❤️' } });
-  await until('reactions', async () => (await seen(jano, copy)).some((e) => e.content.body === '❤️ Zuzana' && ((e.content['m.relates_to'] as Record<string, Record<string, string>>)['m.in_reply_to'])?.event_id === mine));
-  check(true, 'a reaction to his message comes as a line under it');
-  await say(me, copy, 'Peter je nahnevaný');
-  const held = await say(jano, copy, 'prečo?');
-  await until('held', async () => (await bodies(jano, copy)).some((b) => b.startsWith('Toto ostalo medzi nami')));
-  check(!(await bodies(peter, group)).some((b) => b.includes('prečo')) && (await state())?.one?.held[0]?.event === held, 'an answer to Karchi\'s own words stays out of the group');
-  await put(jano, copy, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: held, key: '👍' } });
-  await until('freed', async () => (await bodies(peter, group)).includes('Jano: prečo?'));
-  check(true, 'and goes after his 👍');
-  await call(peter, 'PUT', `/rooms/${encodeURIComponent(group)}/redact/${encodeURIComponent(q1)}/r1`, {});
-  await until('removed', async () => !!(await seen(jano, copy)).find((e) => e.event_id === c1.event_id)?.unsigned?.redacted_because || !(await bodies(jano, copy)).includes('Peter: ideme v piatok?'));
-  check(true, 'a message removed in the group is removed from the copy');
+  let running: Promise<void> | undefined;
+  // Saving again what is saved ends the service's wait for something new, so it stops at once.
+  const halt = async () => { service.stop(); await call(me, 'PUT', `${account}/${MIRROR}`, await call(me, 'GET', `${account}/${MIRROR}`)); await running; };
+  if (PART === 'live') {
+    await say(peter, group, 'toto je spred kópie');
+    running = start();
+    check(!!await until('state', state), 'the service says it is here before anything is copied');
+    // Said in the same moment as the copy began: the sync that brings the copy did not watch the group yet.
+    const first = say(peter, group, 'ideme v piatok?');
+    await save({ at: Date.now() });
+    await first;
+    await until('first copy', async () => (await bodies(jano, copy)).includes('Peter: ideme v piatok?'));
+    const start1 = await bodies(jano, copy);
+    check(start1[0]!.includes('toto je skupina Výlet na Kriváň z Messengera') && start1[0]!.includes('Adam, Peter, Zuzana'), 'Jano first reads what the group is');
+    check(!start1.some((b) => b.includes('spred kópie')), 'nothing from before the copy');
+    check((await bodies(peter, group)).some((b) => b.startsWith('Jano tu nemá účet')), 'the group was told who reads it too');
+    const q1 = (await seen(peter, group)).find((e) => e.content.body === 'ideme v piatok?')!.event_id;
+    await say(zuzka, group, 'ja áno', { 'm.relates_to': { 'm.in_reply_to': { event_id: q1 } } });
+    await until('answer', async () => (await bodies(jano, copy)).includes('Zuzana: ja áno'));
+    const copies = await seen(jano, copy);
+    const c1 = copies.find((e) => e.content.body === 'Peter: ideme v piatok?')!;
+    check(((copies.find((e) => e.content.body === 'Zuzana: ja áno')!.content['m.relates_to'] as Record<string, Record<string, string>>)['m.in_reply_to']!).event_id === c1.event_id, 'her answer answers Peter\'s copy');
+    const mine = await say(jano, copy, 'beriem gril');
+    await until('written', async () => (await bodies(peter, group)).includes('Jano: beriem gril'));
+    check((await seen(peter, group)).find((e) => e.content.body === 'Jano: beriem gril')!.sender === '@karchi:weft.test', 'what Jano writes comes into the group through Karchi with his name');
+    const there = (await seen(peter, group)).find((e) => e.content.body === 'Jano: beriem gril')!.event_id;
+    await put(zuzka, group, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: there, key: '❤️' } });
+    await until('reactions', async () => (await seen(jano, copy)).some((e) => e.content.body === '❤️ Zuzana' && ((e.content['m.relates_to'] as Record<string, Record<string, string>>)['m.in_reply_to'])?.event_id === mine));
+    check(true, 'a reaction to his message comes as a line under it');
+    await say(me, copy, 'Peter je nahnevaný');
+    const held = await say(jano, copy, 'prečo?');
+    await until('held', async () => (await bodies(jano, copy)).some((b) => b.startsWith('Toto ostalo medzi nami')));
+    check(!(await bodies(peter, group)).some((b) => b.includes('prečo')) && (await state())?.one?.held[0]?.event === held, 'an answer to Karchi\'s own words stays out of the group');
+    await put(jano, copy, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: held, key: '👍' } });
+    await until('freed', async () => (await bodies(peter, group)).includes('Jano: prečo?'));
+    check(true, 'and goes after his 👍');
+    await call(peter, 'PUT', `/rooms/${encodeURIComponent(group)}/redact/${encodeURIComponent(q1)}/r1`, {});
+    await until('removed', async () => !!(await seen(jano, copy)).find((e) => e.event_id === c1.event_id)?.unsigned?.redacted_because || !(await bodies(jano, copy)).includes('Peter: ideme v piatok?'));
+    check(true, 'a message removed in the group is removed from the copy');
 
-  // The service is down while the group writes more than one sync brings.
-  service.stop();
-  await running;
-  for (let i = 0; i < 130; i++) await say(i % 2 ? peter : zuzka, group, `https://priklad.test/${i}`);
-  running = start();
-  const all = await until('burst', async () => { const b = (await bodies(jano, copy)).filter((x) => x.includes('priklad.test')); return b.length >= 130 && b; }, 120_000);
-  await Bun.sleep(1500);
-  const after = (await bodies(jano, copy)).filter((x) => x.includes('priklad.test'));
-  check(after.length === 130 && new Set(after).size === 130 && after.every((b, i) => b.endsWith(`/${i}`)), `after an outage all ${all.length} come once and in order`);
-  service.stop();
-  await running;
-  running = start();
-  await say(peter, group, 'po reštarte');
-  await until('restart', async () => (await bodies(jano, copy)).includes('Peter: po reštarte'));
-  check((await bodies(jano, copy)).filter((b) => b.startsWith('Ahoj,')).length === 1, 'a restart repeats nothing');
-  await save({ status: 'ended' });
-  await until('ended', async () => (await bodies(jano, copy)).includes('Skupina sa sem už neprenáša.'));
-  await say(peter, group, 'po konci');
-  await say(jano, copy, 'haló');
-  await Bun.sleep(1500);
-  check(!(await bodies(jano, copy)).some((b) => b.includes('po konci')) && !(await bodies(peter, group)).some((b) => b.includes('haló')), 'ended: nothing goes either way');
-  const receipts = (await call(me, 'GET', `/sync?timeout=0&filter=${encodeURIComponent(JSON.stringify({ room: { rooms: [group], timeline: { limit: 1 } } }))}`)) as { rooms?: { join?: Record<string, { ephemeral?: { events?: { content: Record<string, Record<string, Record<string, unknown>>> }[] } }> } };
-  const read = (receipts.rooms?.join?.[group]?.ephemeral?.events || []).some((e) => Object.values(e.content).some((x) => x['m.read']?.['@karchi:weft.test']));
-  check(!read, 'the service never says Karchi read the group');
+    // The service is down while the group writes more than one sync brings.
+    await halt();
+    for (let i = 0; i < 130; i++) await say(i % 2 ? peter : zuzka, group, `https://priklad.test/${i}`);
+    running = start();
+    const all = await until('burst', async () => { const b = (await bodies(jano, copy)).filter((x) => x.includes('priklad.test')); return b.length >= 130 && b; }, 120_000);
+    await Bun.sleep(1500);
+    const after = (await bodies(jano, copy)).filter((x) => x.includes('priklad.test'));
+    check(after.length === 130 && new Set(after).size === 130 && after.every((b, i) => b.endsWith(`/${i}`)), `after an outage all ${all.length} come once and in order`);
+    await halt();
+    running = start();
+    await say(peter, group, 'po reštarte');
+    await until('restart', async () => (await bodies(jano, copy)).includes('Peter: po reštarte'));
+    check((await bodies(jano, copy)).filter((b) => b.startsWith('Ahoj,')).length === 1, 'a restart repeats nothing');
+
+    await save({ status: 'ended' });
+    await until('ended', async () => (await bodies(jano, copy)).includes('Skupina sa sem už neprenáša.'));
+    await say(peter, group, 'po konci');
+    await say(jano, copy, 'haló');
+    await Bun.sleep(1500);
+    check(!(await bodies(jano, copy)).some((b) => b.includes('po konci')) && !(await bodies(peter, group)).some((b) => b.includes('haló')), 'ended: nothing goes either way');
+    const receipts = (await call(me, 'GET', `/sync?timeout=0&filter=${encodeURIComponent(JSON.stringify({ room: { rooms: [group], timeline: { limit: 1 } } }))}`)) as { rooms?: { join?: Record<string, { ephemeral?: { events?: { content: Record<string, Record<string, Record<string, unknown>>> }[] } }> } };
+    const read = (receipts.rooms?.join?.[group]?.ephemeral?.events || []).some((e) => Object.values(e.content).some((x) => x['m.read']?.['@karchi:weft.test']));
+    check(!read, 'the service never says Karchi read the group');
+  } else if (PART === 'down') {
+    const ids: string[] = [];
+    for (let i = 0; i < 40; i++) ids.push(await say(peter, old, `stará ${i}.`));
+    running = start();
+    await until('state', state);
+    await call(me, 'PUT', `${account}/${MIRROR}`, { items: [{ ...item, id: 'two', room: old, to_room: oldCopy, name: 'Stará partia', announce: false, at: Date.now(), history: { files: true } }] });
+    await until('the first two', async () => (await bodies(jano, oldCopy)).some((b) => b.includes('náš stan')));
+    await halt();
+    const told = async () => (await bodies(jano, oldCopy)).join('\n');
+    check(!(await told()).includes('stará 0.'), 'the service stopped in the middle of the history');
+    await call(peter, 'PUT', `/rooms/${encodeURIComponent(old)}/redact/${encodeURIComponent(ids[0]!)}/r1`, {});
+    await say(peter, old, '* opravená 1.', { 'm.new_content': { msgtype: 'm.text', body: 'opravená 1.' }, 'm.relates_to': { rel_type: 'm.replace', event_id: ids[1] } });
+    for (let i = 0; i < 130; i++) await say(i % 2 ? peter : zuzka, old, `šum ${i}`);
+    running = start();
+    await until('whole history', async () => (await told()).includes('To boli všetky'));
+    const all = await told();
+    check(!all.includes('stará 0.') && !all.includes('stará 1.') && all.includes('opravená 1.') && all.includes('stará 2.') && all.includes('stará 39.'), 'what was removed and rewritten meanwhile goes as it is there now');
+  } else {
+    running = start();
+    await until('state', state);
+    // A group with its whole history: stopped in the middle, with something new said meanwhile.
+    for (let i = 0; i < 60; i++) await say(i % 2 ? peter : zuzka, old, `stará správa ${i}`);
+    const up = await (await fetch(`${hs}/_matrix/media/v3/upload?filename=chata.png`, { method: 'POST', headers: { Authorization: `Bearer ${zuzka}`, 'Content-Type': 'image/png' }, body: new Uint8Array([5, 6, 7]) })).json() as { content_uri: string };
+    await put(zuzka, old, 'm.room.message', { msgtype: 'm.image', body: 'chata.png', url: up.content_uri, info: { mimetype: 'image/png', size: 3 } });
+    const typo = await say(peter, old, 'posledna stara');
+    await say(peter, old, '* posledná stará', { 'm.new_content': { msgtype: 'm.text', body: 'posledná stará' }, 'm.relates_to': { rel_type: 'm.replace', event_id: typo } });
+    const two: MirrorItem = { ...item, id: 'two', room: old, to_room: oldCopy, name: 'Stará partia', announce: false, at: Date.now(), history: { files: true } };
+    await call(me, 'PUT', `${account}/${MIRROR}`, { items: [two] });
+    await until('history began', async () => (await bodies(jano, oldCopy)).some((b) => b.includes('kto berie stan?')));
+    await halt();
+    await say(zuzka, old, 'nová počas histórie');
+    running = start();
+    await until('new one meanwhile', async () => (await bodies(jano, oldCopy)).includes('Zuzana: nová počas histórie'));
+    check(!(await bodies(jano, oldCopy)).some((b) => b.startsWith('To boli všetky')), 'what is new does not wait for the history');
+    await until('whole history', async () => (await bodies(jano, oldCopy)).some((b) => b.startsWith('To boli všetky')));
+    const past = (await bodies(jano, oldCopy)).filter((b) => !b.startsWith('Ahoj,') && !b.startsWith('Zuzana: nová') && !b.startsWith('To boli'));
+    const told = past.join('\n');
+    check(past[0] === 'História · sobota 4. 10. 2025\n20:00 Zuzana: kto berie stan?\n20:05 Adam: ja beriem stan', `the oldest come first, under their day: ${JSON.stringify(past[0])}`);
+    check(past[1] === '5. 10. 2025 10:30 Peter: náš stan', `the archive's photo comes with its time: ${JSON.stringify(past[1])}`);
+    const photo = (await seen(jano, oldCopy)).filter((e) => e.content.msgtype === 'm.image');
+    const bytes = async (e: Ev) => new Uint8Array(await (await fetch(`${hs}/_matrix/client/v1/media/download/${String(e.content.url).slice(6)}`, { headers: { Authorization: `Bearer ${jano}` } })).arrayBuffer());
+    check(photo.length === 2 && (await bytes(photo[0]!)).join() === '1,2,3,4' && (await bytes(photo[1]!)).join() === '5,6,7', 'both photos open in the copy');
+    const order = [...told.matchAll(/stará správa (\d+)$/gm)].map((x) => Number(x[1]));
+    check(order.length === 60 && order.every((n, i) => n === i), `each old message once and in order, also over the restart (${order.length})`);
+    check(told.includes('posledná stará') && !told.includes('posledna stara'), `a rewritten one goes as it reads now: ${JSON.stringify(told.split('\n').slice(-4))}`);
+    check(!(await bodies(peter, old)).some((b) => b.includes('História')), 'nothing of it comes into the group');
+  }
 } catch (e) {
   console.log(`FAIL ${e instanceof Error ? e.message : e}`);
   failed++;
 } finally {
   service.stop();
+  archive?.stop(true);
   tuwunel.kill();
   await tuwunel.exited;
   rmSync(base, { recursive: true, force: true });
 }
-console.log(failed ? `${failed} failed` : 'all passed');
+console.log(`${PART}: ${failed ? `${failed} failed` : 'all passed'}`);
 process.exit(failed ? 1 : 0);

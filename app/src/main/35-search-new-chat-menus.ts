@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import { plain, stemOf, wordsIn } from '../words.ts';
-import { APPS, BOXES, LINKS, S, archivedEvent, avatar, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryPreview, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomModel, searchGifs, select, targetKey, threads } from './all.ts';
+import { APPS, BOXES, LINKS, S, archivedEvent, avatar, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryPreview, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads } from './all.ts';
 import type { Archived } from './all.ts';
 import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow } from '../types.ts';
 // ------------------------------------------------------------------ search, new chat, menus
@@ -543,7 +543,7 @@ export function searchView(o: Overlay) {
         const apps = (x.e.apps || [x.e.app]).map((id) => APPS.find((a) => a.id === id)).filter(Boolean) as (typeof APPS)[number][];
         const account = !x.e.merged && mixed.has(x.e.app) ? x.e.room!.mailAddress : '';
         put(() => resultRow(o, x, i, [
-          x.e.kind === 'thread' ? iconOf(x.e.thread!) : avatar(roomAvatar(x.e.merged ? x.e.rooms!.find(roomAvatar) || x.e.room! : x.e.room!), x.e.title, 28),
+          x.e.kind === 'thread' ? iconOf(x.e.thread!) : roomPic(x.e.merged ? x.e.rooms!.find(roomAvatar) || x.e.room! : x.e.room!, x.e.title, 28),
           h('div', { class: 'rmeta' }, h('b', recent ? {} : { class: 'hit' }, h('span', { class: 'rname' }, recent ? x.e.title : highlighted(x.e.title, o.query)),
             h('small', {}, x.person ? highlighted(x.person, o.query) : [apps.map((a) => a.name).join(', '), account ? ` · ${account}` : null]))),
           apps.map((a) => h('img', { class: 'rnet', src: a.icon, alt: '' })),

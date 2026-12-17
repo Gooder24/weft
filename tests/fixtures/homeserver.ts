@@ -369,6 +369,7 @@ export class World {
     if (p[2] === 'event') { const e = r.timeline.find((x) => x.event_id === p[3]); if (e) return e as unknown as Json; throw new HttpError(404, {}); }
     if (p[2] === 'state' && method === 'PUT') { this.setState(r.id, p[3]!, body as Json); return {}; }
     if (p[2] === 'state') return r.state.findLast((e) => e.type === p[3] && e.state_key === (p[4] ?? ''))?.content ?? {};
+    if (p[2]?.startsWith('messages')) return { chunk: [...r.timeline].reverse() as unknown as Json[] };
     if (p[2] !== 'send' && p[2] !== 'redact') throw new HttpError(404, {});
     const had = this.mirrorTxns.get(path);
     if (had) return { event_id: had };
@@ -381,13 +382,27 @@ export class World {
   }
   private async mirrored(room: string | null, kind: Change['kind'], payload: unknown) {
     if (kind === 'account' && (payload as Json).type === MIRROR) {
-      this.mirror ??= new Mirror((method, path, body) => this.mirrorCall(method, path, body), { user: ME, token: TOKEN }, ':memory:', { gap: 50, reacts: 500 });
+      this.mirror ??= new Mirror((method, path, body) => this.mirrorCall(method, path, body), { user: ME, token: TOKEN }, ':memory:', { gap: 50, reacts: 500, pastGap: 300,
+        past: { archive: async () => new Response('{"messages":[]}'), upload: async () => { throw new Error('the demo has no archived files to send'); } } });
       this.mirror.take((payload as Json).content);
     } else if (kind === 'timeline' && this.mirror) this.mirror.ingest(new Map([[room!, [payload as MirrorEvent]]]));
     else return;
     await Bun.sleep(0);
     await this.mirror.work();
     await this.mirror.report();
+    void this.history();
+  }
+  private telling = false;
+  /** The history, as the service's own loop sends it. */
+  private async history() {
+    if (this.telling) return;
+    this.telling = true;
+    try {
+      for (let idle = 0; idle < 5;) {
+        if (await this.mirror!.past!.step()) { idle = 0; await this.mirror!.work(); await this.mirror!.report(); } else idle++;
+        await Bun.sleep(100);
+      }
+    } finally { this.telling = false; }
   }
   setState(rid: string, type: string, content: Json) {
     const r = this.rooms.get(rid)!;
@@ -406,6 +421,17 @@ export class World {
     const r = this.room(rid, `@${net}bot:${HS}`, people, name, { bridgebot: `@${net}bot:${HS}`, protocol: { id: b[0], displayname: b[1] }, channel: { id: `1203630@g.us`, displayname: name ?? '' } }, Date.now());
     const avatar = (ask.avatar as { url?: string } | undefined)?.url;
     if (avatar) r.state.push(this.event(rid, ME, Date.now(), 'm.room.avatar', { url: avatar }, ''));
+    this.change(rid, 'join', null);
+    return rid;
+  }
+  /** An Instagram group without a picture of its own, two of its people with theirs (GET /_demo/facegroup). */
+  faceGroup() {
+    const b = BRIDGES.instagram!, rid = `!partia:${HS}`;
+    const people = ['a', 'b', 'c'].map((k, i): [string, string] => [`@instagram_30000${i}:${HS}`, ['Filip Kráľ', 'Nina Hudáková', 'Oto Švec'][i]!]);
+    const r = this.room(rid, ME, people, 'Partia z hôr', { bridgebot: `@instagrambot:${HS}`, protocol: { id: b[0], displayname: b[1] }, channel: { id: 'partia', displayname: 'Partia z hôr' } });
+    for (const [uid, pic] of [[people[0]![0], 'av-tomas-m'], [people[1]![0], 'av-tomas-w']] as const) (r.state.find((e) => e.state_key === uid)!.content as Json).avatar_url = `mxc://${HS}/${pic}`;
+    r.timeline.push(this.event(rid, people[1]![0], Date.now() - 5 * MIN, 'm.room.message', { msgtype: 'm.image', body: 'chata.png', url: `mxc://${HS}/foto1`, info: { mimetype: 'image/png', w: 1600, h: 1200, size: 68 } }),
+      this.event(rid, people[0]![0], Date.now(), 'm.room.message', { msgtype: 'm.text', body: 'V sobotu na Rysy?' }));
     this.change(rid, 'join', null);
     return rid;
   }
@@ -955,6 +981,7 @@ location.replace('/');
       if (path === '/_typing/wait') { await Bun.sleep(200); return json({ state: 'shown', net: 'demo' }); }
       if (path === '/_demo/say') return json({ said: world.say(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('text') || '', u.searchParams.get('answer') || '') });
       if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
+      if (path === '/_demo/facegroup') return json({ room: world.faceGroup() });
       if (path === '/_demo/groups') return json({ groups: world.groups });
       if (path === '/_demo/joinlag') { world.joinLag = Number(u.searchParams.get('ms')) || 0; return json({ joinLag: world.joinLag }); }
       if (path === '/_demo/location') return json({ sent: world.location(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('geo') || '', u.searchParams.get('name') || '') });
@@ -979,6 +1006,9 @@ location.replace('/');
         const before = Number(u.searchParams.get('before') || 9e15);
         return json({ messages: world.archiveMessages(msgs[1]).filter((x) => x.ts < before).reverse(), until: 0, ...(msgs[1].startsWith('archive:') ? { end: true } : {}) });
       }
+      const held = path.match(/^\/_archive\/rooms\/(.+)\/media$/);
+      if (held?.[1] && u.searchParams.get('limit') === '1') return json({ items: [], total: world.rooms.get(decodeURIComponent(held[1]))?.timeline.filter((e) => ['m.image', 'm.video', 'm.file', 'm.audio'].includes(String(e.content.msgtype))).length ?? 0 });
+      if (path === '/_archive/stats') { const said = u.searchParams.getAll('room').flatMap((id) => world.rooms.get(id)?.timeline.filter((e) => e.type === 'm.room.message') ?? []); return json({ total: said.length, me: 0, them: 0, first: said[0]?.origin_server_ts ?? null, streak: 0, reply: { them: null, me: null }, months: [] }); }
       const kept = /^\/_archive\/media\/(\d+)$/.exec(path);
       if (kept) {
         world.asked.push(u.pathname + u.search);

@@ -15,6 +15,7 @@
 //   a word said aside never reaches the group by mistake.
 // - It sends slowly (GAP between two messages into a chat), joins short messages when many wait, and after a long
 //   outage leaves out the oldest, saying how many.
+// - Older messages go only when Karchi asks for the whole history (past.ts).
 // - It never sends a read receipt. (Messenger and Instagram mark a chat read by themselves when he writes into it, so
 //   also when they write through him.)
 // How each item stands goes to sk.karchi.mirror.state (MirrorState), which Weft shows; it is there as soon as the
@@ -29,8 +30,9 @@ import {
 } from '../../app/src/mirror-text.ts';
 import { logger, type Service } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
-import { type Call, HttpError, homeserver, MINT, q, tokenLogin } from '../lib/hs.ts';
+import { type Call, HttpError, homeserver, homeserverRaw, MINT, q, tokenLogin } from '../lib/hs.ts';
 import { openDb } from '../lib/sqlite.ts';
+import { PAST_SCHEMA, PastSender, type PastSource, Stopped } from './past.ts';
 
 type Json = Record<string, unknown>;
 export type Event = { event_id: string; type: string; sender: string; origin_server_ts: number; content: Json; state_key?: string; redacts?: string; unsigned?: Json };
@@ -46,6 +48,7 @@ const REACTS = 60e3; // reactions to one message gather this long, then go toget
 const MANY = { group: 6, dm: 3 }; // this many waiting messages are joined
 const TOO_MANY = 200; // more than this after an outage: only the newest KEEP go
 const KEEP = 100;
+const FILES = ['file', 'pastfile']; // kinds of a sent copy that is a file: its words cannot change
 const log = logger('mirror'); // counts and ids only, never what anyone wrote
 
 const obj = (v: unknown): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Json : {});
@@ -57,7 +60,7 @@ const relOf = (c: Json) => obj(c['m.relates_to']);
 
 /** What somebody wrote into the group through another copy, without the name that copy put before it: `as` is whose
  *  words they are (null: the name stays in the text, undefined: Karchi let it go out as his own). */
-function unsigned(c: Json, mark: Json): { content: Json | null; as?: string | null } {
+export function unsigned(c: Json, mark: Json): { content: Json | null; as?: string | null } {
   const from = str(mark.from);
   if (!mark.sign) return { content: c };
   const body = str(c.body);
@@ -66,6 +69,12 @@ function unsigned(c: Json, mark: Json): { content: Json | null; as?: string | nu
   if (!body.startsWith(`${from}:`)) return { content: c, as: file ? from : null };
   const html = str(c.formatted_body).replace(`<strong>${escapeHtml(from)}:</strong>`, '').replace(/^(\s|<br>)+/, '');
   return { content: { ...c, body: body.slice(from.length + 1).trimStart(), ...(html ? { formatted_body: html } : {}) }, as: from };
+}
+
+/** A message as an edit left it. Some networks send only a file's new words: the file itself stays. */
+export function rewritten(was: Json, now: Json): Json {
+  if (!(was.url || was.file) || now.url || now.file) return { ...was, ...now };
+  return { ...was, format: undefined, formatted_body: undefined, ...now, msgtype: was.msgtype, filename: str(was.filename) || str(was.body) };
 }
 
 const SCHEMA = `
@@ -83,9 +92,9 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS fail (item TEXT NOT NULL, event TEXT NOT NULL, room TEXT NOT NULL, why TEXT NOT NULL, at INTEGER NOT NULL, out INTEGER NOT NULL, PRIMARY KEY (item, event));
 `;
 
-class Stopped extends Error {}
-
-export type MirrorOptions = { gap?: number; reacts?: number; now?: () => number; wait?: (ms: number) => Promise<void> };
+export type MirrorOptions = { gap?: number; reacts?: number; now?: () => number; wait?: (ms: number) => Promise<void>;
+  /** Where older messages and their files come from; without it no history is sent. */
+  past?: PastSource; pastGap?: number; pastDay?: number };
 
 export class Mirror {
   readonly db: Database;
@@ -98,24 +107,26 @@ export class Mirror {
   private wait: (ms: number) => Promise<void>;
   private gap: number;
   private reacts: number;
+  readonly past: PastSender | null;
 
   constructor(readonly call: Call, readonly me: { user: string; token: string }, dbPath: string, opts: MirrorOptions = {}) {
     this.db = openDb(dbPath);
-    this.db.exec(SCHEMA);
+    this.db.exec(SCHEMA + PAST_SCHEMA);
     this.now = opts.now ?? Date.now;
     this.wait = opts.wait ?? ((ms) => Bun.sleep(ms));
     this.gap = opts.gap ?? 1500;
     this.reacts = opts.reacts ?? REACTS;
+    this.past = opts.past ? new PastSender(this, opts.past, this.now, opts.pastGap, opts.pastDay) : null;
     for (const { json } of this.all<{ json: string }>('SELECT json FROM item')) { const it: unknown = JSON.parse(json); if (isItem(it)) this.items.set(it.id, it); }
   }
 
   // ---------------------------------------------------------------- small helpers
 
-  private all<T>(sql: string, ...params: (string | number | null)[]) { return this.db.query(sql).all(...params) as T[]; }
-  private get<T>(sql: string, ...params: (string | number | null)[]) { return (this.db.query(sql).get(...params) ?? undefined) as T | undefined; }
-  private run(sql: string, ...params: (string | number | null)[]) { return this.db.query(sql).run(...params); }
-  private meta(key: string) { return this.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', key)?.value ?? ''; }
-  private setMeta(key: string, value: string) { this.run('INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value); }
+  all<T>(sql: string, ...params: (string | number | null)[]) { return this.db.query(sql).all(...params) as T[]; }
+  get<T>(sql: string, ...params: (string | number | null)[]) { return (this.db.query(sql).get(...params) ?? undefined) as T | undefined; }
+  run(sql: string, ...params: (string | number | null)[]) { return this.db.query(sql).run(...params); }
+  meta(key: string) { return this.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', key)?.value ?? ''; }
+  setMeta(key: string, value: string) { this.run('INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value); }
   api(method: string, path: string, body?: unknown, timeoutMs?: number) { return this.call(method, `/_matrix/client/v3${path}`, body, this.me.token, timeoutMs); }
   active() { return [...this.items.values()].filter((it) => it.status !== 'ended'); }
   private person(user: string) { return user !== this.me.user && !BOT.test(user); }
@@ -123,12 +134,14 @@ export class Mirror {
   private queue(item: string, kind: string, src: string, data: unknown, due = this.now()) {
     this.run('INSERT INTO job (item, kind, src, due, data) VALUES (?, ?, ?, ?, ?)', item, kind, src, due, JSON.stringify(data));
   }
-  private note(it: MirrorItem, text: string, reply = '', src = `note:${crypto.randomUUID()}`) { this.queue(it.id, 'note', src, { text, reply }); }
-  private copies(item: string, src: string) { return this.all<Sent>('SELECT * FROM sent WHERE item = ? AND src = ? ORDER BY part', item, src); }
+  note(it: MirrorItem, text: string, reply = '', src = `note:${crypto.randomUUID()}`) { this.queue(it.id, 'note', src, { text, reply }); }
+  copies(item: string, src: string) { return this.all<Sent>('SELECT * FROM sent WHERE item = ? AND src = ? ORDER BY part', item, src); }
+  /** Something new waits to be sent for this copy. */
+  waits(item: string) { return !!this.get("SELECT id FROM job WHERE item = ? AND state = 'wait' AND due <= ? LIMIT 1", item, this.now()); }
   private byDst(item: string, dst: string) { return this.all<Sent>('SELECT * FROM sent WHERE item = ? AND dst = ? ORDER BY id', item, dst); }
 
   /** Display names of a room's people by their shortest form; Karchi's own names for them win. */
-  private async names(it: MirrorItem, fresh = false) {
+  async names(it: MirrorItem, fresh = false) {
     let got = this.members.get(it.room);
     if (!got || fresh || this.now() - got.at > 10 * 60e3) {
       const joined = obj(obj(await this.api('GET', `/rooms/${q(it.room)}/joined_members`)).joined);
@@ -139,7 +152,16 @@ export class Mirror {
     for (const [id, name] of Object.entries(it.names || {})) if (cleanName(name)) short.set(id, cleanName(name));
     return short;
   }
-  private async nameOf(it: MirrorItem, user: string) {
+  /** Its people by their whole names, without the bridges' bots. */
+  async fullNames(it: MirrorItem) { await this.names(it); return this.members.get(it.room)!.names; }
+  clean(name: string) { return cleanName(name); }
+  short(people: [string, string][]) { return shortNames(people); }
+  /** The whole name of one who wrote there, also once they left. */
+  async fullName(it: MirrorItem, user: string) {
+    const m = obj(await this.api('GET', `/rooms/${q(it.room)}/state/m.room.member/${q(user)}`).catch((e) => { if (e instanceof HttpError) return {}; throw e; }));
+    return str(m.displayname) || 'Niekto';
+  }
+  async nameOf(it: MirrorItem, user: string) {
     const known = (await this.names(it)).get(user) || (await this.names(it, true)).get(user);
     if (known) return known;
     const m = obj(await this.api('GET', `/rooms/${q(it.room)}/state/m.room.member/${q(user)}`).catch(() => ({}))); // wrote and left
@@ -181,6 +203,7 @@ export class Mirror {
           begun.push(it);
         } else if (it.status === 'ended' && was.status !== 'ended') {
           this.run("DELETE FROM job WHERE item = ?", it.id);
+          this.past?.forget(it.id);
           this.note(it, SAY.ended, '', `ended:${it.id}`);
         } else if (it.status !== 'ended') {
           if (it.status === 'paused' && was.status === 'on') this.run("DELETE FROM job WHERE item = ? AND kind IN ('copy', 'out', 'edit', 'outedit', 'reacts')", it.id);
@@ -195,6 +218,7 @@ export class Mirror {
       for (const id of [...this.items.keys()]) if (!next.some((x) => x.id === id)) {
         this.items.delete(id);
         for (const table of ['job', 'sent', 'react', 'fail']) this.run(`DELETE FROM ${table} WHERE item = ?`, id);
+        this.past?.forget(id);
         this.run('DELETE FROM item WHERE id = ?', id);
       }
     })();
@@ -234,7 +258,7 @@ export class Mirror {
     const data = obj(JSON.parse(job.data));
     const ev = obj(data.ev);
     const kept = obj(ev.content)['m.relates_to'];
-    this.run('UPDATE job SET data = ? WHERE id = ?', JSON.stringify({ ...data, ev: { ...ev, content: { ...content, ...(kept ? { 'm.relates_to': kept } : {}) } } }), job.id);
+    this.run('UPDATE job SET data = ? WHERE id = ?', JSON.stringify({ ...data, ev: { ...ev, content: { ...(content.url || content.file || !(obj(ev.content).url || obj(ev.content).file) ? content : rewritten(obj(ev.content), content)), ...(kept ? { 'm.relates_to': kept } : {}) } } }), job.id);
     return true;
   }
   private inFlight(it: MirrorItem, src: string) { return !!this.get('SELECT id FROM job WHERE item = ? AND src = ? AND batch IS NOT NULL', it.id, src); }
@@ -248,8 +272,13 @@ export class Mirror {
     if (MIRROR in c && !other) return;
     if (BOT.test(ev.sender)) return this.refusal(it, c, 'out');
     if (ev.type === 'm.room.redaction') return this.removed(it, ev.redacts || str(c.redacts), ev);
-    if (it.status !== 'on' || ev.origin_server_ts < this.since(it)) return;
     const rel = relOf(c);
+    if (it.status !== 'on' || ev.origin_server_ts < this.since(it)) {
+      // Nothing goes now, but what still waits goes later as it reads then.
+      const to = str(rel.event_id), now = obj(other ? unsigned(obj(c['m.new_content']), mark).content : c['m.new_content']);
+      if (rel.rel_type === 'm.replace' && to && Object.keys(now).length && !c['com.beeper.dont_render_edited'] && !this.changeWaiting(it, to, 'copy', now)) this.past?.change(it, to, now);
+      return;
+    }
     if (other) {
       if (rel.rel_type === 'm.replace') return this.edited(it, { ...ev, content: { ...c, 'm.new_content': unsigned(obj(c['m.new_content']), mark).content } }, 'copy');
       const { content, as } = unsigned(c, mark);
@@ -287,14 +316,14 @@ export class Mirror {
     const src = str(relOf(c).event_id);
     const content = obj(c['m.new_content']);
     if (!src || !Object.keys(content).length || c['com.beeper.dont_render_edited']) return; // a bridge filling a shared video in is no edit
-    if (this.changeWaiting(it, src, kind, content)) return;
+    if (this.changeWaiting(it, src, kind, content) || (kind === 'copy' && this.past?.change(it, src, content))) return;
     if (this.copies(it.id, src).length || this.inFlight(it, src)) this.queue(it.id, kind === 'out' ? 'outedit' : 'edit', ev.event_id, { src, content, sender: ev.sender });
   }
   private removed(it: MirrorItem, src: string, ev: Event) {
     if (!src) return;
     const reaction = this.get<{ target: string }>('SELECT target FROM react WHERE event = ? AND item = ?', src, it.id);
     if (reaction) { this.run('DELETE FROM react WHERE event = ? AND item = ?', src, it.id); return this.reactsSoon(it, reaction.target); }
-    if (this.changeWaiting(it, src, 'copy', null) || this.changeWaiting(it, src, 'out', null)) return;
+    if (this.changeWaiting(it, src, 'copy', null) || this.changeWaiting(it, src, 'out', null) || this.past?.change(it, src, null)) return;
     if (this.copies(it.id, src).length || this.inFlight(it, src)) this.queue(it.id, 'remove', ev.event_id, { src });
   }
   private reactsSoon(it: MirrorItem, target: string) {
@@ -335,7 +364,7 @@ export class Mirror {
     this.failed(it, hit.dst, hit.dir === 'out' ? it.room : it.to_room, why, hit.dir === 'out');
     if (hit.dir === 'out' && hit.kind === 'out') this.note(it, SAY.failed, hit.src);
   }
-  private failed(it: MirrorItem, event: string, room: string, why: string, out: boolean) {
+  failed(it: MirrorItem, event: string, room: string, why: string, out: boolean) {
     this.run('INSERT OR REPLACE INTO fail VALUES (?, ?, ?, ?, ?, ?)', it.id, event, room, why.slice(0, 200), this.now(), out ? 1 : 0);
   }
 
@@ -403,7 +432,7 @@ export class Mirror {
   // ---------------------------------------------------------------- sending
 
   /** `still` is asked once the pause between two messages is over: what Weft turned off meanwhile does not go. */
-  private async send(it: MirrorItem, room: string, part: Part, txn: string, still?: () => boolean) {
+  async send(it: MirrorItem, room: string, part: Part, txn: string, still?: () => boolean) {
     const wait = (this.lastSend.get(room) || 0) + this.gap - this.now();
     if (wait > 0) await this.wait(wait);
     if (still && !still()) throw new Stopped();
@@ -412,8 +441,8 @@ export class Mirror {
     this.lastSend.set(room, this.now());
     return str(r.event_id);
   }
-  private mark(part: Part, it: MirrorItem, kind: string, extra: Json = {}): Part { return { type: part.type, content: { ...part.content, [MIRROR]: { item: it.id, kind, ...extra } } }; }
-  private keep(it: MirrorItem, src: string, part: number, dst: string, dir: 'in' | 'out', kind: string, author = '', words = { text: '', html: '' }) {
+  mark(part: Part, it: MirrorItem, kind: string, extra: Json = {}): Part { return { type: part.type, content: { ...part.content, [MIRROR]: { item: it.id, kind, ...extra } } }; }
+  keep(it: MirrorItem, src: string, part: number, dst: string, dir: 'in' | 'out', kind: string, author = '', words = { text: '', html: '' }) {
     this.run('INSERT OR REPLACE INTO sent (item, src, part, dst, dir, kind, author, text, html, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       it.id, src, part, dst, dir, kind, author, words.text, words.html, this.now());
   }
@@ -587,7 +616,7 @@ export class Mirror {
     const target = replyTo(c);
     const copy = target ? this.byDst(it.id, target)[0] : undefined;
     const own = target ? this.copies(it.id, target)[0] : undefined;
-    const reply = copy && copy.dir === 'in' && copy.kind !== 'joined' ? copy.src : own?.dir === 'out' ? own.dst : '';
+    const reply = copy && copy.dir === 'in' && !['joined', 'history'].includes(copy.kind) && copy.src.startsWith('$') ? copy.src : own?.dir === 'out' ? own.dst : '';
     const done = new Set(this.copies(it.id, job.src).map((s) => s.part));
     const words = wordsOf(kindOf(str(ev.type), c), c);
     for (const [i, part] of partsOf(str(ev.type), c, it.sign ? name : null, styleOf(it.net)).entries()) {
@@ -627,7 +656,7 @@ export class Mirror {
     keep();
   }
   /** Whether the network still lets a sent message change. */
-  private changeable(sent: Sent[]) { return sent.length === 1 && sent[0]!.kind !== 'file' && this.now() - sent[0]!.at < EDITABLE; }
+  private changeable(sent: Sent[]) { return sent.length === 1 && !FILES.includes(sent[0]!.kind) && this.now() - sent[0]!.at < EDITABLE; }
   /** Rewrites one sent message (`to`: its words and reactions now); in a joined one only that line. */
   private async change(it: MirrorItem, at: Sent, to: Pick<Sent, 'text' | 'html' | 'line'>, txn: string, extra: Json = {}) {
     const out = at.dir === 'out';
@@ -637,10 +666,12 @@ export class Mirror {
       : partsOf('m.room.message', { msgtype: 'm.text', body: words.text, format: 'org.matrix.custom.html', formatted_body: words.html }, at.author || null, style)[0]!;
     await this.replace(it, out ? it.room : it.to_room, at.dst, part, txn, extra, out ? () => this.mayWrite(it) : undefined);
   }
-  private async replace(it: MirrorItem, room: string, dst: string, part: Part, txn: string, extra: Json = {}, still?: () => boolean) {
+  async replace(it: MirrorItem, room: string, dst: string, part: Part, txn: string, extra: Json = {}, still?: () => boolean) {
     await this.send(it, room, this.mark({ type: part.type, content: { ...part.content, body: `* ${str(part.content.body)}`, 'm.new_content': part.content, 'm.relates_to': { rel_type: 'm.replace', event_id: dst } } }, it, 'edit', extra), txn, still);
   }
 
+  /** Takes a sent message back. */
+  async unsend(room: string, event: string, txn: string) { await this.api('PUT', `/rooms/${q(room)}/redact/${q(event)}/${q(`mirror:${Bun.hash(`${txn}:${event}`).toString(36)}`)}`, {}); }
   private async remove(it: MirrorItem, job: Job, data: Json) {
     const src = str(data.src);
     for (const s of this.copies(it.id, src)) {
@@ -675,7 +706,7 @@ export class Mirror {
     const by = new Map<string, string[]>();
     for (const r of this.all<{ who: string; key: string }>('SELECT who, key FROM react WHERE item = ? AND target = ? ORDER BY rowid', it.id, job.src)) by.set(r.key, [...(by.get(r.key) || []), await this.nameOf(it, r.who)]);
     const text = [...by].map(([key, who]) => `${key} ${who.join(', ')}`).join(' · ');
-    if (!theirs && at.kind !== 'file' && sent.length === 1) {
+    if (!theirs && !FILES.includes(at.kind) && sent.length === 1) {
       // Meta lets a message change five times: the rest stays for what its author changes.
       if (text === at.line || !this.changeable(sent) || (['messenger', 'instagram'].includes(it.to_net) && this.byDst(it.id, at.dst).reduce((n, r) => n + r.lines, 0) >= 3)) return;
       await this.change(it, at, { ...at, line: text }, `reacts:${job.src}:${job.id}`);
@@ -738,6 +769,7 @@ export class Mirror {
       failed: this.all<{ room: string; event: string; why: string; at: number; out: number }>('SELECT * FROM fail WHERE item = ? ORDER BY at DESC LIMIT 5', it.id)
         .map((f) => ({ room: f.room, event: f.event, why: f.why, at: f.at, ...(f.out ? { out: true } : {}) })),
       ...(this.meta(`left:${it.id}`) ? { left: true } : {}),
+      ...(it.history && this.past ? { history: this.past.stateOf(it) } : {}),
     };
   }
   /** Tells Weft how each copy stands, when that changed. */
@@ -795,11 +827,11 @@ export class Mirror {
 export default function mirror(): Service {
   return mirrorService({
     base: env('HOMESERVER', 'http://127.0.0.1:8008'), dir: expandHome(env('MIRROR_DIR', join(homedir(), 'matrix-spike', 'mirror'))),
-    mint: expandHome(env('MINT_LOGIN', MINT)), gap: envInt('MIRROR_GAP_MS', 1500),
+    mint: expandHome(env('MINT_LOGIN', MINT)), gap: envInt('MIRROR_GAP_MS', 1500), archive: env('ARCHIVE_URL', 'http://127.0.0.1:29324'),
   });
 }
 
-export function mirrorService(o: { base: string; dir: string; mint: string; gap?: number; reacts?: number }): Service {
+export function mirrorService(o: { base: string; dir: string; mint: string; gap?: number; reacts?: number; archive?: string; pastGap?: number }): Service {
   let stopped = false;
   return {
     name: 'mirror',
@@ -808,10 +840,18 @@ export function mirrorService(o: { base: string; dir: string; mint: string; gap?
       mkdirSync(o.dir, { recursive: true, mode: 0o700 });
       const call = homeserver(o.base);
       const me = await tokenLogin(call, { tokenFile: join(o.dir, 'token'), mint: o.mint, device: 'Weft: kópie skupín' });
-      const m = new Mirror(call, me, join(o.dir, 'mirror.db'), o);
+      const raw = homeserverRaw(o.base);
+      const past: PastSource | undefined = o.archive ? {
+        archive: (path) => fetch(`${o.archive}${path}`, { headers: { Authorization: `Bearer ${me.token}` }, signal: AbortSignal.timeout(120_000) }),
+        upload: async (data, type, name) => str(obj(JSON.parse(new TextDecoder().decode((await raw('POST', `/_matrix/media/v3/upload?filename=${q(name)}`, me.token, { data, type, timeoutMs: 120_000 })).body))).content_uri),
+      } : undefined;
+      const m = new Mirror(call, me, join(o.dir, 'mirror.db'), { ...o, past });
       await m.report();
-      const reading = (async () => { while (!stopped) await m.sync(); })();
+      // Nothing goes out before it is read what was removed or rewritten while the service was down.
+      const caught = m.sync(0);
+      const reading = (async () => { await caught; while (!stopped) await m.sync(); })();
       const sending = (async () => {
+        await caught;
         let pause = 1000;
         while (!stopped) {
           try {
@@ -826,7 +866,22 @@ export function mirrorService(o: { base: string; dir: string; mint: string; gap?
           await Bun.sleep(pause);
         }
       })();
-      try { await Promise.all([reading, sending]); } finally { stopped = true; await Promise.allSettled([reading, sending]); m.db.close(); stopped = false; }
+      // The history has a loop of its own: the archive being away never holds what is written now.
+      const older = (async () => {
+        await caught;
+        let pause = 1000;
+        while (!stopped) {
+          try {
+            while (!stopped && await m.past?.step()) await m.report();
+            pause = 1000;
+          } catch (e) {
+            log.error('history waits:', e instanceof Error ? e.message : e);
+            pause = 10e3; // a copy it does not go into waits by itself (past.ts)
+          }
+          for (let t = 0; t < pause && !stopped; t += 1000) await Bun.sleep(1000);
+        }
+      })();
+      try { await Promise.all([reading, sending, older]); } finally { stopped = true; await Promise.allSettled([reading, sending, older]); m.db.close(); stopped = false; }
     },
   };
 }

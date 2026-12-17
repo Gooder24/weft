@@ -1,7 +1,7 @@
 import { fail, until, type Weft } from './weft.ts';
 
 type Ev = { type: string; sender: string; content: Record<string, unknown> };
-const ME = '@you:demo.localhost', GROUP = '!krivan:demo.localhost', COPY = '!group1:demo.localhost';
+const ME = '@you:demo.localhost', GROUP = '!krivan:demo.localhost';
 
 export default async function ({ page, base, openChat, texts }: Weft) {
   const get = async <T>(path: string) => (await (await fetch(`${base}${path}`)).json()) as T;
@@ -18,6 +18,8 @@ export default async function ({ page, base, openChat, texts }: Weft) {
     if (!hit) fail(`nie je tu „${words}“`);
   };
   const shot = (name: string) => page.screenshot({ path: `features/out/skupina-pre-cloveka-bez-uctu-${name}.png` });
+  // The copy's room: the pretend server numbers the groups it makes, other checks may have made some.
+  const made = (await get<{ groups: unknown[] }>('/_demo/groups')).groups.length, COPY = `!group${made + 1}:demo.localhost`;
   const asked: string[] = [];
   page.on('dialog', (d) => { asked.push(d.message()); void d.accept().catch(() => {}); });
 
@@ -48,17 +50,30 @@ export default async function ({ page, base, openChat, texts }: Weft) {
   await until(page, () => !!document.querySelector('.cmd.mirror .mirrorintro'), 'po výbere sa neukázalo nastavenie');
   await click('.cmd.mirror .set-toggle', 'Môže písať do skupiny');
   await until(page, () => document.querySelector<HTMLElement>('.cmd.mirror')!.innerText.includes('začne sa menom: „Marek: …“'), 'zapnuté písanie nehovorí, ako to skupina uvidí');
+  await click('.cmd.mirror .set-toggle', 'Poslať celú históriu');
+  await until(page, () => /Správ: \d+, od [\s\S]*Potrvá asi/.test(document.querySelector<HTMLElement>('.cmd.mirror')!.innerText), 'zapnutá história nehovorí, koľko správ pôjde a ako dlho');
+  await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.cmd.mirror .set-toggle')].at(-1)!.scrollIntoView({ block: 'center' }));
   await shot('03-nastavenie');
-  if ((await get<{ groups: unknown[] }>('/_demo/groups')).groups.length) fail('skupina vznikla pred potvrdením');
+  if ((await get<{ groups: unknown[] }>('/_demo/groups')).groups.length !== made) fail('skupina vznikla pred potvrdením');
   await click('.cmd.mirror .chip.go', 'Vytvoriť skupinu');
-  await until(page, () => !!document.querySelector('.mirrorhint')?.textContent?.includes('Marek Bielik'), 'pod menom skupiny nie je „Vidí aj: Marek Bielik“');
+  await until(page, () => !!document.querySelector('.mirrorhint')?.textContent?.includes('Marek Bielik'), 'pod menom skupiny nie je, že sa posiela Marekovi');
   if (!asked[0]?.includes('Výlet na Kriváň')) fail('skupina vznikla bez otázky');
-  const { groups } = await get<{ groups: { net: string; name: { name: string }; avatar?: { url?: string }; participants: string[] }[] }>('/_demo/groups');
+  const { groups: all } = await get<{ groups: { net: string; name: { name: string }; avatar?: { url?: string }; participants: string[] }[] }>('/_demo/groups');
+  const groups = all.slice(made);
   if (groups.length !== 1 || groups[0]!.net !== 'whatsapp' || groups[0]!.name.name !== 'Výlet na Kriváň' || groups[0]!.participants.length !== 1) fail(`vzniklo iné: ${JSON.stringify(groups)}`);
 
   if (groups[0]!.avatar?.url !== PICTURE) fail(`nová skupina nemá fotku pôvodnej: ${JSON.stringify(groups[0]!.avatar)}`);
 
   await waitSent(COPY, 'toto je skupina Výlet na Kriváň z Messengera', 'v kópii nie je prvá správa');
+  // The whole history: each old message once, oldest first, with its time and author under its day.
+  await waitSent(COPY, 'To boli všetky staršie správy.', 'história sa neposlala celá');
+  const past = (await sent(COPY)).filter((x) => x.startsWith('História · '));
+  const lines = past.flatMap((x) => x.split('\n')).filter((x) => !x.startsWith('História · '));
+  const want = ['Zuzana: Kto má na Kriváň čelovku navyše?', 'Peter: Ja mám dve', ': Super, beriem jednu', 'Zuzana: Odchod v piatok o 6:30 zo stanice', 'Tomáš: 👍'];
+  // Other checks may have written into the group before this one: theirs may stand between.
+  const at = want.map((w) => lines.flatMap((l, i) => (l.endsWith(w) ? [i] : [])));
+  if (at.some((x, i) => x.length !== 1 || !/^\d{1,2}:\d\d /.test(lines[x[0]!]!) || (i && x[0]! < at[i - 1]![0]!))) fail(`história prišla inak: ${JSON.stringify(past)}`);
+  if (!/^História · \S+ \d+\. \d+\. \d{4}\n/.test(past[0]!)) fail(`história nemá nad správami deň: ${past[0]}`);
   await waitSent(GROUP, 'Marek tu nemá účet', 'skupina sa nedozvedela, že ju číta Marek');
 
   // Peter writes; Marek answers in his copy. Karchi has another chat open: Peter's message stays unread through it.
@@ -85,8 +100,9 @@ export default async function ({ page, base, openChat, texts }: Weft) {
   await shot('05-kopia');
 
   // Writing off: what Marek writes stays in the copy.
-  await click('.mirrorhint .ghost', 'Upraviť');
-  await until(page, () => !!document.querySelector('.cmd.mirror .set-toggle'), 'Upraviť neotvorilo nastavenie kópie');
+  await click('.mirrorhint .ghost', 'Nastaviť');
+  await until(page, () => !!document.querySelector('.cmd.mirror .set-toggle'), 'Nastaviť neotvorilo nastavenie kópie');
+  await until(page, () => /Odoslaná, správ: \d+/.test(document.querySelector<HTMLElement>('.cmd.mirror')!.innerText), 'nastavenie kópie nehovorí, že história je odoslaná');
   await shot('06-sprava');
   await click('.cmd.mirror .set-toggle', 'Môže písať do skupiny');
   await waitSent(COPY, 'Do skupiny sa už odtiaľto písať nedá', 'kópia nepovedala, že sa písať nedá');

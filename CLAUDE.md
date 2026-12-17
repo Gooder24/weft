@@ -437,11 +437,20 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   answer to his own words only after a 👍; in a one-to-one chat only an answer to a copy or a text starting with #).
   Replies, photos, edits, deletions and reactions (under the words they are on, by an edit while the network allows one,
   as nobody's phone rings for it; under a file as a line) come too, each once, in order, also after an outage; nothing
-  from before the copy, nothing while it is paused. Turning writing off also drops what of theirs still waited. All it says to people is `app/src/mirror-text.ts` (always Slovak). Account data
+  while it is paused, and nothing from before the copy unless Karchi turns on „Poslať celú históriu“ (Karchi, 2026-12-17; in
+  the form or later in the copy's settings): `past.ts` gathers the group once from the homeserver and the archive's stored
+  messages (no bridge is asked) and sends it oldest first, a day's messages together under its date, each with its time
+  and author in the text, as no network takes an older time, photos by themselves; slowly (a message each 6 s, 600 a
+  day), behind whatever is new, from where it stopped after a restart. Turning writing off also drops what of theirs still waited. All it says to people is `app/src/mirror-text.ts` (always Slovak). Account data
   `sk.karchi.mirror` (the copies, written by Weft only) and `sk.karchi.mirror.state` (counts, what failed or waits, by
   the service only; without it Weft does not offer the feature). Its messages carry `sk.karchi.mirror` in their
   content, so they never count as Karchi's own: no read mark, no jump in the inbox, no end of „Na chvíľu“
-  (`mirrorMark`, `ownLast`), and outside a reading window they wait like other people's (`mirrorWords` in `isHeld`). Never try it on real people: checks `bun test server/mirror`, `TUWUNEL=… bun
+  (`mirrorMark`, `ownLast`), and outside a reading window they wait like other people's (`mirrorWords` in `isHeld`).
+  The line under the group's name („Posiela sa na WhatsApp: …“, `mirrorHint`) says where it goes and opens the copy's
+  settings. A Messenger or Instagram group without a picture of its own has none from the network (Instagram sends it
+  empty and draws two members' faces), so Weft draws the same: the first two members with a picture (`groupFaces`,
+  `roomPic` in `22-view.ts`), and its copy gets those two as one picture (`pictureFor`; „Dať fotku“ in the settings of a copy without one).
+  Check: `features/skupina-hlavicky`. Never try it on real people: checks `bun test server/mirror`, `TUWUNEL=… bun
   server/mirror/tuwunel-check.ts`, `features/skupina-pre-cloveka-bez-uctu` (the pretend server runs the real service).
 - Copying (Karchi, 2026-12-06: „každá message alebo fotka alebo hocičo“): every message's ⋯ and right click offer
   „Kopírovať“ (text as it reads, a poll with its answers, text marked in it), and Ctrl+C on a picked message or in the

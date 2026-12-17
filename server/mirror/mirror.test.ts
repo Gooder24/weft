@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MIRROR, type MirrorItem, announceText, introText, partsOf, pieces, shortNames, styleOf, worthSaying } from '../../app/src/mirror-text.ts';
 import { type Call, HttpError } from '../lib/hs.ts';
-import { type Event, Mirror } from './index.ts';
+import { type Event, Mirror, type MirrorOptions } from './index.ts';
 
 const ME = '@me:weft.test', PETER = '@facebook_1:weft.test', ZUZKA = '@facebook_2:weft.test', JANO = '@whatsapp_9:weft.test';
 const GROUP = '!group:weft.test', COPY = '!copy:weft.test';
@@ -15,11 +15,11 @@ type Sent = { room: string; type: string; content: Json; id: string };
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-function world(over: Partial<MirrorItem> = {}) {
+function world(over: Partial<MirrorItem> = {}, opts: MirrorOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'mirror-')); dirs.push(dir);
   const w = {
     clock: 1_800_000_000_000, n: 0, sent: [] as Sent[], redacted: [] as string[], txns: new Map<string, string>(), events: new Map<string, Event>(),
-    down: false, refuse: null as HttpError | null, state: {} as Json, reactions: [] as Sent[], roomState: new Map<string, Json>(), syncs: [] as Json[],
+    all: [] as (Sent & { at: number })[], down: false, refuse: null as HttpError | null, refuses: null as ((room: string, body: string) => number) | null, lose: false, state: {} as Json, reactions: [] as Sent[], roomState: new Map<string, Json>(), syncs: [] as Json[],
     people: {} as Record<string, Record<string, { display_name: string }>>,
   };
   const people: Record<string, Record<string, { display_name: string }>> = w.people = {
@@ -32,28 +32,36 @@ function world(over: Partial<MirrorItem> = {}) {
     const m = /^\/rooms\/([^/]+)\/(send|redact)\/([^/]+)\/(.+)$/.exec(p);
     if (m && method === 'PUT') {
       if (w.refuse) throw w.refuse;
+      const no = w.refuses?.(m[1]!, String((body as Json).body ?? ''));
+      if (no) throw new HttpError(no, {});
       const had = w.txns.get(p);
       if (had) return { event_id: had };
       const id = `$s${++w.n}`;
       w.txns.set(p, id);
       if (m[2] === 'redact') w.redacted.push(m[3]!);
-      else (m[3] === 'm.reaction' ? w.reactions : w.sent).push({ room: m[1]!, type: m[3]!, content: body as Json, id });
+      else {
+        w.all.push({ room: m[1]!, type: m[3]!, content: body as Json, id, at: w.clock });
+        (m[3] === 'm.reaction' ? w.reactions : w.sent).push({ room: m[1]!, type: m[3]!, content: body as Json, id });
+      }
+      if (w.lose) { w.lose = false; throw new Error('the answer was lost'); }
       return { event_id: id };
     }
     if (p.endsWith('/joined_members')) return { joined: people[p.split('/')[2]!] };
     const ev = /\/event\/(.+)$/.exec(p);
     if (ev) { const got = w.events.get(ev[1]!); if (!got) throw new HttpError(404, {}); return got; }
+    if (p.includes('/state/m.room.member/@left')) return { displayname: 'Peter Kováč' };
     const st = /^\/rooms\/([^/]+)\/state\/(.+)$/.exec(p);
     if (st && method === 'PUT') { w.roomState.set(`${st[1]}|${st[2]}`, body as Json); return {}; }
     if (st) return w.roomState.get(`${st[1]}|${st[2]}`) ?? {};
     if (p.includes('/account_data/')) { w.state = body as Json; return {}; }
     if (p.startsWith('/sync')) return w.syncs.shift() ?? {};
-    if (p.includes('/messages')) return { chunk: p.startsWith(`/rooms/${GROUP}/`) ? [...w.events.values()].reverse() : [] };
+    if (p.includes('/messages')) return { chunk: p.startsWith(`/rooms/${GROUP}/`) ? [...w.events.values()].reverse()
+      : w.all.filter((x) => p.startsWith(`/rooms/${x.room}/`)).map((x) => ({ event_id: x.id, type: x.type, sender: ME, origin_server_ts: x.at, content: w.redacted.includes(x.id) ? {} : x.content })).reverse() };
     throw new Error(`unexpected ${method} ${p}`);
   };
   const item: MirrorItem = { id: 'one', room: GROUP, to_room: COPY, kind: 'group', net: 'messenger', to_net: 'whatsapp', name: 'Chata', people: [{ id: JANO, name: 'Jano Horský' }], write: true, sign: true, at: w.clock, status: 'on', ...over };
   const open = () => {
-    const m = new Mirror(call, { user: ME, token: 't' }, join(dir, 'mirror.db'), { gap: 0, reacts: 0, now: () => w.clock });
+    const m = new Mirror(call, { user: ME, token: 't' }, join(dir, 'mirror.db'), { gap: 0, reacts: 0, now: () => w.clock, ...opts });
     m.db.exec('PRAGMA synchronous = OFF'); // no test is a power cut, and a busy disk makes hundreds of waits for it slow
     return m;
   };
@@ -491,5 +499,364 @@ describe('words', () => {
     expect(introText(item, Array.from({ length: 18 }, (_, i) => `č${i}`))).toContain('+ 3');
     expect(introText(item, [])).toContain('písať nedá');
     expect(announceText({ ...item, write: true })).toBe('Jano tu nemá účet, správy z tejto skupiny číta na WhatsAppe. Keď sem napíše, správa sa začína menom („Jano:“).');
+  });
+});
+
+describe('the whole history', () => {
+  const AT = 1_800_000_000_000; // 15. 1. 2027 9:00 in Bratislava
+  const day = (d: number, h: number, m = 0) => AT + (d * 24 + h) * 3600e3 + m * 60e3;
+  /** A group with old messages on the homeserver and older ones in the archive. */
+  function old(over: Partial<MirrorItem> = {}, archive: Json[] = [], files: Record<string, number> = {}) {
+    const s = { down: false, refuses: 0, asked: [] as string[], uploads: [] as [string, number][], during: () => {} };
+    const past = {
+      archive: async (path: string) => {
+        s.asked.push(path);
+        s.during();
+        if (s.down) throw new Error('fetch failed');
+        const file = /^\/_archive\/media\/(\d+)$/.exec(path);
+        if (file) return new Response(files[file[1]!] === 200 ? 'obr' : '', { status: files[file[1]!] ?? 404 });
+        const u = new URL(path, 'http://a');
+        if (u.searchParams.has('local')) return Response.json({ messages: [] });
+        const before = Number(u.searchParams.get('before')), id = u.searchParams.get('id') ?? '';
+        const rows = archive.filter((m) => Number(m.ts) < before || (Number(m.ts) === before && id && String(m.id) < id)).sort((x, y) => Number(y.ts) - Number(x.ts) || (String(x.id) < String(y.id) ? 1 : -1));
+        return Response.json({ messages: rows.slice(0, 2) }); // two a page, so the paging is tried
+      },
+      upload: async (data: Uint8Array, _type: string, name: string) => { if (s.refuses) throw new HttpError(s.refuses, {}); s.uploads.push([name, data.length]); return `mxc://weft.test/up${s.uploads.length}`; },
+    };
+    const a = world({ history: { files: true }, ...over }, { past, pastGap: 0 });
+    let n = 0;
+    const was = (at: number, sender: string, content: Json, type = 'm.room.message') => {
+      const id = `$o${++n}`;
+      a.w.events.set(id, { event_id: id, type, sender, origin_server_ts: at, content });
+      return id;
+    };
+    /** Sends all of the history; what came into the copy meanwhile. */
+    const all = async () => { const out: Sent[] = []; for (let i = 0; i < 200; i++) { const did = await a.mirror.past!.step(); await a.mirror.work(); out.push(...a.w.sent.splice(0)); if (!did) return out; } throw new Error('the history does not end'); };
+    return { ...a, get mirror() { return a.mirror; }, s, was, all };
+  }
+  const bodies = (list: Sent[]) => list.map((x) => String(x.content.body));
+
+  test('comes oldest first, a day under its date, each message with its time and author', async () => {
+    const a = old({}, [
+      { id: 'x1', ts: day(-400, 1), sender: 'Peter Malý', me: false, body: 'kto má stan?' },
+      { id: 'x2', ts: day(-400, 1, 5), sender: 'Adam', me: true, body: 'ja' },
+      { id: 'x3', ts: day(-399, 1), sender: 'Katka Nová', me: false, body: 'beriem sa tiež' }]);
+    const q1 = a.was(day(-2, 0, 41), PETER, a.text('ideme v piatok?'));
+    a.was(day(-2, 0, 43), ZUZKA, { ...a.text('ja áno'), ...a.answer(q1) });
+    a.was(day(-2, 0, 44), ME, { 'm.relates_to': { rel_type: 'm.annotation', event_id: q1, key: '❤️' } }, 'm.reaction');
+    a.was(day(-2, 0, 45), ZUZKA, { ...a.text('* ja áno, aj Jano'), 'm.new_content': a.text('ja áno, aj Jano'), 'm.relates_to': { rel_type: 'm.replace', event_id: '$o2' } });
+    const [intro] = await a.go();
+    expect(intro).toContain('Postupne prídu aj staršie správy');
+    const out = await a.all();
+    expect(bodies(out)).toEqual([
+      'História · štvrtok 11. 12. 2025\n10:00 Peter: kto má stan?\n10:05 Adam: ja',
+      'História · piatok 12. 12. 2025\n10:00 Katka: beriem sa tiež',
+      'História · streda 13. 1. 2027\n9:41 Peter: ideme v piatok? (❤️ Adam)\n9:43 Zuzana ↩ „ideme v piatok?“: ja áno, aj Jano',
+      'To boli všetky staršie správy.']);
+    expect(out[0]!.content.formatted_body).toBe('<strong>História · štvrtok 11. 12. 2025</strong><br>10:00 <strong>Peter:</strong> kto má stan?<br>10:05 <strong>Adam:</strong> ja');
+    expect((out[0]!.content[MIRROR] as Json).kind).toBe('history');
+    expect(a.mirror.stateOf(a.mirror.items.get('one')!).history).toEqual({ total: 5, left: 0, ready: true });
+    expect(await a.all()).toEqual([]);
+  });
+  test('photos and files come by themselves, the archive\'s put on the homeserver first; the rest is only named', async () => {
+    const a = old({}, [
+      { id: 'x1', ts: day(-9, 0), sender: 'Peter Malý', me: false, body: '[Fotka] chata', files: [{ id: 7, kind: 'image', mime: 'image/jpeg', here: true }, { id: 8, kind: 'image', mime: 'image/jpeg', here: false }] },
+      { id: 'x2', ts: day(-9, 1), sender: 'Peter Malý', me: false, body: '[Súbor]', files: [{ id: 9, name: 'mapa.pdf', kind: 'file', mime: 'application/pdf' }] }], { 7: 200, 9: 404 });
+    a.was(day(-1, 0), ZUZKA, { msgtype: 'm.image', body: 'img.jpg', url: 'mxc://weft.test/a', info: {} });
+    await a.go();
+    const out = await a.all();
+    expect(out.map((x) => [x.content.msgtype, x.content.body, x.content.url])).toEqual([
+      ['m.image', '6. 1. 2027 9:00 Peter: chata', 'mxc://weft.test/up1'],
+      ['m.text', 'História · streda 6. 1. 2027\n9:00 Peter: 📷 fotka', undefined],
+      ['m.text', 'História · streda 6. 1. 2027\n10:00 Peter: 📎 súbor mapa.pdf', undefined],
+      ['m.image', '14. 1. 2027 9:00 Zuzana', 'mxc://weft.test/a'],
+      ['m.text', 'To boli všetky staršie správy.', undefined]]);
+  });
+  test('without files they are only named', async () => {
+    const a = old({ history: { files: false } });
+    a.was(day(-1, 0), ZUZKA, { msgtype: 'm.image', body: 'pozri', filename: 'img.jpg', url: 'mxc://weft.test/a', info: {} });
+    a.was(day(-1, 1), PETER, a.text('krása'));
+    await a.go();
+    expect(bodies(await a.all())[0]).toBe('História · štvrtok 14. 1. 2027\n9:00 Zuzana: 📷 fotka pozri\n10:00 Peter: krása');
+  });
+  test('what is written now goes first and nothing is sent twice over a restart', async () => {
+    const a = old();
+    for (let i = 0; i < 60; i++) a.was(day(-3, 0, i), PETER, a.text(`stará ${i}`));
+    await a.go();
+    await a.mirror.past!.step(); // gathered
+    await a.mirror.past!.step();
+    a.post(GROUP, ZUZKA, a.text('novinka'));
+    expect(await a.mirror.past!.step()).toBe(false); // the new one first
+    await a.mirror.work();
+    a.restart();
+    const out = bodies([...a.w.sent.splice(0), ...await a.all()]);
+    const lines = out.flatMap((b) => b.split('\n')).filter((l) => l.includes('stará'));
+    expect(lines.map((l) => l.split('stará ')[1])).toEqual(Array.from({ length: 60 }, (_, i) => String(i)));
+    expect(out[1]).toBe('Zuzana: novinka');
+  });
+  test('a crash after sending sends the same message again, so the copy has it once', async () => {
+    const a = old();
+    a.was(day(-3, 0), PETER, a.text('prvá'));
+    await a.go();
+    await a.mirror.past!.step();
+    const rows = a.mirror.db.query('SELECT * FROM past').all() as Record<string, string | number | null>[];
+    await a.mirror.past!.step();
+    for (const x of rows) a.mirror.db.query('INSERT INTO past VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...Object.values(x)); // as before the deletion was written
+    expect(bodies(await a.all()).filter((b) => b.includes('prvá'))).toHaveLength(1);
+  });
+  test('removed or rewritten in the group while it waits', async () => {
+    const a = old();
+    const one = a.was(day(-3, 0), PETER, a.text('heslo je 1234')), two = a.was(day(-3, 1), PETER, a.text('o piatej'));
+    await a.go();
+    await a.mirror.past!.step();
+    a.post(GROUP, PETER, {}, 'm.room.redaction', { redacts: one });
+    a.post(GROUP, PETER, { ...a.text('* o šiestej'), 'm.new_content': a.text('o šiestej'), 'm.relates_to': { rel_type: 'm.replace', event_id: two } });
+    expect(bodies(await a.all())[0]).toBe('História · utorok 12. 1. 2027\n10:00 Peter: o šiestej');
+  });
+  test('rewritten or removed in the moment the history begins', async () => {
+    const a = old();
+    const [one, two, three] = ['heslo je 1234', 'o piatej', 'v stredu'].map((t, i) => a.was(day(-3, i), PETER, a.text(t))) as [string, string, string];
+    const rewrite = (to: string, text: string) => ({ ...a.text(`* ${text}`), 'm.new_content': a.text(text), 'm.relates_to': { rel_type: 'm.replace', event_id: to } });
+    a.was(AT, PETER, rewrite(two, 'o šiestej')); // the very millisecond the copy began
+    await a.go();
+    let once = 0;
+    a.s.during = () => { // the homeserver is read already, nothing is kept yet
+      if (once++) return;
+      a.post(GROUP, PETER, {}, 'm.room.redaction', { redacts: one });
+      a.post(GROUP, PETER, rewrite(three, 'v piatok'));
+    };
+    expect(bodies(await a.all())[0]).toBe('História · utorok 12. 1. 2027\n10:00 Peter: o šiestej\n11:00 Peter: v piatok');
+  });
+  test('waits while it is held, paused or the archive is away; the end of the copy ends it', async () => {
+    const a = old();
+    a.was(day(-3, 0), PETER, a.text('prvá'));
+    await a.go();
+    a.set({ history: { files: true, stop: true } });
+    expect(await a.all()).toEqual([]);
+    a.set({ history: { files: true }, status: 'paused' });
+    expect(await a.all()).toEqual([]);
+    a.set({ status: 'on' });
+    a.s.down = true;
+    await expect(a.mirror.past!.step()).rejects.toThrow('fetch failed');
+    a.post(GROUP, ZUZKA, a.text('novinka'));
+    expect(await a.go()).toEqual(['Zuzana: novinka']); // what is written now goes on
+    a.s.down = false;
+    expect(await a.mirror.past!.step()).toBe(true);
+    a.set({ status: 'ended' });
+    expect(bodies(await a.all())).toEqual(['Skupina sa sem už neprenáša.']);
+    expect(a.mirror.db.query('SELECT count(*) n FROM past').get()).toEqual({ n: 0 });
+  });
+  test('rewritten while the copy is paused: it goes as it reads later', async () => {
+    const a = old();
+    const one = a.was(day(-3, 0), PETER, a.text('o piatej'));
+    await a.go();
+    await a.mirror.past!.step();
+    a.set({ status: 'paused' });
+    a.post(GROUP, PETER, { ...a.text('* o šiestej'), 'm.new_content': a.text('o šiestej'), 'm.relates_to': { rel_type: 'm.replace', event_id: one } });
+    a.set({ status: 'on' });
+    expect(bodies(await a.all())[0]).toBe('História · utorok 12. 1. 2027\n9:00 Peter: o šiestej');
+  });
+  test('a copy he is no longer in does not hold the history of another one, and goes on once he is back', async () => {
+    const a = old();
+    a.was(day(-3, 0), PETER, a.text('prvá'));
+    const two = '!copy2:weft.test';
+    a.w.people[two] = a.w.people[COPY]!;
+    a.mirror.take({ items: [{ ...a.item }, { ...a.item, id: 'two', to_room: two }] });
+    await a.mirror.work();
+    a.w.sent.length = 0;
+    let back = false;
+    a.w.refuses = (room) => (room === COPY && !back ? 403 : 0);
+    const run = async () => { for (let i = 0; i < 20; i++) { await a.mirror.past!.step().catch(() => {}); await a.mirror.work(); a.w.clock += 1000; } };
+    await run();
+    expect(a.w.sent.map((x) => [x.room, x.content.body])).toEqual([[two, 'História · utorok 12. 1. 2027\n9:00 Peter: prvá'], [two, 'To boli všetky staršie správy.']]);
+    back = true;
+    a.w.clock += 5 * 60e3;
+    await run();
+    expect(a.w.sent.slice(2).map((x) => [x.room, x.content.body])).toEqual([[COPY, 'História · utorok 12. 1. 2027\n9:00 Peter: prvá'], [COPY, 'To boli všetky staršie správy.']]);
+  });
+  test('a refused message takes none of the others with it, and the count says so', async () => {
+    const a = old();
+    for (let i = 0; i < 5; i++) a.was(day(-3, 0, i), PETER, a.text(`správa ${i}`));
+    await a.go();
+    a.w.refuses = (_room, body) => (body.includes('správa 3') ? 400 : 0);
+    const out = bodies(await a.all()).join('\n');
+    expect([...out.matchAll(/správa (\d)/g)].map((x) => x[1])).toEqual(['0', '1', '2', '4']);
+    expect(a.mirror.stateOf(a.mirror.items.get('one')!).history).toEqual({ total: 5, left: 0, ready: true, lost: 1 });
+  });
+  describe('sent, but the answer was lost', () => {
+    const rewrite = (a: ReturnType<typeof old>, to: string, text: string) => a.post(GROUP, PETER, { ...a.text(`* ${text}`), 'm.new_content': a.text(text), 'm.relates_to': { rel_type: 'm.replace', event_id: to } });
+    const remove = (a: ReturnType<typeof old>, id: string) => a.post(GROUP, PETER, {}, 'm.room.redaction', { redacts: id });
+    /** What stands in the copy at the end, without the first message and the last one. */
+    const copy = (a: ReturnType<typeof old>) => a.w.all.filter((x) => x.room === COPY && !a.w.redacted.includes(x.id)).map((x) => String(x.content.body)).slice(1, -1);
+    /** The answer to the `nth` message of the history is lost, then `then` happens. */
+    const lost = async (a: ReturnType<typeof old>, then: () => void, nth = 1) => {
+      await a.go();
+      await a.mirror.past!.step();
+      for (let i = 1; i < nth; i++) await a.mirror.past!.step();
+      a.w.lose = true;
+      await expect(a.mirror.past!.step()).rejects.toThrow('lost');
+      then();
+      a.restart();
+      a.mirror.take({ items: [{ ...a.item }] });
+      a.w.clock += 5000;
+      await a.all();
+      return copy(a);
+    };
+    const T0 = 'História · utorok 12. 1. 2027\n';
+    test('nothing changed: it comes once', async () => {
+      const a = old(); a.was(day(-3, 0), PETER, a.text('prvá'));
+      expect(await lost(a, () => {})).toEqual([`${T0}9:00 Peter: prvá`]);
+      expect(a.w.redacted).toEqual([]);
+    });
+    test('a part of it removed and rewritten', async () => {
+      const a = old(); const [one, two] = ['heslo je 1234', 'o piatej', 'v stredu'].map((t, i) => a.was(day(-3, 0, i), PETER, a.text(t))) as [string, string];
+      expect(await lost(a, () => { remove(a, one); rewrite(a, two, 'o šiestej'); })).toEqual([`${T0}9:01 Peter: o šiestej\n9:02 Peter: v stredu`]);
+    });
+    test('all of it removed', async () => {
+      const a = old(); const ids = ['heslo', 'je 1234'].map((t, i) => a.was(day(-3, 0, i), PETER, a.text(t)));
+      a.was(day(-2, 0), PETER, a.text('ďalšia'));
+      expect(await lost(a, () => { for (const id of ids) remove(a, id); })).toEqual(['História · streda 13. 1. 2027\n9:00 Peter: ďalšia']);
+    });
+    test('a photo removed, or its words rewritten', async () => {
+      for (const gone of [true, false]) {
+        const a = old(); const photo = a.was(day(-3, 0), PETER, { msgtype: 'm.image', filename: 'a.jpg', body: 'o piatej', url: 'mxc://weft.test/a', info: {} });
+        a.was(day(-2, 0), PETER, a.text('ďalšia'));
+        const got = await lost(a, () => { if (gone) remove(a, photo); else rewrite(a, photo, 'o šiestej'); });
+        if (!gone) expect(a.w.all.filter((x) => x.content.url === 'mxc://weft.test/a' && !a.w.redacted.includes(x.id)).map((x) => x.content.msgtype)).toEqual(['m.image']);
+        expect(got).toEqual([...(gone ? [] : ['12. 1. 2027 9:00 Peter: o šiestej']), 'História · streda 13. 1. 2027\n9:00 Peter: ďalšia']);
+      }
+    });
+    test('a long one in pieces removed, or made short; a short one made long', async () => {
+      const long = 'slovo '.repeat(400).trim();
+      const a = old({ to_net: 'instagram' }); const one = a.was(day(-3, 0), PETER, a.text(long));
+      expect(await lost(a, () => remove(a, one))).toEqual([]);
+      const b = old({ to_net: 'instagram' }); const two = b.was(day(-3, 0), PETER, b.text(long));
+      expect(await lost(b, () => rewrite(b, two, 'krátko'))).toEqual([`${T0}9:00 Peter: krátko`]);
+      const c = old({ to_net: 'instagram' }); const three = c.was(day(-3, 0), PETER, c.text('krátko'));
+      const got = await lost(c, () => rewrite(c, three, long));
+      expect(got.length).toBeGreaterThan(2);
+      expect(got.join(' ').match(/slovo/g)).toHaveLength(400);
+      expect(got.join(' ')).not.toContain('krátko');
+    });
+  });
+  test('an archive that is away only delays its photo; an answer to the photo answers nothing in the group', async () => {
+    const a = old({}, [{ id: 'x1', ts: day(-9, 0), sender: 'Peter Malý', me: false, body: '[Fotka]', files: [{ id: 7, kind: 'image', mime: 'image/jpeg', here: true }] }], { 7: 200 });
+    await a.go();
+    await a.mirror.past!.step();
+    a.s.down = true;
+    for (let i = 0; i < 30; i++) { await a.mirror.past!.step().catch(() => {}); a.w.clock += 60e3; }
+    expect(a.w.sent).toEqual([]);
+    a.s.down = false;
+    a.w.clock += 5 * 60e3;
+    const [photo] = await a.all();
+    expect([photo!.content.msgtype, photo!.content.url]).toEqual(['m.image', 'mxc://weft.test/up1']);
+    a.post(COPY, JANO, { ...a.text('pekná'), ...a.answer(photo!.id) });
+    await a.mirror.work();
+    expect(a.w.sent.find((x) => x.room === GROUP)!.content['m.relates_to']).toBeUndefined();
+  });
+  test('a photo waits while the archive or the homeserver says not now', async () => {
+    const photo = [{ id: 'x1', ts: day(-9, 0), sender: 'Peter Malý', me: false, body: '[Fotka]', files: [{ id: 7, kind: 'image', mime: 'image/jpeg', here: true }] }];
+    for (const status of [401, 429, 502, 503, 504]) for (const at of ['archive', 'upload']) {
+      const files: Record<string, number> = { 7: at === 'archive' ? status : 200 };
+      const a = old({}, photo, files);
+      if (at === 'upload') a.s.refuses = status;
+      await a.go();
+      await a.mirror.past!.step();
+      for (let i = 0; i < 12; i++) { await a.mirror.past!.step().catch(() => {}); a.w.clock += 5 * 60e3; }
+      expect([at, status, a.w.sent.length]).toEqual([at, status, 0]);
+      files[7] = 200; a.s.refuses = 0;
+      expect((await a.all())[0]!.content.msgtype).toBe('m.image');
+    }
+    // One the homeserver does not want at all is named.
+    const a = old({}, photo, { 7: 200 });
+    a.s.refuses = 413;
+    await a.go();
+    expect(bodies(await a.all())[0]).toContain('9:00 Peter: 📷 fotka');
+  });
+  test('a photo stays a photo when only its words are rewritten: before it is gathered, while it waits, and one written now', async () => {
+    const photo = { msgtype: 'm.image', filename: 'a.jpg', body: 'o piatej', url: 'mxc://weft.test/a', info: {} };
+    const fix = (a: ReturnType<typeof old>, id: string): Json => ({ ...a.text('* o šiestej'), 'm.new_content': a.text('o šiestej'), 'm.relates_to': { rel_type: 'm.replace', event_id: id } });
+    const a = old();
+    const one = a.was(day(-3, 0), PETER, photo), two = a.was(day(-2, 0), PETER, photo);
+    a.was(day(-1, 0), PETER, fix(a, one));
+    await a.go();
+    await a.mirror.past!.step();
+    a.post(GROUP, PETER, fix(a, two));
+    const out = await a.all();
+    const now = a.post(GROUP, PETER, photo);
+    a.post(GROUP, PETER, fix(a, now));
+    await a.mirror.work();
+    expect([...out.slice(0, 2), a.w.sent.at(-1)!].map((x) => [x.content.msgtype, x.content.url, x.content.body])).toEqual([
+      ['m.image', 'mxc://weft.test/a', '12. 1. 2027 9:00 Peter: o šiestej'], ['m.image', 'mxc://weft.test/a', '13. 1. 2027 9:00 Peter: o šiestej'], ['m.image', 'mxc://weft.test/a', 'Peter: o šiestej']]);
+  });
+  test('files turned on while one only named is on its way', async () => {
+    const a = old({ history: { files: false } }, [{ id: 'x1', ts: day(-9, 0), sender: 'Peter Malý', me: false, body: '[Fotka]', files: [{ id: 7, kind: 'image', mime: 'image/jpeg', here: true }] }], { 7: 200 });
+    a.was(day(-3, 0), PETER, a.text('prvá'));
+    await a.go();
+    await a.mirror.past!.step();
+    a.w.down = true;
+    await expect(a.mirror.past!.step()).rejects.toThrow();
+    a.w.down = false;
+    a.w.clock += 5000;
+    a.set({ history: { files: true } });
+    expect(bodies(await a.all())).toEqual(['História · streda 6. 1. 2027\n9:00 Peter: 📷 fotka', 'História · utorok 12. 1. 2027\n9:00 Peter: prvá', 'To boli všetky staršie správy.']);
+  });
+  test('a later piece the server refuses takes the earlier ones back', async () => {
+    const a = old({ to_net: 'instagram' });
+    a.was(day(-3, 0), PETER, a.text(`${'slovo '.repeat(400)}koniec`));
+    a.was(day(-2, 0), PETER, a.text('ďalšia'));
+    a.w.refuses = (room, body) => (room === COPY && body.includes('koniec') ? 400 : 0);
+    await a.go();
+    await a.all();
+    const stands = a.w.all.filter((x) => x.room === COPY && !a.w.redacted.includes(x.id)).map((x) => String(x.content.body));
+    expect(stands.join(' ')).not.toContain('slovo');
+    expect(stands.join(' ')).toContain('ďalšia');
+    expect(a.mirror.stateOf(a.mirror.items.get('one')!).history!.lost).toBe(1);
+  });
+  test('two Peters are told apart, also one who left and one only the archive knows', async () => {
+    const a = old({}, [{ id: 'x1', ts: day(-9, 0), sender: 'Peter Hruška', me: false, body: 'z archívu' }]);
+    a.was(day(-3, 0), '@left:weft.test', a.text('odišiel'));
+    a.was(day(-3, 1), PETER, a.text('som tu'));
+    await a.go();
+    expect(bodies(await a.all()).slice(0, 2)).toEqual(['História · streda 6. 1. 2027\n9:00 Peter H.: z archívu', 'História · utorok 12. 1. 2027\n9:00 Peter K.: odišiel\n10:00 Peter M.: som tu']);
+  });
+  test('never asked for, never sent; asked for later, only what was before the copy', async () => {
+    const a = old({ history: undefined });
+    a.was(day(-3, 0), PETER, a.text('prvá'));
+    await a.go();
+    a.post(GROUP, ZUZKA, a.text('novinka'));
+    expect(bodies(await a.all())).toEqual(['Zuzana: novinka']);
+    expect(a.s.asked).toEqual([]);
+    a.set({ history: { files: true } });
+    expect(bodies(await a.all())).toEqual(['História · utorok 12. 1. 2027\n9:00 Peter: prvá', 'To boli všetky staršie správy.']);
+  });
+  test('no more than a day\'s share goes, the rest the next day', async () => {
+    const a = old();
+    for (let d = 5; d > 0; d--) a.was(day(-d, 0), PETER, a.text(`deň ${d}`));
+    await a.go();
+    const sender = a.mirror.past! as unknown as { day: number };
+    sender.day = 2;
+    expect((await a.all()).length).toBe(2);
+    expect(a.mirror.stateOf(a.mirror.items.get('one')!).history).toMatchObject({ left: 3, tomorrow: true });
+    a.w.clock += 864e5;
+    expect((await a.all()).length).toBe(2);
+  });
+  test('their answer to the history goes into the group without answering anything there', async () => {
+    const a = old();
+    a.was(day(-3, 0), PETER, a.text('prvá'));
+    await a.go();
+    const [block] = await a.all();
+    a.post(COPY, JANO, { ...a.text('to si pamätám'), ...a.answer(block!.id) });
+    await a.mirror.work();
+    const there = a.w.sent.find((x) => x.room === GROUP)!;
+    expect([there.content.body, there.content['m.relates_to']]).toEqual(['Jano: to si pamätám', undefined]);
+  });
+  test('a message longer than the network takes comes in pieces under its date', async () => {
+    const a = old({ to_net: 'instagram' });
+    a.was(day(-3, 0), PETER, a.text('slovo '.repeat(400)));
+    await a.go();
+    const out = bodies(await a.all()).slice(0, -1);
+    expect(out.length).toBeGreaterThan(2);
+    expect(out.every((b) => b.length <= 950 && b.startsWith('História · utorok 12. 1. 2027\n'))).toBe(true);
   });
 });

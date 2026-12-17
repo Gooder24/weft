@@ -489,6 +489,12 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .stack > * { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--card); font-size: 9px; }
 .stack > * + * { margin-left: -8px; }
 .cwho .ctitle small { flex: none; display: flex; align-items: center; gap: 3px; padding-left: 2px; color: var(--muted); font-size: var(--fs); }
+/* A group without a picture of its own: two of its people, as Instagram and Messenger draw it. The one behind is cut
+   around the one in front, so it stands on any background. */
+.av.faces { position: relative; border-radius: 0; }
+.av.faces > .face { position: absolute; width: 68%; height: 68%; margin: 0; border-radius: 50%; object-fit: cover; font-size: 9px; }
+.av.faces > :first-child { left: 0; top: 0; mask-image: radial-gradient(ellipse 56% 56% at 97% 97%, transparent 97%, var(--text)); }
+.av.faces > :last-child { right: 0; bottom: 0; }
 /* A group's members, opened by resting the mouse on the group's name. */
 .mpop { position: fixed; z-index: 30; width: 260px; max-height: min(420px, 70vh); display: flex; flex-direction: column; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: none; }
 .mphead { padding: 4px 8px 6px; color: var(--muted); font-size: var(--fs); font-weight: 600; }
@@ -2086,5 +2092,11 @@ button.prof-status:hover { background: var(--hover); }
 .mirrorintro { padding: 10px 12px; border: var(--bw) solid var(--line); border-radius: var(--radius-l); background: var(--panel); white-space: pre-line; line-height: var(--lh); overflow-wrap: anywhere; }
 .mirrorerr { flex: 1; min-width: 0; color: var(--error); line-height: var(--lh); }
 .mirrorhint .ghost { color: var(--link); }
+/* A group's name is taller than a person's (its members' icon): the line under it stands lower. */
+.mirrorhint { top: 76px; }
+.mirrorhint .what { display: flex; min-width: 0; white-space: pre; }
+.mirrorhint .what > span { flex: 0 1 auto; }
+.mirrorhint .what > b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.detail.chat.forwarded .chead.float { min-height: 114px; }
 .msg.mine.mirrored .bubble { background: var(--panel); color: var(--text); outline: var(--bw) solid var(--line-strong); outline-offset: calc(-1 * var(--bw)); }
 .msg.mine.mirrored .bubble a { color: var(--link); }

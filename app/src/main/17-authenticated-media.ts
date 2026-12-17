@@ -1,5 +1,5 @@
 import type { Ev } from '../types.ts';
-import { ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, roomAvatar, roomModel, saveSeen } from './all.ts';
+import { ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -327,6 +327,7 @@ export function prefetchAvatars() {
   for (const r of S.rooms.values()) {
     if (r.archiveOnly || !isChat(r)) continue;
     want.add(roomAvatar(r));
+    for (const [mxc] of groupFaces(r)) want.add(mxc);
     // The senders of the messages this computer keeps: a group opened offline shows who wrote them.
     for (const ev of roomModel(r).messages.slice(-40)) if (ev.sender !== S.userId) want.add(r.members.get(ev.sender)?.avatar);
   }

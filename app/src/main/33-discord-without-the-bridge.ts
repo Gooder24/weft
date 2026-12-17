@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomAvatar, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail } from './all.ts';
+import { mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomAvatar, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -315,7 +315,7 @@ export function chatIntro(r: Room, app: { icon: string; name: string } | null | 
   const people = joinedPeople(r);
   const profile = connectorProfile(r);
   return h('div', { class: 'cintro' },
-    avatar(roomAvatar(r), roomTitle(r), 48), // the header's thumbnail, already loaded; CSS draws it larger
+    roomPic(r, roomTitle(r), 48), // the header's thumbnail, already loaded; CSS draws it larger
     h('b', {}, roomTitle(r)),
     h('small', {}, app ? h('img', { src: app.icon, alt: '' }) : null, app?.name || 'Chat'),
     group ? h('button', { class: 'cmembers', onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => clickMembers(r, e.currentTarget), ...membersHover(r, 'intro') },
