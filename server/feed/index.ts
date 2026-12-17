@@ -25,7 +25,10 @@
 //   POST /_feed/window/close {start?}       ends the running window now
 //   POST /_feed/policy {count, minutes}     from tomorrow
 //   POST /_feed/settings {sources?, instagram?, hiddenStories?}
-//   POST /_feed/refresh | /_feed/unfollow {user, username, confirm: true}   inside a window only
+//   POST /_feed/refresh {first: true}       inside a window only: reads what is due and answers once RSS, YouTube and its
+//                                           bell are in (2.5 s at most); `busy` while X and Instagram are still read
+//   POST /_feed/refresh {rest: true}        waits for those (45 s at most, then asked again); {} waits for everything
+//   POST /_feed/unfollow {user, username, confirm: true}   inside a window only
 //   POST /_feed/instagram/connect {cookies} | /_feed/instagram/disconnect
 //   POST /_feed/youtube/connect {cookies} | {google: [{name, value, domain, path}]} | /_feed/youtube/disconnect
 //   POST /_feed/finish                      what older clients sent on leaving; changes nothing
@@ -225,23 +228,27 @@ class Mutex {
 
 export type FeedOptions = {
   hs: string; owner: string; port: number; data: string; igSession: string; igPaused: boolean; windowMinutes: number;
-  windowCount: number; webEvery: number; xApi: string; igApi: string; xPause?: number; net?: Net; now?: () => number;
+  windowCount: number; webEvery: number; xApi: string; igApi: string; xPause?: number; soon?: () => Promise<void>; net?: Net; now?: () => number;
 };
+
+/** A refresh under way: `first` when its quick part is in feed.json, `done` when all of it is. */
+type Refresh = { first: Promise<void>; done: Promise<void> };
 
 export function feedService(opts: FeedOptions): Service {
   const { owner, data, igPaused } = opts;
   const net = opts.net ?? realNet;
   const nowMs = opts.now ?? (() => Date.now());
   const xPause = opts.xPause ?? 1.5; // seconds between FxTwitter tries
+  const soon = opts.soon ?? (() => Bun.sleep(2500)); // how long a refresh waits before it shows what it has
   const log = logger('feed');
   const users = new Users({ hs: opts.hs, owner, ttl: 0 }); // asked every time: a logout ends access at once
-  const locks = new Map<string, { collect: Mutex; unfollow: Mutex; mirror: Mutex }>();
+  const locks = new Map<string, { collect: Mutex; unfollow: Mutex; mirror: Mutex; going: Refresh | null }>();
   let ready = false;
   let stopped = false;
 
   const lock = (ctx: Ctx) => {
     let l = locks.get(ctx.folder);
-    if (!l) locks.set(ctx.folder, (l = { collect: new Mutex(), unfollow: new Mutex(), mirror: new Mutex() }));
+    if (!l) locks.set(ctx.folder, (l = { collect: new Mutex(), unfollow: new Mutex(), mirror: new Mutex(), going: null }));
     return l;
   };
   const igSession = (ctx: Ctx) => (ctx.folder === data ? opts.igSession : join(ctx.folder, 'instagram-session.json'));
@@ -405,7 +412,7 @@ export function feedService(opts: FeedOptions): Service {
       items: locked ? [] : available.filter((i) => !hidden(i)),
       // The authenticated person keeps hidden stories for reversible offline filters.
       hiddenItems: locked ? [] : available.filter(hidden),
-      settings: cfg, locked, busy: lock(ctx).collect.locked, today: today(), due: due(ctx, cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
+      settings: cfg, locked, busy: lock(ctx).going !== null, today: today(), due: due(ctx, cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
     };
   }
 
@@ -906,86 +913,102 @@ export function feedService(opts: FeedOptions): Service {
     return out;
   }
 
-  async function collect(ctx: Ctx) {
-    const running = lock(ctx).collect.try(async () => {
-      const started = seconds();
-      const cfg = settings(ctx);
-      const prev = read<Obj>(ctx, 'feed.json', { items: [], users: [] });
-      const attempt = read<Obj>(ctx, 'attempt.json', {});
-      const [web, ig] = due(ctx, cfg, attempt);
-      if (!web && !ig) return;
-      // Kept before the network is asked: failed attempts and concurrent windows never hammer Instagram.
-      write(ctx, 'attempt.json', { ...attempt, ...(web ? { webAt: started } : {}), ...(ig ? { day: today(), at: started } : {}) });
-      const freshRaw = get(prev, 'fresh');
-      const fresh: Record<string, number> = { ...((truthy(freshRaw) ? freshRaw : {}) as Record<string, number>) };
-      const kept = (source: unknown) => iter(at(prev, 'items')).filter((i) => pyEq(get(i, 'source'), source) && !expired(i as Obj, nowMs())) as Item[];
+  /** One refresh at a time for each person: `first` is when the quick part can be read, `done` when all of it can.
+   *  Null while the sources are being connected or disconnected. */
+  function refresh(ctx: Ctx): Refresh | null {
+    const l = lock(ctx);
+    if (l.going) return l.going;
+    let show = () => {};
+    const shown = new Promise<void>((r) => (show = r));
+    const done = l.collect.try(async () => {
+      try {
+        await collect(ctx, show);
+      } finally {
+        l.going = null;
+      }
+    });
+    if (!done) return null;
+    const first = Promise.race([shown, done]);
+    // Whoever asked may have left meanwhile: a failure is logged, never an unhandled rejection.
+    first.catch(() => {});
+    done.catch((e) => log.error('refresh', e));
+    return (l.going = { first, done });
+  }
+
+  /** Reads what is due, everything at once. feed.json is written as soon as RSS, YouTube's channels and its bell are
+   *  in, or after `soon` with what came till then (`show`), and again once the slow ones (X, Instagram) are. */
+  async function collect(ctx: Ctx, show: () => void) {
+    const started = seconds();
+    const cfg = settings(ctx);
+    const prev = read<Obj>(ctx, 'feed.json', { items: [], users: [] });
+    const attempt = read<Obj>(ctx, 'attempt.json', {});
+    const [web, ig] = due(ctx, cfg, attempt);
+    if (!web && !ig) return;
+    // Kept before the network is asked: failed attempts and concurrent windows never hammer Instagram.
+    write(ctx, 'attempt.json', { ...attempt, ...(web ? { webAt: started } : {}), ...(ig ? { day: today(), at: started } : {}) });
+    const freshRaw = get(prev, 'fresh');
+    const fresh: Record<string, number> = { ...((truthy(freshRaw) ? freshRaw : {}) as Record<string, number>) };
+    const lastRead = (source: string) => (truthy(fresh[source]) ? ` Naposledy sa načítal ${shortTime(fresh[source]!)}.` : '');
+    const sources = iter(cfg.sources) as Obj[];
+    const follows = new Set(sources.filter((s) => get(s, 'kind') === 'x').map((s) => String(get(s, 'handle', '')).toLowerCase()));
+
+    // What each one gave, or the sentence why it did not; missing while it is still being read or is not due.
+    const answers = new Map<Obj, Item[] | string>();
+    let bell: YoutubeNotice[] | string | null = null;
+    let insta: [Item[], Obj[], Obj] | string | null = null;
+
+    const readSource = async (source: Obj) => {
+      try {
+        answers.set(source, await sourceItems(source, follows));
+        fresh[pyStr(source.id)] = nowMs();
+      } catch {
+        const what = source.kind === 'x' ? 'Profil na X' : source.kind === 'youtube' ? 'YouTube kanál' : 'RSS';
+        const name = get(source, 'name');
+        answers.set(source, `${what} ${pyStr(truthy(name) ? name : at(source, 'url'))} sa nenačítal${what === 'RSS' ? 'o' : ''}.`);
+      }
+    };
+    const readBell = async () => {
+      try {
+        bell = await ytNotices(at(loads(readFileSync(ytSession(ctx))), 'cookies') as Obj);
+        fresh.youtube = nowMs();
+      } catch (e) {
+        if (!(e instanceof YouTubeError) && !['ValueError', 'KeyError', 'OSError'].includes(kind(e))) throw e;
+        bell = (e instanceof YouTubeError ? e.message : 'Feed potrebuje vlastné prihlásenie do YouTube.') + lastRead('youtube');
+      }
+    };
+    const readInstagram = async () => {
+      try {
+        insta = await new Instagram(ctx).collect();
+        fresh.instagram = nowMs();
+      } catch (e) {
+        if (!(e instanceof InstagramError)) throw e;
+        insta = e.message + lastRead('instagram');
+      }
+    };
+
+    const save = () => {
+      const kept = (source: unknown) => iter(at(prev, 'items')).filter((i) => pyEq(get(i, 'source'), source) && !pyStr(get(i, 'id', '')).startsWith('ytn:') && !expired(i as Obj, nowMs())) as Item[];
       const oldErrors = (source: unknown) => iter(get(prev, 'errors', [])).filter((e) => pyEq(get(e, 'source'), source)) as Obj[];
-      let out: Item[] = [];
-      let errors: Obj[] = [];
+      const out: Item[] = [];
+      const errors: Obj[] = [];
       let people = get(prev, 'users', []) as Obj[];
       const coverageRaw = get(prev, 'coverage');
       let coverage = truthy(coverageRaw) ? coverageRaw : {};
-      const sources = iter(cfg.sources) as Obj[];
-      const follows = new Set(sources.filter((s) => get(s, 'kind') === 'x').map((s) => String(get(s, 'handle', '')).toLowerCase()));
-      const readSource = async (source: Obj): Promise<[Item[] | null, Obj | null]> => {
-        try {
-          return [await sourceItems(source, follows), null];
-        } catch {
-          const what = source.kind === 'x' ? 'Profil na X' : source.kind === 'youtube' ? 'YouTube kanál' : 'RSS';
-          const name = get(source, 'name');
-          return [null, { source: at(source, 'id'), message: `${what} ${pyStr(truthy(name) ? name : at(source, 'url'))} sa nenačítal${what === 'RSS' ? 'o' : ''}.` }];
-        }
+      const take = (source: unknown, got: Item[] | string | null | undefined) => {
+        out.push(...(Array.isArray(got) ? got : kept(source)));
+        errors.push(...(got == null ? oldErrors(source) : typeof got === 'string' ? [{ source, message: got }] : []));
       };
-      // Sixty YouTube channels one after another took a minute; a few at a time, each still read once.
-      const results = web ? await pool(sources, 6, readSource) : sources.map((): [null, null] => [null, null]);
-      sources.forEach((source, n) => {
-        const [items, error] = results[n]!;
-        if (!web) {
-          out.push(...kept(source.id));
-          errors.push(...oldErrors(source.id));
-        } else if (error) {
-          errors.push(error);
-          out.push(...kept(source.id));
-        } else {
-          out.push(...items!);
-          fresh[pyStr(source.id)] = nowMs();
-        }
-      });
-      // The bell after the channels, so a video their RSS already has is left out of it.
-      const notified = iter(at(prev, 'items')).filter((i) => pyStr(get(i, 'id', '')).startsWith('ytn:')) as Item[];
-      if (ytConnected(ctx) && web) {
-        try {
-          const cookies = at(loads(readFileSync(ytSession(ctx))), 'cookies') as Obj;
-          out.push(...ytItems(await ytNotices(cookies), sources, out, notified));
-          fresh.youtube = nowMs();
-        } catch (e) {
-          if (!(e instanceof YouTubeError) && !['ValueError', 'KeyError', 'OSError'].includes(kind(e))) throw e;
-          const last = fresh.youtube;
-          const since = truthy(last) ? ` Naposledy sa načítal ${shortTime(last!)}.` : '';
-          errors.push({ source: 'youtube', message: (e instanceof YouTubeError ? e.message : 'Feed potrebuje vlastné prihlásenie do YouTube.') + since });
-          out.push(...notified);
-        }
-      } else if (ytConnected(ctx)) {
-        out.push(...notified);
-        errors.push(...oldErrors('youtube'));
+      for (const source of sources) take(source.id, answers.get(source));
+      if (ytConnected(ctx)) {
+        // Against the channels' items, so a video their RSS already has is left out of the bell's.
+        const notified = iter(at(prev, 'items')).filter((i) => pyStr(get(i, 'id', '')).startsWith('ytn:')) as Item[];
+        take('youtube', Array.isArray(bell) ? ytItems(bell, sources, out, notified) : bell);
+        if (!Array.isArray(bell)) out.push(...notified);
       }
-      if (truthy(cfg.instagram) && !ig) {
-        out.push(...kept('instagram'));
-        errors.push(...oldErrors('instagram'));
-      } else if (truthy(cfg.instagram)) {
-        try {
-          let items: Item[];
-          [items, people, coverage] = await new Instagram(ctx).collect();
-          out.push(...items);
-          fresh.instagram = nowMs();
-        } catch (e) {
-          if (!(e instanceof InstagramError)) throw e;
-          const last = fresh.instagram;
-          const since = truthy(last) ? ` Naposledy sa načítal ${shortTime(last!)}.` : '';
-          errors.push({ source: 'instagram', message: e.message + since });
-          out.push(...kept('instagram'));
-          coverage = {};
-        }
+      if (truthy(cfg.instagram)) {
+        take('instagram', Array.isArray(insta) ? insta[0] : insta);
+        if (Array.isArray(insta)) [, people, coverage] = insta;
+        else if (insta) coverage = {};
       }
       const unique = new Map<unknown, Item>();
       for (const i of out) unique.set(at(i, 'id'), i);
@@ -1001,8 +1024,21 @@ export function feedService(opts: FeedOptions): Service {
       write(ctx, 'feed.json', {
         day: today(), at: Object.values(fresh).length ? Math.max(...Object.values(fresh)) : 0, fresh, items: items.slice(0, 1500), users: people, errors, coverage,
       });
-    });
-    if (running) await running;
+    };
+
+    const isX = (s: Obj) => get(s, 'kind') === 'x';
+    let left = 0;
+    const job = async (work: Promise<unknown>) => { left++; await work; left--; };
+    const quick = web ? [job(pool(sources.filter((s) => !isX(s)), 12, readSource)), ...(ytConnected(ctx) ? [job(readBell())] : [])] : [];
+    const slow = [...(web ? [job(pool(sources.filter(isX), 6, readSource))] : []), ...(truthy(cfg.instagram) && ig ? [job(readInstagram())] : [])];
+    const all = Promise.all([...quick, ...slow]);
+    await Promise.race([Promise.all(quick), soon(), all]);
+    if (left) {
+      save();
+      show();
+      await all;
+    }
+    save();
   }
 
   /** 30. 11. o 08:05 in the unit's time zone. */
@@ -1200,8 +1236,13 @@ export function feedService(opts: FeedOptions): Service {
       if (path === '/_feed/finish') return send(200, publicDocument(ctx));
       if (path === '/_feed/refresh' || path === '/_feed/unfollow') {
         if (!hasAccess(ctx)) return send(403, { error: 'Okno na čítanie je zatvorené.' });
-        if (path.endsWith('/refresh')) await collect(ctx);
-        else await unfollow(ctx, body);
+        if (path.endsWith('/unfollow')) await unfollow(ctx, body);
+        // {first}: starts a refresh and answers once its quick part is in, `busy` while the rest is being read.
+        // {rest}: waits for the rest, under the server's 60 s without an answer, so it is asked again while `busy`.
+        // Neither (a window of an older Weft): the whole refresh at once.
+        else if (get(body, 'rest') === true) await Promise.race([lock(ctx).going?.done, Bun.sleep(45_000)]);
+        else if (get(body, 'first') === true) await refresh(ctx)?.first;
+        else await refresh(ctx)?.done;
         return send(200, publicDocument(ctx));
       }
       return send(404, { error: 'not found' });

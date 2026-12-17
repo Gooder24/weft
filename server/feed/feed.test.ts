@@ -31,7 +31,7 @@ const hs = Bun.serve({
 
 let clock = Date.parse('2026-11-30T09:00:00+01:00');
 const DNS: Record<string, string[]> = { 'example.org': ['93.184.215.14'], 'www.youtube.com': ['142.250.1.1'], 'api.fxtwitter.com': ['104.21.1.1'], 'x.com': ['104.244.42.1'], 'inside.example': ['192.168.1.5'] };
-const pages = new Map<string, Reply | (() => Reply)>();
+const pages = new Map<string, Reply | (() => Reply | Promise<Reply>)>();
 const asked: string[] = [];
 const sent: { url: string; method: string; headers: Record<string, string>; body?: string }[] = [];
 const igAnswers = new Map<string, () => Reply>();
@@ -62,10 +62,13 @@ const net: Net = {
   },
 };
 
+/** When a refresh stops waiting for a late source: never by itself, so no test depends on time. */
+let soon = new Promise<void>(() => {});
+
 const svc = feedService({
   hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner!, port: 0, data, igSession: join(data, 'instagram-session.json'), igPaused: false,
   windowMinutes: 10, windowCount: 3, webEvery: 600, xApi: 'https://api.fxtwitter.com/2/profile/', igApi: 'https://ig.test/', xPause: 0, net,
-  now: () => clock,
+  soon: () => soon, now: () => clock,
 });
 const server = serve(svc);
 afterAll(() => {
@@ -402,5 +405,57 @@ describe('feed', () => {
     expect(r.body.window).toMatchObject({ used: own.used + 1, feedOnly: true, msgEnd: own.end });
     r = await call('owner', 'POST', 'window/close', { start: r.body.window.start });
     expect(r.body.window).toMatchObject({ feedOnly: true, msgEnd: own.end, end: clock });
+  });
+
+  test('a refresh answers with RSS before a slow X, which joins for whoever waits for the rest', async () => {
+    const blog = 'https://example.org/moved.xml';
+    const x = 'https://api.fxtwitter.com/2/profile/SomeOne/statuses';
+    const before = [pages.get(blog)!, pages.get(x)!] as const;
+    const held = () => {
+      let open = (_: Reply) => {};
+      const answer = new Promise<Reply>((r) => (open = r));
+      return { answer, open };
+    };
+    const xPage = (id: string, text: string) => jsonReply({ code: 200, results: [{ id, text, author: { screen_name: 'SomeOne', name: 'S' }, created_timestamp: 1764576200 }] });
+    const titles = (r: { body: any }) => r.body.items.map((i: any) => i.title);
+
+    clock += 86_400_000;
+    await call('owner', 'POST', 'window');
+    let slow = held();
+    pages.set(blog, reply(RSS(item(3, 'Tue, 01 Dec 2026 10:00:00 +0100'))));
+    pages.set(x, () => slow.answer);
+    let r = await call('owner', 'POST', 'refresh', { first: true });
+    expect(r.body.busy).toBe(true);
+    expect(titles(r)).toContain('Post 3');
+    expect(titles(r)).toContain('hi'); // what X had last time stays until it answers
+    const n = asked.length;
+    const others = [call('owner', 'POST', 'refresh', { rest: true }), call('owner', 'POST', 'refresh', {})]; // an older window waits for all
+    expect((await call('owner', 'POST', 'refresh', { first: true })).body.busy).toBe(true); // joins, starts nothing
+    slow.open(xPage('9', 'late'));
+    for (const done of await Promise.all(others)) {
+      expect(done.body.busy).toBe(false);
+      expect(titles(done)).toContain('late');
+      expect(titles(done)).toContain('Post 3');
+    }
+    expect(asked.length).toBe(n);
+    expect((await call('owner', 'POST', 'refresh', { rest: true })).body.busy).toBe(false); // nothing left: at once
+
+    // A news site that hangs does not hold the others either: after `soon` the answer has what came.
+    clock += 601_000;
+    await call('owner', 'POST', 'window');
+    slow = held();
+    pages.set(blog, () => slow.answer);
+    pages.set(x, xPage('10', 'quick'));
+    soon = Promise.resolve();
+    r = await call('owner', 'POST', 'refresh', { first: true });
+    expect(r.body.busy).toBe(true);
+    expect(titles(r)).toContain('Post 3');
+    slow.open(reply(RSS(item(4, 'Tue, 01 Dec 2026 11:00:00 +0100'))));
+    r = await call('owner', 'POST', 'refresh', { rest: true });
+    expect(titles(r)).toContain('Post 4');
+    expect(titles(r)).toContain('quick');
+    soon = new Promise(() => {});
+    pages.set(blog, before[0]);
+    pages.set(x, before[1]);
   });
 });

@@ -65,6 +65,8 @@ export default {
   "GIFy na tomto serveri ešte nie sú zapnuté.": "GIFs are not switched on on this server yet.",
   "Hľadať GIF… (Enter pošle vybraný)": "Search GIFs… (Enter sends the selected one)",
   "Načítavam…": "Loading…",
+  "Dočítavam…": "Loading the rest…",
+  "X a Instagram sa ešte čítajú, pribudnú sami.": "X and Instagram are still being read and will join by themselves.",
   "Nič sa nenašlo.": "Nothing found.",
   "Nedávne": "Recent",
   "Hľadať emoji…": "Search emoji…",

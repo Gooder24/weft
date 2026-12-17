@@ -23,6 +23,8 @@ export type ReadingWindow = { start: number; end: number; minutes?: number; feed
 type Settings = { sources: Source[]; hiddenStories: Record<string, string | undefined>; instagram: boolean; daily?: boolean; limitOnce?: boolean };
 type FeedDoc = {
   items?: FeedItem[]; hiddenItems?: FeedItem[]; access?: boolean; window?: ReadingWindow; settings?: Partial<Settings>;
+  /** The slow sources (X, Instagram) are still being read. */
+  busy?: boolean;
   due?: boolean; day?: string; today?: string; at?: number; errors?: { source: string; message: string }[];
   instagramPaused?: boolean; instagramConnected?: boolean; youtubeConnected?: boolean; policy?: { count: number; minutes: number } | null;
   users?: { username: string; following?: boolean }[];
@@ -46,9 +48,11 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   const state: {
     doc: FeedDoc | null; busy: boolean; error: string; open: string | null; addUrl: string; addName: string; addCat: string;
     catDraft: Record<string, string>; reader: string | null; sel: string | null; limit: number;
+    /** waiting for the slow sources; what came first already shows */
+    rest: boolean;
     /** the pasted subscriptions text, set as it is typed */
     _opml?: string;
-  } = { doc: null, busy: false, error: '', open: null, addUrl: '', addName: '', addCat: '', catDraft: {}, reader: null, sel: null, limit: PAGE };
+  } = { doc: null, busy: false, rest: false, error: '', open: null, addUrl: '', addName: '', addCat: '', catDraft: {}, reader: null, sel: null, limit: PAGE };
   const media = new Map<string, Media>();
   let generation = 0;
   let flushing: Promise<void> | null = null;
@@ -90,11 +94,26 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
         if (run !== generation) return;
         accept(doc);
         // Collection only happens inside Feed, never because the eye opened the window for messages.
-        if (isOpen() && doc.access && (doc.due ?? doc.day !== doc.today)) { const updated = await api('POST', '/refresh', {}); if (run !== generation) return; accept(updated); }
+        if (isOpen() && doc.access && (doc.due ?? doc.day !== doc.today)) { const updated = await api('POST', '/refresh', { first: true }); if (run !== generation) return; accept(updated); }
         state.error = settingError;
+        void readRest();
       }
     } catch (err) { if (run === generation) state.error = T`Feed sa nenačítal: ${(err as Error).message}`; }
     finally { if (run === generation) { state.busy = false; refresh(); } }
+  }
+  /** After a refresh answered with its quick part: X and Instagram join by themselves once the server has read them. */
+  async function readRest() {
+    if (state.rest) return;
+    const run = generation;
+    state.rest = true;
+    try {
+      while (state.doc?.busy && isOpen() && active() && !offline()) {
+        const doc = await api('POST', '/refresh', { rest: true });
+        if (run !== generation) return;
+        accept(doc);
+      }
+    } catch (err) { if (run === generation && active()) state.error = T`Feed sa nenačítal: ${(err as Error).message}`; }
+    finally { if (run === generation) { state.rest = false; refresh(); } }
   }
   function flush(): Promise<void> {
     if (flushing) return flushing.catch(() => {}).then(flush);
@@ -326,17 +345,17 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   // URLs in a post become links in the reader; the tile itself is one click target.
   const linkify = (text: string | undefined) => String(text || '').split(/(https?:\/\/[^\s]+)/g).map((part, i) => (i % 2 ? h('a', { href: part, target: '_blank', rel: 'noopener noreferrer' }, part.replace(/^https?:\/\//, '')) : part));
   async function update() {
-    if (!active() || state.busy || offline()) return;
+    if (!active() || state.busy || state.rest || offline()) return;
     const run = generation;
     state.busy = true; refresh();
-    try { const doc = await api('POST', '/refresh', {}); if (run !== generation) return; accept(doc); state.error = ''; }
+    try { const doc = await api('POST', '/refresh', { first: true }); if (run !== generation) return; accept(doc); state.error = ''; void readRest(); }
     catch (err) { if (run === generation) state.error = T`Feed sa neobnovil: ${(err as Error).message}`; }
     finally { if (run === generation) { state.busy = false; refresh(); } }
   }
   /** Showing Feed. `open` (its button or shortcut, a conscious choice) also opens one of today's windows if any is
    *  left; a reload or link onto #feed only shows whether one can still open. */
   function enter(open = false) {
-    generation++; state.busy = false; state.error = '';
+    generation++; state.busy = false; state.rest = false; state.error = '';
     if (open && !active() && windowsLeft() > 0 && !offline()) openWindow();
     else load();
     refresh();
@@ -347,7 +366,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     if (opening) return opening;
     if (offline()) { state.error = T('Okno na čítanie sa otvorí, keď budeš online.'); refresh(); return Promise.resolve(); }
     opening = api('POST', '/window', only ? { feedOnly: true } : {})
-      .then((doc) => { accept(doc); state.error = ''; if (isOpen()) { generation++; state.busy = false; return load(); } })
+      .then((doc) => { accept(doc); state.error = ''; if (isOpen()) { generation++; state.busy = false; state.rest = false; return load(); } })
       .catch((err) => { state.error = T`Okno sa neotvorilo: ${(err as Error).message}`; if (!isOpen()) alert(state.error); })
       .finally(() => { opening = null; refresh(); });
     refresh();
@@ -610,7 +629,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
       h('div', { class: 'feed-head' }, h('h2', {}, 'Feed'),
         h('span', { class: 'feed-date' }, doc?.at ? T`obnovené ${new Date(doc.at).toLocaleString(LOCALE, { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''),
         open ? h('span', { class: 'feed-window', title: w!.feedOnly ? T('Feed je otvorený do tohto času, nové správy čakajú na oko. Odchodom sa okno nezavrie.') : T('Feed a nové správy sú otvorené do tohto času. Odchodom sa okno nezavrie.') }, T`okno do ${hm(w!.end)}`) : null,
-        h('button', { class: 'ghost', disabled: state.busy || offline() || !open, onclick: update }, state.busy ? T('Načítavam…') : T('Obnoviť')),
+        h('button', { class: 'ghost', disabled: state.busy || state.rest || offline() || !open, title: state.rest ? T('X a Instagram sa ešte čítajú, pribudnú sami.') : '', onclick: update }, state.busy ? T('Načítavam…') : state.rest ? T('Dočítavam…') : T('Obnoviť')),
         h('button', { class: 'ghost', onclick: settingsPanel }, T('Zdroje a filtre'))),
       state.error ? h('p', { class: 'err', role: 'status' }, state.error) : null,
       !open ? h('p', { class: 'feed-note' }, T`Okná na čítanie sú spoločné pre feed aj nové správy${p ? T`: ${p.count}× denne po ${p.minutes} min` : ''}.${windowsLeft() ? T` Dnes ešte ${windowsLeft()}, nové o polnoci.` : ''}${feedOnly() ? T(' Feed otvorí okno len pre seba, správy ukáže oko.') : ''}`) : null,
@@ -775,6 +794,6 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
         sk.foot(T('Znova sledovať účet môžeš na jeho profile.'))] : null,
     ];
   }
-  function clear() { leave(); generation++; flushing = null; queue.length = 0; for (const m of media.values()) if (m.url) URL.revokeObjectURL(m.url); media.clear(); state.doc = null; state.open = null; state.busy = false; state.error = ''; }
+  function clear() { leave(); generation++; flushing = null; queue.length = 0; for (const m of media.values()) if (m.url) URL.revokeObjectURL(m.url); media.clear(); state.doc = null; state.open = null; state.busy = false; state.rest = false; state.error = ''; }
   return { load, enter, leave, openWindow, policy, setPolicy, view, settings, flush, clear, key: onKey };
 }

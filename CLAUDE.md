@@ -486,7 +486,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Sources are RSS/Atom, YouTube channels (a channel, @handle or video address is stored as the channel's feed) and X
   profiles (`x.com/<name>`, read without a login through FxTwitter's public API `api.fxtwitter.com/2/profile/<name>/statuses`).
   Refresh reads them at most every 10 minutes and Instagram once a day; „Obnovené“ is the last successful read and
-  expired stories are never shown. Checks: `server/feed/feed.test.ts` (offline, fakes every source), `tests/hostia/feed.ts`.
+  expired stories are never shown. Everything is read at once and shown in two steps (Karchi, 2026-12-15: „trvá dlho“):
+  `POST /_feed/refresh {first: true}` answers once RSS, YouTube's channels and its bell are in, after 2.5 s at most with
+  what came, and while the doc says `busy` Weft waits on `{rest: true}` for X and Instagram, which join by themselves
+  (the button says „Dočítavam…“; check `features/feed-rychle-obnovenie`). Checks: `server/feed/feed.test.ts` (offline, fakes every source), `tests/hostia/feed.ts`.
   YouTube's notifications (Karchi, 2026-12-15: an unlisted stream his bell showed was missing, as no channel's RSS lists
   one) come in with the sources. Google refuses an embedded login window and a browser a program drives, so Zdroje a
   filtre → YouTube → Pripojiť has the desktop shell open the computer's own Chromium-family browser (Helium, Chromium,
