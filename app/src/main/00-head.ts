@@ -5,7 +5,7 @@
 // in a thread are Matrix replies to its first message; every other chat is a bridge portal room.
 import { LANG, T } from '../i18n.ts';
 import { BEACON, BEACON_INFO } from '../location.ts';
-import type { Ev, Pick, State } from '../types.ts';
+import type { EduNew, Ev, MailDraft, StashFile, Pick, State } from '../types.ts';
 
 document.documentElement.lang = LANG;
 
@@ -140,7 +140,7 @@ export const S: State = {
   eduNote: null, // EduPage thread or new message where a file could not be taken: it gets a short note
   eduPeople: new Map(), // teachers from the EduPage bridge, mxid -> name, for new messages
   eduSchool: { role: '', recipients: [] }, // whom a new EduPage message can go to (bridge GET /contacts)
-  eduNew: null, // the new EduPage message's „Komu“ list and options (eduNew()), kept per device
+  ...storedNew(localStorage.getItem('ep_user')), // eduNews, mails: the new messages being written, kept per device
   historyDone: false,
   showAll: localStorage.getItem('ep_show_all') === '1', // false: only unread threads, like Beeper's Unread inbox
   panel: null, // floating panel over the inbox: 'grades' | 'settings' | 'people'
@@ -172,6 +172,62 @@ export function storedDrafts(user: string | null) {
     return new Map<string, string>(Array.isArray(items) ? items.filter((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && typeof x[1] === 'string' && x[1].trim()) as [string, string][] : []);
   } catch { return new Map(); }
 }
+/** When each draft was begun (kept beside them): an old chat with a draft stands in the inbox by that, not by its last
+ *  message of years ago. */
+export const storedDraftAt = (user: string | null) => {
+  try { return new Map(Object.entries(JSON.parse(localStorage.getItem(`ep_draft_at:${user}`) || '{}') as Record<string, number>).filter(([, at]) => typeof at === 'number')); } catch { return new Map<string, number>(); }
+};
+/** An EduPage message's „Komu“ and options from what was stored (anything unreadable starts empty). */
+export function eduOf(v: unknown): EduNew {
+  const x = v as Partial<EduNew> | null | undefined;
+  return {
+    to: Array.isArray(x?.to) ? x.to.filter((c) => typeof c?.name === 'string' && (typeof c.id === 'string' || typeof c.ghost === 'string')) : [],
+    important: x?.important === true,
+    replies: ['all', 'author', 'none'].includes(x?.replies as string) ? x!.replies! : 'all',
+    at: typeof x?.at === 'number' ? x.at : Date.now(),
+  };
+}
+export function filesLost(names: string[]) { return T`Prílohy sa po zatvorení Weftu nezachovali, pridaj ich znova: ${names.join(', ')}`; }
+/** The new messages being written (main/60-new-drafts.ts) as this browser kept them; an older window kept one EduPage
+ *  message, and no mail. A mail that was going out when Weft closed may have gone: it says so. */
+export function storedNew(user: string | null): { eduNews: Record<string, EduNew>; mails: Map<string, MailDraft> } {
+  const read = (key: string) => { try { return JSON.parse(localStorage.getItem(`${key}:${user}`) || 'null') as unknown; } catch { return null; } };
+  const old = read('ep_edu_new');
+  const eduNews = Object.fromEntries(Object.entries((read('ep_edu_news') || (old ? { 'edu:new': old } : {})) as Record<string, unknown>).map(([key, v]) => [key, eduOf(v)]));
+  const mails = read('ep_mails');
+  return {
+    eduNews,
+    mails: new Map((Array.isArray(mails) ? mails : []).filter((x): x is [string, MailDraft] => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1]?.from === 'string')
+      .map(([key, { files, lost, ...m }]) => {
+        const names = (v: unknown) => (Array.isArray(v) ? v.filter((f): f is string => typeof f === 'string') : []);
+        // Files from a stashed draft (`lost`) are still on asus: bringFiles gets them again. Others went with the window.
+        const there = (Array.isArray(lost) ? lost : []).filter((f) => typeof f?.url === 'string');
+        const gone = names(files).length ? filesLost(names(files)) : '';
+        const error = [m.sending ? T('Spojenie sa prerušilo, kým mail odchádzal, takže mohol odísť. Pozri Odoslanú poštu, než ho pošleš znova.') : m.error, gone].filter(Boolean).join(' ');
+        return [key, { ...m, ...(m.sending ? { sending: false, failed: true } : {}), ...(error ? { error } : {}), ...(there.length ? { lost: there } : {}) }];
+      })),
+  };
+}
+/** The files that came from a stashed draft, with where each is on asus: by it, never by its name (every pasted
+ *  picture is image.png). */
+export const fromStash = new WeakMap<File, StashFile>();
+/** A mail's stashed files, the ones this window holds and the ones it does not. */
+export const mailStashFiles = (key: string, m: MailDraft) => [...(m.lost || []), ...(S.attach.get(key) || []).flatMap((f) => fromStash.get(f) || [])];
+/** What of those is here needs no download. */
+export function settleLost() {
+  for (const [key, m] of S.mails) {
+    const here = (S.attach.get(key) || []).map((f) => fromStash.get(f)?.url);
+    m.lost = m.lost?.filter((f) => !here.includes(f.url));
+  }
+}
+export function saveNew() {
+  if (!S.userId) return;
+  try {
+    localStorage.setItem(`ep_edu_news:${S.userId}`, JSON.stringify(S.eduNews));
+    localStorage.setItem(`ep_mails:${S.userId}`, JSON.stringify([...S.mails].filter(([, m]) => !m.sent).map(([key, m]) => [key, { ...m, lost: mailStashFiles(key, m), files: (S.attach.get(key) || []).filter((f) => !fromStash.has(f)).map((f) => f.name) }])));
+    localStorage.removeItem(`ep_edu_new:${S.userId}`);
+  } catch { /* Storage unavailable: they still stay usable in this window. */ }
+}
 export function persistDrafts() {
   if (!S.userId) return;
   const saved = new Map(S.drafts);
@@ -182,6 +238,7 @@ export function persistDrafts() {
   try {
     localStorage.setItem(`ep_drafts:${S.userId}`, JSON.stringify(kept));
     localStorage.setItem(`ep_picks:${S.userId}`, JSON.stringify(picks));
+    localStorage.setItem(`ep_draft_at:${S.userId}`, JSON.stringify(Object.fromEntries(kept.map(([key]) => [key, draftAt.get(key)]).filter(([, at]) => at))));
   } catch { /* Storage unavailable: the in-memory draft still stays usable in this window. */ }
 }
 /** The picked names of the drafts storedDrafts gives back (persistDrafts keeps them beside the text). */
@@ -194,6 +251,11 @@ export function storedPicks(user: string | null): Map<string, Pick[]> {
 }
 export function loadDrafts(user: string | null) {
   S.drafts = storedDrafts(user);
+  Object.assign(S, storedNew(user));
+  // The same person signed in again in this window: the files are still here.
+  settleLost();
+  for (const [key, m] of S.mails) if (S.attach.get(key)?.length && !m.failed) m.error = '';
+  draftAt = storedDraftAt(user);
   picked.clear();
   for (const [key, list] of storedPicks(user)) if (list.length && S.drafts.has(key)) picked.set(key, list);
   S.eduTo = storedEduTo(user, S.drafts);
@@ -209,7 +271,8 @@ export function storedEduTo(user: string | null, drafts: Map<string, string>) {
   } catch {}
   return to;
 }
-export function setDraft(key: string, text: string) { shiftPicks(key, S.drafts.get(key) || '', text); S.drafts.set(key, text); persistDrafts(); }
+export let draftAt = storedDraftAt(localStorage.getItem('ep_user'));
+export function setDraft(key: string, text: string) { if (!S.drafts.get(key)?.trim()) draftAt.set(key, Date.now()); shiftPicks(key, S.drafts.get(key) || '', text); S.drafts.set(key, text); persistDrafts(); }
 export function deleteDraft(key: string) { picked.delete(key); S.drafts.delete(key); persistDrafts(); }
 
 /** Draft key → [{ at, key, id }]: an "@Name" picked from the list (or kept from an edited message) at `at` in the
@@ -241,6 +304,8 @@ export function shiftPicks(key: string, before: string, after: string) {
 }
 export const draftOf = (key: string) => (S.editing?.room === key ? S.editing.draft : S.drafts.get(key)) || '';
 export const hasDraft = (key: string) => !!draftOf(key).trim();
+/** Something waits in a chat's message box: text or files. */
+export const unsentIn = (key: string) => hasDraft(key) || !!S.attach.get(key)?.length;
 
 export function selectedFromHash() {
   return location.hash.length > 1 && !['#feed', '#messages'].includes(location.hash) ? decodeURIComponent(location.hash.slice(1)) : null;

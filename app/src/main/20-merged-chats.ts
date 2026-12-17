@@ -2,7 +2,7 @@ import type { Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomMode
 import type { InboxPatch } from './19-inbox.ts';
 import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
-import { mirrorMark, shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, avatar, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomAvatar, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl } from './all.ts';
+import { mirrorMark, shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, avatar, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomAvatar, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl, unsentIn, draftAt, entryRooms, stashFor, MAIL, EDU_NEW } from './all.ts';
 // ------------------------------------------------------------------ merged chats
 /** Account data sk.karchi.merges (the header below): `groups` is missing until the first merge. */
 type MergeData = { groups?: MergeGroup[]; dismissed?: string[]; auto?: boolean };
@@ -443,7 +443,7 @@ export function chatEntries(all: boolean, extra: Set<string> | null = null): Ent
   const muted = mutedRooms();
   const off = serversOff();
   for (const r of S.rooms.values()) {
-    if (r.archiveOnly && !all && r.id !== S.selected && !extra?.has(r.id) && !stashedRooms().has(r.id) && !workMailNew(r)) continue;
+    if (r.archiveOnly && !all && r.id !== S.selected && !extra?.has(r.id) && !stashedRooms().has(r.id) && !unsentIn(r.id) && !workMailNew(r)) continue;
     if (!isChat(r) || serverOff(r, off) || (!all && shipmentAway(r))) continue; // shipments in Feed (50-shipments.ts)
     const m = roomModel(r);
     if (r.archiveOnly) {
@@ -497,13 +497,17 @@ export function withState(list: Entry[]): Entry[] {
     const heldIn = !!s.held && batchCutNow > s.held;
     // A mail thread's own mark lasts only while its address is work (archiveFixed: never unread in Maily).
     e.flag = (!!s.unread && !(e.room?.archiveOnly && archiveFixed(e))) || due || heldIn;
-    e.sortTs = Math.max(e.last, due ? s.remind! : 0);
+    // A chat without a message here (an old one of the archive, one just made) stands where its draft was begun.
+    const begun = e.kind === 'thread' ? (unsentIn(e.key) && draftAt.get(e.key)) || 0 : entryRooms(e).reduce((at, r) => (unsentIn(r.id) ? Math.max(at, draftAt.get(r.id) || 0) : at), 0);
+    e.sortTs = Math.max(e.last, due ? s.remind! : 0, e.room?.archiveOnly || !e.last ? begun : 0);
     e.unread = e.count > 0 || e.flag;
     // Archived until something new arrives; a reminder keeps the chat away until it is due.
     // A message of Karchi's that neither Weft's server nor the network took keeps its chat in the inbox.
     e.done = !!s.done && e.last <= s.done && !due && !heldIn && !lastFailed(e);
     e.snoozed = !!s.remind && !due;
     e.archived = e.done || e.snoozed;
+    // A message begun in an archived or low priority chat stands in the inbox until it is sent: a draft is never out of sight.
+    e.begun = !e.snoozed && begun > (s.done || 0);
   }
   return list.sort((a, b) => b.sortTs! - a.sortTs!);
 }
@@ -579,5 +583,5 @@ export function remindChoices(): [string, number][] {
 setInterval(() => {
   const st = inboxState();
   const now = Date.now();
-  if (cal.today !== Cal.dayNumber(now) || Object.values(st).some((s) => s.remind && s.remind <= now && s.remind > now - 60e3)) refresh();
+  if (cal.today !== Cal.dayNumber(now) || [...Object.values(st), ...stashFor([MAIL]), ...stashFor([EDU_NEW])].some((s) => Number(s.remind) <= now && Number(s.remind) > now - 60e3)) refresh();
 }, 30e3);

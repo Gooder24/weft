@@ -26,7 +26,7 @@ type WeftHook = {
   S: {
     homeSynced: boolean; edupage: boolean; view: string; logins?: Body[]; roomId: string | null; userId: string | null;
     events: Map<string, Ev>; selected: string | null; eduSent: Set<string>; overlay: Record<string, unknown>;
-    eduSchool: { role?: string; recipients: { id: string }[] }; eduNew: { to: { id: string }[] };
+    eduSchool: { role?: string; recipients: { id: string }[] }; eduNews: Record<string, { to: { id: string }[] }>;
   };
   show(view: string): void;
   render(): void;
@@ -297,7 +297,8 @@ logging:
     check('the subject group is a row of the EduPage list', !!picked);
     check('…and opens a new message to it', !!(await until(() => page.evaluate(() => {
       const { S } = window.__weft;
-      return S.selected === 'edu:new' && S.eduNew.to.length === 1 && S.eduNew.to[0]!.id === 'StudPlan31';
+      const n = S.eduNews[S.selected || ''];
+      return !!n && n.to.length === 1 && n.to[0]!.id === 'StudPlan31';
     }), 10)));
     const before = (await writes('createItem')).length;
     await page.focus('.workspace-message textarea');

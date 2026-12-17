@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, MAIL, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, mailUnsent, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openMail, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomAvatar, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock } from './all.ts';
+import { mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomAvatar, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -274,18 +274,10 @@ export function writeArchived(r: Room) {
   const ofApp = mailAccounts().filter((l) => l.app!.id === to.app);
   const from = ofApp.find((l) => l.name === to.account || l.id === to.account) || ofApp[0];
   if (!from) return;
-  // A form holding another thread's answer or a draft is another mail: it goes (the draft stays in Odložené).
-  if (S.mail && !S.mail.sent && (S.mail.reply || S.mail.stash) && S.mail.reply !== r.id) {
-    const same = S.mail.to?.trim().toLowerCase() === to.mail!.toLowerCase();
-    const ask = same ? T('Máš rozpísanú odpoveď do iného vlákna. Zahodiť ju a písať odpoveď do tohto?')
-      : T`Máš rozpísaný mail${S.mail.to?.trim() ? T` pre ${S.mail.to.trim()}` : ''}. Zahodiť ho a písať odpoveď pre ${to.mail}?`;
-    if (mailUnsent() && !confirm(ask)) { select(MAIL); return; }
-    S.attach.delete(MAIL);
-    S.mail = null;
-  }
-  openMail(to.mail, to.subject, from.key);
-  // An answer goes into the thread (In-Reply-To its newest mail), unless the form already held a mail to someone else.
-  if (S.mail && !S.mail.sent && !S.mail.stash && S.mail.to!.trim().toLowerCase() === to.mail!.toLowerCase()) Object.assign(S.mail, { reply: r.id, replyFrom: from.key });
+  // The answer already begun in this thread, else a new one beside whatever else is being written. It goes into the
+  // thread (In-Reply-To its newest mail).
+  const begun = [...S.mails].find(([, m]) => m.reply === r.id && !m.sent)?.[0];
+  showMail(begun || addMail({ from: from.key, to: to.mail, subject: to.subject, reply: r.id, replyFrom: from.key }));
 }
 
 /** The old chat's history now belongs to the live room: the archive pages it under that room, and the old chat

@@ -46,6 +46,7 @@ export * from './43-grades.ts';
 export * from './44-people-map.ts';
 export * from './45-chat-accounts.ts';
 export * from './46-moving-over-from-beeper.ts';
+export * from './60-new-drafts.ts';
 export * from './59-update-keeps.ts'; // before 47, whose last line starts boot(), which takes what it kept
 export * from './47-one-time-codes.ts';
 export * from './48-mail-senders.ts';

@@ -2,7 +2,7 @@ import type { Content, Ev, MediaInfo, Obj, Room, RoomModel } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
-import { carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, EDU_NEW, MAIL, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveEduNew, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory } from './all.ts';
+import { carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -464,11 +464,16 @@ export function takeFiles(files: File[]) {
   if (!files.length || S.view !== 'main') return;
   if (carryMore) queueMicrotask(carryMore); // an update is loading: these go along too
   const r = S.rooms.get(S.selected!);
-  if (S.selected === MAIL && S.mail && !S.mail.sent) {
-    const all = [...(S.attach.get(MAIL) || []), ...files];
-    if (all.reduce((n, f) => n + f.size, 0) > mailLimit().bytes) { S.eduNote = `big:${MAIL}`; return render(); }
+  const mail = isMailKey(S.selected) ? S.mails.get(S.selected) : null;
+  if (mail && !mail.sent) {
+    const key = S.selected!;
+    const all = [...(S.attach.get(key) || []), ...files];
+    if (all.reduce((n, f) => n + f.size, 0) > mailLimit(mail).bytes) { S.eduNote = `big:${key}`; return render(); }
     S.eduNote = null;
-    S.attach.set(MAIL, all);
+    S.attach.set(key, all);
+    mail.changed = true;
+    mail.error = '';
+    saveNew();
     return render();
   }
   if (!r || !isChat(r)) {
@@ -495,6 +500,11 @@ export function dropAttachment(r: { id: string }, file: File) {
   else S.attach.delete(r.id);
   if (!left.length) boxFrom.delete(r.id);
   if (!left.length && !(S.drafts.get(r.id) || '').trim()) doneBoxStash(r.id); // emptied: the taken item is done
+  const mail = isMailKey(r.id) ? S.mails.get(r.id) : null;
+  if (mail) { // a change like any other: the removed file does not come back from the stash
+    mail.changed = true;
+    saveNew();
+  }
   S.focusComposer = true;
   render();
 }
@@ -787,7 +797,7 @@ export function saveRetries() {
 }
 /** What a box holds besides its files, all that makes it this very message: text, reply, Všetkým, recipients. */
 export const boxNow = (key: string) => JSON.stringify({ text: (S.drafts.get(key) || '').trim(), reply: S.replyTo?.room === key ? S.replyTo.event : null,
-  all: S.eduTo.get(key) || null, to: key === EDU_NEW ? eduChoice(eduNew()) : null });
+  all: S.eduTo.get(key) || null, to: isEduNew(key) ? eduChoice(eduNew(key)) : null });
 /** Karchi chose again whom a restored EduPage reply goes to: a reload brings that choice back (storedEduTo). */
 export function keepEduTo(rootId: string) {
   const it = retries().get(rootId);
@@ -820,7 +830,7 @@ export function retryEchoed(txn: string) {
     S.attach.delete(key);
     S.eduTo.delete(key);
     if (S.replyTo?.room === key) S.replyTo = null;
-    if (key === EDU_NEW) { Object.assign(eduNew(), { to: [], important: false, replies: 'all' }); saveEduNew(); }
+    if (isEduNew(key)) { delete S.eduNews[key]; saveNew(); }
   }
   if (gone) saveRetries();
 }

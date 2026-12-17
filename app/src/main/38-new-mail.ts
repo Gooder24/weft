@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
-import type { Child, Entry, LinkApp, Login, Overlay, Room, StashItem } from '../types.ts';
+import type { CallError, Child, Entry, LinkApp, Login, MailDraft, Overlay, Room, StashFile, StashItem } from '../types.ts';
 import { icon } from '../icons.ts';
-import { mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeView, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
+import { fromStash, isMailKey, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, renderSoon, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeView, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -17,69 +17,77 @@ type MenuItem = (glyph: Child, label: string, note: string | null, fn: () => voi
 export const mailAccounts = (): MailAccount[] => MAIL_APPS.flatMap((id) => (S.links[id] || [])
   .filter((l) => l.state?.state_event !== 'BAD_CREDENTIALS')
   .map((l) => ({ ...l, app: LINKS.find((a) => a.id === id)!, key: `${id}:${l.id}` })));
-/** The account the open mail goes from (an older draft's plain id is a Gmail one); null when that account is no
- *  longer connected: the mail then never goes from another one by itself. */
-export const mailFrom = () => {
-  const from = S.mail?.from || '';
+/** The account a mail goes from (an older draft's plain id is a Gmail one); null when that account is no longer
+ *  connected: the mail then never goes from another one by itself. */
+export const mailFrom = (m?: Pick<MailDraft, 'from'> | null) => {
+  const from = m?.from || '';
   if (!from) return mailAccounts()[0] || null;
   return mailAccounts().find((l) => l.key === from || (!from.includes(':') && l.app.id === 'gmail' && l.id === from)) || null;
 };
-/** The app of the open mail's account, also when it is not connected now. */
-export const mailApp = () => mailFrom()?.app || LINKS.find((a) => a.id === (S.mail?.from?.includes(':') ? S.mail.from.split(':')[0] : 'gmail'))!;
-export const MAIL = 'mail:new';
+/** The app of a mail's account, also when it is not connected now. */
+export const mailApp = (m?: Pick<MailDraft, 'from'> | null) => mailFrom(m)?.app || LINKS.find((a) => a.id === (m?.from?.includes(':') ? m.from.split(':')[0] : 'gmail'))!;
+export const MAIL = 'mail:new'; // a new mail's key starts with it (S.selected, S.mails); the stash's room for them
 // Gmail takes 25 MB per mail and files grow by a third on the way; Outlook.com takes 20 MB of files. The bridges
 // hold the same limits.
 export const MAIL_LIMITS: Record<string, { bytes: number; mb: number }> = { gmail: { bytes: 25 * 1024 * 1024 * 3 / 4, mb: 18 }, outlook: { bytes: 20 * 1024 * 1024, mb: 20 } };
-export const mailLimit = () => MAIL_LIMITS[mailApp()?.id] || MAIL_LIMITS.gmail!;
-/** A mail being written that a reload would lose. */
-export const mailUnsent = () => !!S.mail && !S.mail.sent && (['to', 'cc', 'subject', 'text'].some((k) => String(S.mail![k] || '').trim()) || !!S.attach.get(MAIL)?.length);
+export const mailLimit = (m?: Pick<MailDraft, 'from'> | null) => MAIL_LIMITS[mailApp(m)?.id] || MAIL_LIMITS.gmail!;
+export const mailSending = () => [...S.mails.values()].some((m) => m.sending);
 
-export function openMail(to = '', subject = '', account = '') {
+/** One more new mail; its key. */
+export function addMail(m: Partial<MailDraft>) {
+  pruneNew();
+  const key = newKey(MAIL);
+  S.mails.set(key, { from: mailFrom()?.key || '', to: '', cc: '', subject: '', text: '', at: Date.now(), ...m });
+  saveNew();
+  return key;
+}
+/** Opens a mail's form with the keys in its first empty field. */
+export function showMail(key: string) {
   S.overlay = null;
-  const from = account || mailFrom()?.key || '';
-  // A mail being written stays; a new address and subject only fill empty fields, and a reply that names its account
-  // (a mail thread's) goes from it. A mail already written to someone else, or one without an address that a thread's
-  // reply would take over, is replaced only when Karchi agrees.
-  const m = S.mail && !S.mail.sent ? S.mail : null;
-  const was = m?.to!.trim() || '';
-  const other = m && to && mailUnsent() && (was ? was.toLowerCase() !== to.trim().toLowerCase() : !!account);
-  if (other && !confirm(T`Máš rozpísaný mail${was ? T` pre ${was}` : ''}. Zahodiť ho a písať odpoveď pre ${to}?`)) S.mail = m;
-  else if (m && !other) S.mail = { ...m, from: account || m.from, to: m.to || to, subject: m.subject || subject };
-  else {
-    if (other) S.attach.delete(MAIL); // the discarded mail's files go with it
-    S.mail = { from, to, cc: '', subject, text: '' };
-  }
-  select(MAIL);
+  select(key);
   S.focusComposer = false;
-  setTimeout(() => document.querySelector<HTMLElement>(`[data-root="mail:${!S.mail!.to ? 'to' : S.mail!.subject ? 'text' : 'subject'}"]`)?.focus());
+  render();
+  const m = S.mails.get(key);
+  const first = !m?.to ? 'to' : m.subject ? 'text' : 'subject'; // now: what he types meanwhile must not move the keys on
+  setTimeout(() => document.querySelector<HTMLElement>(`[data-root="mail:${first}"]`)?.focus());
+}
+/** A new mail: the one already begun to that address, else one more beside those being written. */
+export function openMail(to = '', subject = '', account = '') {
+  const at = to.trim().toLowerCase();
+  const begun = at && [...S.mails].find(([key, m]) => newHas(key) && !m.reply && !m.stash && m.to?.trim().toLowerCase() === at)?.[0];
+  showMail(begun || addMail({ to, subject, ...(account ? { from: account } : {}) }));
 }
 
 /** The new mail on the right: from, to, copy, subject, text and files; Ctrl+Enter sends. */
-export function mailView() {
-  const m = S.mail || (S.mail = { from: mailAccounts()[0]?.key || '', to: '', cc: '', subject: '', text: '' });
+export function mailView(key: string) {
+  if (!S.mails.has(key)) S.mails.set(key, { from: mailAccounts()[0]?.key || '', to: '', cc: '', subject: '', text: '', at: Date.now() });
+  const m = S.mails.get(key)!;
+  if (m.lost?.length && !tried.has(key)) void bringFiles(key);
+  // What Karchi writes is kept at once, and its row in the inbox says it.
+  const wrote = () => { m.changed = true; m.failed = false; saveNew(); renderSoon(); };
   const accounts = mailAccounts();
-  const sender = mailFrom();
-  const files = S.attach.get(MAIL) || [];
-  const keys = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMail(); } };
+  const sender = mailFrom(m);
+  const files = S.attach.get(key) || [];
+  const keys = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMail(key); } };
   const field = (id: string, label: string, props: Record<string, unknown> = {}) => h('label', { class: 'mfield' }, h('span', {}, label),
-    h('input', { value: m[id], 'data-root': `mail:${id}`, disabled: !!m.sending, oninput: (e: { target: HTMLInputElement }) => { m[id] = e.target.value; }, onkeydown: keys, ...props }));
+    h('input', { value: m[id], 'data-root': `mail:${id}`, disabled: !!m.sending, oninput: (e: { target: HTMLInputElement }) => { m[id] = e.target.value; wrote(); }, onkeydown: keys, ...props }));
   const head = h('div', { class: 'chead' },
     h('button', { class: 'back', title: T('Späť'), onclick: closeThread }, '‹'),
     h('div', { class: 'icon mailicon' }, icon('mail')),
-    h('div', { class: 'ctitle' }, h('b', {}, m.reply && sender?.key === m.replyFrom ? T('Odpoveď mailom') : T('Nový mail')), h('small', {}, h('img', { src: mailApp().icon, alt: '' }), appLabel(mailApp()))));
+    h('div', { class: 'ctitle' }, h('b', {}, m.reply && sender?.key === m.replyFrom ? T('Odpoveď mailom') : T('Nový mail')), h('small', {}, h('img', { src: mailApp(m).icon, alt: '' }), appLabel(mailApp(m)))));
   if (m.sent) {
     return h('div', { class: 'detail chat mail' }, head,
       h('div', { class: 'msgs' }, h('div', { class: 'cstart' }, m.sent,
-        h('div', {}, h('button', { class: 'primary', onclick: () => { S.mail = null; openMail('', '', m.from); } }, T('Napísať ďalší'))))));
+        h('div', {}, h('button', { class: 'primary', onclick: () => { S.mails.delete(key); openMail('', '', m.from); } }, T('Napísať ďalší'))))));
   }
   // Without any account a mail already being written stays on screen (it says why it cannot go when sent).
-  if (!accounts.length && !mailUnsent()) {
+  if (!accounts.length && !newHas(key)) {
     return h('div', { class: 'detail chat mail' }, head, h('div', { class: 'msgs' }, h('div', { class: 'cstart' }, T('Najprv pripoj Gmail alebo Outlook v Nastaveniach → Účty.'))));
   }
   return h('div', { class: 'detail chat mail' }, head,
     h('div', { class: 'mailform' },
       accounts.length > 1 || !sender
-        ? h('label', { class: 'mfield' }, h('span', {}, T('Od')), h('select', { disabled: !!m.sending, onchange: (e: { target: HTMLSelectElement }) => { m.from = e.target.value; m.error = ''; render(); } },
+        ? h('label', { class: 'mfield' }, h('span', {}, T('Od')), h('select', { disabled: !!m.sending, onchange: (e: { target: HTMLSelectElement }) => { m.from = e.target.value; m.changed = true; m.error = ''; m.failed = false; saveNew(); render(); } },
           sender ? null : h('option', { value: '', selected: true, disabled: true }, T('vyber účet (pôvodný už nie je pripojený)')),
           accounts.map((l) => h('option', { value: l.key, selected: l.key === sender?.key }, new Set(accounts.map((x) => x.app)).size > 1 ? `${l.name} (${l.app.name})` : l.name))))
         : h('div', { class: 'mfield' }, h('span', {}, T('Od')), h('span', { class: 'mfrom' }, accounts[0]!.name)),
@@ -90,37 +98,49 @@ export function mailView() {
       field('cc', T('Kópia')),
       field('subject', T('Predmet')),
       h('textarea', { class: 'mtext', value: m.text, placeholder: T('Text mailu… (Ctrl+Enter odošle)'), 'data-root': 'mail:text', disabled: !!m.sending,
-        oninput: (e: { target: HTMLTextAreaElement }) => { m.text = e.target.value; }, onkeydown: keys }),
-      eduNote(MAIL),
+        oninput: (e: { target: HTMLTextAreaElement }) => { m.text = e.target.value; wrote(); }, onkeydown: keys }),
+      eduNote(key),
       m.error ? h('div', { class: 'note' }, m.error) : null,
-      eduAtts(MAIL),
+      eduAtts(key),
       h('div', { class: 'mfoot' },
         h('input', { type: 'file', multiple: true, hidden: true, onchange: (e: { target: HTMLInputElement }) => { const files = [...e.target.files!]; e.target.value = ''; takeFiles(files); } }),
         h('button', { class: 'ghost attachfile', disabled: !!m.sending, title: T('Pridať prílohu (aj Ctrl+V alebo pretiahnutím)'), onclick: (e: MouseEvent) => ((e.currentTarget as HTMLElement).previousSibling as HTMLInputElement).click() }, icon('plus'), T('Príloha')),
         files.length ? h('small', {}, fileSize(files.reduce((n, f) => n + f.size, 0))) : null,
-        h('button', { class: 'primary', disabled: !!m.sending, onclick: sendMail }, m.sending ? T('Odosielam…') : T('Odoslať')))));
+        newCanWait(key) ? h('button', { class: 'ghost attachfile', title: T('Odložiť koncept na neskôr, aj s pripomienkou; uvidíš ho v každom okne (Ctrl+S)'), onclick: () => openStashAsk({ id: key }) }, icon('clipboard-note'), T('Odložiť')) : null,
+        h('button', { class: 'primary', disabled: !!m.sending, onclick: () => sendMail(key) }, m.sending ? T('Odosielam…') : T('Odoslať')))));
 }
 
-export async function sendMail() {
-  const m = S.mail;
-  if (!m || m.sending) return;
-  const files = S.attach.get(MAIL) || [];
-  if (!m.to!.trim()) { m.error = T('Napíš, komu mail ide.'); return render(); }
-  if (!m.text!.trim() && !files.length) { m.error = T('Mail je prázdny.'); return render(); }
-  const sender = mailFrom();
+export async function sendMail(key: string) {
+  const m = S.mails.get(key);
+  if (!m || m.sending || m.sent) return;
+  if (m.lost?.length) {
+    const got = bringFiles(key);
+    render();
+    if (!(await got)) return; // the form says why
+  }
+  for (let i = 0; m.stash && !S.homeSynced && i < 50; i++) await new Promise((r) => setTimeout(r, 100)); // Weft was just opened: what is stashed comes with its first sync
+  if (m.sending || m.sent || S.mails.get(key) !== m) return; // pressed twice meanwhile, or thrown away
+  const files = S.attach.get(key) || [];
+  if (!m.to?.trim()) { m.error = T('Napíš, komu mail ide.'); return render(); }
+  if (!m.text?.trim() && !files.length) { m.error = T('Mail je prázdny.'); return render(); }
+  const sender = mailFrom(m);
   if (!sender) {
     m.error = m.from ? T`Účet ${m.from.split(':').slice(1).join(':') || m.from} už nie je pripojený. Vyber iný v poli Od alebo ho pripoj v Nastaveniach → Účty.` : T('Najprv pripoj Gmail alebo Outlook v Nastaveniach → Účty.');
     return render();
   }
-  if (files.reduce((n, f) => n + f.size, 0) > mailLimit().bytes) { m.error = T`Prílohy spolu nad ${mailLimit().mb} MB ${sender.app.name} neprenesie.`; return render(); }
+  if (files.reduce((n, f) => n + f.size, 0) > mailLimit(m).bytes) { m.error = T`Prílohy spolu nad ${mailLimit(m).mb} MB ${sender.app.name} neprenesie.`; return render(); }
+  if (m.stash && !S.homeSynced) { m.error = T('Weft ešte načítava Odložené. Skús to o chvíľu.'); return render(); }
   // The draft left the stash meanwhile (sent or deleted in another window): say so once, a second press sends.
   if (m.stash && !(stashNow().items || []).some((it) => it.id === m.stash)) {
     m.stash = '';
     m.error = T('Tento koncept už nie je v Odložených: odišiel alebo ho zmazali v inom okne. Ak ho chceš poslať aj tak, odošli ho znova.');
     return render();
   }
-  m.sending = true;
+  let posted = false; // the bridge may have it: from then on a lost connection does not mean it stayed here
+  m.sending = m.changed = true;
   m.error = '';
+  m.failed = false;
+  saveNew();
   render();
   try {
     const uploaded = await Promise.all(files.map(async (f) => {
@@ -128,16 +148,24 @@ export async function sendMail() {
       return { url: c.url, name: f.name, mimetype: c.info.mimetype };
     }));
     const reply = m.reply && sender.key === m.replyFrom ? m.reply : '';
+    posted = true;
     await prov(sender.app, 'POST', `/send/${q(sender.id)}`, { to: m.to, cc: m.cc, subject: m.subject, text: m.text, files: uploaded, ...(reply ? { reply } : {}) });
-    if (m.stash) stashDo({ op: 'del', id: m.stash }); // the draft it was made from is done
-    S.mail = { from: sender.key, sent: reply ? T`Odpoveď odišla z ${sender.name} na ${m.to!.trim()} do vlákna ${mailThreadTitle(reply)}. ${sender.app.name} ju má v Odoslanej pošte.`
-      : T`Mail odišiel z ${sender.name} na ${m.to!.trim()}. ${sender.app.name} ho má v Odoslanej pošte.` };
-    S.attach.delete(MAIL);
+    if (m.stash) mailStashDone(m);
+    const sent = reply ? T`Odpoveď odišla z ${sender.name} na ${m.to!.trim()} do vlákna ${mailThreadTitle(reply)}. ${sender.app.name} ju má v Odoslanej pošte.`
+      : T`Mail odišiel z ${sender.name} na ${m.to!.trim()}. ${sender.app.name} ho má v Odoslanej pošte.`;
+    // Still on it: the form says it went. Gone elsewhere: its row in the inbox is done.
+    if (S.selected === key) S.mails.set(key, { from: sender.key, sent }); else S.mails.delete(key);
+    S.attach.delete(key);
   } catch (err) {
-    m.error = (err as Error)?.message || T('Mail neodišiel. Skús to znova.');
+    // An answer of the bridge says why; without one (a lost connection, a reload, Caddy alone) nobody knows.
+    m.error = posted && isNetErr(err) && !(err as CallError).details?.error ? T('Spojenie sa prerušilo, kým mail odchádzal, takže mohol odísť. Pozri Odoslanú poštu, než ho pošleš znova.') : isNetErr(err) && !posted ? T('Spojenie sa prerušilo, mail neodišiel. Skús to znova.') : (err as Error)?.message || T('Mail neodišiel. Skús to znova.');
+    m.failed = true;
   }
   m.sending = false;
+  saveNew();
   render();
+  // The fields were shut while it was going: the keys go back, so Ctrl+Enter sends it again.
+  if (m.failed && S.selected === key && document.activeElement === document.body) document.querySelector<HTMLElement>('[data-root="mail:text"]')?.focus();
 }
 
 /** A stashed draft that is a mail: an answer in a mail thread, or a new mail (`weft draft --mail`, room „mail:new“). */
@@ -155,7 +183,8 @@ export function stashedRooms() {
  *  In-Reply-To its newest mail) or a new mail. It stays in the stash until that mail is sent, so closing the form or a
  *  reload loses nothing; sending it from the form takes it out. */
 export async function takeMailDraft(it: StashMail) {
-  if (S.mail?.stash === it.id && !S.mail.sent) { S.overlay = null; select(MAIL); return render(); }
+  const open = [...S.mails].find(([, m]) => m.stash === it.id && !m.sent)?.[0];
+  if (open) return showMail(open);
   const r = it.room === MAIL ? null : S.rooms.get(it.room!);
   const thread = r?.archiveTo?.mail ? r.archiveTo : null;
   const want = it.mail || (thread && { to: thread.mail, subject: thread.subject, from: '' });
@@ -163,24 +192,53 @@ export async function takeMailDraft(it: StashMail) {
   // The thread's account (as „Odpovedať mailom“), else the one the agent named, else the first.
   const ofApp = thread ? mailAccounts().filter((l) => l.app.id === thread.app) : [];
   const from = (thread && (ofApp.find((l) => l.name === thread.account || l.id === thread.account) || ofApp[0])?.key) || want.from || mailFrom()?.key || '';
-  if (mailUnsent() && !confirm(T`Máš rozpísaný mail${S.mail!.to?.trim() ? T` pre ${S.mail!.to!.trim()}` : ''}. Zahodiť ho a otvoriť koncept?`)) return;
-  S.attach.delete(MAIL);
-  S.overlay = null;
-  S.mail = { from, to: want.to || '', cc: want.cc || '', subject: want.subject || '', text: it.body || '', stash: it.id, ...(r ? { reply: r.id, replyFrom: from } : {}) };
-  select(MAIL);
-  S.focusComposer = false;
-  render();
+  const key = addMail({ from, to: want.to || '', cc: want.cc || '', subject: want.subject || '', text: it.body || '', stash: it.id, ...(r ? { reply: r.id, replyFrom: from } : {}),
+    ...(it.files?.length ? { lost: [...it.files] } : {}) });
+  showMail(key);
+  void bringFiles(key);
   setTimeout(() => document.querySelector<HTMLElement>('[data-root="mail:text"]')?.focus());
-  if (!it.files?.length) return;
-  try {
-    const files = await stashedFiles(it);
-    if (S.mail?.stash === it.id) { S.attach.set(MAIL, [...(S.attach.get(MAIL) || []), ...files]); render(); }
-  } catch {
-    if (S.mail?.stash === it.id) { S.mail.error = T('Prílohy konceptu sa nepodarilo stiahnuť; ostali v Odložených, pridaj ich znova alebo skús koncept otvoriť neskôr.'); render(); }
-  }
+}
+const bringing = new Map<string, Promise<boolean>>();
+const tried = new Set<string>(); // asked once by the form itself; after a failure sending or „Odložiť“ asks again
+/** The files of the stashed draft a mail was made from, while the form lacks them (just opened, or Weft was reloaded
+ *  since). True once nothing is missing; sending and putting off wait for it, as both end that stashed draft. */
+export function bringFiles(key: string): Promise<boolean> {
+  const m = S.mails.get(key);
+  if (!m?.lost?.length) return Promise.resolve(true);
+  tried.add(key);
+  if (!bringing.has(key)) { const want = m.lost; bringing.set(key, Promise.resolve().then(() => bring(key, m, want))); }
+  return bringing.get(key)!;
+}
+export const filesComing = (key: string) => bringing.has(key) || !tried.has(key);
+const bringFailed = () => T('Prílohy konceptu sa nepodarilo stiahnuť, ostali v Odložených. Skús to znova, alebo ich odober krížikom.');
+/** The form's error without the one above: the files came, or are no longer wanted. */
+const noBringError = (m: MailDraft) => { m.error = (m.error || '').replace(bringFailed(), '').trim(); };
+async function bring(key: string, m: MailDraft, want: StashFile[]) {
+  const files = await stashedFiles({ files: want } as Parameters<typeof stashedFiles>[0]).catch(() => null);
+  bringing.delete(key);
+  if (S.mails.get(key) !== m) return false;
+  noBringError(m);
+  if (files) {
+    const still = files.filter((_, i) => m.lost?.includes(want[i]!)); // one taken away meanwhile stays away
+    files.forEach((f, i) => fromStash.set(f, want[i]!));
+    if (still.length) S.attach.set(key, [...still, ...(S.attach.get(key) || [])]);
+    m.lost = undefined;
+  } else if (m.lost?.length) m.error = `${m.error} ${bringFailed()}`.trim();
+  saveNew();
+  render();
+  return !m.lost?.length;
+}
+/** × on a stashed file this window does not hold: the mail goes without it. */
+export function dropLost(key: string, file: StashFile) {
+  const m = S.mails.get(key);
+  if (!m?.lost || m.sending) return;
+  m.lost = m.lost.filter((f) => f !== file);
+  if (!m.lost.length) noBringError(m);
+  m.changed = true;
+  saveNew();
+  render();
 }
 
-/** New mails' drafts (`weft draft --mail`) over the list: a click opens one in the mail form, the bin deletes it. */
 /** Ctrl+L's list: „Odložiť“ (53-sidebar.ts), the same as Ctrl+S's without the draft. */
 export const remindView = (o: Overlay & { custom?: string }) => snoozeView(o, false);
 
@@ -201,6 +259,7 @@ export function workItem(e: Entry, item: MenuItem) {
 }
 const platformLink = (r: Room) => { const c = CONNECTORS.find((x) => x.id === r.app); return c && 'link' in c ? c.link : ''; };
 export function menuView(o: Overlay) {
+  if (isNew(o.key) || o.key?.startsWith('stash:')) return newMenu(o);
   const e = entryOf(o.key);
   if (!e) return null;
   const item: MenuItem = (glyph, label, key, fn) => ctxItem(glyph, label, key, () => { S.overlay = null; fn(); render(); });

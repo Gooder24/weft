@@ -230,8 +230,16 @@ export type EduRecipient = { id: string; name: string; kind?: string; ghost?: st
 /** A new mail being written (main/38-new-mail.ts). */
 export type MailDraft = {
   from: string; to?: string; cc?: string; subject?: string; text?: string; sent?: string; stash?: string; reply?: string;
-  replyFrom?: string; sending?: boolean; error?: string; [k: string]: unknown;
+  replyFrom?: string; sending?: boolean; error?: string;
+  /** When it was begun; `changed`: Karchi wrote into it, so it is a draft; `failed`: its sending did not work out. */
+  at?: number; changed?: boolean; failed?: boolean;
+  /** Its stashed files that this window does not hold yet: they are on asus (bringFiles downloads them). */
+  lost?: StashFile[]; [k: string]: unknown;
 };
+/** A new EduPage message (main/34-new-edupage-message.ts): its „Komu“ list, a teacher's options, when it was begun. */
+export type EduNew = { to: EduChip[]; important: boolean; replies: string; at: number };
+/** A file of a stashed draft, uploaded to asus. */
+export type StashFile = { url: string; name?: string; mimetype?: string; size?: number };
 export type StashItem = { id: string; body?: string; [k: string]: unknown };
 
 /** Weft's whole state in this window (main/00-head.ts S). */
@@ -248,7 +256,8 @@ export interface State {
   selected: string | null; surface: 'feed' | 'calendar';
   drafts: Map<string, string>; attach: Map<string, File[]>; eduTo: Map<string, string>; eduNote: string | null;
   eduPeople: Map<string, string>; eduSchool: { role: string; recipients: EduRecipient[] };
-  eduNew: { to: EduChip[]; important: boolean; replies: string } | null;
+  /** The new messages being written, by their keys (main/60-new-drafts.ts); an EduPage one's text is in `drafts`. */
+  eduNews: Record<string, EduNew>; mails: Map<string, MailDraft>;
   historyDone: boolean; showAll: boolean;
   panel: string | null; menu: boolean | string; gradeMode: 'recent' | 'table'; gradeOpen: string | null;
   profileOf: { key?: string; room?: string; user?: string } | null;
@@ -260,7 +269,7 @@ export interface State {
   focusEvent: string | null; pick: { chat: string; event: string } | null;
   pickScroll: { how: 'top' | 'near'; id: string } | null; focusComposer: boolean;
   // Set later, by the sections that use them.
-  mail?: MailDraft | null; offline?: boolean; onLine?: boolean; offlineSince?: number | null; bootedOffline?: boolean;
+  offline?: boolean; onLine?: boolean; offlineSince?: number | null; bootedOffline?: boolean;
   /** Maily (main/48-mail-senders.ts): the open sender, the one kept in the list while open, the one in sight, a note,
    *  whose whole list of mail shows, and Settings → Maily's filter and open row. */
   mailSel?: string | null; mailKeep?: string | null; mailShown?: string | null; mailFlash?: string; mailMore?: string | null;
@@ -307,11 +316,11 @@ export interface MergeGroup { id: string; name?: string; rooms: string[]; via?: 
 /** One row of the inbox (main/20-merged-chats.ts chatEntries, mergedEntry, withState): a chat (kind 'room'; `merged` when
  *  it joins several), or an EduPage thread (kind 'thread'). Fields are set as the entry is built; the rest stay unset. */
 export interface Entry {
-  key: string; kind: 'room' | 'thread'; app: string | null; title: string; count: number; last: number;
+  key: string; kind: 'room' | 'thread' | 'new'; app: string | null; title: string; count: number; last: number;
   room?: Room; rooms?: Room[]; lastRoom?: Room; lastMsg?: Ev; thread?: Thread; merged?: MergeGroup;
   counts?: [Room, number][]; apps?: (string | null)[];
   low?: boolean; work?: boolean; remind?: number; flag?: boolean; sortTs?: number; unread?: boolean;
-  done?: boolean; snoozed?: boolean; archived?: boolean;
+  done?: boolean; snoozed?: boolean; archived?: boolean; begun?: boolean;
 }
 /** One chat's inbox state (account data sk.karchi.inbox, main/19-inbox.ts); a field is there only while it holds. */
 export interface InboxEntry { done?: number; low?: boolean; remind?: number; unread?: boolean; held?: number; seen?: number; shown?: number }

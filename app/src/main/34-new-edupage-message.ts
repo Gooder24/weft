@@ -1,18 +1,16 @@
 import { T } from '../i18n.ts';
-import type { Content, EduChip, EduRecipient, Ev, Overlay, ViewNode } from '../types.ts';
+import type { Content, EduChip, EduNew, EduRecipient, Ev, Overlay, ViewNode } from '../types.ts';
 import { icon } from '../icons.ts';
-import { EDU_FILES, MAIL, ONLY_ASK, OPTIONS_KEY, RECIPIENTS_KEY, RECIPIENT_KEY, S, TO_KEY, avatar, boxNow, closeThread, cmdInput, deleteDraft, eduAtts, eduBridge, eduOutStart, eduPut, h, highlighted, keepRetry, listScroll, mailFrom, mailLimit, nameScore, norm, openOverlay, render, resultRow, retryOf, select, setDraft, takeFiles, threads, txnId } from './all.ts';
+import { EDU_FILES, ONLY_ASK, OPTIONS_KEY, RECIPIENTS_KEY, RECIPIENT_KEY, S, TO_KEY, addEdu, avatar, boxNow, closeThread, cmdInput, deleteDraft, doneBoxStash, eduAtts, eduOf, eduBridge, eduOutStart, eduPut, h, highlighted, isEduNew, isMailKey, keepRetry, listScroll, mailFrom, mailLimit, nameScore, newHas, norm, openOverlay, openStashAsk, render, renderSoon, resultRow, retryOf, saveNew, select, setDraft, takeFiles, threads, txnId } from './all.ts';
 // ------------------------------------------------------------------ new EduPage message („Komu“)
 
-export const EDU_NEW = 'edu:new'; // S.selected and the draft's key for the new EduPage message
+export const EDU_NEW = 'edu:new'; // a new EduPage message's key starts with it (S.selected, its draft); the stash's room for them
 export const EDU_GROUPS = new Set<string | undefined>(['class', 'group', 'all']);
 /** A row of Ctrl+N's EduPage list: a recipient of the school's data, a ghost who wrote, or a whole class (`whole`). */
 export type EduEntry = {
   id?: string; ghost?: string; name: string; kind?: string; parents?: unknown; count?: number; gender?: string;
   classTeacherOf?: string[]; cls?: string; children?: string[]; teacher?: string; classid?: string; whole?: boolean; [k: string]: unknown;
 };
-/** Karchi's new EduPage message as S.eduNew keeps it: the „Komu“ list, a teacher's options and the replies. */
-export type EduNew = { to: EduChip[]; important: boolean; replies: string };
 /** What the bridge's GET /weft/contacts answers: the school's people, and Karchi's role with the recipients it lists. */
 type EduContacts = { contacts?: { id?: unknown; name?: unknown }[]; role?: string; recipients?: EduRecipient[] };
 
@@ -27,21 +25,10 @@ export async function loadEduSchool() {
   } catch { /* an older bridge, or EduPage offline: Ctrl+N lists the teachers by ghost as before */ }
 }
 
-/** The new message's „Komu“ list ({ id, name, kind, parents?, withParents } from the school's list, or { ghost, name }
- *  for someone who wrote and is not in it) and a teacher's options; kept on this device until it is sent. */
-export function eduNew(): EduNew {
-  if (!S.eduNew) {
-    let v: { to?: EduChip[]; important?: boolean; replies?: string } | null = null;
-    try { v = JSON.parse(localStorage.getItem(`ep_edu_new:${S.userId}`) || 'null'); } catch { /* a broken copy starts empty */ }
-    S.eduNew = {
-      to: Array.isArray(v?.to) ? v.to.filter((c) => typeof c?.name === 'string' && (typeof c.id === 'string' || typeof c.ghost === 'string')) : [],
-      important: v?.important === true,
-      replies: ['all', 'author', 'none'].includes(v?.replies as string) ? v!.replies! : 'all',
-    };
-  }
-  return S.eduNew;
-}
-export const saveEduNew = () => { try { localStorage.setItem(`ep_edu_new:${S.userId}`, JSON.stringify(S.eduNew)); } catch { /* full storage: kept in memory */ } };
+/** A new message's „Komu“ list ({ id, name, kind, parents?, withParents } from the school's list, or { ghost, name }
+ *  for someone who wrote and is not in it) and a teacher's options, by its key (60-new-drafts.ts), kept on this device
+ *  until it is sent. */
+export const eduNew = (key: string): EduNew => (S.eduNews[key] ||= eduOf(null));
 export const eduChip = (r: EduEntry): EduChip => ({ id: r.id, name: r.name, kind: r.kind, ...(r.parents ? { parents: r.parents } : {}), withParents: false });
 export const eduSame = (a: EduChip, b: EduChip) => (a.id ? a.id === b.id : a.ghost === b.ghost);
 /** Someone who wrote to Karchi on EduPage: their entry in the school's list, else that ghost alone. */
@@ -52,27 +39,30 @@ export function eduChipOfGhost(mxid: string): EduChip {
 /** Whom the message goes to, in words: „III. A a rodičia, Jana Nová“. */
 export const eduToLabel = (to: EduChip[]) => to.map((c) => (c.withParents && c.parents ? T`${c.name} a rodičia` : c.name)).join(', ');
 
-/** An older window's one-person message (`edu:@ghost`) becomes the „Komu“ list, with its draft and files. */
+/** An older window's one-person message (`edu:@ghost`) becomes a new message to them, with its draft and files. */
 export function eduFromGhost(mxid: string) {
   const old = `edu:${mxid}`;
-  const n = eduNew();
-  n.to = [eduChipOfGhost(mxid)];
-  saveEduNew();
-  if (S.drafts.get(old) && !S.drafts.get(EDU_NEW)) setDraft(EDU_NEW, S.drafts.get(old)!);
+  const key = addEdu({ to: [eduChipOfGhost(mxid)] });
+  if (S.drafts.get(old)) setDraft(key, S.drafts.get(old)!);
   if (S.drafts.has(old)) deleteDraft(old);
-  if (S.attach.has(old)) { S.attach.set(EDU_NEW, [...(S.attach.get(EDU_NEW) || []), ...S.attach.get(old)!]); S.attach.delete(old); }
-  S.selected = EDU_NEW;
+  if (S.attach.has(old)) { S.attach.set(key, S.attach.get(old)!); S.attach.delete(old); }
+  S.selected = key;
 }
 
-/** Ctrl+N's pick: a new message to it, or (from „Pridať“) one more in the „Komu“ list. Someone outside the school's
- *  list gets a message alone: the bridge sends those by their ghost. */
+/** Ctrl+N's pick: a new message to it (the one already begun to it, as a chat opens with its draft), or (from „Pridať“)
+ *  one more in the open message's „Komu“ list. Someone outside the school's list gets a message alone: the bridge sends
+ *  those by their ghost. */
 export function eduPick(chip: EduChip, add: boolean | undefined) {
-  const n = eduNew();
-  const keep = add && chip.id ? n.to.filter((c) => c.id) : [];
-  n.to = keep.some((c) => eduSame(c, chip)) ? keep : [...keep, chip];
-  saveEduNew();
   S.overlay = null;
-  if (S.selected !== EDU_NEW) select(EDU_NEW);
+  if (add && isEduNew(S.selected)) {
+    const n = eduNew(S.selected);
+    const keep = chip.id ? n.to.filter((c) => c.id) : [];
+    n.to = keep.some((c) => eduSame(c, chip)) ? keep : [...keep, chip];
+    saveNew();
+  } else {
+    const begun = Object.keys(S.eduNews).find((key) => newHas(key) && S.eduNews[key]!.to.length === 1 && eduSame(S.eduNews[key]!.to[0]!, chip));
+    select(begun || addEdu({ to: [chip] }));
+  }
   S.focusComposer = true;
   render();
 }
@@ -81,16 +71,16 @@ export function eduAddMore() {
   const o = S.overlay;
   loadEduSchool().then(() => { if (S.overlay === o) render(); });
 }
-export function eduRemove(chip: EduChip) {
-  const n = eduNew();
+export function eduRemove(key: string, chip: EduChip) {
+  const n = eduNew(key);
   n.to = n.to.filter((c) => !eduSame(c, chip));
-  saveEduNew();
+  saveNew();
   render();
 }
-export function eduParents(chip: EduChip) {
-  const c = eduNew().to.find((x) => eduSame(x, chip));
+export function eduParents(key: string, chip: EduChip) {
+  const c = eduNew(key).to.find((x) => eduSame(x, chip));
   if (c) c.withParents = !c.withParents;
-  saveEduNew();
+  saveNew();
   render();
 }
 
@@ -151,7 +141,7 @@ export function eduPickView(o: Overlay) {
     ];
   }
   sections = sections.filter(([, list]) => list.length);
-  const inList = new Set(o.eduAdd ? eduNew().to.map((c) => c.id || c.ghost) : []);
+  const inList = new Set(o.eduAdd && S.selected ? eduNew(S.selected).to.map((c) => c.id || c.ghost) : []);
   const go = (r: EduEntry) => (r.kind === 'class' && !r.whole && !inClass
     ? () => { Object.assign(o, { eduClass: r.id, query: '', index: 0 }); render(); }
     : () => eduPick(r.kind === 'person' ? { ghost: r.ghost, name: r.name, kind: 'person' } : eduChip(r), o.eduAdd));
@@ -178,18 +168,17 @@ export function eduPickView(o: Overlay) {
 
 /** The new EduPage message: „Komu“ (people, classes and groups, each pupil, class or group with or without their
  *  parents), a teacher's options, then text and files. Once sent it becomes a thread like any other. */
-export function newEduView() {
-  const n = eduNew();
-  const key = EDU_NEW;
+export function newEduView(key: string) {
+  const n = eduNew(key);
   const teacher = S.eduSchool.role === 'teacher';
   const one = n.to.length === 1 && !EDU_GROUPS.has(n.to[0]!.kind) ? n.to[0]! : null;
   const area = h('textarea', {
-    rows: 3,
+    rows: 1,
     value: S.drafts.get(key) || '',
     placeholder: n.to.length ? T('Správa… (Enter odošle, Shift+Enter nový riadok)') : T('Najprv pridaj, komu správa pôjde'),
     'data-root': key,
-    oninput: (e: { target: HTMLTextAreaElement }) => { setDraft(key, e.target.value); autosize(e.target); },
-    onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.altKey) { e.preventDefault(); sendEdu(); } },
+    oninput: (e: { target: HTMLTextAreaElement }) => { setDraft(key, e.target.value); if (!newHas(key)) doneBoxStash(key); autosize(e.target); renderSoon(); },
+    onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.altKey) { e.preventDefault(); sendEdu(key); } },
   });
   return h('div', { class: 'detail chat' },
     h('div', { class: 'chead' },
@@ -203,14 +192,14 @@ export function newEduView() {
         c.parents ? h('button', {
           class: `parents${c.withParents ? ' on' : ''}`, 'aria-pressed': String(!!c.withParents),
           title: c.withParents ? T`Pôjde aj rodičom: ${c.name}. Klik ich odoberie.` : T`Pôjde len žiakom, nie rodičom: ${c.name}. Klik pridá rodičov.`,
-          onclick: () => eduParents(c),
+          onclick: () => eduParents(key, c),
         }, c.withParents ? icon('check') : null, T('aj rodičom')) : null,
-        h('button', { class: 'x', title: T`Odobrať: ${c.name}`, onclick: () => eduRemove(c) }, icon('close')))),
+        h('button', { class: 'x', title: T`Odobrať: ${c.name}`, onclick: () => eduRemove(key, c) }, icon('close')))),
       n.to.every((c) => c.id) ? h('button', { class: 'chip', title: T('Pridať ďalšieho adresáta: triedu, skupinu alebo človeka'), onclick: eduAddMore }, icon('plus'), T('Pridať')) : null),
     teacher && n.to.length ? h('div', { class: 'eduopts' },
-      h('label', {}, h('input', { type: 'checkbox', checked: n.important, onchange: (e: { target: HTMLInputElement }) => { n.important = e.target.checked; saveEduNew(); render(); } }),
+      h('label', {}, h('input', { type: 'checkbox', checked: n.important, onchange: (e: { target: HTMLInputElement }) => { n.important = e.target.checked; saveNew(); render(); } }),
         T('Dôležitá · EduPage ukáže, kto si ju prečítal')),
-      h('label', {}, T('Odpovede:'), h('select', { onchange: (e: { target: HTMLSelectElement }) => { n.replies = e.target.value; saveEduNew(); render(); } },
+      h('label', {}, T('Odpovede:'), h('select', { onchange: (e: { target: HTMLSelectElement }) => { n.replies = e.target.value; saveNew(); render(); } },
         [['all', T('všetkým')], ['author', T('len mne')], ['none', T('bez odpovedí')]].map(([v, label]) => h('option', { value: v, selected: n.replies === v }, label))))) : null,
     h('div', { class: 'msgs' }, h('div', { class: 'cstart' }, n.to.length
       ? T`Pôjde cez EduPage: ${eduToLabel(n.to)}.`
@@ -219,12 +208,13 @@ export function newEduView() {
       h('input', { type: 'file', multiple: true, hidden: true, onchange: (e: { target: HTMLInputElement }) => { const files = [...e.target.files!]; e.target.value = ''; takeFiles(files); } }),
       h('button', { class: 'attach', title: T('Pridať prílohu (aj Ctrl+V alebo pretiahnutím)'), onclick: (e: MouseEvent) => (e.currentTarget as HTMLElement).parentNode!.querySelector<HTMLInputElement>('input[type=file]')!.click() }, icon('plus')),
       area,
-      h('button', { class: 'send', title: T('Odoslať (Enter)'), disabled: !n.to.length, onclick: () => sendEdu() }, icon('arrow-up')))));
+      newHas(key) ? h('button', { class: 'gifbtn stashbtn', title: T('Odložiť koncept na neskôr, aj s pripomienkou; uvidíš ho v každom okne (Ctrl+S)'), onclick: () => openStashAsk({ id: key }) }, icon('clipboard-note'), h('span', {}, T('Odložiť'))) : null,
+      h('button', { class: 'send', title: T('Odoslať (Enter)'), disabled: !n.to.length, onclick: () => sendEdu(key) }, icon('arrow-up')))));
 }
 
 /** EduPage carries text only: a picture offered to it is turned down here, not lost on the way. */
 export const eduNote = (key: string): HTMLElement | null => (S.eduNote === `big:${key}`
-  ? h('div', { class: 'note' }, key === MAIL ? T`Prílohy spolu nad ${mailLimit().mb} MB ${mailFrom()?.app.name || 'Gmail'} neprenesie.` : T('Súbor väčší ako 25 MB EduPage neprenesie.')) : null);
+  ? h('div', { class: 'note' }, isMailKey(key) ? T`Prílohy spolu nad ${mailLimit(S.mails.get(key)).mb} MB ${mailFrom(S.mails.get(key))?.app.name || 'Gmail'} neprenesie.` : T('Súbor väčší ako 25 MB EduPage neprenesie.')) : null);
 
 /** A person's name for a new EduPage message: from their messages, else from the school's teacher list. */
 export const eduName = (mxid: string) => S.names.get(mxid) || S.eduPeople.get(mxid) || mxid;
@@ -233,9 +223,8 @@ export const eduName = (mxid: string) => S.names.get(mxid) || S.eduPeople.get(mx
 export const eduChoice = (n: EduNew) => ({ to: n.to.map((c) => [c.id || null, c.ghost || null, !!(c.withParents && c.parents)]), important: n.important, replies: n.replies });
 
 export let eduSchoolLoad: Promise<void> | null = null;
-export async function sendEdu() {
-  const key = EDU_NEW;
-  const n = eduNew();
+export async function sendEdu(key: string) {
+  const n = eduNew(key);
   // After a reload the school's data (Karchi's role, so a teacher's options) is not read yet: read it first. Two
   // presses wait for the same read, and the first one takes the box.
   if (n.to.length && n.to.every((c) => c.id) && !S.eduSchool.role) await (eduSchoolLoad ||= loadEduSchool().finally(() => { eduSchoolLoad = null; }));
@@ -265,35 +254,33 @@ export async function sendEdu() {
   const went = await eduPut(it);
   if (went === 'busy') return;
   if (went === 'sent' || went === 'waiting') {
-    // The message is on its way: the next one starts with an empty „Komu“, unless Karchi already changed it.
-    if (JSON.stringify(eduChoice(n)) === choice) { Object.assign(n, { to: [], important: false, replies: 'all' }); saveEduNew(); }
+    // The message is on its way: its form is done, unless Karchi wrote on in it or changed whom it goes to meanwhile.
+    doneBoxStash(key);
+    if (JSON.stringify(eduChoice(n)) === choice && !newHas(key)) { delete S.eduNews[key]; saveNew(); }
     // Still on the new message: it opens as its thread (waiting, it says so there). Gone elsewhere: Weft stays there.
-    if (S.selected === EDU_NEW) {
+    if (S.selected === key && !newHas(key)) {
       const id = it.id || txn;
       S.justSent = id;
       select(id);
     }
     return render();
   }
-  // Refused: back into the box with its files and „Komu“, unless a new message was started meanwhile.
-  const fresh = !(S.drafts.get(key) || '').trim() && !(S.attach.get(key) || []).length;
-  if (fresh) {
-    setDraft(key, text);
-    if (files.length) S.attach.set(key, files);
-    eduTakeBackTo(key, to);
-    keepRetry(key, { sig, box, files, txns: [txn], uploaded: it.content[EDU_FILES] });
-  }
-  alert(fresh ? T('Správa sa neodoslala. Skús to znova.') : T`Správa sa neodoslala: ${text || files.map((f) => f.name).join(', ')}`);
+  // Refused: a draft again with its files and „Komu“, beside what Karchi began in its box meanwhile.
+  const back = newHas(key) ? addEdu(to) : key;
+  if (text) setDraft(back, text);
+  if (files.length) S.attach.set(back, files);
+  eduTakeBackTo(back, to);
+  keepRetry(back, { sig, box, files, txns: [txn], uploaded: it.content[EDU_FILES] });
+  alert(back === key && S.selected === key ? T('Správa sa neodoslala. Skús to znova.') : T`Správa sa neodoslala, ostala v inboxe ako koncept: ${text || files.map((f) => f.name).join(', ')}`);
   render();
 }
 
-/** A new message that came back: its „Komu“ and options too, when the new message's list is empty. */
+/** A new message that came back: its „Komu“ and options too, when its list is empty. */
 export function eduTakeBackTo(key: string, to: unknown) {
-  if (key !== EDU_NEW || eduNew().to.length) return;
-  const was = to as Partial<EduNew> | null;
-  if (!Array.isArray(was?.to) || !was.to.length) return;
-  Object.assign(eduNew(), { to: was.to, important: was.important === true, replies: was.replies || 'all' });
-  saveEduNew();
+  const was = eduOf(to);
+  if (!isEduNew(key) || !was.to.length || S.eduNews[key]?.to.length) return;
+  S.eduNews[key] = was;
+  saveNew();
 }
 
 export function autosize(el: HTMLTextAreaElement) {

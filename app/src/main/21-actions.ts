@@ -1,6 +1,6 @@
 import type { CallError, Content, Ev, Login, Obj, Thread } from '../types.ts';
 import { T } from '../i18n.ts';
-import { EDU_FILES, EDU_REPLIES, OPENED, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduTakeBackTo, eduUpload, goOffline, isNetErr, readJson, refresh, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl, chatFind } from './all.ts';
+import { EDU_FILES, EDU_REPLIES, OPENED, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduTakeBackTo, eduUpload, goOffline, isNetErr, readJson, refresh, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl, chatFind, isEduNew, newHas, addEdu, takeStashKey } from './all.ts';
 // ------------------------------------------------------------------ actions
 /** The sign-in steps of the EduPage bridge: its step id, instructions and the fields Karchi types. */
 type EduStep = { step_id?: string; type?: string; login_id?: string; instructions?: string; user_input?: { fields?: { id: string; [k: string]: unknown }[]; [k: string]: unknown }; [k: string]: unknown };
@@ -163,9 +163,12 @@ export async function flushEdu() {
 
 /** A message that did not go comes back into its box: its text (and a new message's „Komu“), when the box is empty. */
 export function eduGiveBack(it: EduOut) {
-  if (!it.text || (S.drafts.get(it.key) || '').trim()) return false;
-  setDraft(it.key, it.text);
-  if (it.to) eduTakeBackTo(it.key, it.to);
+  if (!it.text) return false;
+  // A new message comes back as a draft of its own; a thread's box takes it back only when empty.
+  const key = isEduNew(it.key) && newHas(it.key) ? addEdu(it.to) : it.key;
+  if ((S.drafts.get(key) || '').trim()) return false;
+  setDraft(key, it.text);
+  if (it.to) eduTakeBackTo(key, it.to);
   return true;
 }
 
@@ -212,6 +215,7 @@ export function markSeen(t: Thread | undefined) {
 }
 
 export function select(id: string | null) {
+  if (id?.startsWith('stash:')) return takeStashKey(id); // a put-off new message whose time came (60-new-drafts.ts)
   // A merged chat opens on the chat it writes to; when one of its chats is open already, that one stays.
   if (id?.startsWith('merge:')) {
     const g = (mergeData().groups || []).find((x) => mergeKey(x) === id);
@@ -246,7 +250,7 @@ export function focusLate() {
   if (openFocus !== S.selected) { openFocus = null; return; }
   const at = document.activeElement;
   if (at && at !== document.body && at.matches('input, textarea, select, [contenteditable]')) { openFocus = null; return; }
-  if (document.querySelector('.ccompose textarea, .compose textarea, .detail .eduactions a')) focusOpened();
+  if (document.querySelector('.ccompose textarea, .compose textarea, .mailform .mtext, .detail .eduactions a')) focusOpened();
 }
 
 /** A chat or thread just opened: the keys go into its message box, so Karchi starts typing at once (Karchi,
@@ -258,7 +262,7 @@ export function focusOpened() {
   const form = document.querySelector<HTMLElement>('.detail .eduactions a');
   if (form) return form.focus();
   if (!matchMedia('(pointer: fine)').matches) return;
-  const box = document.querySelector<HTMLTextAreaElement>('.ccompose textarea, .compose textarea');
+  const box = document.querySelector<HTMLTextAreaElement>('.ccompose textarea, .compose textarea, .mailform .mtext');
   // Not drawn yet (a chat just made, the page loaded on a chat): the render that draws its box gives it the keys.
   if (!box) { openFocus = S.selected; return; }
   if (box === document.activeElement) return;

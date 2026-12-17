@@ -541,6 +541,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   until a new message brings it into the inbox, and a drafted new mail is a row there („od agenta“; a click opens the
   mail form, a right click deletes it), never a bar over the inbox. Checks: `features/bocny-panel-odlozene`,
   `features/koncept-od-agenta`, `bun test tests/snooze`.
+  A new message that has no chat yet (EduPage, a mail) is a draft like any chat's (Karchi, 2026-12-17: „nefunguje to
+  tým istým štýlom ako ostatné drafty“; `app/src/main/60-new-drafts.ts`): each has a key of its own (`edu:new~…`,
+  `mail:new~…`, `S.eduNews`, `S.mails`, kept per device in `ep_edu_news`, `ep_mails`), an inbox row „Koncept: …“
+  (`Entry` kind `new`, only from `visibleEntries`), Ctrl+S into „Odložené“ (stash rooms `edu:new`, `mail:new`) and its
+  row back at that time. A draft begun in an archived, low priority or imported chat is an inbox row too (`e.begun`).
+  Check: `features/nova-sprava-je-koncept`.
   Windows write only add/remove operations and apply them again until a sync shows them, so none undoes another; an
   item edited in two windows at once shows both versions. „Poslať“ (Ctrl+Enter) hands the draft to the send-later
   service as `stash-<id>`: it sends with one device and that id as the transaction id, so presses on several devices

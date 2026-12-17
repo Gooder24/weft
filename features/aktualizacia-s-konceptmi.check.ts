@@ -60,6 +60,12 @@ export default async function ({ page, key, openChat }: Weft) {
   await page.waitForSelector('[data-root="mail:to"]');
   await page.type('[data-root="mail:to"]', 'niekto@example.com');
   await page.type('[data-root="mail:text"]', 'rozpísaný mail');
+  await page.evaluate(() => {
+    const data = new DataTransfer(); data.items.add(new File(['zápis'], 'zapisnica.txt', { type: 'text/plain' }));
+    const input = document.querySelector<HTMLInputElement>('.mailform input[type=file]')!;
+    input.files = data.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 
   await openChat('Marek');
   await key('Control+R');
@@ -82,10 +88,17 @@ export default async function ({ page, key, openChat }: Weft) {
   if ((await page.evaluate(box)) !== 'koncept pre Luciu') fail('koncept u Lucie sa stratil');
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sidesec')].find((e) => e.innerText.includes('Odložené') && !e.classList.contains('open'))?.click());
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.sidechat')].some((e) => e.innerText.includes('Rodina')), 'Rodina zmizla z Odložených');
-  await openMail();
+  // The mail is a draft in the inbox like any chat's: its row opens it.
+  await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].find((e) => e.innerText.includes('niekto@example.com'))?.click());
   await until(page, () => (document.querySelector('[data-root="mail:to"]') as HTMLInputElement | null)?.value === 'niekto@example.com'
     && (document.querySelector('[data-root="mail:text"]') as HTMLTextAreaElement | null)?.value === 'rozpísaný mail', 'rozpísaný mail sa stratil');
+  await until(page, () => !!document.querySelector('.mailform .att')?.textContent?.includes('zapisnica.txt'), 'príloha mailu sa pri aktualizácii stratila');
   await page.screenshot({ path: 'features/out/aktualizacia-03-mail.png' });
+  // A plain reload after it lets the file go, and says so.
+  await page.reload();
+  await page.waitForSelector('.side .item', { timeout: 20000 });
+  await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].find((e) => e.innerText.includes('niekto@example.com'))?.click());
+  await until(page, () => !!document.querySelector('.mailform')?.textContent?.includes('nezachovali, pridaj ich znova: zapisnica.txt'), 'po obnovení po aktualizácii formulár nehovorí, že príloha chýba');
 
   // Editing an own message goes on after the update too, and Esc gives the draft back.
   await openChat('Ema Rybárová');

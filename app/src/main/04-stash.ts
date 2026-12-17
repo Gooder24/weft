@@ -4,7 +4,7 @@ import type { LaterItem } from './13-send-later.ts';
 import { STASH, applyStash, stashOf, stashHas, GONE_MS } from '../stash.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { AGENT_DRAFTS, S, hmDrafts, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel, snoozeWhen, snoozeView, openRemind, entryStash } from './all.ts';
+import { AGENT_DRAFTS, S, hmDrafts, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel, snoozeWhen, snoozeView, openRemind, entryStash, isNew, newCanWait } from './all.ts';
 // ------------------------------------------------------------------ stash („Odložené“, app/stash.js)
 // What Karchi stashes, and what agents draft, lives in account data on asus and shows in every window. This window
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy
@@ -385,6 +385,7 @@ export function undoStashDrop() {
  *  time) and goes to the stash with its chat; an empty one takes the only item, opens the list with the keyboard on
  *  it, or with nothing stashed snoozes the chat like Ctrl+L. */
 export function stashShortcut() {
+  if (isNew(S.selected)) return newCanWait(S.selected) ? openStashAsk({ id: S.selected }) : undefined;
   const r = S.rooms.get(S.selected as string);
   if (!r || !liveChat(r) || S.editing || rec) return;
   if ((S.drafts.get(r.id) || '').trim() || S.attach.get(r.id)?.length) return openStashAsk(r);
@@ -395,7 +396,7 @@ export function stashShortcut() {
   render();
   document.querySelector<HTMLElement>('.stashlist')?.focus();
 }
-export const openStashAsk = (r: Room) => { if (!S.stashing) { hmDrafts.clear(); openOverlay('stashask', { room: r.id }); } };
+export const openStashAsk = (r: { id: string }) => { if (!S.stashing) { hmDrafts.clear(); openOverlay('stashask', { room: r.id }); } };
 /** „Odložiť“ with the message box: the same list as Ctrl+L's (53-sidebar.ts), the draft goes along. */
 export const stashAskView = (o: Overlay & { custom?: string }) => snoozeView(o, true);
 export function startStashEdit(it: Item) {

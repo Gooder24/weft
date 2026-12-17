@@ -1800,7 +1800,8 @@ export async function main(argv: string[]) {
     const items = list(or(stash.items, [])).map(obj).sort((x, y) => order(y) - order(x));
     const waiting = list((await mx.account(DRAFTS)).items ?? []).map(obj).filter((x) => !adopted(stash, x));
     const shown: Json[] = [...items, ...waiting.map((x) => ({ ...x, waiting: true }))];
-    const name = async (x: Json) => (x.room === 'mail:new' ? `nový mail pre ${str(dget(or(x.mail, {}), 'to', '?'))}: ${str(dget(or(x.mail, {}), 'subject', ''))}` : await rooms.name(str(x.room)));
+    const name = async (x: Json) => (x.room === 'mail:new' ? `nový mail pre ${str(dget(or(x.mail, {}), 'to', '?'))}: ${str(dget(or(x.mail, {}), 'subject', ''))}`
+      : x.room === 'edu:new' ? `nová správa na EduPage pre ${list(get(obj(or(x.edu, {})), 'to')).map((c) => str(get(c, 'name'))).join(', ') || '?'}` : await rooms.name(str(x.room)));
     const lines: string[] = [];
     for (const x of shown) {
       lines.push(`${rjust(when(Number(or(x.at, 0))), 16)}  ${await name(x)}: ${pySlice(oneline(or(x.body, '')), 200)}`

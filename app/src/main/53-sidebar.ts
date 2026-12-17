@@ -2,7 +2,7 @@ import type { Entry, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { FOREVER, MAX_MINUTES, MAX_PRESETS, SNOOZE, SNOOZE_DAYS, minutesLabel, presetTime, type SnoozeDay, type SnoozePreset } from '../snooze.ts';
-import { mirrorMark, mirrorRoom, WORK, dmPartner, talkOf, type WorkEntry, MAIL, entryStash, stashDo, stashFor, takeMailDraft, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys } from './all.ts';
+import { mirrorMark, mirrorRoom, WORK, dmPartner, talkOf, type WorkEntry, entryStash, stashDo, stashFor, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys, isNew, newTitle, stashNew, stashedNew, stashedTitle, takeNew, discardNew, eduOf, EDU_NEW, type NewStash } from './all.ts';
 // ------------------------------------------------------------------ the side list like T3 Code's sidebar
 // Karchi, 2026-12-13: „stashed funguje ako snoozed a ukazuje v T3 code v tom sidebare a človek to vie rozbaliť“. Under
 // the inbox's rows, at the bottom like T3's Working / Snoozed, stand two sections that open and close: „Na chvíľu“
@@ -40,10 +40,12 @@ export function openSnooze(e: Entry | null | undefined, stash = false) {
 export function snoozeView(o: Overlay & { custom?: string }, stash: boolean) {
   const e = stash ? entryOf(o.room) : entryOf(o.key);
   const r = stash ? S.rooms.get(o.room as string) : null;
+  const fresh = stash && (isNew(o.room as string) || (o.room as string).startsWith('stash:')) ? o.room as string : null; // a new message, which has no chat yet
+  const title = fresh ? newTitle(fresh) : e?.title || '';
   const choices = snoozeChoices();
   const go = (ts: number | null) => {
     S.overlay = null;
-    if (stash) { render(); if (r) stashBox(r, ts || FOREVER); } else remindAt(e, ts);
+    if (stash) { render(); if (fresh) void stashNew(fresh, ts || FOREVER); else if (r) stashBox(r, ts || FOREVER); } else remindAt(e, ts);
   };
   const own = ownTime(o, choices.length + 1, (ts) => go(ts), T('Odložiť'));
   const back = !stash && e?.remind ? e.remind : 0;
@@ -51,7 +53,7 @@ export function snoozeView(o: Overlay & { custom?: string }, stash: boolean) {
   const keys = whenKeys(o, own.run);
   const n = choices.length;
   return [
-    h('div', { class: 'rsec' }, stash ? T`Odložiť koncept: ${e?.title || ''}` : T`Odložiť chat: ${e?.title || ''}`),
+    h('div', { class: 'rsec' }, stash ? T`Odložiť koncept: ${title}` : T`Odložiť chat: ${title}`),
     h('div', {
       class: 'results', ...listScroll(o), tabindex: -1, 'data-root': '__overlay',
       onkeydown: (ev: KeyboardEvent) => {
@@ -146,8 +148,7 @@ export function tempView(o: Overlay & { custom?: string }) {
 
 type SecId = 'chvila' | 'odlozene';
 /** `drafts`: new mails drafted without a chat (an agent's `weft mail` draft), kept in „Odložené“ too. */
-export type SideSections = { chvila: Entry[]; odlozene: Entry[]; drafts: StashItem[] };
-type StashItem = ReturnType<typeof stashFor>[number] & { mail?: { to?: string; subject?: string } };
+export type SideSections = { chvila: Entry[]; odlozene: Entry[]; drafts: NewStash[] };
 const SEC_KEY = 'ep_side_open';
 const SEC_DEFAULT: Record<SecId, boolean> = { chvila: false, odlozene: false };
 let secOpen: Record<SecId, boolean> | null = null;
@@ -177,7 +178,7 @@ export function splitSections(mine: Entry[], listed: Entry[]): { sections: SideS
   for (const e of away) taken.add(e.key);
   away.sort((a, b) => (a.remind || FOREVER) - (b.remind || FOREVER) || b.last - a.last);
   temps.sort((a, b) => tempUntil(a, now) - tempUntil(b, now) || b.last - a.last);
-  return { sections: { chvila: temps, odlozene: away, drafts: stashFor([MAIL]) as StashItem[] }, rows: listed.filter((e) => !taken.has(e.key)) };
+  return { sections: { chvila: temps, odlozene: away, drafts: stashedNew() }, rows: listed.filter((e) => !taken.has(e.key)) };
 }
 /** The order ↑ ↓ and Ctrl+1…9 go through: the list's rows, then the open sections below them. */
 export const sideOrder = (s: SideSections, rows: Entry[]) => [
@@ -192,15 +193,17 @@ function secRow(e: Entry, when: string, title: string) {
   }, entryAvatar(e), h('span', { class: 'sname' }, e.title), h('time', {}, when));
 }
 /** A T3 row: its name, the count, ›; open, its chats under it (or how one gets there, while there is none). */
-/** A drafted new mail in „Odložené“: whom it goes to; a click opens it in the mail form, a right click deletes it. */
-function draftRow(it: StashItem) {
+/** A new message in „Odložené“: whom it goes to and when it comes back; a click opens it, a right click deletes it. */
+function draftRow(it: NewStash) {
+  const mail = it.room !== EDU_NEW;
+  const until = it.remind ? snoozeWhen(it.remind) : '';
   const drop = (e: MouseEvent) => {
     e.preventDefault();
-    if (confirm(T`Zmazať koncept mailu${it.mail?.to ? T` pre ${it.mail.to}` : ''}?`)) { stashDo({ op: 'del', id: it.id }); render(); }
+    discardNew(`stash:${it.id}`);
   };
-  return h('button', { class: 'sidechat', 'data-key': `draft:${it.id}`, title: T('Otvoriť koncept mailu (pravý klik ho zmaže)'), onclick: () => takeMailDraft(it as Parameters<typeof takeMailDraft>[0]), oncontextmenu: drop },
-    h('span', { class: 'sidedraft' }, icon('mail')), h('span', { class: 'sname' }, it.mail?.to || T('Koncept mailu')),
-    h('time', {}, it.by ? T`od ${it.by === 'agent' ? T('agenta') : it.by}` : T('koncept')));
+  return h('button', { class: 'sidechat', 'data-key': `draft:${it.id}`, title: until ? T`Vráti sa do inboxu: ${until}. Klik ho otvorí, pravý klik zmaže.` : T('Otvoriť koncept (pravý klik ho zmaže)'), onclick: () => void takeNew(it), oncontextmenu: drop },
+    h('span', { class: 'sidedraft' }, icon(mail ? 'mail' : eduOf(it.edu).to.length === 1 ? 'user' : 'users')), h('span', { class: 'sname' }, stashedTitle(it)),
+    h('time', {}, it.by ? T`od ${it.by === 'agent' ? T('agenta') : it.by}` : until || T('koncept')));
 }
 function section(id: SecId, label: string, list: unknown[], empty: string, rows: () => HTMLElement[]) {
   const open = sectionOpen(id);
