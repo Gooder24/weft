@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { CallError, Login } from '../types.ts';
 import type { Snapshot } from './03-offline.ts';
-import { S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, show, stopRing, syncLoop, takeAbsent } from './all.ts';
+import { S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy } from './all.ts';
 // ------------------------------------------------------------------ boot
 
 export let bootRun = 0;
@@ -16,6 +16,8 @@ export async function boot() {
   // A device that chose „Mám už účet“ before opens on the login form; a language picked on the welcome screen keeps it.
   if (!S.token) return show(localStorage.getItem('ep_lang') && !localStorage.getItem(SETUP_KEY) && !sessionStorage.getItem('ep_welcome') ? 'login' : 'welcome');
   const run = ++bootRun; // "Prihlásiť sa znova" and a later boot() end this one
+  await resumeUnsent();
+  if (run !== bootRun) return;
   // The kept profile pictures come with the copy, so its first frame has them (both ways it is drawn, below).
   const kept = Promise.all([readSnapshot(), avatarsReady()]).then(([snap]) => snap);
   // The inbox opens from the copy kept on this computer while asus answers; the first sync replaces it.
@@ -35,7 +37,7 @@ export async function boot() {
       if (run !== bootRun) return;
       // The kept copy was someone else's (never, unless the session changed under it): start over without it.
       if (S.fromSnapshot && S.userId !== me) { saveSession(S.token!, me); await forgetSnapshot(); return location.reload(); }
-      if (S.userId !== me) { loadDrafts(me); S.editing = null; S.userId = me; S.edupage = undefined; takeAbsent(); }
+      if (S.userId !== me) { dropUnsent(); loadDrafts(me); S.editing = null; S.userId = me; S.edupage = undefined; takeAbsent(); }
       break;
     } catch (err) {
       if (run !== bootRun) return;
@@ -74,7 +76,7 @@ export async function boot() {
 }
 
 export function saveSession(token: string, user: string) {
-  if (S.userId !== user) { loadDrafts(user); S.editing = null; }
+  if (S.userId !== user) unsentFor(user);
   S.token = token;
   S.userId = user;
   localStorage.setItem('ep_token', token);
@@ -83,6 +85,7 @@ export function saveSession(token: string, user: string) {
 
 export function clearSession() {
   persistDrafts();
+  unsentLeftBy(S.userId);
   S.drafts.clear();
   S.editing = null;
   S.userId = null;
@@ -119,6 +122,7 @@ export async function signOutWeft() {
   clearSession();
   if (user) for (const key of Object.keys(localStorage)) if (key.endsWith(`:${user}`)) localStorage.removeItem(key);
   S.drafts.clear();
+  dropUnsent();
   show('login');
 }
 

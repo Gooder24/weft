@@ -38,7 +38,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   and qrcode-generator come from npm (`bun.lock`); `bun run check` typechecks all of it strict. Identifiers this file places „in app.js“ live in `app/src/main/`
   (`rg` finds them). This folder is the source of truth. Asus serves a copy from `~/matrix-spike/app/` at https://<asus's Tailscale address>:8443 (and plain HTTP on
   127.0.0.1:8080 for SSH tunnels). Published clients use immutable `/releases/<hash>/` assets. Update detection compares the loaded release
-  with `/release.json`; updates never automatically discard drafts, attachments or open editors.
+  with `/release.json`; an update discards nothing: drafts, picked files, the
+  reply or edit in hand and a mail being written go along (`main/59-update-keeps.ts`: sessionStorage, files in the offline
+  store, taken once at boot; check `features/aktualizacia-s-konceptmi`), and the stash is the account's. The button refuses only
+  while something cannot go along (a recording, an upload, an open window or calendar editor, Feed) and says which; the
+  update that comes by itself also waits while the open chat's box, files or a mail are unsent.
 - Rendering (`app/src/main/`): views build a fresh tree with `h()` and `render()` patches it into the live DOM
   (`patchChildren`), keeping focus, caret and scroll. A handler must not use an element built in the same render
   (the patch may keep the old one): find it from the event (`e.currentTarget`, `closest`). Views that wire

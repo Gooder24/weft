@@ -4,15 +4,18 @@ export const loadedRelease = (url: string) => new URL(url).pathname.match(/^\/re
 type Updates = {
   url: string;
   request?: typeof fetch;
-  /** whether reloading now loses nothing (no draft, attachment or open editor) */
-  ready: () => boolean;
+  /** why the window cannot reload now, in words for Karchi ('': it can) */
+  blocked: () => string;
+  /** keeps the unsent files for the release that loads next (throws when it cannot); what it gives back notes the rest,
+   *  called right before the reload and never without one */
+  carry: () => Promise<() => void>;
   changed: (available: boolean) => void;
   reload: (release: string) => void;
 };
 
-export function createUpdates({ url, request = fetch, ready, changed, reload }: Updates) {
+export function createUpdates({ url, request = fetch, blocked, carry, changed, reload }: Updates) {
   const loaded = loadedRelease(url);
-  let available = false, next = '', checking: Promise<void> | null = null;
+  let available = false, applying = false, next = '', checking: Promise<void> | null = null;
   function check() {
     if (checking) return checking;
     checking = (async () => {
@@ -28,6 +31,20 @@ export function createUpdates({ url, request = fetch, ready, changed, reload }: 
     })();
     return checking;
   }
-  function apply() { if (available && ready()) { reload(next); return true; } return false; }
+  /** Reloads on the new release with everything unsent; otherwise says why not. */
+  async function apply(): Promise<string> {
+    if (!available || applying) return '';
+    applying = true;
+    try {
+      const why = blocked();
+      if (why) return why;
+      const note = await carry();
+      const since = blocked(); // writing down big files takes a while
+      if (since) return since;
+      note();
+      reload(next);
+      return '';
+    } finally { applying = false; }
+  }
   return { check, apply };
 }

@@ -9,7 +9,8 @@ export default async function ({ page, openChat, key }: Weft) {
   // An empty box after sending: Ctrl+Z still edits the last message.
   await page.type(box, 'Beriem aj termosku');
   await page.keyboard.press('Enter');
-  await until(page, () => [...document.querySelectorAll('[data-scroll=chat] [data-event]')].some((e) => (e as HTMLElement).innerText.includes('Beriem aj termosku')),
+  // `$…`, the server's id: a message still on its way cannot be edited, and Weft says so in a dialog that holds the page.
+  await until(page, () => [...document.querySelectorAll('[data-scroll=chat] [data-event^="$"]')].some((e) => (e as HTMLElement).innerText.includes('Beriem aj termosku')),
     'odoslaná správa sa v chate neukáže');
   await key('Control+z');
   await until(page, () => (document.querySelector('.ccompose textarea') as HTMLTextAreaElement).value === 'Beriem aj termosku',

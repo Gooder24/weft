@@ -66,6 +66,8 @@ export function eduOutDone(txn: string) {
   eduOutFiles.delete(txn);
 }
 const eduOutFiles = new Map<string, File[]>(); // txn -> the files this window still has to upload
+/** Whether files of an EduPage message are still going up: they live in this window only. */
+export const eduUploading = () => eduOutFiles.size > 0;
 const eduOutBusy = new Set<string>(); // txns this window is sending right now
 const eduShown = (it: EduOut, waiting: boolean) => ({ event_id: it.txn, pending: true, waiting, sender: S.userId, origin_server_ts: it.at,
   content: { ...it.content, [EDU_FILES]: it.files.map((name) => ({ name })) } }) as unknown as Ev;

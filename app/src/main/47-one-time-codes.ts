@@ -3,7 +3,7 @@ import type { ChatSpot } from './all.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mailUnsent, mainView, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, searchRest, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, viewerVideo, voice, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown } from './all.ts';
+import { updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mailUnsent, mainView, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, searchRest, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, viewerVideo, voice, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -570,16 +570,17 @@ export function render() {
   if (S.view === 'main') { if (!S.homeReady) { S.homeReady = true; cal.view = calDefault(); queueMicrotask(() => { loadCalendar(); probeAutomations(); helloIfWaiting(); if (S.surface === 'feed') feed.enter(); else feed.load(); }); } }
 }
 
-// Never reload an active conversation's unsent work or an open native login window.
+// A reload on the new release takes unsent work along (main/59-update-keeps.ts); an open native login window holds it.
 export const updates = createUpdates({
   url: import.meta.url,
-  ready: () => !rec && !S.overlay && !S.panel && !cal.edit && S.surface !== 'feed' && !S.attach.size && !mailUnsent() && voice.el.paused && ![...S.drafts.values()].some((t) => t.trim()),
+  blocked: updateBlocked,
+  carry: carryUnsent,
   changed: (available) => { if (S.updateAvailable !== available) { S.updateAvailable = available; if (S.view === 'main') refresh(); } },
   reload: (id) => location.replace(`/releases/${id}/index.html${location.search}${location.hash}`),
 });
 updates.check();
 window.addEventListener('online', () => updates.check());
 window.addEventListener('focus', () => updates.check());
-setInterval(async () => { await updates.check(); if (!document.hasFocus() && !S.offline) updates.apply(); }, 60000);
+setInterval(async () => { await updates.check(); if (!document.hasFocus() && !S.offline && !updateWaits()) updates.apply().catch(() => {}); }, 60000);
 
 boot();

@@ -589,6 +589,8 @@ export function chatCompose(r: Room, m: RoomModel, t: MergedTimeline | null = nu
       h('button', { class: 'ghost', title: T('Zrušiť (Esc)'), onclick: endEdit }, icon('close'))) : null,
     reply ? h('div', { class: 'replybar' },
       h('span', {}, T('Odpovedáš '), h('b', {}, memberName(r, reply.sender)), ': ', messageSummary(m, reply)),
+      h('button', { class: 'ghost', title: T('Zrušiť (Esc)'), onclick: () => { S.replyTo = null; render(); } }, icon('close'))) : S.replyTo?.room === r.id ? h('div', { class: 'replybar' }, // answered before a reload and not loaded yet: still said
+      h('span', {}, T('Odpovedáš na staršiu správu')),
       h('button', { class: 'ghost', title: T('Zrušiť (Esc)'), onclick: () => { S.replyTo = null; render(); } }, icon('close'))) : null,
     stashView(r),
     files.length && boxFrom.get(r.id) ? h('div', { class: 'replybar relayfrom' }, h('span', {}, boxFrom.get(r.id))) : null,

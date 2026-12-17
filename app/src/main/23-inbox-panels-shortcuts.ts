@@ -442,7 +442,7 @@ export const fileSize = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` 
 export function workspaceStatus() {
   return h('div', { class: 'workspace-status' },
     S.offline ? h('small', { role: 'status' }, 'Offline') : null,
-    S.updateAvailable ? h('button', { class: 'update-app', onclick: () => { if (!updates.apply()) alert(T('Pred aktualizáciou dokonči rozpísanú správu, odober prílohy a zavri otvorený editor alebo prihlásenie.')); } }, T('Aktualizovať Weft')) : null);
+    S.updateAvailable ? h('button', { class: 'update-app', onclick: () => updates.apply().then((why) => { if (why) alert(why); }, () => alert(T('V zariadení nie je miesto na rozpísané prílohy. Pošli ich alebo odober, potom aktualizuj.'))) }, T('Aktualizovať Weft')) : null);
 }
 
 /** What the menus offer this account: services the server answered notOffered for, and the people map nobody filled. */
