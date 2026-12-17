@@ -399,8 +399,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   every network, and nothing new is invented (Karchi, 2026-12-18: „musí byť zjednotené a nič nové sa nebude vymýšľať“): a
   new network or bridge fits onto these five and the faces; the bubble never shows it (no grey, no colour), no view draws
   a mark of its own, and changing the set needs his yes. `tools/ui-check.ts` (in `bun run check`, so CI on every push and
-  pull request) refuses anything else: it counts
-  every place that reads what the state is made of and freezes a message's element and bubble as they are. The marks: paper plane = on its way
+  pull request) refuses anything else: it fingerprints
+  the code of the marks, allows its parts only where they are used today and freezes a message's element and bubble. The marks: paper plane = on its way
   to Weft's server, plane in a circle = on it but the network has not taken it, ✓ = the network took it, ✓ in a circle
   = delivered to the person's device, ✓? = the network took it and never tells more (Discord, Teams, EduPage, Co-Founder
   Matching, the phone's chats: not in `TELLS_MORE`; Karchi, 2026-12-17), then the face of whoever read up to it (Messenger-like: only at the newest message

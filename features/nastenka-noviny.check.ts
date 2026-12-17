@@ -10,7 +10,8 @@ export default async function ({ page, key, naozaj }: Weft) {
   const jpg = readFileSync(join(import.meta.dir, '../tests/fixtures/board/fotka.jpg')).toString('base64');
   await page.evaluateOnNewDocument((jpg: string) => {
     const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(jpg), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }));
-    const now = Date.now(), day = 864e5;
+    // Today's items stay today also just after midnight (they lie up to 50 minutes back).
+    const day = 864e5, now = Math.max(Date.now(), new Date().setHours(1, 0, 0, 0));
     const photos = { id: 'fotky', dir: 'in', at: now - 60_000, status: 'done', device: { alias: 'Telefón' },
       files: ['IMG_20261213_204512.jpg', 'IMG_20261213_204530.jpg', 'IMG_20261213_204541.jpg', 'IMG_20261213_204555.jpg'].map((name) => ({ name, size: 8429, type: 'image/jpeg', done: true })) };
     const state = {

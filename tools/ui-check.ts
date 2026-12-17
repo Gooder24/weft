@@ -78,6 +78,7 @@ const USES: Record<string, Record<string, number>> = {
   'markSig(': { 'main/30-gallery.ts': 1 },
   'readFurther(': { 'main/30-gallery.ts': 2 },
   'sendMark(': { 'main/30-gallery.ts': 2 },
+  'eduMark': { 'main/22-view.ts': 3 },
   // What the state is made of: the bridges' word (Room.sent), the network's own marks and which networks tell.
   'sent?.get(': { 'main/30-gallery.ts': 1, 'main/07-batches.ts': 1 },
   'sent.get(': { 'main/06-bridged-chats.ts': 1 },
@@ -88,7 +89,7 @@ const USES: Record<string, Record<string, number>> = {
   'TELLS_MORE': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
   'delivered_to_users': { 'types.ts': 1, 'main/00-head.ts': 1, 'main/06-bridged-chats.ts': 2 },
   'SEND_STATUS_SINCE': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2, 'main/22-view.ts': 2 },
-  'DISCORD_DM_': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
+  'DISCORD_DM_SINCE': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
   'r.sent': { 'main/03-offline.ts': 8, 'main/06-bridged-chats.ts': 2, 'main/07-batches.ts': 2, 'main/48-mail-senders.ts': 1, 'main/30-gallery.ts': 1 },
   // EduPage's own word that it took a reply (eduMark) and the bridges' status event itself.
   'eduSent': { 'types.ts': 1, 'main/00-head.ts': 1, 'main/03-offline.ts': 5, 'main/17-authenticated-media.ts': 2, 'main/22-view.ts': 1 },
@@ -108,10 +109,45 @@ const FROZEN = [
 ];
 for (const f of FROZEN) if (gallery.split(f).length !== 2) bad.push(`src/main/30-gallery.ts: changed or gone: ${f.trim().split('\n')[0]!.slice(0, 60)}…; a message, its bubble and its refusal look as they do (ui-check's FROZEN)`);
 if (gallery.split('class: `msg${').length !== 2 || gallery.split('class: `bubble${').length !== 2) bad.push('src/main/30-gallery.ts: a second message or bubble element; a message is drawn once (ui-check\'s FROZEN)');
+// The code that makes the state and draws it (sendState … markSig, EduPage's eduMark, the one place a message draws
+// sendMark) is frozen whole: a colour, a style or another use of it there changes its fingerprint. Change it only
+// with Karchi's yes and then write the new fingerprint here (the message below prints it).
+const view = readText(join(APP, 'src', 'main', '22-view.ts'));
+const between = (text: string, from: string, to: string) => {
+  const a = text.indexOf(from), b = a < 0 ? -1 : text.indexOf(to, a);
+  return a < 0 || b < 0 ? '' : text.slice(a, b + to.length);
+};
+const SEND_CODE = [
+  between(gallery, 'export function sendState(', 'export const markSig'),
+  between(gallery, 'export const markSig', '\n'),
+  between(gallery, "mine ? (fail ? h('span', { class: 'mstate' }) : sendMark(r, ev, read))", '\n'),
+  between(view, 'export function eduMark(', '\n}\n'),
+];
+if (SEND_CODE.some((x) => !x)) bad.push('src/main/30-gallery.ts, 22-view.ts: ui-check cannot find the code of a sent message\'s marks (sendState … markSig, eduMark, its one use)');
+const SEND_PRINT = 'f69191d5b332dd45';
+const print = new Bun.CryptoHasher('sha256').update(SEND_CODE.join('\u0000')).digest('hex').slice(0, 16);
+if (print !== SEND_PRINT) bad.push(`src/main/30-gallery.ts, 22-view.ts: the code of a sent message's marks changed (sendState … markSig, eduMark, its one use; fingerprint ${print}, ui-check's SEND_PRINT); only with Karchi's yes`);
+// Who may take the state, by any name (an import `as` another name too): what 30-gallery.ts exports and what it is made
+// of, only where it is used today. All of it comes through main/all.ts, so a namespace import of that is refused.
+const STATE_NAMES = ['sendState', 'sendMark', 'markSig', 'sendWords', 'SEND_ICONS', 'eduMark', 'readFurther', 'SendState', 'FROM_NETWORK', 'STATUS_APPS', 'TELLS_MORE', 'SEND_STATUS', 'SEND_STATUS_SINCE', 'DISCORD_DM_SINCE'];
+const IMPORTS_OK: Record<string, string[]> = {
+  'main/06-bridged-chats.ts': ['SEND_STATUS'],
+  'main/17-authenticated-media.ts': ['SEND_STATUS'],
+  'main/22-view.ts': ['SEND_ICONS', 'SEND_STATUS_SINCE'],
+  'main/30-gallery.ts': ['FROM_NETWORK', 'SEND_STATUS_SINCE', 'DISCORD_DM_SINCE', 'TELLS_MORE', 'STATUS_APPS'],
+};
+for (const rel of files) {
+  const text = readText(join(APP, 'src', rel));
+  for (const m of text.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s*from/gu))
+    for (const one of m[1]!.split(',').map((x) => x.trim().replace(/^type\s+/u, '').split(/\s+as\s+/u)[0]!))
+      if (STATE_NAMES.includes(one) && !IMPORTS_OK[rel]?.includes(one)) bad.push(`src/${rel}: imports ${one}; a sent message's state is shown only by sendMark`);
+  if (/import\s*\*\s*as\s+\w+\s+from\s+['"][^'"]*(all|30-gallery|00-head|22-view)\.ts['"]/u.test(text)) bad.push(`src/${rel}: imports the whole of Weft's main; name what it takes`);
+  if (/\{[^{}]*\bsent\s*(:|,|\})[^{}]*\}\s*=\s*[\w.]+/u.test(text)) bad.push(`src/${rel}: takes Room.sent by another name; a sent message's state is shown only by sendMark`);
+}
 // No element's class (a message's, its bubble's, any other) reads how far a message got on its network; Weft's own
 // states (`pending`: still in Weft, `failed`: refused) stay as they are (OWN_STATES).
-const CLASS_VALUE = /\bstyle:\s*(\{[^}]*\})|\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)/gu;
-const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has)\(|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_|send-circle|check-question|check-circle|eduSent|\bSEND_STATUS\b|message_send_status/u;
+const CLASS_VALUE = /\bstyle:\s*(\{[^}]*\})|\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)|setAttribute\(\s*['"](?:class|style)['"]\s*,([^)]*)\)|\.style\.\w+\s*=\s*([^;]+)|\.className\s*=\s*([^;]+)/gu;
+const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has)\(|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_SINCE|send-circle|check-question|check-circle|eduSent|\bSEND_STATUS\b|message_send_status|eduMark/u;
 const MSTATE = /class: [^,}]*\bmstate\b/u;
 const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
 for (const rel of files) {
@@ -123,7 +159,7 @@ for (const rel of files) {
   splitLines(text).forEach((line, i) => {
     if (line.includes('ui-ignore')) return;
     for (const m of line.matchAll(CLASS_VALUE)) {
-      const value = m[1] ?? m[2] ?? m[3] ?? m[4] ?? '';
+      const value = m.slice(1).find((x) => x !== undefined) ?? '';
       if (READS_STATE.test(value))
         bad.push(`src/${rel}:${i + 1}: a class that reads how far a message got; that shows only in its mark`);
     }
@@ -135,6 +171,8 @@ for (const rel of files) {
 // their icon), the mark never styles the bubble or a neighbour by `:has()` or `+`/`~`, Weft's own states look as
 // today, and nothing new fades a message (the faded ones today: a message
 // still in Weft, the time line and a file being broadcast).
+// The rules that style a message by what it holds, as they are today (none by its mark).
+const HAS_OK = new Set(['.bubble:has(> .quote)', 'html:not([data-msgkeys]) .msgs:has(.mrow:hover) .msg.picked:not(:has(> .mrow:hover)) .macts', 'html[data-msgkeys] .msgs:has(.msg.picked) .msg:not(.picked) > .mrow:hover > .macts']);
 const STATE_WORD = /\b(sending|server|sent|untold|delivered|waits|waiting|queued|netwait)\b/u;
 const FADED = new Set(['.msg.pending .bubble', '.msg.mine .mtime', '.msg.mine .mwhen', '.msg.later .mtime', '.msg.mine.failed:not(.later) .mtime', '.cmd.broadcast .bubble.file']);
 // Weft's own two states of a message, each exactly as it is: still in Weft (faded) and refused (red, „neodoslané“).
@@ -150,7 +188,19 @@ for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
   const at = `app.css:${css.slice(0, m.index! + m[0].search(/\S/u)).split('\n').length}`;
   const sel = m[1]!.trim().replace(/\s+/gu, ' '), body = m[2]!;
   if (body.includes('ui-ignore') || sel.startsWith('@')) continue;
-  for (const one of sel.split(',').map((x) => x.trim())) {
+  // Split at the selector list's own commas, never those inside :has(), :is(), :not().
+  const parts: string[] = [];
+  let depth = 0, cur = '';
+  for (const ch of sel) {
+    if (ch === ',' && !depth) { parts.push(cur.trim()); cur = ''; continue; }
+    depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+    cur += ch;
+  }
+  parts.push(cur.trim());
+  for (const one of parts) {
+    const msgish = /\.(msg|mine|bubble|mtime|mstate|reader-av|readers)\b/u.test(one);
+    if (msgish && /\[class/u.test(one) && one !== ".msg[class*='look-s'] .bubble:not(.sticker)") bad.push(`${at}: ${one}: a message picked by part of a class name; name the class`);
+    if (msgish && one.includes(':has(') && !HAS_OK.has(one)) bad.push(`${at}: ${one}: a message styled by what it holds; its state shows only in its mark (ui-check's HAS_OK)`);
     const state = STATE_WORD.exec(one);
     if (state) bad.push(`${at}: ${one}: styled by a message's state (${state[0]}); the states differ only in their icon`);
     if (/:has\([^)]*(mstate|reader|\.seen\b)/u.test(one) || /mstate[^\s,]*\s*[+~]/u.test(one)) bad.push(`${at}: ${one}: the mark styles something besides itself`);
