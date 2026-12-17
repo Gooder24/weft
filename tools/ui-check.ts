@@ -75,7 +75,18 @@ const USES: Record<string, Record<string, number>> = {
   'sendState(': { 'main/30-gallery.ts': 3 },
   'SEND_ICONS': { 'main/30-gallery.ts': 2, 'main/22-view.ts': 2 },
   'sendWords(': { 'main/30-gallery.ts': 2, 'main/22-view.ts': 0 },
+  'markSig(': { 'main/30-gallery.ts': 1 },
 };
+// The classes a message itself can carry (30-gallery.ts, `class: \`msg…`), besides lookClass's: one more is a new
+// look of a message, so it is added here only when it has nothing to do with how far the message got.
+const MSG_CLASSES = new Set(['mine', 'mirrored', 'grouped', 'pending', 'failed', 'focus', 'acts', 'picked']);
+const msgLine = splitLines(gallery).findIndex((l) => l.includes('class: `msg${'));
+if (msgLine < 0) bad.push('src/main/30-gallery.ts: no `class: `msg${…` line for ui-check to read a message\'s classes from');
+else {
+  const line = splitLines(gallery)[msgLine]!;
+  for (const m of line.matchAll(/'\s+([\w-]+)'/gu)) if (!MSG_CLASSES.has(m[1]!)) bad.push(`src/main/30-gallery.ts:${msgLine + 1}: a message's class ${m[1]} is new; how far it got shows only in its mark (ui-check's MSG_CLASSES)`);
+  if (/sendState|markSig|sendMark|readFurther|ev\.waiting/u.test(line)) bad.push(`src/main/30-gallery.ts:${msgLine + 1}: a message's classes read how far it got; that shows only in its mark`);
+}
 const MSTATE = /class: [^,}]*\bmstate\b/u;
 const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
 for (const rel of files) {
@@ -90,20 +101,31 @@ for (const rel of files) {
     if (!COMMENT.test(line) && FADE.test(line)) bad.push(`src/${rel}:${i + 1}: an element faded from code; looks belong in app.css`);
   });
 }
-// In app.css (whole rules, also over several lines): no rule by a state's class (the marks differ only in their icon),
-// the mark never styles the bubble or a neighbour by `:has()` or `+`/`~`, and nothing new fades a message (the faded ones today: a message
+// In app.css (whole rules, also over several lines): no rule by a state's name in any form (the marks differ only in
+// their icon), the mark never styles the bubble or a neighbour by `:has()` or `+`/`~`, Weft's own states look as
+// today, and nothing new fades a message (the faded ones today: a message
 // still in Weft, the time line and a file being broadcast).
-const STATE_CLASS = /\.(sending|server|sent|untold|delivered|waits|queued|unknown)\b/u;
+const STATE_WORD = /\b(sending|server|sent|untold|delivered|waits|waiting|queued|netwait)\b/u;
 const FADED = new Set(['.msg.pending .bubble', '.msg.mine .mtime', '.msg.mine .mwhen', '.msg.later .mtime', '.msg.mine.failed:not(.later) .mtime', '.cmd.broadcast .bubble.file']);
+// Weft's own two states of a message, each exactly as it is: still in Weft (faded) and refused (red, „neodoslané“).
+const OWN_STATES: Record<string, string> = {
+  '.msg.pending .bubble': 'opacity: .6;',
+  '.msg.later.failed .bubble': 'border-color: var(--error);',
+  '.msg.later.failed .mtime': 'color: var(--error);',
+  '.msg.mine.failed:not(.later) .bubble': 'background: var(--card); color: var(--text); border: 1.5px solid var(--error);',
+  '.msg.mine.failed:not(.later) .mtime': 'color: var(--error); opacity: 1;',
+};
 const css = readText(join(APP, 'app.css')).replace(/\/\*[\s\S]*?\*\//gu, (c) => (c.includes('ui-ignore') ? c : c.replace(/[^\n]/gu, ' ')));
 for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
   const at = `app.css:${css.slice(0, m.index! + m[0].search(/\S/u)).split('\n').length}`;
   const sel = m[1]!.trim().replace(/\s+/gu, ' '), body = m[2]!;
   if (body.includes('ui-ignore') || sel.startsWith('@')) continue;
   for (const one of sel.split(',').map((x) => x.trim())) {
-    const state = STATE_CLASS.exec(one);
+    const state = STATE_WORD.exec(one);
     if (state) bad.push(`${at}: ${one}: styled by a message's state (${state[0]}); the states differ only in their icon`);
-    if (/:has\([^)]*\.mstate/u.test(one) || /\.mstate[\w.:-]*\s*[+~]/u.test(one)) bad.push(`${at}: ${one}: the mark styles something besides itself`);
+    if (/:has\([^)]*mstate/u.test(one) || /mstate[^\s,]*\s*[+~]/u.test(one)) bad.push(`${at}: ${one}: the mark styles something besides itself`);
+    if (/\.(pending|failed)\b/u.test(one) && /\.(msg|mine|bubble|mtime|mwhen|mstate)\b/u.test(one) && OWN_STATES[one] !== body.trim().replace(/\s+/gu, ' '))
+      bad.push(`${at}: ${one}: a message's own state looks only as it does today (ui-check's OWN_STATES)`);
     if (/\.msg\b|\.mine\b|\.bubble\b/u.test(one) && /(^|;)\s*(opacity|filter)\s*:/u.test(body) && !FADED.has(one)) bad.push(`${at}: ${one} fades a message; its state shows only in its mark`);
   }
 }
