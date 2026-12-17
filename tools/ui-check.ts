@@ -76,6 +76,7 @@ const USES: Record<string, Record<string, number>> = {
   'SEND_ICONS': { 'main/30-gallery.ts': 2, 'main/22-view.ts': 2 },
   'sendWords(': { 'main/30-gallery.ts': 2, 'main/22-view.ts': 0 },
   'markSig(': { 'main/30-gallery.ts': 1 },
+  'readFurther(': { 'main/30-gallery.ts': 2 },
 };
 // The classes a message itself can carry (30-gallery.ts, `class: \`msg…`), besides lookClass's: one more is a new
 // look of a message, so it is added here only when it has nothing to do with how far the message got.
@@ -85,8 +86,11 @@ if (msgLine < 0) bad.push('src/main/30-gallery.ts: no `class: `msg${…` line fo
 else {
   const line = splitLines(gallery)[msgLine]!;
   for (const m of line.matchAll(/'\s+([\w-]+)'/gu)) if (!MSG_CLASSES.has(m[1]!)) bad.push(`src/main/30-gallery.ts:${msgLine + 1}: a message's class ${m[1]} is new; how far it got shows only in its mark (ui-check's MSG_CLASSES)`);
-  if (/sendState|markSig|sendMark|readFurther|ev\.waiting/u.test(line)) bad.push(`src/main/30-gallery.ts:${msgLine + 1}: a message's classes read how far it got; that shows only in its mark`);
 }
+// No element's class (a message's, its bubble's, any other) reads how far a message got on its network; Weft's own
+// states (`pending`: still in Weft, `failed`: refused) stay as they are (OWN_STATES).
+const CLASS_VALUE = /\bclass:\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)/gu;
+const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b/u;
 const MSTATE = /class: [^,}]*\bmstate\b/u;
 const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
 for (const rel of files) {
@@ -97,6 +101,11 @@ for (const rel of files) {
   }
   splitLines(text).forEach((line, i) => {
     if (line.includes('ui-ignore')) return;
+    for (const m of line.matchAll(CLASS_VALUE)) {
+      const value = m[1] ?? m[2] ?? m[3] ?? '';
+      if (READS_STATE.test(value))
+        bad.push(`src/${rel}:${i + 1}: a class that reads how far a message got; that shows only in its mark`);
+    }
     if (MSTATE.test(line) && rel !== 'main/30-gallery.ts' && rel !== 'main/22-view.ts') bad.push(`src/${rel}:${i + 1}: a sent message's mark of its own; it comes from sendMark (SEND_ICONS)`);
     if (!COMMENT.test(line) && FADE.test(line)) bad.push(`src/${rel}:${i + 1}: an element faded from code; looks belong in app.css`);
   });
