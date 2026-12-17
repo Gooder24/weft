@@ -61,32 +61,52 @@ for (const rel of files) {
 }
 
 // How far a message got has one set of marks for every network (CLAUDE.md, „How far Karchi's message got“; Karchi,
-// 2026-12-18: „musí byť zjednotené a nič nové sa nebude vymýšľať“). A network fits onto these; the bubble itself never
-// shows it (no grey, no colour), and no view draws a mark of its own. Changing this list needs Karchi's yes.
+// 2026-12-18: „musí byť zjednotené a nič nové sa nebude vymýšľať“). A network fits onto these. The state is read only
+// by sendMark (and markSig, which redraws it), so nothing else can draw it: no other mark, no bubble faded or coloured
+// by it. Changing anything below needs Karchi's yes.
 const SEND_STATES = "export type SendState = 'sending' | 'server' | 'sent' | 'untold' | 'delivered';";
 const SEND_MARKS = "export const SEND_ICONS: Record<SendState, IconName> = { sending: 'send', server: 'send-circle', sent: 'check', untold: 'check-question', delivered: 'check-circle' };";
 const gallery = readText(join(APP, 'src', 'main', '30-gallery.ts'));
-if (!gallery.includes(SEND_STATES)) bad.push(`src/main/30-gallery.ts: the states of a sent message changed (only sending, server, sent, untold, delivered; a new network fits onto these)`);
+if (!gallery.includes(SEND_STATES)) bad.push('src/main/30-gallery.ts: the states of a sent message changed (only sending, server, sent, untold, delivered; a new network fits onto these)');
 if (!gallery.includes(SEND_MARKS)) bad.push('src/main/30-gallery.ts: the marks of a sent message changed (SEND_ICONS: send, send-circle, check, check-question, check-circle)');
+// Where each may appear: sendState in its definition, sendMark and markSig; SEND_ICONS and sendWords in sendMark and
+// EduPage's eduMark (22-view.ts); the class mstate only on those marks.
+const USES: Record<string, Record<string, number>> = {
+  'sendState(': { 'main/30-gallery.ts': 3 },
+  'SEND_ICONS': { 'main/30-gallery.ts': 2, 'main/22-view.ts': 2 },
+  'sendWords(': { 'main/30-gallery.ts': 2, 'main/22-view.ts': 0 },
+};
+const MSTATE = /class: [^,}]*\bmstate\b/u;
+const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
 for (const rel of files) {
-  if (rel === 'main/30-gallery.ts' || rel === 'main/22-view.ts') continue; // sendMark and EduPage's eduMark, both from SEND_ICONS
-  splitLines(readText(join(APP, 'src', rel))).forEach((line, i) => {
-    if (/class: [`'"]mstate\b/u.test(line) && !line.includes('ui-ignore')) bad.push(`src/${rel}:${i + 1}: a sent message's mark of its own; it comes from sendMark (SEND_ICONS)`);
+  const text = readText(join(APP, 'src', rel));
+  for (const [name, allowed] of Object.entries(USES)) {
+    const n = text.split(name).length - 1;
+    if (n > (allowed[rel] ?? 0)) bad.push(`src/${rel}: ${name.replace('(', '')} used ${n}×; a sent message's state is shown only by sendMark`);
+  }
+  splitLines(text).forEach((line, i) => {
+    if (line.includes('ui-ignore')) return;
+    if (MSTATE.test(line) && rel !== 'main/30-gallery.ts' && rel !== 'main/22-view.ts') bad.push(`src/${rel}:${i + 1}: a sent message's mark of its own; it comes from sendMark (SEND_ICONS)`);
+    if (!COMMENT.test(line) && FADE.test(line)) bad.push(`src/${rel}:${i + 1}: an element faded from code; looks belong in app.css`);
   });
 }
-// The bubble's own look: only a message still in Weft (`.msg.pending`, not yet on asus) is faded; nothing else fades
-// or greys a message, and no state of a sent message colours it (a refused one says „neodoslané“ in its mark line).
-const STATE_CLASS = /^(waits|server|sending|sent|untold|delivered|unsent|queued|taken|unknown)$/u;
-splitLines(readText(join(APP, 'app.css'))).forEach((line, i) => {
-  const rule = /^([^{]*\.msg\b[^{]*)\{([^}]*)\}/u.exec(line);
-  if (!rule || line.includes('ui-ignore')) return;
-  const sel = rule[1]!.trim(), body = rule[2]!;
-  if (/(^|;)\s*(opacity|filter)\s*:/u.test(body) && /\.bubble\b|\.msg(\.[\w-]+)*\s*$/u.test(sel) && sel !== '.msg.pending .bubble')
-    bad.push(`app.css:${i + 1}: ${sel} fades a message; a message's state shows only in its mark (only .msg.pending .bubble may)`);
-  const classes = [...sel.matchAll(/\.msg((?:\.[\w-]+)+)/gu)].flatMap((m) => m[1]!.split('.').filter(Boolean));
-  if (classes.some((c) => STATE_CLASS.test(c)) && /(^|;)\s*(background|background-color|color|border-color)\s*:/u.test(body))
-    bad.push(`app.css:${i + 1}: ${sel} colours a message by its state; that shows only in its mark`);
-});
+// In app.css (whole rules, also over several lines): no rule by a state's class (the marks differ only in their icon),
+// the mark never styles the bubble or a neighbour by `:has()` or `+`/`~`, and nothing new fades a message (the faded ones today: a message
+// still in Weft, the time line and a file being broadcast).
+const STATE_CLASS = /\.(sending|server|sent|untold|delivered|waits|queued|unknown)\b/u;
+const FADED = new Set(['.msg.pending .bubble', '.msg.mine .mtime', '.msg.mine .mwhen', '.msg.later .mtime', '.msg.mine.failed:not(.later) .mtime', '.cmd.broadcast .bubble.file']);
+const css = readText(join(APP, 'app.css')).replace(/\/\*[\s\S]*?\*\//gu, (c) => (c.includes('ui-ignore') ? c : c.replace(/[^\n]/gu, ' ')));
+for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
+  const at = `app.css:${css.slice(0, m.index! + m[0].search(/\S/u)).split('\n').length}`;
+  const sel = m[1]!.trim().replace(/\s+/gu, ' '), body = m[2]!;
+  if (body.includes('ui-ignore') || sel.startsWith('@')) continue;
+  for (const one of sel.split(',').map((x) => x.trim())) {
+    const state = STATE_CLASS.exec(one);
+    if (state) bad.push(`${at}: ${one}: styled by a message's state (${state[0]}); the states differ only in their icon`);
+    if (/:has\([^)]*\.mstate/u.test(one) || /\.mstate[\w.:-]*\s*[+~]/u.test(one)) bad.push(`${at}: ${one}: the mark styles something besides itself`);
+    if (/\.msg\b|\.mine\b|\.bubble\b/u.test(one) && /(^|;)\s*(opacity|filter)\s*:/u.test(body) && !FADED.has(one)) bad.push(`${at}: ${one} fades a message; its state shows only in its mark`);
+  }
+}
 
 console.log(bad.join('\n'));
 const i18n = Bun.spawnSync(['bun', join(ROOT, 'tools', 'i18n-check.ts')], { stdout: 'inherit', stderr: 'inherit' }).exitCode;
