@@ -95,6 +95,10 @@ const USES: Record<string, Record<string, number>> = {
   'eduSent': { 'types.ts': 1, 'main/00-head.ts': 1, 'main/03-offline.ts': 5, 'main/17-authenticated-media.ts': 2, 'main/22-view.ts': 1 },
   'SEND_STATUS': { 'main/00-head.ts': 3, 'main/06-bridged-chats.ts': 4, 'main/17-authenticated-media.ts': 2, 'main/22-view.ts': 1 },
   'message_send_status': { 'main/00-head.ts': 1 },
+  // The read faces, and the plain plane and tick, which no view adds beside a message's mark.
+  'reader-av': { 'main/30-gallery.ts': 3 },
+  "icon('send'": {},
+  "icon('check'": { 'board.ts': 1, 'main/14-rozoslat.ts': 1, 'main/34-new-edupage-message.ts': 2, 'main/37-new-whatsapp-group.ts': 1, 'main/48-mail-senders.ts': 2 },
   // The marks' own pictures, which only SEND_ICONS names.
   "'send-circle'": { 'icons.ts': 1, 'main/30-gallery.ts': 1 },
   "'check-question'": { 'icons.ts': 1, 'main/30-gallery.ts': 1 },
@@ -130,6 +134,8 @@ if (print !== SEND_PRINT) bad.push(`src/main/30-gallery.ts, 22-view.ts: the code
 // Who may take the state, by any name (an import `as` another name too): what 30-gallery.ts exports and what it is made
 // of, only where it is used today. All of it comes through main/all.ts, so a namespace import of that is refused.
 const STATE_NAMES = ['sendState', 'sendMark', 'markSig', 'sendWords', 'SEND_ICONS', 'eduMark', 'readFurther', 'SendState', 'FROM_NETWORK', 'STATUS_APPS', 'TELLS_MORE', 'SEND_STATUS', 'SEND_STATUS_SINCE', 'DISCORD_DM_SINCE'];
+// Where code sets an element's style today (a message's own state never among them).
+const STYLE_SETS: Record<string, number> = { 'automatizacie.ts': 1, 'main/27-voice-messages.ts': 2, 'main/28-recording-voice-messages.ts': 1, 'main/30-gallery.ts': 8, 'main/32-blocks-the-rail-beside.ts': 4, 'main/34-new-edupage-message.ts': 3, 'main/42-calendar.ts': 1, 'main/54-look-custom.ts': 2 };
 const IMPORTS_OK: Record<string, string[]> = {
   'main/06-bridged-chats.ts': ['SEND_STATUS'],
   'main/17-authenticated-media.ts': ['SEND_STATUS'],
@@ -142,11 +148,21 @@ for (const rel of files) {
     for (const one of m[1]!.split(',').map((x) => x.trim().replace(/^type\s+/u, '').split(/\s+as\s+/u)[0]!))
       if (STATE_NAMES.includes(one) && !IMPORTS_OK[rel]?.includes(one)) bad.push(`src/${rel}: imports ${one}; a sent message's state is shown only by sendMark`);
   if (/import\s*\*\s*as\s+\w+\s+from\s+['"][^'"]*(all|30-gallery|00-head|22-view)\.ts['"]/u.test(text)) bad.push(`src/${rel}: imports the whole of Weft's main; name what it takes`);
+  const sets = text.match(/\.style\.\w+\s*=(?!=)/gu)?.length ?? 0;
+  if (sets > (STYLE_SETS[rel] ?? 0)) bad.push(`src/${rel}: an element styled from code ${sets}× (ui-check's STYLE_SETS); a message's looks belong in app.css`);
+  if (/=\s*[\w.?!]+\.sent\s*[;,)]/u.test(text)) bad.push(`src/${rel}: takes Room.sent by another name; a sent message's state is shown only by sendMark`);
   if (/\{[^{}]*\bsent\s*(:|,|\})[^{}]*\}\s*=\s*[\w.]+/u.test(text)) bad.push(`src/${rel}: takes Room.sent by another name; a sent message's state is shown only by sendMark`);
 }
 // No element's class (a message's, its bubble's, any other) reads how far a message got on its network; Weft's own
 // states (`pending`: still in Weft, `failed`: refused) stay as they are (OWN_STATES).
 const CLASS_VALUE = /\bstyle:\s*(\{[^}]*\})|\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)|setAttribute\(\s*['"](?:class|style)['"]\s*,([^)]*)\)|\.style\.\w+\s*=\s*([^;]+)|\.className\s*=\s*([^;]+)/gu;
+// Weft's own states of a message (still in Weft, refused) in a class only where they are today.
+const OWN_CLASSES = new Set([
+  "`reply${bot ? ' bot' : ''}${r.pending ? ' pending' : ''}`",
+  "`reply pending later${it.failed ? ' failed' : ''}`",
+  "`msg mine later${it.failed ? ' failed' : ''}`",
+  "`msg${mine ? ' mine' : lookClass(r, ev.sender)}${mirrorMark(ev) ? ' mirrored' : ''}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`",
+]);
 const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has)\(|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_SINCE|send-circle|check-question|check-circle|eduSent|\bSEND_STATUS\b|message_send_status|eduMark/u;
 const MSTATE = /class: [^,}]*\bmstate\b/u;
 const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
@@ -154,13 +170,13 @@ for (const rel of files) {
   const text = readText(join(APP, 'src', rel));
   for (const [name, allowed] of Object.entries(USES)) {
     const n = text.match(new RegExp(`${/^\w/u.test(name) ? '(?<![\\w$])' : ''}${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}${/\w$/u.test(name) ? '(?![\\w$])' : ''}`, 'gu'))?.length ?? 0;
-    if (n > (allowed[rel] ?? 0)) bad.push(`src/${rel}: ${name.replace('(', '')} used ${n}×; a sent message's state is shown only by sendMark`);
+    if (n > (allowed[rel] ?? 0)) bad.push(`src/${rel}: ${name.replace(/\($/u, '')} used ${n}×; a sent message's state is shown only by sendMark`);
   }
   splitLines(text).forEach((line, i) => {
     if (line.includes('ui-ignore')) return;
     for (const m of line.matchAll(CLASS_VALUE)) {
       const value = m.slice(1).find((x) => x !== undefined) ?? '';
-      if (READS_STATE.test(value))
+      if (READS_STATE.test(value) || (/\.(pending|waiting|failed)\b/u.test(value) && !OWN_CLASSES.has(value.trim())))
         bad.push(`src/${rel}:${i + 1}: a class that reads how far a message got; that shows only in its mark`);
     }
     if (MSTATE.test(line) && rel !== 'main/30-gallery.ts' && rel !== 'main/22-view.ts') bad.push(`src/${rel}:${i + 1}: a sent message's mark of its own; it comes from sendMark (SEND_ICONS)`);
@@ -184,10 +200,12 @@ const OWN_STATES: Record<string, string> = {
   '.msg.mine.failed:not(.later) .mtime': 'color: var(--error); opacity: 1;',
 };
 const css = readText(join(APP, 'app.css')).replace(/\/\*[\s\S]*?\*\//gu, (c) => (c.includes('ui-ignore') ? c : c.replace(/[^\n]/gu, ' ')));
+const markRules: string[] = [];
 for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
   const at = `app.css:${css.slice(0, m.index! + m[0].search(/\S/u)).split('\n').length}`;
   const sel = m[1]!.trim().replace(/\s+/gu, ' '), body = m[2]!;
   if (body.includes('ui-ignore') || sel.startsWith('@')) continue;
+  if (/mstate|reader-av|reader-more/u.test(sel)) markRules.push(`${sel} { ${body.trim().replace(/\s+/gu, ' ')} }`);
   // Split at the selector list's own commas, never those inside :has(), :is(), :not().
   const parts: string[] = [];
   let depth = 0, cur = '';
@@ -209,6 +227,11 @@ for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
     if (/\.msg\b|\.mine\b|\.bubble\b/u.test(one) && /(^|;)\s*(opacity|filter)\s*:/u.test(body) && !FADED.has(one)) bad.push(`${at}: ${one} fades a message; its state shows only in its mark`);
   }
 }
+
+// The marks' own CSS is fingerprinted like their code: a glyph, a colour or a size by state there changes it.
+const MARK_CSS = '11f2d1f2c7211453';
+const markPrint = new Bun.CryptoHasher('sha256').update(markRules.join('\n')).digest('hex').slice(0, 16);
+if (markPrint !== MARK_CSS) bad.push(`app.css: the rules of a sent message's marks changed (.mstate, .reader-av; fingerprint ${markPrint}, ui-check's MARK_CSS); only with Karchi's yes`);
 
 console.log(bad.join('\n'));
 const i18n = Bun.spawnSync(['bun', join(ROOT, 'tools', 'i18n-check.ts')], { stdout: 'inherit', stderr: 'inherit' }).exitCode;
