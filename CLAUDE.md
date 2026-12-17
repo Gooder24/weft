@@ -399,7 +399,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   = delivered to the person's device, ✓? = the network took it and never tells more (Discord, Teams, EduPage, Co-Founder
   Matching, the phone's chats: not in `TELLS_MORE`; Karchi, 2026-12-17), then the face of whoever read up to it (Messenger-like: only at the newest message
   each person read; its title says when; a person's reaction counts as reading the message it is on, as
-  people who turned read receipts off send none); the mark's title says it in words (`sendWords`). Until the network took it the bubble is grey, as in Discord (`.msg.waits`). Only what something says: the bridges' `com.beeper.message_send_status`
+  people who turned read receipts off send none); the mark's title says it in words (`sendWords`). Until the network took it only the mark says so, the bubble stays as it is (Karchi, 2026-12-17: „šedé … nikde inde to nemajú“). Only what something says: the bridges' `com.beeper.message_send_status`
   from the room's own bridge bot, in a Discord DM from the other person's ghost, as whom the legacy bridge speaks there (mautrix `message_status_events: true` on asus since 2026-11-27, also the guests'
   bridges; Teams, Matrix and EduPage send SUCCESS themselves), `delivered_to_users` only from WhatsApp and Messenger's
   encrypted chats and only one-to-one, read receipts. Weft's messages from before `SEND_STATUS_SINCE` have no mark.

@@ -8,7 +8,7 @@ export default async function ({ page, base, openChat }: Weft) {
     await page.keyboard.press('Enter');
     await page.waitForFunction((t) => [...document.querySelectorAll('.msg.mine')].some((e) => e.textContent!.includes(t)), { timeout: 5000 }, text).catch(() => fail(`správa „${text}“ sa neukáže`));
   };
-  /** The bubble with `text`: how grey it is, its mark and what the mark says. */
+  /** The bubble with `text`: its opacity (never grey), its mark and what the mark says. */
   const look = (text: string) => page.evaluate((t) => {
     const m = [...document.querySelectorAll('.msg.mine')].findLast((e) => e.textContent!.includes(t))!;
     const mark = m.querySelector('.mstate');
@@ -23,8 +23,9 @@ export default async function ({ page, base, openChat }: Weft) {
   await taken('ms=2500');
   await write('kedy ideš hrať?');
   await settled('kedy ideš hrať?', 'server');
-  const grey = await look('kedy ideš hrať?');
-  if (!(grey.opacity < 0.9)) fail(`kým ju Discord neprijal, správa nie je šedá (${grey.opacity})`);
+  const waiting = await look('kedy ideš hrať?');
+  if (waiting.opacity !== 1) fail(`kým ju Discord neprijal, správa je šedá (${waiting.opacity}): má to povedať len znak`);
+  if (!waiting.icon) fail('kým ju Discord neprijal, správa nemá znak „posiela sa“');
   await settled('kedy ideš hrať?', 'untold');
   const full = await look('kedy ideš hrať?');
   if (full.opacity !== 1) fail(`prijatá správa ostala šedá (${full.opacity})`);

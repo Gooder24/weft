@@ -516,7 +516,7 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   const acts = !(gone || ev.pending);
   const fail = mine && !gone ? (ev.pending ? (ev.failed ? { reason: ev.failed as string, sure: true } : null) : m.failed?.get(ev.event_id)) : null;
   return h('div', {
-    class: `msg${mine ? ' mine' : lookClass(r, ev.sender)}${mirrorMark(ev) ? ' mirrored' : ''}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${!fail && mine && !gone && !read?.at.get(ev.event_id)?.length && !readFurther(r, ev, read) && sendState(r, ev) === 'server' ? ' waits' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`,
+    class: `msg${mine ? ' mine' : lookClass(r, ev.sender)}${mirrorMark(ev) ? ' mirrored' : ''}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`,
     'data-event': ev.event_id,
     oncontextmenu: (e: MouseEvent & { target: Element }) => {
       // Someone else's name or picture in a group: the menu offers a nickname for them.
