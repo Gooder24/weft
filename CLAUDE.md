@@ -457,8 +457,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   whose; they pick another by „/znak 🦊“ in the copy (never forwarded; one the group often reacts with is taken with a
   better one offered). Networks that keep one reaction a person share 👀 where several stand on one message, and his own
   reaction is never replaced. Check: `features/skupina-oko-precitane`.
+  The other way (Karchi, 2026-12-17): with „Smie vidieť, kto číta“ (`readers`, off until he turns it on; the group is told
+  once) `server/mirror/readers.ts` follows the group's receipts and what each member writes or reacts to (tables `rd_*`,
+  `sent.ts`/`sender`), and the person asks in the copy, never forwarded: „/videli“ (as an answer to a message, else the
+  newest; their own messages too) answers who read it, who not yet and whose reading does not show; „/nastavenia“ says how
+  it is set and on WhatsApp adds a poll (MSC3381, its votes come back through the bridge), „/reakcie zap|vyp“ and
+  „/znak Jana 🦊“. With reactions on, Karchi's one reaction on each of the newest 10 copies says it: a member's sign when one
+  read it, 2️⃣ 3️⃣ … for more, ✅ for all whose reading shows; at most once a minute, never on their own messages, never over
+  Karchi's own reaction. Check: `features/skupina-kto-cital`.
   Check: `features/skupina-hlavicky`. Never try it on real people: checks `bun test server/mirror`, `TUWUNEL=… bun
-  server/mirror/tuwunel-check.ts`, `features/skupina-pre-cloveka-bez-uctu` (the pretend server runs the real service).
+  server/mirror/tuwunel-check.ts` (parts live, history, down, eye, readers), `features/skupina-pre-cloveka-bez-uctu` (the pretend server runs the real service).
 - Copying (Karchi, 2026-12-06: „každá message alebo fotka alebo hocičo“): every message's ⋯ and right click offer
   „Kopírovať“ (text as it reads, a poll with its answers, text marked in it), and Ctrl+C on a picked message or in the
   viewer does the same; a photo goes to the clipboard as PNG, another file (video, voice, document) only in the desktop

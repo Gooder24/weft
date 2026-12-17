@@ -1,8 +1,9 @@
 // The group mirror against a real, throwaway Tuwunel: a group with Peter and Zuzka, a copy with Jano, and the service
 // reading both as Karchi's own device, also over a restart and a burst larger than one sync; a second group with its whole
 // history (the homeserver's and a made-up archive's); a message removed there while the service was down and much else was
-// written; how far Jano read, by his real receipts, shown as Karchi's reaction in the group. Nothing reaches a real account.
-//   TUWUNEL=~/matrix-spike/bin/tuwunel bun server/mirror/tuwunel-check.ts [live|history|down|eye]   (all at once without a word)
+// written; how far Jano read, by his real receipts, shown as Karchi's reaction in the group; who of the group read what, by
+// their real receipts, told to Jano by /videli and Karchi's reactions in the copy. Nothing reaches a real account.
+//   TUWUNEL=~/matrix-spike/bin/tuwunel bun server/mirror/tuwunel-check.ts [live|history|down|eye|readers]   (all at once without a word)
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +12,7 @@ import { mirrorService } from './index.ts';
 
 const PART = process.argv[2];
 if (!PART) {
-  const codes = await Promise.all(['live', 'history', 'down', 'eye'].map((part) => Bun.spawn([process.execPath, import.meta.path, part], { stdout: 'inherit', stderr: 'inherit' }).exited));
+  const codes = await Promise.all(['live', 'history', 'down', 'eye', 'readers'].map((part) => Bun.spawn([process.execPath, import.meta.path, part], { stdout: 'inherit', stderr: 'inherit' }).exited));
   process.exit(codes.some(Boolean) ? 1 : 0);
 }
 const TUWUNEL = (process.env.TUWUNEL ?? 'tuwunel').replace(/^~/, process.env.HOME ?? '');
@@ -90,7 +91,7 @@ try {
     return Response.json({ messages: decodeURIComponent(u.pathname).includes(old) ? OLD.filter((m) => m.ts < before || (id && m.ts === before && m.id < id)) : [] });
   } });
   const old = await make('Stará partia', [[peter, 'peter'], [zuzka, 'zuzka']]), oldCopy = await make('Stará partia', [[jano, 'jano']]);
-  const start = () => { const s = mirrorService({ base: hs, dir, mint: '/nonexistent', gap: 0, reacts: 500, eye: 600, archive: `http://127.0.0.1:${archive!.port}`, pastGap: PART === 'down' ? 2500 : 400 }); service.stop = () => s.stop?.(); return s.start!(); };
+  const start = () => { const s = mirrorService({ base: hs, dir, mint: '/nonexistent', gap: 0, reacts: 500, eye: 600, readers: 600, archive: `http://127.0.0.1:${archive!.port}`, pastGap: PART === 'down' ? 2500 : 400 }); service.stop = () => s.stop?.(); return s.start!(); };
   const item: MirrorItem = { id: 'one', room: group, to_room: copy, kind: 'group', net: 'messenger', to_net: 'whatsapp', name: 'Výlet na Kriváň', people: [{ id: '@jano:weft.test', name: 'Jano Horský' }], write: true, sign: true, announce: true, at: Date.now(), status: 'on' };
   const save = (patch: Partial<MirrorItem> = {}) => call(me, 'PUT', `${account}/${MIRROR}`, { items: [Object.assign(item, patch)] });
   let running: Promise<void> | undefined;
@@ -202,6 +203,46 @@ try {
     await save({ seen: false });
     await until('taken back', async () => (await signs()).length === 0, 20_000);
     check(true, 'turned off, the reaction is gone');
+  } else if (PART === 'readers') {
+    running = start();
+    await until('state', state);
+    await save({ at: Date.now(), readers: true, announce: false });
+    await until('told', async () => (await bodies(zuzka, group)).some((b) => b.includes('kto z vás ktorú správu má prečítanú')));
+    await until('how', async () => (await bodies(jano, copy)).some((b) => b.includes('/videli')));
+    check((await bodies(zuzka, group)).filter((b) => b.includes('kto z vás ktorú')).length === 1, 'the group is told once that Jano sees who read what');
+    const ids = new Map<string, string>();
+    for (const t of ['prvá', 'druhá']) ids.set(t, await say(peter, group, t));
+    await until('copied', async () => (await bodies(jano, copy)).includes('Peter: druhá'));
+    const copyOf = async (body: string) => (await seen(jano, copy)).find((e) => e.content.body === body)!.event_id;
+    const receipt = (token: string, event: string) => call(token, 'POST', `/rooms/${encodeURIComponent(group)}/receipt/m.read/${encodeURIComponent(event)}`, {});
+    await receipt(zuzka, ids.get('druhá')!);
+    const answers = async () => (await bodies(jano, copy)).filter((b) => b.startsWith('Videli:'));
+    await say(jano, copy, '/videli', { 'm.relates_to': { 'm.in_reply_to': { event_id: await copyOf('Peter: prvá') } } });
+    const answer = await until('answer', async () => (await answers())[0]);
+    check(answer === 'Videli: 🦉 Zuzana', `/videli names who read it, by her real receipt: ${JSON.stringify(answer)}`);
+    const keys = async () => {
+      const all = await seen(jano, copy);
+      return all.filter((e) => e.type === 'm.reaction' && e.sender === '@karchi:weft.test' && !e.unsigned?.redacted_because).map((e) => {
+        const r = e.content['m.relates_to'] as Record<string, string>;
+        return `${all.find((x) => x.event_id === r.event_id)?.content.body} ${r.key}`;
+      }).sort().join(' | ');
+    };
+    await say(jano, copy, '/reakcie zap');
+    await until('reactions', async () => (await keys()) === 'Peter: druhá 🦉 | Peter: prvá 🦉', 20_000).catch(async () => { throw new Error(`reactions: ${await keys()}`); });
+    check(true, 'with reactions on, her sign stands on what she read');
+    const mine = await say(jano, copy, 'beriem stan');
+    await until('written', async () => (await bodies(peter, group)).includes('Jano: beriem stan'));
+    const there = (await seen(peter, group)).find((e) => e.content.body === 'Jano: beriem stan')!.event_id;
+    await receipt(peter, there);
+    await receipt(zuzka, there);
+    await Bun.sleep(1500);
+    check(!(await seen(jano, copy)).some((e) => e.type === 'm.reaction' && (e.content['m.relates_to'] as Record<string, string>).event_id === mine), 'his own message gets no reaction');
+    await receipt(peter, ids.get('druhá')!);
+    check(!(await bodies(zuzka, group)).some((b) => /\/videli|\/reakcie|Videli:/.test(b)), 'nothing of the commands reaches the group');
+    await save({ readers: false });
+    await until('gone', async () => (await keys()) === '', 20_000);
+    await until('said', async () => (await bodies(jano, copy)).includes('Kto zo skupiny čo má prečítané, tu už nevidno.'));
+    check(true, 'turned off, the reactions go and Jano is told');
   } else {
     running = start();
     await until('state', state);

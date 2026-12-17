@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { MIRROR, type MirrorItem, announceText, introText, partsOf, pieces, shortNames, styleOf, worthSaying } from '../../app/src/mirror-text.ts';
 import { type Call, HttpError } from '../lib/hs.ts';
 import { type Event, Mirror, type MirrorOptions } from './index.ts';
+import { commandOf } from './readers.ts';
 
 const ME = '@me:weft.test', PETER = '@facebook_1:weft.test', ZUZKA = '@facebook_2:weft.test', JANO = '@whatsapp_9:weft.test';
 const GROUP = '!group:weft.test', COPY = '!copy:weft.test';
@@ -1103,5 +1104,215 @@ describe('how far they read, shown to the group', () => {
       for (let i = 0; i < 10; i++) { a.w.clock += 11 * 60e3; await a.mirror.work(); }
       a.set({ seen: false }); a.w.clock += 60e3; await a.mirror.work();
     }
+  });
+});
+
+describe('who of the group read what, shown in the copy', () => {
+  const TOMAS = '@facebook_3:weft.test', MAJA = '@facebook_4:weft.test';
+  function read(over: Partial<MirrorItem> = {}, opts: MirrorOptions = {}) {
+    const a = world({ readers: true, ...over }, { readers: 1000, ...opts });
+    a.w.people[GROUP]![TOMAS] = { display_name: 'Tomáš Hruška' };
+    a.w.people[GROUP]![MAJA] = { display_name: 'Majka Veselá' };
+    const settle = async () => { for (let i = 0; i < 5; i++) { a.w.clock += 5000; await a.mirror.work(); } };
+    const told = (room: string) => a.w.all.filter((x) => x.room === room && x.type === 'm.room.message' && !a.w.redacted.includes(x.id)).map((x) => String((x.content['m.new_content'] as Json ?? x.content).body));
+    const copyOf = (body: string) => a.w.all.find((x) => x.room === COPY && x.type === 'm.room.message' && String(x.content.body).includes(body))!.id;
+    const inGroup = (body: string) => [...a.w.events.values()].find((e) => e.content.body === body)!.event_id;
+    const reads = (who: string, body: string) => a.mirror.receipts(GROUP, { [inGroup(body)]: { 'm.read': { [who]: { ts: a.w.clock } } } });
+    /** Karchi's reactions of who read what in the copy: „message key“. */
+    const keys = () => a.w.reactions.filter((x) => x.room === COPY && (x.content[MIRROR] as Json)?.kind === 'readers' && !a.w.redacted.includes(x.id))
+      .map((x) => { const r = x.content['m.relates_to'] as Json; return `${a.w.all.find((s) => s.id === r.event_id)?.content.body} ${r.key}`; }).sort();
+    const ask = async (body: string, reply = '', who = JANO) => { a.post(COPY, who, { ...a.text(body), ...(reply ? a.answer(reply) : {}) }); await settle(); return told(COPY).at(-1)!; };
+    return { ...a, get mirror() { return a.mirror; }, settle, told, copyOf, inGroup, reads, keys, ask };
+  }
+
+  test('turned on, the group is told once and the copy how; /videli says who has it read, never in the group', async () => {
+    const a = read({ readers: false }); await a.settle();
+    a.set({ readers: true }); await a.settle();
+    expect(a.told(GROUP)).toEqual(['Jano odteraz vidí na WhatsAppe, kto z vás ktorú správu má prečítanú (podľa potvrdení o prečítaní).']);
+    expect(a.told(COPY).at(-1)).toContain('odpovedz na ňu /videli');
+    a.post(GROUP, PETER, a.text('kto ide?')); await a.settle();
+    a.reads(ZUZKA, 'kto ide?');
+    expect(await a.ask('/videli', a.copyOf('kto ide?'))).toBe('Videli: 🦉 Zuzana\nČi videli, nevidno: Tomáš, Majka');
+    expect(await a.ask('/VIDELI')).toBe('Videli: 🦉 Zuzana\nČi videli, nevidno: Tomáš, Majka'); // without an answer: the newest
+    expect(a.told(GROUP).some((x) => x.includes('/videli') || x.includes('/VIDELI'))).toBe(false);
+    a.restart(); a.set({ readers: true, write: false }); await a.settle();
+    expect(a.told(GROUP)).toHaveLength(1);
+  });
+  test('a new copy says it in its first messages, the group with the announcement or by itself', async () => {
+    const a = read({ announce: true }); await a.settle();
+    expect(a.told(GROUP)).toEqual([expect.stringContaining('Vidí tam aj, kto z vás ktorú správu má prečítanú')]);
+    expect(a.told(COPY)).toEqual([expect.stringContaining('odpovedz na ňu /videli')]);
+    const b = read(); await b.settle();
+    expect(b.told(GROUP)).toEqual(['Jano odteraz vidí na WhatsAppe, kto z vás ktorú správu má prečítanú (podľa potvrdení o prečítaní).']);
+    expect(b.told(COPY)).toHaveLength(1);
+  });
+  test('/videli: not yet, unseen, their own message, a word between them, a message the service never saw', async () => {
+    const a = read(); await a.settle();
+    a.post(GROUP, PETER, a.text('prvá')); a.post(GROUP, PETER, a.text('druhá')); await a.settle();
+    a.reads(ZUZKA, 'prvá');
+    expect(await a.ask('/videli')).toBe('Videli: zatiaľ nikto\nEšte nie: 🦉 Zuzana\nČi videli, nevidno: Tomáš, Majka');
+    a.post(COPY, JANO, a.text('beriem stan')); await a.settle();
+    a.post(GROUP, ZUZKA, a.text('super')); await a.settle(); // writing there is reading
+    expect(await a.ask('/videli', [...a.w.events.values()].find((e) => e.content.body === 'beriem stan')!.event_id)).toBe('Videli: 🦉 Zuzana\nEšte nie: 🦊 Peter\nČi videli, nevidno: Tomáš, Majka');
+    expect(await a.ask('/videli', a.copyOf('toto je skupina'))).toBe('Toto je len medzi nami, skupina to nemá.');
+    a.w.events.set('$old', { event_id: '$old', type: 'm.room.message', sender: PETER, origin_server_ts: a.w.clock + 1, content: a.text('neskôr') });
+    a.mirror.receipts(GROUP, { $old: { 'm.read': { [TOMAS]: { ts: a.w.clock } } } });
+    expect(await a.ask('/videli', a.copyOf('druhá'))).toBe('Videli: 🦉 Zuzana, 🐢 Tomáš\nČi videli, nevidno: Majka');
+  });
+  test('reactions: a sign, a count, ✅; never on their own words nor over Karchi\'s; off takes them away', async () => {
+    const a = read(); await a.settle();
+    a.post(GROUP, PETER, a.text('nultá')); await a.settle();
+    a.reads(MAJA, 'nultá');
+    a.post(GROUP, PETER, a.text('prvá')); await a.settle();
+    expect(await a.ask('/reakcie zap')).toContain('Reakcie na správach sú zapnuté.');
+    expect(a.keys()).toEqual(['Peter: nultá 🐼']);
+    a.reads(ZUZKA, 'prvá'); await a.settle(); // both whose reading shows read the first one
+    expect(a.keys()).toEqual(['Peter: nultá ✅', 'Peter: prvá 🦉']);
+    a.reads(TOMAS, 'prvá'); await a.settle();
+    expect(a.keys()).toEqual(['Peter: nultá ✅', 'Peter: prvá 2️⃣']);
+    a.reads(MAJA, 'prvá'); await a.settle();
+    expect(a.keys()).toEqual(['Peter: nultá ✅', 'Peter: prvá ✅']);
+    a.post(COPY, JANO, a.text('idem aj ja')); await a.settle();
+    a.mirror.receipts(GROUP, { [a.w.all.find((x) => x.room === GROUP && String(x.content.body).includes('idem aj ja'))!.id]: { 'm.read': { [PETER]: { ts: a.w.clock } } } }); await a.settle();
+    expect(a.keys().some((k) => k.includes('idem'))).toBe(false);
+    a.post(GROUP, ME, { 'm.relates_to': { rel_type: 'm.annotation', event_id: a.inGroup('prvá'), key: '❤️' } }, 'm.reaction'); await a.settle();
+    expect(a.keys()).toEqual(['Peter: nultá ✅']);
+    expect(a.w.reactions.filter((x) => x.room === COPY && (x.content['m.relates_to'] as Json).key === '❤️')).toHaveLength(1);
+    expect(await a.ask('/reakcie vyp')).toContain('vypnuté');
+    expect(a.keys()).toEqual([]);
+  });
+  test('they change at most once a while, however fast the group reads', async () => {
+    const a = read({}, { readers: 15_000 }); await a.settle();
+    await a.ask('/reakcie zap');
+    const before = a.w.reactions.length;
+    for (const [i, who] of [ZUZKA, TOMAS, MAJA, ZUZKA, TOMAS, MAJA].entries()) {
+      a.post(GROUP, PETER, a.text(`správa ${i}`)); await a.mirror.work();
+      a.reads(who, `správa ${i}`); a.w.clock += 1000; await a.mirror.work();
+    }
+    expect(a.w.reactions.length - before).toBeLessThanOrEqual(2);
+  });
+  test('/nastavenia: a poll on WhatsApp whose vote turns them on, elsewhere only words', async () => {
+    const a = read(); await a.settle();
+    expect(await a.ask('/nastavenia')).toContain('Reakcie na správach: vypnuté. Zapneš ich /reakcie zap alebo v ankete pod touto správou.');
+    const poll = a.w.all.find((x) => x.room === COPY && x.type === 'org.matrix.msc3381.poll.start')!;
+    expect((poll.content['org.matrix.msc3381.poll.start'] as Json).answers).toEqual([{ id: 'react', 'org.matrix.msc1767.text': 'Reakciu, koľkí ju majú prečítanú' }, { id: 'ask', 'org.matrix.msc1767.text': 'Nič, spýtam sa /videli' }]);
+    a.post(COPY, JANO, { 'org.matrix.msc3381.poll.response': { answers: ['react'] }, 'm.relates_to': { rel_type: 'm.reference', event_id: poll.id } }, 'org.matrix.msc3381.poll.response'); await a.settle();
+    expect(a.told(COPY).at(-1)).toContain('Reakcie na správach sú zapnuté.');
+    expect(a.mirror.stateOf(a.mirror.items.get('one')!).readers).toEqual({ react: true });
+    a.post(COPY, JANO, { 'org.matrix.msc3381.poll.response': { answers: ['ask'] }, 'm.relates_to': { rel_type: 'm.reference', event_id: poll.id } }, 'org.matrix.msc3381.poll.response'); await a.settle();
+    expect(a.mirror.stateOf(a.mirror.items.get('one')!).readers).toEqual({ react: false });
+    expect(a.told(GROUP).some((x) => x.includes('/nastavenia') || x.includes('Reakci'))).toBe(false);
+    const b = read({ to_net: 'messenger' }); await b.settle();
+    expect(await b.ask('/nastavenia')).toContain('Zapneš ich /reakcie zap.');
+    expect(b.w.all.some((x) => x.type === 'org.matrix.msc3381.poll.start')).toBe(false);
+  });
+  test('/znak Peter 🐼 gives a member another sign; their own sign stays the eye\'s', async () => {
+    const a = read(); await a.settle();
+    a.post(GROUP, ZUZKA, a.text('ahoj')); await a.settle();
+    a.reads(PETER, 'ahoj');
+    expect(await a.ask('/znak Peter 🐼')).toBe('🐼 už má Majka.');
+    expect(await a.ask('/znak Peter 🐸')).toBe('Peter má odteraz znak 🐸.');
+    expect(await a.ask('/videli')).toBe('Videli: 🐸 Peter\nČi videli, nevidno: Tomáš, Majka');
+    expect(await a.ask('/znak zuzana 🐸')).toBe('🐸 už má Peter.');
+    expect(await a.ask('/znak Fero 🐼')).toBe('V skupine nepoznám „Fero“. Sú tam: Peter, Zuzana, Tomáš, Majka.');
+    expect(await a.ask('/znak 🐼')).toContain('Za /znak patrí meno a emoji');
+    expect(await a.ask('/znak Maj ✅')).toContain('Za /znak patrí meno a emoji');
+    const b = read({ seen: true }); await b.settle();
+    expect(await b.ask('/znak 🦉 dík')).toBe('Tvoj znak v skupine je odteraz 🦉.');
+    expect(await b.ask('/znak Tomáš 🦄')).toBe('Tomáš má odteraz znak 🦄.');
+  });
+  test('off: the commands still never reach the group; turning it off is said and takes the reactions away', async () => {
+    const a = read({ readers: false, write: true }); await a.settle();
+    expect(await a.ask('/videli')).toBe('Kto zo skupiny čo má prečítané, tu nevidno.');
+    expect(await a.ask('/reakcie zap')).toBe('Kto zo skupiny čo má prečítané, tu nevidno.');
+    expect(a.told(GROUP)).toEqual([]);
+    a.set({ readers: true }); await a.settle();
+    a.post(GROUP, PETER, a.text('prvá')); await a.settle();
+    await a.ask('/reakcie zap'); a.reads(ZUZKA, 'prvá'); await a.settle();
+    expect(a.keys()).toEqual(['Peter: prvá 🦉']);
+    a.set({ status: 'paused' }); await a.settle();
+    expect(a.keys()).toEqual([]);
+    a.set({ status: 'on' }); await a.settle();
+    expect(a.keys()).toEqual(['Peter: prvá 🦉']);
+    a.set({ readers: false }); await a.settle();
+    expect([a.keys(), a.told(COPY).at(-1)]).toEqual([[], 'Kto zo skupiny čo má prečítané, tu už nevidno.']);
+    a.set({ readers: true }); await a.settle();
+    expect(a.told(GROUP).filter((x) => x.includes('odteraz vidí'))).toHaveLength(2);
+    expect(a.mirror.stateOf(a.mirror.items.get('one')!).readers).toEqual({ react: false }); // asked again after it was off
+    await a.ask('/reakcie zap'); await a.settle();
+    a.mirror.take({ items: [] }); await a.settle();
+    expect(a.keys()).toEqual([]);
+  });
+  test('a lost answer or a restart leaves one reaction', async () => {
+    const a = read(); await a.settle();
+    a.post(GROUP, PETER, a.text('prvá')); await a.settle();
+    await a.ask('/reakcie zap');
+    a.reads(ZUZKA, 'prvá');
+    a.w.lose = true;
+    let lost = 0;
+    for (let i = 0; i < 5; i++) { a.w.clock += 5000; await a.mirror.work().catch(() => { lost++; a.restart(); }); }
+    expect([lost, a.keys()]).toEqual([1, ['Peter: prvá 🦉']]);
+  });
+  test('more than a round of changes still waits the whole pause for the rest', async () => {
+    const a = read({}, { readers: 60_000 }); await a.settle();
+    for (let i = 0; i < 8; i++) { a.post(GROUP, PETER, a.text(`správa ${i}`)); await a.settle(); } // each its own copy
+    a.reads(ZUZKA, 'správa 7');
+    await a.ask('/reakcie zap');
+    expect(a.keys()).toHaveLength(6);
+    a.w.clock += 40_000; await a.mirror.work();
+    expect(a.keys()).toHaveLength(8);
+  });
+  test('a quote with an empty line is still a command, and with nothing on no command reaches the group', async () => {
+    expect(commandOf('> <@peter:weft.test> prvá\n>\n> druhá\n\n/videli')).toEqual({ cmd: 'seen', arg: '' });
+    const a = read({ readers: false }); await a.settle();
+    expect(await a.ask('/znak Peter 🐸')).toBe('Kto zo skupiny čo má prečítané, tu nevidno.');
+    expect(await a.ask('/videli')).toBe('Kto zo skupiny čo má prečítané, tu nevidno.');
+    expect(a.told(GROUP).some((x) => x.includes('/znak') || x.includes('/videli'))).toBe(false);
+  });
+  test('paused before the group was told: it is told once the copy runs again', async () => {
+    const a = read({ readers: false }); await a.settle();
+    a.set({ readers: true }); a.set({ status: 'paused' }); await a.settle();
+    expect(a.told(GROUP)).toEqual([]);
+    a.set({ status: 'on' }); await a.settle();
+    expect(a.told(GROUP)).toEqual([expect.stringContaining('odteraz vidí na WhatsAppe')]);
+  });
+  test('a reaction of his from before the service looked is never covered', async () => {
+    const a = read(); await a.settle();
+    a.post(GROUP, PETER, a.text('prvá')); a.post(GROUP, PETER, a.text('druhá')); await a.settle();
+    a.reads(ZUZKA, 'druhá');
+    a.w.all.push({ room: COPY, type: 'm.reaction', id: '$his', at: a.w.clock, content: { 'm.relates_to': { rel_type: 'm.annotation', event_id: a.copyOf('prvá'), key: '❤️' } } });
+    await a.ask('/reakcie zap');
+    expect(a.keys()).toEqual(['Peter: druhá 🦉']);
+  });
+  test('two copies in one chat answer a command once, the copy it concerns', async () => {
+    const OTHER = '!other:weft.test';
+    const a = read({ kind: 'dm', to_net: 'messenger', net: 'whatsapp' }); await a.settle();
+    a.w.people[OTHER] = { [ME]: { display_name: 'Adam Vrba' }, [PETER]: { display_name: 'Peter Malý' } };
+    a.post(GROUP, PETER, a.text('prvá')); await a.settle();
+    a.post(COPY, JANO, { ...a.text('beriem stan'), ...a.answer(a.copyOf('prvá')) }); await a.settle();
+    const mine = [...a.w.events.values()].find((e) => e.content.body === 'beriem stan')!.event_id;
+    a.mirror.receipts(GROUP, { [a.w.all.find((x) => x.room === GROUP && String(x.content.body).includes('beriem stan'))!.id]: { 'm.read': { [ZUZKA]: { ts: a.w.clock } } } });
+    const two: MirrorItem = { ...a.item, id: 'two', room: OTHER, name: 'Iná', at: a.w.clock, status: 'on' };
+    a.mirror.take({ items: [{ ...a.item }, two] }); await a.settle();
+    a.post(OTHER, PETER, a.text('iná správa')); await a.settle();
+    const answers = (from: number) => a.told(COPY).slice(from).filter((x) => x.startsWith('Videli') || x.includes('nevidno') || x.includes('medzi nami') || x.includes('neviem'));
+    let n = a.told(COPY).length;
+    await a.ask('/videli', mine); // their own message, taken to the older copy's group
+    expect(answers(n)).toEqual(['(Videli: 🦉 Zuzana\nEšte nie: 🦊 Peter\nČi videli, nevidno: Tomáš, Majka)']); // a one-to-one chat's notes are in brackets
+    n = a.told(COPY).length;
+    await a.ask('/videli', a.copyOf('prvá'));
+    expect(answers(n)).toHaveLength(1);
+  });
+  test('a reaction that changes is replaced at once, never left away for a round', async () => {
+    const a = read({}, { readers: 60_000 }); await a.settle();
+    for (let i = 0; i < 8; i++) { a.post(GROUP, PETER, a.text(`správa ${i}`)); await a.settle(); }
+    a.reads(ZUZKA, 'správa 7');
+    await a.ask('/reakcie zap'); a.w.clock += 60_000; await a.mirror.work();
+    expect(a.keys()).toHaveLength(8);
+    a.reads(TOMAS, 'správa 7'); await a.mirror.work(); a.w.clock += 60_000; await a.mirror.work();
+    expect(a.keys()).toHaveLength(8); // both whose reading shows read all: 6 already ✅, two still 🦉, none bare
+    expect(a.keys().filter((k) => k.endsWith('✅'))).toHaveLength(6);
+    a.w.clock += 60_000; await a.mirror.work();
+    expect(a.keys().filter((k) => k.endsWith('✅'))).toHaveLength(8);
   });
 });

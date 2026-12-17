@@ -139,7 +139,7 @@ function draftItem(o: Overlay, r: Room): MirrorItem {
   const f = o.mirror!, picked = o.group!.picked;
   return {
     id: crypto.randomUUID(), room: r.id, to_room: '', kind: kindFor(picked), net: r.app!, to_net: netOfPick(picked[0]!), name: roomTitle(r, false),
-    people: picked.map((x) => ({ id: x.id, name: publicName(x) })), write: f.write, sign: true, ...(f.announce ?? f.write ? { announce: true } : {}), ...(f.history ? { history: { files: f.files !== false } } : {}), ...(f.seen ? { seen: true } : {}), at: Date.now(), status: 'on',
+    people: picked.map((x) => ({ id: x.id, name: publicName(x) })), write: f.write, sign: true, ...(f.announce ?? f.write ? { announce: true } : {}), ...(f.history ? { history: { files: f.files !== false } } : {}), ...(f.seen ? { seen: true } : {}), ...(f.readers ? { readers: true } : {}), at: Date.now(), status: 'on',
   };
 }
 
@@ -275,6 +275,7 @@ function howView(o: Overlay, r: Room) {
         sk.toggle({ label: T('Povedať to skupine'), on: !!(f.announce ?? f.write), disabled: busy, change: (on) => { f.announce = on; render(); }, note: T`Od teba tam príde: „${announceText(it)}“` }),
         sk.toggle({ label: T('Poslať celú históriu'), on: !!f.history, disabled: busy, change: (on) => { f.history = on; render(); }, note: f.history ? historyNote(r.id, f.files !== false) : T('Kópia začne až novými správami.') }),
         seenRow(it, (on) => { f.seen = on; render(); }, busy),
+        readersRow(it, (on) => { f.readers = on; render(); }, busy),
         f.history && groupHistory(r.id)?.files !== 0 ? sk.toggle({ label: T('Aj staré fotky a súbory'), on: f.files !== false, disabled: busy, change: (on) => { f.files = on; render(); }, note: f.files !== false ? filesNote(r.id) : T('Namiesto nich bude v texte, že tam boli.') }) : null),
       h('h3', {}, T('Prvá správa v kópii')),
       h('div', { class: 'mirrorintro' }, introText(it, members))),
@@ -339,6 +340,13 @@ function seenRow(it: MirrorItem, change: (on: boolean) => void, disabled = false
     note: it.seen ? who + T('Znak si zmenia v kópii správou /znak 🦊. Reakcia môže autorovi správy zazvoniť.')
       : T('Na najnovšej správe, ktorú už majú prečítanú, bude od teba reakcia 👁️ a bude sa posúvať.') });
 }
+/** They may see who of the group read what (server/mirror/readers.ts): by asking /videli, or reactions they turn on. */
+function readersRow(it: MirrorItem, change: (on: boolean) => void, disabled = false): Child {
+  const react = stateOf(it)?.readers?.react;
+  return sk.toggle({ key: 'readers', label: T('Smie vidieť, kto číta'), on: !!it.readers, disabled, change,
+    note: !it.readers ? T('V kópii sa spýtajú /videli a dostanú mená, kto zo skupiny správu má prečítanú. Skupina to raz dostane napísané.')
+      : `${react ? T('Reakcie na správach majú zapnuté.') : T('Reakcie na správach si zapnú v kópii cez /nastavenia.')} ${T('Vidno to len pri tých, ktorí posielajú potvrdenia o prečítaní.')}` });
+}
 /** One copy's rows, the same over the chat and in Settings → Správy. */
 export function mirrorRows(it: MirrorItem): Child[] {
   const s = stateOf(it);
@@ -351,6 +359,7 @@ export function mirrorRows(it: MirrorItem): Child[] {
     sk.toggle({ label: T('Posielať správy'), on: it.status === 'on', note: standing(it), change: (on) => void patch(it, on ? { status: 'on', since: Date.now() } : { status: 'paused' }) }),
     sk.toggle({ label: T('Môže písať do skupiny'), on: it.write, change: (on) => void patch(it, { write: on }), note: it.write ? writeNote(it) : T('Do skupiny sa z kópie nič nedostane.') }),
     seenRow(it, (on) => void patch(it, { seen: on })),
+    readersRow(it, (on) => void patch(it, { readers: on })),
     ...historyRows(it),
     pictureRow(it),
     it.write ? sk.toggle({ label: T('Podpísať menom'), on: it.sign, change: (on) => void patch(it, { sign: on }), note: it.sign ? null : T('Skupina neuvidí, že to nepíšeš ty.') }) : null,

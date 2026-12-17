@@ -26,6 +26,8 @@ export type MirrorItem = {
   history?: { files: boolean; stop?: boolean };
   /** The group sees how far they read it: Karchi's reaction with their sign stands on the newest message they read. */
   seen?: boolean;
+  /** They may see who of the group read what: „/videli“ in the copy, and with „/reakcie zap“ a reaction on each copy. */
+  readers?: boolean;
   /** Names Karchi gave its members for the copy: user id -> name. */
   names?: Record<string, string>;
   /** When it began, and when it last went on after a pause: nothing older is copied. */
@@ -45,6 +47,8 @@ export type MirrorState = {
   history?: { total: number; left: number; ready?: boolean; tomorrow?: boolean; lost?: number };
   /** With `seen`: whose sign is whose. */
   signs?: { name: string; sign: string }[];
+  /** With `readers`: whether they turned on the reactions. */
+  readers?: { react: boolean };
 };
 
 type Json = Record<string, unknown>;
@@ -267,8 +271,9 @@ export const onNet = (net: string) => ON[net] || '';
 const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} a ${names.at(-1)}`);
 
 /** The first message of the copy: what it is, how to read it, and where what they write goes. */
-export function introText(item: Pick<MirrorItem, 'kind' | 'net' | 'name' | 'write' | 'sign' | 'people' | 'history'>, members: string[]) {
+export function introText(item: Pick<MirrorItem, 'kind' | 'net' | 'name' | 'write' | 'sign' | 'people' | 'history' | 'readers'>, members: string[]) {
   const many = item.people.length > 1;
+  const reads = item.readers ? [readersHow(many)] : [];
   const from = [`skupina ${item.name}`, fromNet(item.net)].filter(Boolean).join(' ');
   const list = `V skupine: ${members.slice(0, 15).join(', ')}${members.length > 15 ? ` + ${members.length - 15}` : ''}`;
   const name = many ? 'Meno na začiatku = píše ten človek v skupine.\nBez mena = píšem len ja vám.' : 'Meno na začiatku = píše ten človek v skupine.\nBez mena = píšem len ja tebe.';
@@ -276,7 +281,7 @@ export function introText(item: Pick<MirrorItem, 'kind' | 'net' | 'name' | 'writ
   if (item.kind === 'dm') {
     return [`Ahoj, odteraz ti sem chodí, čo kto napíše v skupine ${item.name} ${fromNet(item.net)}.`, name,
       item.write ? 'Do skupiny ide len odpoveď na jej správu alebo text, ktorý sa začína #. Ostatné je medzi nami.' : 'Do skupiny sa odtiaľto písať nedá. Čo sem napíšeš, vidím len ja.',
-      ...past, list].join('\n\n');
+      ...past, ...reads, list].join('\n\n');
   }
   const signed = item.sign ? (many ? 'príde im s vaším menom' : 'príde im s tvojím menom') : 'príde im odo mňa';
   const what = many ? 'Ahojte' : 'Ahoj';
@@ -286,16 +291,47 @@ export function introText(item: Pick<MirrorItem, 'kind' | 'net' | 'name' | 'writ
     name,
     item.write ? (many ? 'Len mne píšte do nášho súkromného chatu. Vaše reakcie skupina nevidí.' : 'Len mne píš do nášho súkromného chatu. Tvoje reakcie skupina nevidí.')
       : many ? 'Do skupiny sa odtiaľto písať nedá. Čo sem napíšete, vidím len ja.' : 'Do skupiny sa odtiaľto písať nedá. Čo sem napíšeš, vidím len ja.',
-    ...past, list,
+    ...past, ...reads, list,
   ].join('\n\n');
 }
 /** What the group itself is told, when Karchi wants it: who reads it too. */
-export function announceText(item: Pick<MirrorItem, 'people' | 'to_net' | 'write' | 'sign'>) {
-  const names = item.people.map((p) => shortNames([[p.id, p.name]]).get(p.id)!);
+export function announceText(item: Pick<MirrorItem, 'people' | 'to_net' | 'write' | 'sign' | 'readers'>) {
+  const names = guestNames(item);
   const many = names.length > 1;
   const start = `${and(names)} tu ${many ? 'nemajú' : 'nemá'} účet, správy z tejto skupiny ${many ? 'čítajú' : 'číta'} ${onNet(item.to_net)}.`;
-  return item.write && item.sign ? `${start} Keď ${many ? 'niekto z nich napíše' : 'sem napíše'}, správa sa začína menom („${names[0]}:“).` : start;
+  const reads = item.readers ? ` ${many ? 'Vidia' : 'Vidí'} tam aj, ${READS}.` : '';
+  return (item.write && item.sign ? `${start} Keď ${many ? 'niekto z nich napíše' : 'sem napíše'}, správa sa začína menom („${names[0]}:“).` : start) + reads;
 }
+const guestNames = (item: Pick<MirrorItem, 'people'>) => item.people.map((p) => shortNames([[p.id, p.name]]).get(p.id)!);
+const READS = 'kto z vás ktorú správu má prečítanú (podľa potvrdení o prečítaní)';
+/** What the group is told when Karchi lets its copy's people see who of them read what (server/mirror/readers.ts). */
+export function readersText(item: Pick<MirrorItem, 'people' | 'to_net'>) {
+  const names = guestNames(item);
+  return `${and(names)} odteraz ${names.length > 1 ? 'vidia' : 'vidí'} ${onNet(item.to_net)}, ${READS}.`;
+}
+/** How the copy's people ask who of the group read what. */
+export const readersHow = (many: boolean) => many
+  ? 'Kto zo skupiny má správu prečítanú: odpovedzte na ňu /videli (bez odpovede je to najnovšia). Reakcie na správach zapnete /nastavenia.'
+  : 'Kto zo skupiny má správu prečítanú: odpovedz na ňu /videli (bez odpovede je to najnovšia). Reakcie na správach zapneš /nastavenia.';
+/** The reactions on the copies, in words. */
+export const READ_KEYS = 'Na správe je znak človeka, keď ju má prečítanú len on, 2️⃣ 3️⃣ … keď toľkí, ✅ keď všetci, pri ktorých to vidno.';
+/** The example sign is one nobody of the group wears, so the example works as written. */
+const legendLine = (legend: { name: string; sign: string }[]) => {
+  const spare = ['🦄', '🐬', '🦋', '🍀', '🌻', '⭐'].find((s) => !legend.some((p) => p.sign === s)) ?? '🎈';
+  return legend.length ? `Znaky: ${legend.map((p) => `${p.sign} ${p.name}`).join(', ')}. Iný dáš napríklad /znak ${legend[0]!.name} ${spare}` : '';
+};
+/** The answer to „/videli“: names with their signs. */
+export function seenText(r: { seen: string[]; not: string[]; unknown: string[] }) {
+  if (!r.seen.length && !r.not.length) return r.unknown.length ? `Či to majú prečítané, nevidno: ${r.unknown.join(', ')}` : 'V skupine okrem autora nikto nie je.';
+  return [`Videli: ${r.seen.length ? r.seen.join(', ') : 'zatiaľ nikto'}`, r.not.length ? `Ešte nie: ${r.not.join(', ')}` : '',
+    r.unknown.length ? `Či videli, nevidno: ${r.unknown.join(', ')}` : ''].filter(Boolean).join('\n');
+}
+/** The answer to „/nastavenia“ (a poll follows it where the network has polls). */
+export function settingsText(react: boolean, legend: { name: string; sign: string }[], poll: boolean) {
+  return [`Reakcie na správach: ${react ? 'zapnuté' : 'vypnuté'}. ${react ? 'Vypneš ich /reakcie vyp' : 'Zapneš ich /reakcie zap'}${poll ? ' alebo v ankete pod touto správou' : ''}.`,
+    READ_KEYS, legendLine(legend), 'Kto má prečítanú jednu správu: /videli ako odpoveď na ňu.'].filter(Boolean).join('\n\n');
+}
+export const READ_POLL = { question: 'Čo chceš vidieť pri správach zo skupiny?', react: 'Reakciu, koľkí ju majú prečítanú', ask: 'Nič, spýtam sa /videli' };
 /** What the group is told about the reactions that show how far somebody without an account there reads (server/mirror/
  *  eye.ts); `shared` stands where several of them read up to the same message. */
 export function eyeText(people: { name: string; sign: string }[], shared: string) {
@@ -310,6 +346,17 @@ export const SAY = {
   signTaken: (sign: string, name: string, free: string[]) => `${sign} už má ${name}. Voľný je napríklad ${instead(free)}.`,
   signBad: (free: string[]) => `Za /znak patrí jedno emoji, napríklad /znak ${free[0] ?? '🦊'}`,
   signNow: (sign: string, free: string[]) => `Tvoj znak v skupine je ${sign}. Iný vyberieš napríklad správou /znak ${free[0] ?? '🦊'}`,
+  reactOn: (legend: { name: string; sign: string }[]) => ['Reakcie na správach sú zapnuté.', READ_KEYS, legendLine(legend)].filter(Boolean).join('\n\n'),
+  reactOff: 'Reakcie na správach sú vypnuté. Kto má správu prečítanú, povie /videli.',
+  readersOn: (many: boolean) => readersHow(many),
+  readersOff: 'Kto zo skupiny čo má prečítané, tu už nevidno.',
+  readersNot: 'Kto zo skupiny čo má prečítané, tu nevidno.',
+  readersAside: 'Toto je len medzi nami, skupina to nemá.',
+  readersUnknown: 'Pri tejto správe to neviem.',
+  memberSign: (name: string, sign: string) => `${name} má odteraz znak ${sign}.`,
+  memberTaken: (sign: string, name: string) => `${sign} už má ${name}.`,
+  memberWho: (name: string, names: string[]) => `V skupine nepoznám „${name}“. Sú tam: ${names.join(', ')}.`,
+  memberHow: (example: string) => `Za /znak patrí meno a emoji, napríklad /znak ${example}`,
   held: 'Toto ostalo medzi nami. Ak to patrí skupine, daj na svoju správu 👍.',
   failed: '⚠️ Toto do skupiny neprišlo. Pošli to, prosím, ešte raz.',
   poll: 'Anketa do skupiny nejde. Napíš ju textom.',

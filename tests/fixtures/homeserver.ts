@@ -382,7 +382,7 @@ export class World {
   }
   private async mirrored(room: string | null, kind: Change['kind'], payload: unknown) {
     if (kind === 'account' && (payload as Json).type === MIRROR) {
-      this.mirror ??= new Mirror((method, path, body) => this.mirrorCall(method, path, body), { user: ME, token: TOKEN }, ':memory:', { gap: 50, reacts: 500, pastGap: 300, eye: 200,
+      this.mirror ??= new Mirror((method, path, body) => this.mirrorCall(method, path, body), { user: ME, token: TOKEN }, ':memory:', { gap: 50, reacts: 500, pastGap: 300, eye: 200, readers: 200,
         past: { archive: async () => new Response('{"messages":[]}'), upload: async () => { throw new Error('the demo has no archived files to send'); } } });
       this.mirror.take((payload as Json).content);
     } else if (kind === 'timeline' && this.mirror) this.mirror.ingest(new Map([[room!, [payload as MirrorEvent]]]));
@@ -455,6 +455,18 @@ export class World {
     if (!r || !sender) return false;
     const to = answer && r.timeline.findLast((e) => String(e.content.body ?? '').includes(answer));
     const e = this.event(r.id, sender, Date.now(), 'm.room.message', { msgtype: 'm.text', body: text, ...(to ? { 'm.relates_to': { 'm.in_reply_to': { event_id: to.event_id } } } : {}) });
+    r.timeline.push(e);
+    this.change(r.id, 'timeline', e);
+    return true;
+  }
+
+  /** Someone votes in the newest poll of a chat (GET /_demo/vote?chat=…&who=marek&answer=react), as the bridge brings it. */
+  vote(chat: string, who: string, answer: string) {
+    const r = this.rooms.get(chat.startsWith('!') ? chat : `!${chat}:${HS}`);
+    const sender = PEOPLE[who]?.[0];
+    const poll = r?.timeline.findLast((e) => e.type === 'org.matrix.msc3381.poll.start');
+    if (!r || !sender || !poll) return false;
+    const e = this.event(r.id, sender, Date.now(), 'org.matrix.msc3381.poll.response', { 'org.matrix.msc3381.poll.response': { answers: [answer] }, 'm.relates_to': { rel_type: 'm.reference', event_id: poll.event_id } });
     r.timeline.push(e);
     this.change(r.id, 'timeline', e);
     return true;
@@ -1029,6 +1041,7 @@ location.replace('/');
       // weft-api's typing service: every network shows Karchi's typing (Discord's chats are never asked)
       if (path === '/_typing/wait') { await Bun.sleep(200); return json({ state: 'shown', net: 'demo' }); }
       if (path === '/_demo/say') return json({ said: world.say(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('text') || '', u.searchParams.get('answer') || '') });
+      if (path === '/_demo/vote') return json({ voted: world.vote(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('answer') || '') });
       if (path === '/_demo/read') return json({ read: world.read(u.searchParams.get('chat') || '', u.searchParams.get('who') || '') });
       if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
       if (path === '/_demo/facegroup') return json({ room: world.faceGroup() });

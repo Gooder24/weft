@@ -10,7 +10,7 @@
 // - A paused copy shows nothing, like one turned off: its sign comes back with it.
 // - Each reaction is written down before it goes out (eye_put without an event). When the answer is lost, the group itself
 //   says whether it came (`placed`), so none stays behind.
-// - They pick their sign in the copy: „/znak 🦊“. One the group often reacts with is taken too, with a better one offered.
+// - They pick their sign in the copy: „/znak 🦊“ (readers.ts commandOf reads it). One the group often reacts with is taken too, with a better one offered.
 import { type MirrorItem, MIRROR, SAY, eyeText } from '../../app/src/mirror-text.ts';
 import { HttpError, q } from '../lib/hs.ts';
 import type { Mirror } from './index.ts';
@@ -21,7 +21,6 @@ export const EYE = 15e3;
 const SHARED = '👀';
 const SIGNS = ['👁️', '🦊', '🦉', '🐢', '🐼', '🦔', '🐙', '🐝', '🦁', '🐧', '🐸', '🦄', '🐬', '🦋', '🍀', '🌵', '🍄', '🌻', '🚲', '🎈'];
 const OFTEN = 3; // of the group's last reactions: this many make a sign one that could be taken for a real reaction
-const COMMAND = /^\/(?:znak|sign|emoji)(?![\p{L}\p{N}_])(.*)$/isu; // with more words too: none of it is for the group
 const ANY = '*'; // a message that takes no sign at all
 const REFUSED = '-'; // in place of an event: the server does not take this reaction, so it is not tried again
 
@@ -39,7 +38,7 @@ const bare = (sign: string) => sign.replace(/\uFE0F/g, '');
 const oneOnly = (net: string) => !['discord', 'matrix', 'priamo'].includes(net);
 const letters = new Intl.Segmenter('sk', { granularity: 'grapheme' });
 /** The first emoji of `text` as the networks write it, or ''. */
-function emojiOf(text: string) {
+export function emojiOf(text: string) {
   const one = /^\p{RGI_Emoji}$/v;
   for (const { segment } of letters.segment(text)) {
     const sign = [segment, `${bare(segment)}\uFE0F`].find((x) => one.test(x));
@@ -94,8 +93,6 @@ export class Eye {
     this.soon(it.room);
   }
 
-  /** „/znak 🦊“ written in the copy; undefined: it is no such message. */
-  command(body: string) { const m = COMMAND.exec(body.trim()); return m ? m[1]!.trim() : undefined; }
   /** They pick their sign; the answer goes under their message. */
   async choose(it: MirrorItem, who: string, text: string, event: string) {
     const guests = await this.guests(it.room, true);
@@ -139,7 +136,7 @@ export class Eye {
     for (const item of [...this.m.items.values()]) {
       if (item.room !== room || !(paused ? this.counts(item) : this.on(item)) || this.m.meta(`left:${item.id}`)) continue;
       try {
-        for (const who of await this.m.readers(item)) if (!out.some((g) => g.who === who)) out.push({ who, name: await this.m.guestName(item, who), item });
+        for (const who of await this.m.inCopy(item)) if (!out.some((g) => g.who === who)) out.push({ who, name: await this.m.guestName(item, who), item });
       } catch (e) { if (!refused(e)) throw e; } // a copy Karchi left: nobody is seen reading there
     }
     return out;

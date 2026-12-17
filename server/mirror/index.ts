@@ -34,15 +34,16 @@ import { type Call, HttpError, homeserver, homeserverRaw, MINT, q, tokenLogin } 
 import { openDb } from '../lib/sqlite.ts';
 import { EYE_SCHEMA, Eye, type Read } from './eye.ts';
 import { PAST_SCHEMA, PastSender, type PastSource, Stopped } from './past.ts';
+import { READERS_SCHEMA, RESPONSES, Readers, commandOf, voteOf } from './readers.ts';
 
 type Json = Record<string, unknown>;
 export type Event = { event_id: string; type: string; sender: string; origin_server_ts: number; content: Json; state_key?: string; redacts?: string; unsigned?: Json };
 type Job = { id: number; item: string; kind: string; src: string; due: number; state: string; batch: number | null; data: string };
-type Sent = { id: number; item: string; src: string; part: number; dst: string; dir: 'in' | 'out'; kind: string; author: string; text: string; html: string; at: number; status: string; line: string; lines: number };
+type Sent = { id: number; item: string; src: string; part: number; dst: string; dir: 'in' | 'out'; kind: string; author: string; text: string; html: string; at: number; status: string; line: string; lines: number; ts: number; sender: string };
 
 const BOT = /^@(messenger|instagram|discord|edupage|whatsapp|telegram|meta|teams|matrix)(guest)?bot:/;
 const TYPES = ['m.room.message', 'm.sticker', 'm.reaction', 'm.room.redaction', 'm.room.member', 'm.room.name', 'm.room.avatar',
-  'org.matrix.msc3381.poll.start', 'm.poll.start', 'com.beeper.message_send_status'];
+  'org.matrix.msc3381.poll.start', 'm.poll.start', 'com.beeper.message_send_status', ...RESPONSES];
 const EDITABLE = 14 * 60e3; // every network lets a message change for 15 minutes; WhatsApp and Messenger no longer
 const ASIDE = 10 * 60e3; // an answer this soon after Karchi's own words in the copy is meant for him
 const REACTS = 60e3; // reactions to one message gather this long, then go together
@@ -86,7 +87,8 @@ const SCHEMA = `
     due INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'wait', batch INTEGER, data TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS job_item ON job (item, state, id);
   CREATE TABLE IF NOT EXISTS sent (id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT NOT NULL, src TEXT NOT NULL, part INTEGER NOT NULL, dst TEXT NOT NULL,
-    dir TEXT NOT NULL, kind TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, html TEXT NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT '', line TEXT NOT NULL DEFAULT '', lines INTEGER NOT NULL DEFAULT 0);
+    dir TEXT NOT NULL, kind TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, html TEXT NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT '', line TEXT NOT NULL DEFAULT '', lines INTEGER NOT NULL DEFAULT 0,
+    ts INTEGER NOT NULL DEFAULT 0, sender TEXT NOT NULL DEFAULT '');
   CREATE UNIQUE INDEX IF NOT EXISTS sent_src ON sent (item, src, part);
   CREATE INDEX IF NOT EXISTS sent_dst ON sent (dst);
   CREATE TABLE IF NOT EXISTS react (event TEXT NOT NULL, item TEXT NOT NULL, target TEXT NOT NULL, who TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (event, item));
@@ -97,7 +99,9 @@ export type MirrorOptions = { gap?: number; reacts?: number; now?: () => number;
   /** Where older messages and their files come from; without it no history is sent. */
   past?: PastSource; pastGap?: number; pastDay?: number;
   /** How long a sign of who read the group stays before it moves on. */
-  eye?: number };
+  eye?: number;
+  /** How long the reactions of who of the group read a copy stay before they change. */
+  readers?: number };
 
 export class Mirror {
   readonly db: Database;
@@ -112,16 +116,22 @@ export class Mirror {
   private reacts: number;
   readonly past: PastSender | null;
   readonly eye: Eye;
+  readonly readers: Readers;
 
   constructor(readonly call: Call, readonly me: { user: string; token: string }, dbPath: string, opts: MirrorOptions = {}) {
     this.db = openDb(dbPath);
-    this.db.exec(SCHEMA + PAST_SCHEMA + EYE_SCHEMA);
+    this.db.exec(SCHEMA + PAST_SCHEMA + EYE_SCHEMA + READERS_SCHEMA);
+    // A database from before a copy knew when its message was written and by whom.
+    const cols = new Set(this.all<{ name: string }>('PRAGMA table_info(sent)').map((c) => c.name));
+    if (!cols.has('ts')) this.db.exec('ALTER TABLE sent ADD COLUMN ts INTEGER NOT NULL DEFAULT 0');
+    if (!cols.has('sender')) this.db.exec("ALTER TABLE sent ADD COLUMN sender TEXT NOT NULL DEFAULT ''");
     this.now = opts.now ?? Date.now;
     this.wait = opts.wait ?? ((ms) => Bun.sleep(ms));
     this.gap = opts.gap ?? 1500;
     this.reacts = opts.reacts ?? REACTS;
     this.past = opts.past ? new PastSender(this, opts.past, this.now, opts.pastGap, opts.pastDay) : null;
     this.eye = new Eye(this, this.now, opts.eye);
+    this.readers = new Readers(this, this.now, opts.readers);
     for (const { json } of this.all<{ json: string }>('SELECT json FROM item')) { const it: unknown = JSON.parse(json); if (isItem(it)) this.items.set(it.id, it); }
   }
 
@@ -134,9 +144,9 @@ export class Mirror {
   setMeta(key: string, value: string) { this.run('INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value); }
   api(method: string, path: string, body?: unknown, timeoutMs?: number) { return this.call(method, `/_matrix/client/v3${path}`, body, this.me.token, timeoutMs); }
   active() { return [...this.items.values()].filter((it) => it.status !== 'ended'); }
-  private person(user: string) { return user !== this.me.user && !BOT.test(user); }
+  person(user: string) { return user !== this.me.user && !BOT.test(user); }
 
-  private queue(item: string, kind: string, src: string, data: unknown, due = this.now()) {
+  queue(item: string, kind: string, src: string, data: unknown, due = this.now()) {
     this.run('INSERT INTO job (item, kind, src, due, data) VALUES (?, ?, ?, ?, ?)', item, kind, src, due, JSON.stringify(data));
   }
   note(it: MirrorItem, text: string, reply = '', src = `note:${crypto.randomUUID()}`) { this.queue(it.id, 'note', src, { text, reply }); }
@@ -191,7 +201,7 @@ export class Mirror {
   }
 
   /** Who is in the copy besides Karchi. */
-  async readers(it: MirrorItem) { return Object.keys(obj(obj(await this.api('GET', `/rooms/${q(it.to_room)}/joined_members`)).joined)).filter((id) => this.person(id)); }
+  async inCopy(it: MirrorItem) { return Object.keys(obj(obj(await this.api('GET', `/rooms/${q(it.to_room)}/joined_members`)).joined)).filter((id) => this.person(id)); }
 
   // ---------------------------------------------------------------- what Weft asks for
 
@@ -221,7 +231,18 @@ export class Mirror {
           if (it.status === 'on' && was.status === 'paused') { this.run('DELETE FROM meta WHERE key = ?', `told-paused:${it.id}`); begun.push(it); }
         }
         if (was && (!!was.seen !== !!it.seen || (it.seen && was.status !== it.status))) this.eye.soon(it.room, true);
+        if (was?.readers && !it.readers) {
+          this.run('DELETE FROM meta WHERE key IN (?, ?)', `rd-told:${it.id}`, `rd-react:${it.id}`);
+          if (it.status !== 'ended') this.note(it, SAY.readersOff);
+        }
+        if (was && (!!was.readers !== !!it.readers || (it.readers && was.status !== it.status))) this.readers.soon(it.id, true);
         this.items.set(it.id, it);
+        if (this.readers.on(it) && !this.meta(`rd-told:${it.id}`)) {
+          // Once: the group, and the copy unless its first message says it.
+          this.setMeta(`rd-told:${it.id}`, '1');
+          const fresh = !was && this.now() - it.at < 864e5, n = `${it.id}:${this.now()}`;
+          if (!fresh || !it.announce) this.queue(it.id, 'rdtell', `rdtell:${n}`, { group: true, copy: !fresh, n });
+        }
         this.run('INSERT INTO item VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json', it.id, JSON.stringify(it));
       }
       // Gone from the list whole: nothing more is sent for it.
@@ -229,6 +250,8 @@ export class Mirror {
         if (this.items.get(id)!.seen) this.eye.soon(this.items.get(id)!.room, true);
         this.items.delete(id);
         this.eye.forget(id);
+        this.readers.forget(id);
+        this.readers.soon(id, true); // its reactions go
         for (const table of ['job', 'sent', 'react', 'fail']) this.run(`DELETE FROM ${table} WHERE item = ?`, id);
         this.past?.forget(id);
         this.run('DELETE FROM item WHERE id = ?', id);
@@ -251,6 +274,7 @@ export class Mirror {
         const joins = events.filter((ev) => ev.type === 'm.room.member').length;
         for (const ev of [...events].sort((a, b) => a.origin_server_ts - b.origin_server_ts)) {
           if (!ev.event_id || !this.run('INSERT OR IGNORE INTO seen VALUES (?, ?)', ev.event_id, this.now()).changes) continue;
+          this.readers.saw(room, ev);
           for (const it of this.active()) {
             if (it.room === room) this.fromGroup(it, ev, joins > 3);
             else if (it.to_room === room) this.fromCopy(it, ev);
@@ -397,24 +421,45 @@ export class Mirror {
     const rel = relOf(c);
     // Whoever writes or reacts there has read it, also when their network sends no receipts.
     if (ev.sender !== this.me.user && ev.type !== 'com.beeper.message_send_status') this.readThere(it, ev.type === 'm.reaction' ? { who: ev.sender, event: str(rel.event_id) } : { who: ev.sender, ts: ev.origin_server_ts });
+    if (ev.type === 'm.reaction' && ev.sender === this.me.user) this.readers.own(it, str(rel.event_id));
     if (ev.type === 'm.reaction') {
       if (!str(rel.key).startsWith('👍')) return;
       const freed = this.run("UPDATE job SET state = 'wait', due = ? WHERE item = ? AND src = ? AND kind = 'out' AND state = 'held'", this.now(), it.id, str(rel.event_id)).changes;
       if (freed) this.run('DELETE FROM meta WHERE key = ?', `aside:${it.id}`); // they talk to the group again
       return;
     }
+    const vote = voteOf(ev);
+    if (vote) { if (ev.sender !== this.me.user && this.readers.isPoll(it, vote.poll)) this.queue(it.id, 'vote', ev.event_id, { who: ev.sender, answers: vote.answers }); return; }
     const kind = kindOf(ev.type, c);
     if (rel.rel_type === 'm.replace') { if (ev.sender !== this.me.user && this.mayWrite(it)) this.edited(it, ev, 'out'); return; }
     if (kind === 'none' || kind === 'call') return;
     this.setMeta(`last:${it.to_room}`, JSON.stringify({ item: '', at: ev.origin_server_ts })); // a copy after this names its group again
-    const sign = it.seen && ev.sender !== this.me.user ? this.eye.command(textOf(c).text) : undefined;
-    if (sign !== undefined) return this.queue(it.id, 'sign', ev.event_id, { who: ev.sender, sign });
+    // Commands for this service: none of it goes to the group.
+    const cmd = ev.sender !== this.me.user ? commandOf(textOf(c).text) : undefined;
+    if (cmd) {
+      if (!this.answers(it, replyTo(c))) return;
+      if (cmd.cmd === 'sign' && it.seen && !it.readers) return this.queue(it.id, 'sign', ev.event_id, { who: ev.sender, sign: cmd.arg });
+      return this.queue(it.id, 'rdcmd', ev.event_id, { who: ev.sender, ...cmd, reply: replyTo(c) });
+    }
     if (ev.sender === this.me.user) { if (it.kind === 'group') this.setMeta(`aside:${it.id}`, String(ev.origin_server_ts)); return; }
     this.written(it, ev, kind);
   }
 
+  /** Several copies in one chat (a person's own chat): a command is the business of the copy it answers, else of the one
+   *  that brought the newest message there, so it is answered once. */
+  private answers(it: MirrorItem, reply: string) {
+    const ids = this.active().filter((o) => o.to_room === it.to_room).map((o) => o.id);
+    if (ids.length < 2) return true;
+    const among = `item IN (${ids.map(() => '?').join(', ')})`;
+    // A copy it brought there, or their own message it took to the group.
+    const owner = (reply && this.get<{ item: string }>(`SELECT item FROM sent WHERE ((dst = ? AND dir = 'in') OR (src = ? AND dir = 'out')) AND ${among} LIMIT 1`, reply, reply, ...ids))
+      || this.get<{ item: string }>(`SELECT item FROM sent WHERE dir = 'in' AND kind IN ('copy', 'joined', 'file') AND ${among} ORDER BY id DESC LIMIT 1`, ...ids);
+    return (owner?.item ?? ids[0]) === it.id;
+  }
+
   /** The read receipts of a room (an m.receipt event's content). */
   receipts(room: string, content: Json) {
+    this.readers.receipts(room, content);
     for (const it of this.active()) if (it.to_room === room) for (const [event, by] of Object.entries(content)) for (const who of Object.keys(obj(obj(by)['m.read']))) if (this.person(who)) this.readThere(it, { who, event });
   }
   /** Only their newest reading counts: one waits at a time. */
@@ -471,9 +516,10 @@ export class Mirror {
     return str(r.event_id);
   }
   mark(part: Part, it: MirrorItem, kind: string, extra: Json = {}): Part { return { type: part.type, content: { ...part.content, [MIRROR]: { item: it.id, kind, ...extra } } }; }
-  keep(it: MirrorItem, src: string, part: number, dst: string, dir: 'in' | 'out', kind: string, author = '', words = { text: '', html: '' }) {
-    this.run('INSERT OR REPLACE INTO sent (item, src, part, dst, dir, kind, author, text, html, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      it.id, src, part, dst, dir, kind, author, words.text, words.html, this.now());
+  /** `from`: when the message it copies was written, and by whom. */
+  keep(it: MirrorItem, src: string, part: number, dst: string, dir: 'in' | 'out', kind: string, author = '', words = { text: '', html: '' }, from = { ts: 0, sender: '' }) {
+    this.run('INSERT OR REPLACE INTO sent (item, src, part, dst, dir, kind, author, text, html, at, ts, sender) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      it.id, src, part, dst, dir, kind, author, words.text, words.html, this.now(), from.ts, from.sender);
   }
 
   /** Sends what is due, one chat after another; returns how many jobs it finished. A network or server that does not
@@ -496,6 +542,7 @@ export class Mirror {
         }
       }
       while (await this.eye.step()) done++;
+      while (await this.readers.step()) done++;
     } finally {
       this.busy = false;
     }
@@ -541,6 +588,10 @@ export class Mirror {
       else if (job.kind === 'note') await this.say(it, job.src, str(data.text), str(data.reply));
       else if (job.kind === 'read') await this.eye.read(it, data as Read);
       else if (job.kind === 'sign') await this.eye.choose(it, str(data.who), str(data.sign), job.src);
+      else if (job.kind === 'rdcmd') await this.readers.command(it, data, job.src);
+      else if (job.kind === 'gread') await this.readers.resolve(it, data);
+      else if (job.kind === 'vote') await this.readers.vote(it, data);
+      else if (job.kind === 'rdtell') await this.readers.tell(it, data);
       else if (job.kind === 'intro') await this.intro(it, job);
       else if (job.kind === 'announce') {
         const id = await this.send(it, it.room, this.mark({ type: 'm.room.message', content: { msgtype: 'm.text', body: announceText(it), 'm.mentions': {} } }, it, 'announce'), job.src);
@@ -606,7 +657,7 @@ export class Mirror {
       const part = merged(lines, style);
       if (first !== names[0]) for (const key of ['body', 'formatted_body']) if (typeof part.content[key] === 'string') part.content[key] = (part.content[key] as string).replace(names[0]!, () => first);
       const id = await this.send(it, it.to_room, this.mark(part, it, 'copy'), `${list[0]!.src}:joined`, going);
-      this.db.transaction(() => list.forEach(({ src }, i) => this.keep(it, src, 0, id, 'in', 'joined', names[i], lines[i]!.words)))();
+      this.db.transaction(() => list.forEach(({ src, ev }, i) => this.keep(it, src, 0, id, 'in', 'joined', names[i], lines[i]!.words, { ts: Number(ev.ts) || 0, sender: str(ev.sender) })))();
     } else {
       const { src, ev } = list[0]!;
       const c = obj(ev.content);
@@ -619,7 +670,7 @@ export class Mirror {
         if (done.has(i)) continue;
         if (reply && i === 0) part.content['m.relates_to'] = { 'm.in_reply_to': { event_id: reply } };
         const id = await this.send(it, it.to_room, this.mark(part, it, 'copy'), `${src}:${i}`, going);
-        this.keep(it, src, i, id, 'in', isMedia(kindOf(str(ev.type), c)) ? 'file' : 'copy', first, words);
+        this.keep(it, src, i, id, 'in', isMedia(kindOf(str(ev.type), c)) ? 'file' : 'copy', first, words, { ts: Number(ev.ts) || 0, sender: str(ev.sender) });
       }
     }
     this.setMeta(`last:${it.to_room}`, JSON.stringify({ item: it.id, at: this.now() }));
@@ -656,7 +707,7 @@ export class Mirror {
       if (!this.mayWrite(it)) return;
       if (reply && i === 0) part.content['m.relates_to'] = { 'm.in_reply_to': { event_id: reply } };
       const id = await this.send(it, it.room, this.mark(part, it, 'out', { from: name, sign: it.sign }), `${job.src}:${i}`, () => this.mayWrite(it));
-      this.keep(it, job.src, i, id, 'out', 'out', it.sign ? name : '', words);
+      this.keep(it, job.src, i, id, 'out', 'out', it.sign ? name : '', words, { ts: this.now(), sender: str(ev.sender) });
       // This bridge reports no success, so having sent it is all that is known.
       if (it.net === 'discord' && i === 0) this.taken(it, this.byDst(it.id, id)[0]!);
     }
@@ -726,6 +777,7 @@ export class Mirror {
     const copy = this.copies(it.id, target).at(-1);
     const on = theirs ? theirs.src : copy && copy.kind !== 'joined' ? copy.dst : '';
     if (!on) return;
+    await this.readers.clear(it, on); // the network keeps one reaction of his on a message
     const id = await this.send(it, it.to_room, this.mark({ type: 'm.reaction', content: { 'm.relates_to': { rel_type: 'm.annotation', event_id: on, key: str(data.key) } } }, it, 'react'), job.src);
     this.keep(it, job.src, 0, id, 'in', 'react');
   }
@@ -752,7 +804,7 @@ export class Mirror {
     await this.replace(it, it.to_room, was.dst, aside(text || '–', styleOf(it.to_net)), `reacts:${job.src}:${job.id}`);
     this.run('UPDATE sent SET text = ? WHERE id = ?', text, was.id);
   }
-  private async say(it: MirrorItem, src: string, text: string, reply = '', kind = 'note') {
+  async say(it: MirrorItem, src: string, text: string, reply = '', kind = 'note') {
     const part = aside(text, styleOf(it.to_net));
     if (reply) part.content['m.relates_to'] = { 'm.in_reply_to': { event_id: reply } };
     const id = await this.send(it, it.to_room, this.mark(part, it, kind), src);
@@ -803,6 +855,7 @@ export class Mirror {
         .map((f) => ({ room: f.room, event: f.event, why: f.why, at: f.at, ...(f.out ? { out: true } : {}) })),
       ...(this.meta(`left:${it.id}`) ? { left: true } : {}),
       ...(this.eye.on(it) ? { signs: this.eye.stateOf(it) } : {}),
+      ...(this.readers.stateOf(it) ? { readers: this.readers.stateOf(it) } : {}),
       ...(it.history && this.past ? { history: this.past.stateOf(it) } : {}),
     };
   }
@@ -821,7 +874,7 @@ export class Mirror {
     const rooms = [...new Set(this.active().flatMap((it) => [it.room, it.to_room]))];
     return JSON.stringify({
       presence: { types: [] }, account_data: { types: [MIRROR] },
-      room: { ...(rooms.length ? { rooms } : { rooms: ['!none:none'] }), ephemeral: { types: this.active().some((it) => it.seen) ? ['m.receipt'] : [] }, account_data: { types: [] }, state: { types: [] }, timeline: { limit: 100, types: TYPES } },
+      room: { ...(rooms.length ? { rooms } : { rooms: ['!none:none'] }), ephemeral: { types: this.active().some((it) => it.seen || it.readers) ? ['m.receipt'] : [] }, account_data: { types: [] }, state: { types: [] }, timeline: { limit: 100, types: TYPES } },
     });
   }
   /** A room's events from `since` on, read back from its end (a new item, or a sync that left some out). */
@@ -858,6 +911,7 @@ export class Mirror {
       this.setMeta('since', str(r.next_batch));
     });
     this.run('DELETE FROM seen WHERE at < ?', this.now() - 60 * 864e5);
+    this.readers.prune();
   }
 }
 
@@ -868,7 +922,7 @@ export default function mirror(): Service {
   });
 }
 
-export function mirrorService(o: { base: string; dir: string; mint: string; gap?: number; reacts?: number; archive?: string; pastGap?: number; eye?: number }): Service {
+export function mirrorService(o: { base: string; dir: string; mint: string; gap?: number; reacts?: number; archive?: string; pastGap?: number; eye?: number; readers?: number }): Service {
   let stopped = false;
   return {
     name: 'mirror',

@@ -2416,4 +2416,9 @@ export default {
   "Dať fotku": "Set picture",
   "Len pre: {}": "Only for: {}",
   "{} cez teba": "{} through you",
+  "Smie vidieť, kto číta": "May see who reads",
+  "V kópii sa spýtajú /videli a dostanú mená, kto zo skupiny správu má prečítanú. Skupina to raz dostane napísané.": "In the copy they ask /videli and get the names of who in the group has read the message. The group is told once.",
+  "Reakcie na správach majú zapnuté.": "They have turned on the reactions on messages.",
+  "Reakcie na správach si zapnú v kópii cez /nastavenia.": "They turn on reactions on messages in the copy with /nastavenia.",
+  "Vidno to len pri tých, ktorí posielajú potvrdenia o prečítaní.": "It shows only for those who send read receipts.",
 };

@@ -195,7 +195,7 @@ export type GroupPerson = { id: string; key: string; name: string; avatar?: stri
 /** Ctrl+N's WhatsApp group form (main/37-new-whatsapp-group.ts): the people picked, the name, and where creating stands. */
 export type NewGroup = { name: string; picked: GroupPerson[]; state: 'idle' | 'creating'; error: string; checking: string };
 /** The form (main/58-mirror.ts) of a new copy: who reads it, then how. `made` is the chat already made, so a retry never makes a second. */
-export type MirrorForm = { room: string; step: 'who' | 'how'; write: boolean; announce: boolean | null; history?: boolean; files?: boolean; seen?: boolean; made?: string };
+export type MirrorForm = { room: string; step: 'who' | 'how'; write: boolean; announce: boolean | null; history?: boolean; files?: boolean; seen?: boolean; readers?: boolean; made?: string };
 /** One login of a bridge (its provisioning API's whoami). */
 export type Login = { id: string; name?: string; state?: Obj; /** Gmail's code mode (main/47-one-time-codes.ts). */ 'sk.karchi.codes'?: string; [k: string]: unknown };
 /** A chat app's logins: null while its bridge does not answer, undefined before the first answer. */
