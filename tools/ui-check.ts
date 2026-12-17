@@ -89,6 +89,11 @@ const USES: Record<string, Record<string, number>> = {
   'delivered_to_users': { 'types.ts': 1, 'main/00-head.ts': 1, 'main/06-bridged-chats.ts': 2 },
   'SEND_STATUS_SINCE': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2, 'main/22-view.ts': 2 },
   'DISCORD_DM_': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
+  'r.sent': { 'main/03-offline.ts': 8, 'main/06-bridged-chats.ts': 2, 'main/07-batches.ts': 2, 'main/48-mail-senders.ts': 1, 'main/30-gallery.ts': 1 },
+  // EduPage's own word that it took a reply (eduMark) and the bridges' status event itself.
+  'eduSent': { 'types.ts': 1, 'main/00-head.ts': 1, 'main/03-offline.ts': 5, 'main/17-authenticated-media.ts': 2, 'main/22-view.ts': 1 },
+  'SEND_STATUS': { 'main/00-head.ts': 3, 'main/06-bridged-chats.ts': 4, 'main/17-authenticated-media.ts': 2, 'main/22-view.ts': 1 },
+  'message_send_status': { 'main/00-head.ts': 1 },
   // The marks' own pictures, which only SEND_ICONS names.
   "'send-circle'": { 'icons.ts': 1, 'main/30-gallery.ts': 1 },
   "'check-question'": { 'icons.ts': 1, 'main/30-gallery.ts': 1 },
@@ -105,20 +110,20 @@ for (const f of FROZEN) if (gallery.split(f).length !== 2) bad.push(`src/main/30
 if (gallery.split('class: `msg${').length !== 2 || gallery.split('class: `bubble${').length !== 2) bad.push('src/main/30-gallery.ts: a second message or bubble element; a message is drawn once (ui-check\'s FROZEN)');
 // No element's class (a message's, its bubble's, any other) reads how far a message got on its network; Weft's own
 // states (`pending`: still in Weft, `failed`: refused) stay as they are (OWN_STATES).
-const CLASS_VALUE = /\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)/gu;
-const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has)\(|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_|send-circle|check-question|check-circle/u;
+const CLASS_VALUE = /\bstyle:\s*(\{[^}]*\})|\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)/gu;
+const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has)\(|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_|send-circle|check-question|check-circle|eduSent|\bSEND_STATUS\b|message_send_status/u;
 const MSTATE = /class: [^,}]*\bmstate\b/u;
 const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
 for (const rel of files) {
   const text = readText(join(APP, 'src', rel));
   for (const [name, allowed] of Object.entries(USES)) {
-    const n = text.match(new RegExp(`${/^\w/u.test(name) ? '(?<![\\w$])' : ''}${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`, 'gu'))?.length ?? 0;
+    const n = text.match(new RegExp(`${/^\w/u.test(name) ? '(?<![\\w$])' : ''}${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}${/\w$/u.test(name) ? '(?![\\w$])' : ''}`, 'gu'))?.length ?? 0;
     if (n > (allowed[rel] ?? 0)) bad.push(`src/${rel}: ${name.replace('(', '')} used ${n}×; a sent message's state is shown only by sendMark`);
   }
   splitLines(text).forEach((line, i) => {
     if (line.includes('ui-ignore')) return;
     for (const m of line.matchAll(CLASS_VALUE)) {
-      const value = m[1] ?? m[2] ?? m[3] ?? '';
+      const value = m[1] ?? m[2] ?? m[3] ?? m[4] ?? '';
       if (READS_STATE.test(value))
         bad.push(`src/${rel}:${i + 1}: a class that reads how far a message got; that shows only in its mark`);
     }
@@ -148,7 +153,7 @@ for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
   for (const one of sel.split(',').map((x) => x.trim())) {
     const state = STATE_WORD.exec(one);
     if (state) bad.push(`${at}: ${one}: styled by a message's state (${state[0]}); the states differ only in their icon`);
-    if (/:has\([^)]*mstate/u.test(one) || /mstate[^\s,]*\s*[+~]/u.test(one)) bad.push(`${at}: ${one}: the mark styles something besides itself`);
+    if (/:has\([^)]*(mstate|reader|\.seen\b)/u.test(one) || /mstate[^\s,]*\s*[+~]/u.test(one)) bad.push(`${at}: ${one}: the mark styles something besides itself`);
     if (/\.(pending|failed)\b/u.test(one) && /\.(msg|mine|bubble|mtime|mwhen|mstate)\b/u.test(one) && OWN_STATES[one] !== body.trim().replace(/\s+/gu, ' '))
       bad.push(`${at}: ${one}: a message's own state looks only as it does today (ui-check's OWN_STATES)`);
     if (/\.msg\b|\.mine\b|\.bubble\b/u.test(one) && /(^|;)\s*(opacity|filter)\s*:/u.test(body) && !FADED.has(one)) bad.push(`${at}: ${one} fades a message; its state shows only in its mark`);
