@@ -117,14 +117,15 @@ async function ucty(): Promise<Ucet[]> {
     } catch (e) { chyby.push(`${dir}: ${(e as Error).message}`); }
   }
   // Mail bridges answer only the owner's Matrix token; their account files say who is connected.
+  const vlastnik = out.find((u) => u.vlastnik)?.kto ?? "vlastník";
   try {
     const g = JSON.parse(readFileSync(join(SPIKE, "gmail/state/accounts.json"), "utf8")) as unknown[] | Record<string, unknown>;
-    for (const _ of Array.isArray(g) ? g : Object.values(g)) out.push({ siet: "gmail", kto: "vlastník", vlastnik: true, stav: "CONNECTED" });
+    for (const _ of Array.isArray(g) ? g : Object.values(g)) out.push({ siet: "gmail", kto: vlastnik, vlastnik: true, stav: "CONNECTED" });
   } catch (e) { chyby.push(`gmail: ${(e as Error).message}`); }
   try {
     const m = JSON.parse(readFileSync(join(SPIKE, "microsoft/state/accounts.json"), "utf8")) as Record<string, Record<string, unknown>>;
     for (const [k, v] of Object.entries(m))
-      for (const _ of Object.keys(v)) out.push({ siet: k === "teams" ? "teams" : "outlook", kto: "vlastník", vlastnik: true, stav: "CONNECTED" });
+      for (const _ of Object.keys(v)) out.push({ siet: k === "teams" ? "teams" : "outlook", kto: vlastnik, vlastnik: true, stav: "CONNECTED" });
   } catch (e) { chyby.push(`microsoft: ${(e as Error).message}`); }
   return out;
 }
