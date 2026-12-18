@@ -165,8 +165,8 @@ function instrument() {
     new MutationObserver((recs) => { if (recs.some((r) => r.removedNodes.length)) P.rebuilds.push({ phase: P.phase, at: performance.now() }); }).observe(root, { childList: true });
   };
   document.addEventListener('DOMContentLoaded', watch);
-  // when the last press began, by the page's clock (switch_ready_ms)
-  addEventListener('pointerdown', (e) => { (P as Perf & { down: number }).down = e.timeStamp; }, true);
+  // when the last click was let go, by the page's clock (switch_ready_ms)
+  addEventListener('pointerup', (e) => { (P as Perf & { up: number }).up = e.timeStamp; }, true);
 }
 
 // ------------------------------------------------------------------ the window and its processes
@@ -298,15 +298,17 @@ async function measure(o: { window: string; label: string; cpu: number; origin: 
     for (let i = 0; i < count; i++) {
       // the client may rebuild its DOM at any moment, so click by position
       const pt = await js<{ x: number; y: number; hash: string }>(c, `(() => { const e = document.querySelectorAll(${JSON.stringify(SEL.item)})[${i}]; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, hash: location.hash }; })()`);
-      await js(c, 'window.__perf.down = 0');
+      // ready = from letting the button go, which is what opens a chat, until another chat is open (the address changed)
+      // with its messages on screen, then two frames. The page watches for it before the click and by its own clock:
+      // counted from the press, or watched for only after the click, the DevTools connection's round trips were in it,
+      // and WebView2's are slower by about a frame (it failed every third CI run on nothing).
+      await js(c, `{ const P = window.__perf; P.up = 0; const t0 = performance.now();
+        P.ready = new Promise((done) => { const f = () => {
+          if (P.up && location.hash !== ${JSON.stringify(pt.hash)} && (document.querySelectorAll(${JSON.stringify(SEL.event)}).length || document.querySelector('.detail .paper, .chat .empty')))
+            requestAnimationFrame(() => requestAnimationFrame(() => done(performance.now() - P.up)));
+          else if (performance.now() - t0 > 30000) done(null); else requestAnimationFrame(f); }; f(); }); 0 }`);
       await click(c, pt.x, pt.y);
-      // ready = from the press (the page's own pointerdown time, so the DevTools connection's delay is not counted) until
-      // another chat is open (the address changed) with its messages on screen, then two frames
-      const took = await js<number | null>(c, `new Promise((done) => { const t0 = performance.now();
-        const f = () => { const down = window.__perf.down;
-          if (down && location.hash !== ${JSON.stringify(pt.hash)} && (document.querySelectorAll(${JSON.stringify(SEL.event)}).length || document.querySelector('.detail .paper, .chat .empty')))
-            requestAnimationFrame(() => requestAnimationFrame(() => done(performance.now() - down)));
-          else if (performance.now() - t0 > 30000) done(null); else requestAnimationFrame(f); }; f(); })`);
+      const took = await js<number | null>(c, 'window.__perf.ready');
       if (took !== null) ready.push(took);
       await Bun.sleep(1500); // let this chat's history and media arrive before the next click
     }
