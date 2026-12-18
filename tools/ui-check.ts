@@ -104,6 +104,10 @@ const USES: Record<string, Record<string, number>> = {
   "icon('check'": { 'board.ts': 1, 'main/14-rozoslat.ts': 1, 'main/34-new-edupage-message.ts': 2, 'main/37-new-whatsapp-group.ts': 1, 'main/48-mail-senders.ts': 2 },
   'mstate': { 'main/22-view.ts': 1, 'main/30-gallery.ts': 5, 'main/54-look-custom.ts': 2, 'main/44-people-map.ts': 2, 'main/32-blocks-the-rail-beside.ts': 1 },
   // Read receipts, which the faces are made of.
+  // Who saw a message (the faces' words and list), drawn once beside its mark.
+  'seenOf(': { 'main/30-gallery.ts': 2 },
+  'seenView(': { 'main/30-gallery.ts': 2 },
+  'seenText(': { 'mirror-text.ts': 1, 'main/30-gallery.ts': 4 },
   'receiptAt': { 'types.ts': 1, 'main/03-offline.ts': 8, 'main/06-bridged-chats.ts': 3, 'main/30-gallery.ts': 2 },
   'receiptLog': { 'types.ts': 1, 'main/30-gallery.ts': 3 },
   'read?.at': { 'main/30-gallery.ts': 2 },
