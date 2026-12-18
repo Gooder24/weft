@@ -54,6 +54,7 @@ export const APPS = [
   { id: 'gmail', name: 'Gmail', icon: '/gmail.ico' },
   { id: 'outlook', name: 'Outlook', icon: '/outlook.png' },
   { id: 'matrix', name: 'Matrix', icon: '/matrix.svg' },
+  { id: 'x', name: 'X', icon: '/x.svg' },
   { id: 'priamo', name: 'Priamo', icon: '/priamo.svg' },
   { id: 'hermes', name: 'Hermes', icon: '/hermes.svg' },
   ...CONNECTORS,

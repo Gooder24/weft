@@ -43,6 +43,7 @@ const PEOPLE: Record<string, [string, string]> = {
   kubo: [`@discord_900000000000000002:${HS}`, 'kubo'],
   vargova: [`@teams_6f1c2a4e-0000-4000-8000-000000000001:${HS}`, 'Ing. Jana Vargová'],
   ema: [`@matrix_ema=3aexample.org:${HS}`, 'Ema Rybárová'],
+  kuba_x: [`@twitter_1500000001:${HS}`, 'Jakub Dev'],
   hermes: [`@hermes:${HS}`, 'Hermes'],
   teacher: [`@edupage_ucitel_1001:${HS}`, 'Mgr. Eva Šimková'],
   teacher2: [`@edupage_ucitel_1002:${HS}`, 'Mgr. Juraj Kollár'],
@@ -58,7 +59,7 @@ const STRANGER: [string, string] = [`@discord_${STRANGER_ID}:${HS}`, 'riko_kocky
 const STRANGER_ROOM = `!riko:${HS}`;
 const BRIDGES: Record<string, [string, string]> = {
   messenger: ['facebookgo', 'Messenger'], instagram: ['instagramgo', 'Instagram'], whatsapp: ['whatsapp', 'WhatsApp'],
-  discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'],
+  discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'], twitter: ['twitter', 'X'],
   cofounder: ['cofounder', 'Co-Founder Matching'], // a connector's chat (server/connect): read-only, made from mails
   orders: ['orders', 'Objednávky'], packeta: ['packeta', 'Packeta'],
   snapchat: ['snapchat', 'Snapchat'], // from the phone's notifications (server/connect/connectors/phone.ts SOCIAL)
@@ -103,6 +104,9 @@ const CHATS: Chat[] = [
   { id: 'ema', net: 'matrix', people: ['ema'], messages: [
     [9 * 60, 'ema', 'Skúšam ten tvoj most na Matrix, ide to aj šifrovane?'], [8 * 60, null, 'Áno, Weft má vlastné zariadenie s kľúčmi'],
     [50, 'ema', 'Paráda, tak píšem sem']] },
+  // X direct messages (mautrix-twitter, its m.bridge protocol „twitter“).
+  { id: 'kuba-x', net: 'twitter', people: ['kuba_x'], messages: [
+    [2 * DAY / MIN, 'kuba_x', 'videl som tvoj post o Wefte, dá sa to niekde skúsiť?'], [2 * DAY / MIN - 15, null, 'jasné, pošlem ti odkaz']] },
   // One person on Instagram and on Snapchat (the phone's notifications): the same full name merges them into one row.
   { id: 'zora-i', net: 'instagram', people: ['zora_i'], messages: [
     [3 * DAY / MIN, 'zora_i', 'pozri si môj príbeh'], [3 * DAY / MIN - 30, null, 'pozriem večer']] },
@@ -273,6 +277,7 @@ const LOGINS: Record<string, Json[]> = {
   gmail: [{ id: 'ty@example.com', name: 'ty@example.com', state: { state_event: 'CONNECTED' } }],
   outlook: [{ id: 'demo-outlook', name: 'ty@skola.example.org', state: { state_event: 'CONNECTED' } }],
   matrix: [{ id: 'ty_example_org', name: '@ty:example.org', state: { state_event: 'CONNECTED' } }],
+  twitter: [{ id: '1500000000', name: '@ty_demo', state: { state_event: 'CONNECTED' } }],
 };
 
 // The files of the made-up messages: a 1×1 PNG for every picture, a few bytes for the rest.

@@ -73,6 +73,12 @@ export const LINKS: LinkApp[] = [
     defaults: { token: { homeserver: 'https://matrix.beeper.com' } },
     instructions: T('Prihlás sa do svojho Matrix účtu. Weft si pridá vlastné zariadenie s vlastnými kľúčmi.'),
   },
+  // X direct messages (mautrix-twitter, Karchi's account only): the bridge's cookie step signs in on x.com in the shell's
+  // login window, out through asus as x270 blocks x.com. No contact list or search; a chat starts by @username.
+  {
+    id: 'x', name: 'X', icon: '/x.svg', base: '/_bridges/twitter/_matrix/provision/v3', flow: 'cookies',
+    beta: true, noContactList: true, noSearch: true,
+  },
   {
     id: 'discord', name: 'Discord', icon: '/discord.png', legacy: '/_bridges/discord/_matrix/provision/v1',
     // The legacy Discord bridge has no cookie step: the shell picks the token from the web client's API calls.

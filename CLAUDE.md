@@ -243,6 +243,14 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   its device on matrix.org was ended, so going back means signing in again there too.
   Its two old DMs were taken over as portal rows (a one-shot timer restarted the bridge after the first sign-in until
   they carried room features; done, kept in asus `~/matrix-spike/backups/dead-20261202/`).
+- X (Twitter) direct messages (beta, Karchi's account only; 2026-12-18) are mautrix-twitter (github.com/mautrix/twitter,
+  v0.2612.0 built with `-tags goolm` into asus `~/matrix-spike/bin/mautrix-twitter`, source `~/build/mautrix-twitter`),
+  config and `bridge.db` in `~/matrix-spike/twitter/`, unit `matrix-spike-twitter` (MemoryMax 256M), appservice
+  `appservices/twitter.yaml` (bot `twitterbot`, ghosts `@twitter_<id>`), 127.0.0.1:29337 behind Caddy's `/_bridges/twitter/`,
+  backfill off. Its `m.bridge` protocol `twitter` is the app `x` (`NETWORKS`, `LINKS`, `APPS`); Settings → Účty → X signs in
+  by the bridge's cookie step (ct0, auth_token) in the desktop shell's login window, out through asus as x270 blocks x.com.
+  No contact list or search: a chat starts by @username (provisioning `create_dm`, which only checks that X lets him write).
+  Check: `features/x-spravy`.
 - The cleanup (`matrix-gmail cleanup`, `matrix-spike-gmail-cleanup.timer`) moves explicitly enabled accounts'
   Gmail Promotions and Social categories to Trash every five minutes on asus, including old mail.
   Policy: `gmail/state/cleanup-policy.json`; private audit/status alongside it. Never empty Trash or
