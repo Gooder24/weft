@@ -531,6 +531,8 @@ export default {
   "Na {} sa nikto nenašiel.": "Nobody found on {}.",
   "Hľadať": "Search",
   "Na {}": "On {}",
+  "{}: napísať sa im nedá": "{}: they cannot be messaged",
+  "správy prijíma len od svojich ľudí": "takes messages only from their own people",
   "Už máte chat · otvorí ho": "You already have a chat · opens it",
   "Nový chat": "New chat",
   "Nový chat · môže prísť ako žiadosť o správu": "New chat · may arrive as a message request",

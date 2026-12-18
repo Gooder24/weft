@@ -1,0 +1,507 @@
+From 84f658cdbc2160e9dbccf2632e5455acc3114f09 Mon Sep 17 00:00:00 2001
+From: Gooder24 <162874774+Gooder24@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 02:16:03 +0100
+Subject: [PATCH] igconnector: search_users asks instagram.com's search box too
+
+The DM picker lists only people the login may write to, and for a common
+name only a few of them. The search box (PolarisSearchBoxRefetchableQuery)
+is asked at the same time; each person it adds is looked up in the picker
+by exact username, which gives the messaging FBID. Whom the picker does not
+know even then Instagram lets nobody outside their circle write to; Weft
+reads them from GET /v3/weft/search/closed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pkg/igconnector/connector.go           |   1 +
+ pkg/igconnector/startchat.go           |  11 +-
+ pkg/igconnector/weftsearch.go          | 178 +++++++++++++++++++++++++
+ pkg/igconnector/weftsearch_test.go     |  86 ++++++++++++
+ pkg/instameow/slidetypes/weftsearch.go |  82 ++++++++++++
+ pkg/instameow/weftsearch.go            |  50 +++++++
+ pkg/messagix/graphql/weftsearch.go     |  11 ++
+ 7 files changed, 418 insertions(+), 1 deletion(-)
+ create mode 100644 pkg/igconnector/weftsearch.go
+ create mode 100644 pkg/igconnector/weftsearch_test.go
+ create mode 100644 pkg/instameow/slidetypes/weftsearch.go
+ create mode 100644 pkg/instameow/weftsearch.go
+ create mode 100644 pkg/messagix/graphql/weftsearch.go
+
+diff --git a/pkg/igconnector/connector.go b/pkg/igconnector/connector.go
+index 5f17c35..23c65ca 100644
+--- a/pkg/igconnector/connector.go
++++ b/pkg/igconnector/connector.go
+@@ -53,6 +53,7 @@ func (ic *IGConnector) Start(ctx context.Context) error {
+ 		return bridgev2.DBUpgradeError{Err: err, Section: "meta"}
+ 	}
+ 	ic.registerWeftProfile()
++	ic.registerWeftSearch()
+ 	return nil
+ }
+ 
+diff --git a/pkg/igconnector/startchat.go b/pkg/igconnector/startchat.go
+index 625acc4..4c52433 100644
+--- a/pkg/igconnector/startchat.go
++++ b/pkg/igconnector/startchat.go
+@@ -166,6 +166,15 @@ func (ic *IGClient) SearchUsers(ctx context.Context, query string) ([]*bridgev2.
+ 	if ic.LoginMeta.Cookies == nil {
+ 		return nil, bridgev2.ErrNotLoggedIn
+ 	}
++	// instagram.com's search box, asked at the same time (weftsearch.go)
++	box := make(chan []*slidetypes.WeftSearchUser, 1)
++	go func() {
++		found, err := ic.Client.WebSearchUsers(ctx, query)
++		if err != nil {
++			zerolog.Ctx(ctx).Warn().Err(err).Msg("Instagram search box did not answer, only the DM picker is used")
++		}
++		box <- found
++	}()
+ 	resp, err := ic.Client.SearchUsers(ctx, query)
+ 	if err != nil {
+ 		return nil, err
+@@ -184,5 +193,5 @@ func (ic *IGClient) SearchUsers(ctx context.Context, query string) ([]*bridgev2.
+ 			UserInfo: ic.wrapSearchResultInfo(result),
+ 		}
+ 	}
+-	return users, nil
++	return ic.weftSearchMore(ctx, query, users, <-box), nil
+ }
+diff --git a/pkg/igconnector/weftsearch.go b/pkg/igconnector/weftsearch.go
+new file mode 100644
+index 0000000..b34732e
+--- /dev/null
++++ b/pkg/igconnector/weftsearch.go
+@@ -0,0 +1,178 @@
++package igconnector
++
++// Weft's Ctrl+N → Hľadať mimo kontaktov → Instagram asks search_users. Instagram's DM picker, which SearchUsers asks
++// first, lists only people the login may write to, and for a common name only a few of them. So instagram.com's
++// search box is asked too, at the same time, and each person it finds that the picker did not is looked up in the
++// picker by their exact username (weftSearchLookups at most a search): there they get the messaging FBID a ghost
++// needs and join the results after the picker's. Whom the picker does not know even by username Instagram lets
++// nobody outside their circle write to (their profile hides the Message button: remove_message_entrypoint, checked
++// live on 2026-12-18), so Weft cannot either; they are kept for Weft a few minutes and told apart there:
++//
++//	GET /_matrix/provision/v3/weft/search/closed?login_id=…&query=…   (the query search_users was just asked)
++//	→ {"people": [{"username": "…", "name": "…", "verified": false}]}
++//
++// Nothing is asked from Instagram by that route; an unknown query answers an empty list.
++
++import (
++	"context"
++	"net/http"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/rs/zerolog"
++	"go.mau.fi/util/exhttp"
++	"maunium.net/go/mautrix"
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/networkid"
++
++	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
++	"go.mau.fi/mautrix-meta/pkg/metaid"
++)
++
++const (
++	weftSearchLookups = 5 // usernames looked up in the picker at most a search
++	weftClosedTTL     = 10 * time.Minute
++)
++
++type weftClosedPerson struct {
++	Username string `json:"username"`
++	Name     string `json:"name"`
++	Verified bool   `json:"verified"`
++}
++
++type weftClosedEntry struct {
++	at     time.Time
++	people []weftClosedPerson
++}
++
++// weftClosed is who each login's recent searches found but cannot write to, by `login|query`.
++var weftClosed = struct {
++	sync.Mutex
++	m map[string]weftClosedEntry
++}{m: make(map[string]weftClosedEntry)}
++
++func weftClosedKey(login networkid.UserLoginID, query string) string {
++	return string(login) + "|" + strings.ToLower(strings.TrimSpace(query))
++}
++
++func weftClosedPut(key string, people []weftClosedPerson, now time.Time) {
++	weftClosed.Lock()
++	defer weftClosed.Unlock()
++	for k, e := range weftClosed.m {
++		if now.Sub(e.at) > weftClosedTTL {
++			delete(weftClosed.m, k)
++		}
++	}
++	weftClosed.m[key] = weftClosedEntry{at: now, people: people}
++}
++
++func weftClosedGet(key string, now time.Time) []weftClosedPerson {
++	weftClosed.Lock()
++	defer weftClosed.Unlock()
++	if e, ok := weftClosed.m[key]; ok && now.Sub(e.at) <= weftClosedTTL {
++		return e.people
++	}
++	return []weftClosedPerson{}
++}
++
++// weftSearchNew is who of the search box's people the picker did not find already, in the search box's order.
++func weftSearchNew(have []*bridgev2.ResolveIdentifierResponse, users []*slidetypes.WeftSearchUser) []*slidetypes.WeftSearchUser {
++	seen := make(map[string]bool)
++	for _, r := range have {
++		seen[string(r.UserID)] = true
++		if r.UserInfo != nil {
++			for _, id := range r.UserInfo.Identifiers {
++				seen[strings.ToLower(id)] = true
++			}
++		}
++	}
++	var out []*slidetypes.WeftSearchUser
++	for _, u := range users {
++		key := "instagram:" + strings.ToLower(u.Username)
++		if u.Username == "" || seen[key] || (u.FBID() != 0 && seen[string(metaid.MakeUserID(u.FBID()))]) {
++			continue
++		}
++		seen[key] = true
++		out = append(out, u)
++	}
++	return out
++}
++
++// weftPickerMatch is the picker's answer for exactly this username, if it has one.
++func weftPickerMatch(results []*slidetypes.SearchResult, username string) *slidetypes.SearchResult {
++	for _, r := range results {
++		if r.InteropMessagingUserFBID != 0 && strings.EqualFold(r.Username, username) {
++			return r
++		}
++	}
++	return nil
++}
++
++// weftSearchMore adds the search box's people to the picker's results and keeps whom nobody may write to. Whatever
++// fails leaves the picker's results as they were.
++func (ic *IGClient) weftSearchMore(ctx context.Context, query string, have []*bridgev2.ResolveIdentifierResponse, box []*slidetypes.WeftSearchUser) []*bridgev2.ResolveIdentifierResponse {
++	log := zerolog.Ctx(ctx)
++	closed := []weftClosedPerson{}
++	lookups := 0
++	for _, u := range weftSearchNew(have, box) {
++		if ctx.Err() != nil {
++			break
++		}
++		var found *slidetypes.SearchResult
++		if u.FBID() != 0 {
++			found = &slidetypes.SearchResult{InteropMessagingUserFBID: u.FBID(), Username: u.Username, FullName: u.FullName, PK: u.IGID(), ProfilePicURL: u.ProfilePicURL, IsVerified: u.IsVerified}
++		} else if lookups < weftSearchLookups {
++			lookups++
++			resp, err := ic.Client.SearchUsers(ctx, u.Username)
++			if err != nil {
++				log.Warn().Err(err).Msg("Failed to look up a person the search box found")
++				continue
++			}
++			found = weftPickerMatch(resp.Data.Results, u.Username)
++			if found == nil {
++				closed = append(closed, weftClosedPerson{Username: u.Username, Name: u.FullName, Verified: u.IsVerified})
++				continue
++			}
++		} else {
++			continue // not asked: neither offered nor said to be closed
++		}
++		userID := metaid.MakeUserID(found.InteropMessagingUserFBID)
++		ghost, err := ic.Main.Bridge.GetGhostByID(ctx, userID)
++		if err != nil {
++			log.Warn().Err(err).Msg("Failed to get ghost for a person the search box found")
++			continue
++		}
++		have = append(have, &bridgev2.ResolveIdentifierResponse{UserID: userID, Ghost: ghost, UserInfo: ic.wrapSearchResultInfo(found)})
++	}
++	log.Debug().Int("search_box", len(box)).Int("lookups", lookups).Int("closed", len(closed)).Int("results", len(have)).Msg("Searched with the search box too")
++	weftClosedPut(weftClosedKey(ic.UserLogin.ID, query), closed, time.Now())
++	return have
++}
++
++func (ic *IGConnector) registerWeftSearch() {
++	mc, ok := ic.Bridge.Matrix.(bridgev2.MatrixConnectorWithProvisioning)
++	if !ok || mc.GetProvisioning() == nil {
++		return
++	}
++	prov := mc.GetProvisioning()
++	prov.GetRouter().HandleFunc("GET /v3/weft/search/closed", func(w http.ResponseWriter, r *http.Request) {
++		var login *bridgev2.UserLogin
++		if id := r.URL.Query().Get("login_id"); id != "" {
++			for _, l := range prov.GetUser(r).GetUserLogins() {
++				if string(l.ID) == id {
++					login = l
++				}
++			}
++		} else {
++			login = prov.GetUser(r).GetDefaultLogin()
++		}
++		if login == nil {
++			mautrix.MNotFound.WithMessage("No such Instagram login").Write(w)
++			return
++		}
++		exhttp.WriteJSONResponse(w, http.StatusOK, map[string]any{
++			"people": weftClosedGet(weftClosedKey(login.ID, r.URL.Query().Get("query")), time.Now()),
++		})
++	})
++}
+diff --git a/pkg/igconnector/weftsearch_test.go b/pkg/igconnector/weftsearch_test.go
+new file mode 100644
+index 0000000..15126fb
+--- /dev/null
++++ b/pkg/igconnector/weftsearch_test.go
+@@ -0,0 +1,86 @@
++package igconnector
++
++import (
++	"encoding/json"
++	"testing"
++	"time"
++
++	"maunium.net/go/mautrix/bridgev2"
++
++	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
++	"go.mau.fi/mautrix-meta/pkg/metaid"
++)
++
++func TestWeftSearchReadsTheSearchBox(t *testing.T) {
++	// The shape instagram.com's search box answered on 2026-12-18 (ids as strings, sometimes numbers).
++	raw := `{"xdt_api__v1__fbsearch__topsearch_connection":{"users":[
++		{"position":0,"user":{"pk":"111","id":"111","username":"jana.public","full_name":"Jana Nová","is_verified":false}},
++		{"position":1,"user":{"pk":222,"username":"jana.known","interop_messaging_user_fbid":"900"}},
++		{"position":2,"user":{"id":"relay-id","username":"no.id"}},
++		{"position":3,"user":null}]}}`
++	var resp slidetypes.WeftSearchResponse
++	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
++		t.Fatal(err)
++	}
++	users := []*slidetypes.WeftSearchUser{}
++	for _, e := range resp.Connection.Users {
++		if e.User != nil {
++			users = append(users, e.User)
++		}
++	}
++	if len(users) != 3 || users[0].IGID() != "111" || users[1].IGID() != "222" || users[1].FBID() != 900 || users[2].IGID() != "" {
++		t.Fatalf("read %+v %+v %+v", users[0], users[1], users[2])
++	}
++}
++
++func TestWeftSearchAddsOnlyNewPeople(t *testing.T) {
++	have := []*bridgev2.ResolveIdentifierResponse{
++		{UserID: metaid.MakeUserID(500), UserInfo: &bridgev2.UserInfo{Identifiers: []string{"instagram:picked.one"}}},
++		{UserID: metaid.MakeUserID(900)},
++	}
++	users := []*slidetypes.WeftSearchUser{
++		{PK: "1", Username: "Picked.One"},                                 // the picker has them by username
++		{PK: "2", Username: "same.fbid", InteropMessagingUserFBID: "900"}, // the picker has them by FBID
++		{PK: "3", Username: "public.one"},
++		{PK: "3", Username: "public.one"}, // twice in the answer
++		{Username: ""},
++		{PK: "4", Username: "known", InteropMessagingUserFBID: "901"},
++	}
++	got := weftSearchNew(have, users)
++	if len(got) != 2 || got[0].Username != "public.one" || got[1].Username != "known" {
++		names := []string{}
++		for _, u := range got {
++			names = append(names, u.Username)
++		}
++		t.Fatalf("new people = %v", names)
++	}
++}
++
++func TestWeftPickerMatchIsExact(t *testing.T) {
++	results := []*slidetypes.SearchResult{
++		{Username: "jana.other", InteropMessagingUserFBID: 1},
++		{Username: "Jana.Public", InteropMessagingUserFBID: 2},
++		{Username: "jana.public", InteropMessagingUserFBID: 0},
++	}
++	if got := weftPickerMatch(results, "jana.public"); got == nil || got.InteropMessagingUserFBID != 2 {
++		t.Fatalf("match = %+v", got)
++	}
++	if got := weftPickerMatch(results, "jana"); got != nil {
++		t.Fatalf("a part of a username matched: %+v", got)
++	}
++}
++
++func TestWeftClosedIsKeptAWhile(t *testing.T) {
++	now := time.Unix(1_800_000_000, 0)
++	key := weftClosedKey("login", "  Jana Nová ")
++	weftClosedPut(key, []weftClosedPerson{{Username: "closed.one"}}, now)
++	if got := weftClosedGet(weftClosedKey("login", "jana nová"), now.Add(time.Minute)); len(got) != 1 || got[0].Username != "closed.one" {
++		t.Fatalf("kept = %+v", got)
++	}
++	if got := weftClosedGet(weftClosedKey("other", "jana nová"), now); len(got) != 0 {
++		t.Fatalf("another login sees %+v", got)
++	}
++	if got := weftClosedGet(key, now.Add(weftClosedTTL+time.Second)); len(got) != 0 {
++		t.Fatalf("an old search still answers %+v", got)
++	}
++}
+diff --git a/pkg/instameow/slidetypes/weftsearch.go b/pkg/instameow/slidetypes/weftsearch.go
+new file mode 100644
+index 0000000..d6fd61a
+--- /dev/null
++++ b/pkg/instameow/slidetypes/weftsearch.go
+@@ -0,0 +1,82 @@
++package slidetypes
++
++import (
++	"bytes"
++	"encoding/json"
++	"strconv"
++)
++
++// WeftSearchRequest is what instagram.com's search box sends (PolarisSearchBoxRefetchableQuery).
++type WeftSearchRequest struct {
++	Data     WeftSearchData `json:"data"`
++	HasQuery bool           `json:"hasQuery"`
++}
++
++type WeftSearchData struct {
++	Context         string `json:"context"`
++	IncludeReel     string `json:"include_reel"`
++	Query           string `json:"query"`
++	RankToken       string `json:"rank_token"`
++	SearchSessionID string `json:"search_session_id"`
++	SearchSurface   string `json:"search_surface"`
++}
++
++func MakeWeftSearchRequest(query, sessionID string) *WeftSearchRequest {
++	return &WeftSearchRequest{HasQuery: true, Data: WeftSearchData{
++		Context: "blended", IncludeReel: "true", Query: query, SearchSessionID: sessionID, SearchSurface: "web_top_search",
++	}}
++}
++
++type WeftSearchResponse struct {
++	Connection struct {
++		Users []struct {
++			User *WeftSearchUser `json:"user"`
++		} `json:"users"`
++	} `json:"xdt_api__v1__fbsearch__topsearch_connection"`
++}
++
++// WeftSearchUser is one person the search box found. Their messaging FBID comes only sometimes: without it the
++// bridge asks their profile page.
++type WeftSearchUser struct {
++	PK                       FlexID `json:"pk"`
++	ID                       FlexID `json:"id"`
++	Username                 string `json:"username"`
++	FullName                 string `json:"full_name"`
++	ProfilePicURL            string `json:"profile_pic_url"`
++	IsVerified               bool   `json:"is_verified"`
++	InteropMessagingUserFBID FlexID `json:"interop_messaging_user_fbid"`
++}
++
++// IGID is the person's Instagram id (pk; id when pk is missing and id is a plain number).
++func (u *WeftSearchUser) IGID() string {
++	if u.PK != "" {
++		return string(u.PK)
++	} else if _, err := strconv.ParseInt(string(u.ID), 10, 64); err == nil {
++		return string(u.ID)
++	}
++	return ""
++}
++
++func (u *WeftSearchUser) FBID() int64 {
++	fbid, _ := strconv.ParseInt(string(u.InteropMessagingUserFBID), 10, 64)
++	return fbid
++}
++
++// FlexID reads an id Instagram sends as a string or as a number.
++type FlexID string
++
++func (f *FlexID) UnmarshalJSON(data []byte) error {
++	if bytes.Equal(data, []byte("null")) {
++		*f = ""
++		return nil
++	} else if len(data) > 0 && data[0] == '"' {
++		var s string
++		err := json.Unmarshal(data, &s)
++		*f = FlexID(s)
++		return err
++	}
++	var n json.Number
++	err := json.Unmarshal(data, &n)
++	*f = FlexID(n.String())
++	return err
++}
+diff --git a/pkg/instameow/weftsearch.go b/pkg/instameow/weftsearch.go
+new file mode 100644
+index 0000000..08d71ad
+--- /dev/null
++++ b/pkg/instameow/weftsearch.go
+@@ -0,0 +1,50 @@
++package instameow
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"slices"
++
++	"github.com/google/uuid"
++	"github.com/rs/zerolog"
++
++	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
++)
++
++// WebSearchUsers asks instagram.com's search box, which finds anyone by name or @username.
++func (c *Client) WebSearchUsers(ctx context.Context, query string) ([]*slidetypes.WeftSearchUser, error) {
++	raw, err := makeGraphQLRequest[json.RawMessage](ctx, c, "PolarisSearchBoxRefetchableQuery", slidetypes.MakeWeftSearchRequest(query, uuid.NewString()), true)
++	if err != nil {
++		return nil, err
++	}
++	var resp slidetypes.WeftSearchResponse
++	if err = json.Unmarshal(raw, &resp); err != nil {
++		return nil, fmt.Errorf("failed to unmarshal search box response: %w", err)
++	}
++	users := make([]*slidetypes.WeftSearchUser, 0, len(resp.Connection.Users))
++	for _, entry := range resp.Connection.Users {
++		if entry.User != nil {
++			users = append(users, entry.User)
++		}
++	}
++	if log := zerolog.Ctx(ctx); log.GetLevel() <= zerolog.DebugLevel {
++		// Which fields a person comes with, so a missing FBID or a renamed field shows in the log.
++		var shape struct {
++			Connection struct {
++				Users []struct {
++					User map[string]json.RawMessage `json:"user"`
++				} `json:"users"`
++			} `json:"xdt_api__v1__fbsearch__topsearch_connection"`
++		}
++		var fields []string
++		if json.Unmarshal(raw, &shape) == nil && len(shape.Connection.Users) > 0 {
++			for key := range shape.Connection.Users[0].User {
++				fields = append(fields, key)
++			}
++			slices.Sort(fields)
++		}
++		log.Debug().Int("users", len(users)).Strs("user_fields", fields).Msg("Instagram search box answered")
++	}
++	return users, nil
++}
+diff --git a/pkg/messagix/graphql/weftsearch.go b/pkg/messagix/graphql/weftsearch.go
+new file mode 100644
+index 0000000..819c29a
+--- /dev/null
++++ b/pkg/messagix/graphql/weftsearch.go
+@@ -0,0 +1,11 @@
++package graphql
++
++// PolarisSearchBoxRefetchableQuery is instagram.com's own search box (the magnifier). It finds public accounts the
++// login has no tie to, which the DM picker (IGDOmniPickerSearchResultsListQuery) leaves out. The doc id was the one
++// the website sent in November 2026; Instagram rotates them, and search_users then falls back to the picker alone.
++func init() {
++	GraphQLDocs["PolarisSearchBoxRefetchableQuery"] = GraphQLDoc{
++		DocID:        "27706427925724183",
++		FriendlyName: "PolarisSearchBoxRefetchableQuery",
++	}
++}
+-- 
+2.47.3
+

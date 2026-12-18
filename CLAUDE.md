@@ -362,7 +362,13 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   1.5 s and 60 times an hour) or the line Messenger's search gave with the name (nothing asked). Patches
   `server/bridges/instagram-weft-profile.patch` (asus build/meta-ig-profile, branch `weft-ig-profile` on
   `weft-ig-open-thread`) and `messenger-weft-profile.patch` (asus build/meta-fb-profile, branch `weft-fb-profile` on
-  `weft-calls`). Check: `features/ludia-mimo-kontaktov`. Following on Instagram and friend requests on Facebook have
+  `weft-calls`). Instagram's DM picker lists only people the login may write to, a few for a common name, so its
+search_users also asks instagram.com's search box (`PolarisSearchBoxRefetchableQuery`; patch
+`server/bridges/instagram-weft-search.patch`, asus build/meta-ig-search, branch `weft-ig-search` on `weft-ig-profile`):
+a person it adds is looked up in the picker by exact username for the messaging id, and whom the picker does not know
+even then Instagram lets nobody outside their circle write to (their profile's `remove_message_entrypoint`); Weft shows
+them under „Instagram: napísať sa im nedá“ with their profile, from the bridge's `GET /v3/weft/search/closed` (Karchi,
+2026-12-18: a public account he looked for was „nobody found“). Check: `features/ludia-mimo-kontaktov`. Following on Instagram and friend requests on Facebook have
   no bridge API (a ban risk): the profile link (a typed @username, a person found on either) opens the page in the
   system's browser, or with Settings → Prístupnosť → „Odkazy a profily“ „Vo Wefte“ (the default; per device, desktop app only) in the
   shell's follow window (`FOLLOW_NETS` in `desktop/main.js`): only the name and the follow / add-friend button, the

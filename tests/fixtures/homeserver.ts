@@ -259,6 +259,7 @@ const FOUND: Record<string, ({ id: string; name: string; identifiers?: string[];
   messenger: [{ id: '880001', name: 'Jana Kováčová', about: { context: 'Košice · 3 spoloční priatelia' } }, { id: '880002', name: 'Jana Kováčová', about: { context: '' } }],
   whatsapp: [],
 };
+const CLOSED = [{ username: 'jana.kovacova.art', name: 'Jana Kováčová', verified: false }];
 const LOGINS: Record<string, Json[]> = {
   edupage: [{ id: 'demo', name: 'Ty (Gymnázium Príklad)', state: { state_event: 'CONNECTED' } }],
   messenger: [{ id: '100000', name: 'Ty', state: { state_event: 'CONNECTED' } }],
@@ -947,6 +948,8 @@ location.replace('/');
     // People of one name a search finds (Ctrl+N → Hľadať mimo kontaktov) and what each bridge tells about one of them.
     const found = FOUND[net];
     if (found && path.endsWith('/search_users')) return json({ results: found.map(({ about: _, ...c }) => c) });
+    // Whom Instagram's search box found but nobody outside their circle may write to (instagram-weft-search.patch).
+    if (net === 'instagram' && path.endsWith('/weft/search/closed')) return json({ people: CLOSED });
     const who = /\/v3\/weft\/profile\/([^/]+)$/.exec(path)?.[1];
     if (found && who) {
       world.profiles.push(`${net}:${who}`);

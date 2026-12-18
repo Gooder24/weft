@@ -27,6 +27,9 @@ export default async function ({ page, base, key, texts }: Weft) {
   await page.evaluate((b) => fetch(`${b}/_demo/profiles?ms=0`), base);
   for (const user of ['@jana.kvcv', '@kovacova_jana', '@janka.k', '@jk_foto', '@jana5', '@kovacovaj', '@jana.nikto']) await line(user, [], `pri nájdenom človeku chýba prezývka ${user}`);
   await line('@jana.kvcv', ['spoloční sledovatelia: evka.b, ivo_h +3', 'sleduje ťa'], 'pri @jana.kvcv nevidím, kto z mojich ľudí ju sleduje');
+  await line('@jana.kovacova.art', ['správy prijíma len od svojich ľudí'], 'človek, ktorému Instagram správu poslať nedovolí, v zozname chýba');
+  if (!await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.cmd.new .rsec')].some((e) => /napísať sa im nedá/.test(e.innerText))
+    && !!document.querySelector('.cmd.new .rrow[data-key="closed:jana.kovacova.art"] a.rlink[href="https://www.instagram.com/jana.kovacova.art/"]'))) fail('pri človeku, ktorému sa nedá napísať, chýba nadpis alebo odkaz na profil');
   await line('@janka.k', ['spoloční sledovatelia: tomas.r', 'sleduješ'], 'pri @janka.k nevidím spoločného sledovateľa');
   await line('@kovacova_jana', ['žiadni spoloční sledovatelia'], 'pri @kovacova_jana nevidím, že ju nikto môj nesleduje');
   await line('@jana5', ['žiadni spoloční sledovatelia'], 'piaty človek sa nedoplnil sám');
@@ -39,6 +42,10 @@ export default async function ({ page, base, key, texts }: Weft) {
   await line('@jana.nikto', ['teraz viac profilov neukáže'], 'keď Instagram odmietne, riadok to nepovie');
   await shot('02-odmietnuty');
   const before = (await asked()).length;
+  await page.keyboard.press('ArrowDown');
+  await until(page, () => document.querySelector('.cmd.new .rrow[data-key="closed:jana.kovacova.art"] .res.on'), 'šípka nedôjde na človeka, ktorému sa nedá napísať');
+  await shot('02b-neda-sa-napisat');
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowDown');
   await Bun.sleep(400);

@@ -1,5 +1,5 @@
 import { T } from '../i18n.ts';
-import type { CallError, LinkApp, Login, Overlay, RemoteResult, RemoteStatus } from '../types.ts';
+import type { CallError, LinkApp, Login, Overlay, RemoteClosed, RemoteResult, RemoteStatus } from '../types.ts';
 import { LINKS, S, avatar, call, cmdInput, dmGhosts, followWindow, h, listScroll, profileLink, q, render, resultRow, startChat, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ people outside the contacts
 
@@ -8,7 +8,10 @@ import { LINKS, S, avatar, call, cmdInput, dmGhosts, followWindow, h, listScroll
  * read from its /v3/capabilities on 16. 11. 2026 (mautrix-meta v26.10+dev, mautrix-whatsapp v26.10):
  *   Messenger, Instagram: search by name or username (search_users), a numeric id (resolve_identifier), new DM;
  *                          no username or phone lookup, no friend or follow requests. What tells the people found
- *                          apart is Weft's own route in both (server/bridges/*-weft-profile.patch).
+ *                          apart is Weft's own route in both (server/bridges/*-weft-profile.patch). Instagram's
+ *                          search_users asks instagram.com's search box too, and whom it found but nobody outside
+ *                          their circle may write to comes from /weft/search/closed (instagram-weft-search.patch):
+ *                          shown with their profile, so a person who exists is never „nobody found“.
  *   WhatsApp:            only a full phone number (lookup_phone, resolve_identifier), new DM; no search.
  *   Teams (server/microsoft): people of Karchi's school or work directory by name or mail, a full address, new DM. */
 export const HOME_CC = '421'; // the country code of a number typed without one
@@ -26,7 +29,7 @@ export const FOLLOW_NOTE: Record<string, string> = {
 export const REMOTE_TIMEOUT = 15e3;
 export const REMOTE_TTL = 60e3; // the same question to the same login is answered from memory this long
 export const REMOTE_MAX = 20;
-export const remoteCache = new Map<string, { at: number; results: RemoteResult[] }>(); // `${app}|${login}|${kind}:${value}` → { at, results }
+export const remoteCache = new Map<string, { at: number; results: RemoteResult[]; closed?: RemoteClosed[] }>(); // `${app}|${login}|${kind}:${value}` → what it found
 /** What a bridge says about one person found (GET /weft/profile/{id}): Instagram who of the people Karchi follows follows
  *  them (`mutual`, the few it names, of `mutual_count`), Messenger the line its own search shows under the name. */
 type RemoteInfo = { mutual?: string[]; mutual_count?: number; you_follow?: boolean; follows_you?: boolean; context?: string; at?: number };
@@ -151,12 +154,12 @@ export async function remoteSearch(o: Overlay) {
   if (key && rem.state === 'loading' && rem.asked === key) return;
   remoteDrop(o);
   const seq = rem.seq;
-  Object.assign(rem, { asked: key, query: o.query!.trim(), user: ask.user || '', error: '', code: 0, results: [], infoDown: undefined });
+  Object.assign(rem, { asked: key, query: o.query!.trim(), user: ask.user || '', error: '', code: 0, results: [], closed: [], infoDown: undefined });
   o.index = 0;
   if (t.down) { rem.state = 'down'; return render(); }
   if (ask.error) { rem.state = 'unsupported'; rem.error = ask.error; return render(); }
   const hit = remoteCache.get(key);
-  if (hit && Date.now() - hit.at < REMOTE_TTL) { rem.state = 'done'; rem.results = hit.results; return render(); }
+  if (hit && Date.now() - hit.at < REMOTE_TTL) { rem.state = 'done'; rem.results = hit.results; rem.closed = hit.closed || []; return render(); }
   rem.state = 'loading';
   render();
   const abort = rem.abort = new AbortController();
@@ -164,12 +167,14 @@ export async function remoteSearch(o: Overlay) {
   const path = ask.kind === 'id' ? `/resolve_identifier/${q(ask.value)}` : '/search_users';
   let state: RemoteStatus = 'done';
   let results: RemoteResult[] = [];
+  let closed: RemoteClosed[] = [];
   try {
     const data = await call<RemoteAnswer>(ask.kind === 'id' ? 'GET' : 'POST', `${path}?user_id=${q(S.userId!)}&login_id=${q(t.login!.id)}`,
       ask.kind === 'id' ? undefined : { query: ask.value }, t.app.base, abort.signal);
     results = (ask.kind === 'id' ? [data] : data.results || []).filter((c) => typeof c?.id === 'string')
       .slice(0, REMOTE_MAX).map((c) => ({ id: c.id, name: c.name || '', avatar_url: c.avatar_url, dm_room_mxid: c.dm_room_mxid, identifiers: c.identifiers }));
-    remoteCache.set(key, { at: Date.now(), results });
+    if (t.app.id === 'instagram' && ask.kind === 'search') closed = await remoteClosed(t, ask.value, results, abort.signal);
+    remoteCache.set(key, { at: Date.now(), results, closed });
   } catch (err) {
     if (abort.signal.aborted && abort.signal.reason !== 'timeout') return; // Karchi moved on
     state = abort.signal.reason === 'timeout' ? 'timeout'
@@ -187,7 +192,20 @@ export async function remoteSearch(o: Overlay) {
   rem.abort = null;
   rem.state = state;
   rem.results = results;
+  rem.closed = closed;
   render();
+}
+
+/** Whom the search just asked found on Instagram but cannot be written to. Asks Instagram nothing; an older bridge
+ *  without the route, or any failure, means none. */
+async function remoteClosed(t: RemoteTarget, query: string, results: RemoteResult[], signal: AbortSignal): Promise<RemoteClosed[]> {
+  const have = new Set(results.map((c) => reachHandle(c.identifiers).toLowerCase()));
+  try {
+    const data = await call<{ people?: RemoteClosed[] }>('GET', `/weft/search/closed?user_id=${q(S.userId!)}&login_id=${q(t.login!.id)}&query=${q(query)}`, undefined, t.app.base, signal);
+    return (data.people || []).filter((c) => typeof c?.username === 'string' && c.username && !have.has(`@${c.username.toLowerCase()}`)).slice(0, REMOTE_MAX);
+  } catch {
+    return [];
+  }
 }
 
 /** The network mode of Ctrl+N: which network, what to look for, and what it found. */
@@ -201,7 +219,11 @@ export function remoteView(o: Overlay) {
   const fresh = rem.state !== 'idle' && rem.asked === askKey && rem.query === o.query!.trim();
   const dms = dmGhosts();
   const rows = fresh && rem.state === 'done' ? rem.results : [];
-  o.flat = rows.map((c) => () => startChat({ app: app.id, login: t.login?.id, contact: { ...c, dm_room_mxid: c.dm_room_mxid || dms.get(`${app.id}:${c.id}`) } }));
+  const closed = fresh && rem.state === 'done' ? rem.closed || [] : [];
+  // Enter on someone nobody may write to opens their profile, as the link beside them does.
+  const closedKey = (c: RemoteClosed) => `closed:${c.username}`;
+  o.flat = [...rows.map((c) => () => startChat({ app: app.id, login: t.login?.id, contact: { ...c, dm_room_mxid: c.dm_room_mxid || dms.get(`${app.id}:${c.id}`) } })),
+    ...closed.map((c) => () => document.querySelector<HTMLElement>(`.cmd.new .rrow[data-key="${CSS.escape(closedKey(c))}"] .rlink`)?.click())];
   if (o.index! >= o.flat.length) o.index = 0;
   remoteInfoNext(o, t, rows);
   const many = targets.filter((x) => x.app.id === app.id).length > 1;
@@ -219,7 +241,7 @@ export function remoteView(o: Overlay) {
     // WhatsApp answers an unknown number with an internal error (500 M_UNKNOWN, checked live 16. 11.), not 404.
     : rem.state === 'error' && app.id === 'whatsapp' && rem.code === 500 ? h('div', { class: 'rnote' }, T('WhatsApp toto číslo nepozná (alebo práve neodpovedá). '), retry)
     : rem.state === 'error' ? h('div', { class: 'rnote' }, T`Hľadanie zlyhalo: ${rem.error || T('neznáma chyba')}. `, retry)
-    : !rows.length ? h('div', { class: 'rnote' }, app.id === 'whatsapp' ? T('Toto číslo WhatsApp nemá, alebo ho most nenašiel.') : T`Na ${where} sa nikto nenašiel.`)
+    : !rows.length && !closed.length ? h('div', { class: 'rnote' }, app.id === 'whatsapp' ? T('Toto číslo WhatsApp nemá, alebo ho most nenašiel.') : T`Na ${where} sa nikto nenašiel.`)
     : null;
   // A profile page in the network's own app, for what Weft cannot do (follow, friend request). Only links that are
   // certain: an Instagram username (the bridge's, or the one Karchi typed), a Facebook profile by its id.
@@ -246,6 +268,13 @@ export function remoteView(o: Overlay) {
           ]),
           profile(c));
       })] : null,
+      closed.length ? [h('div', { class: 'rsec' }, T`${where}: napísať sa im nedá`), closed.map((c, i) => h('div', { class: 'rrow', 'data-key': closedKey(c) },
+        resultRow(o, c, rows.length + i, [
+          h('div', { class: 'avwrap' }, avatar('', c.name || c.username, 40), h('img', { class: 'badge', src: app.icon, alt: '' })),
+          h('div', { class: 'rmeta' }, h('b', {}, c.name || c.username),
+            h('small', {}, `@${c.username} · ${T('správy prijíma len od svojich ľudí')}`)),
+        ]),
+        profileLink('instagram', c.username, `https://www.instagram.com/${encodeURIComponent(c.username)}/`, { class: 'rlink', title: T`Profil @${c.username}` }, T('Profil ↗'), T('Sledovať…'))))] : null,
       typedUser ? profileLink('instagram', rem.user!, `https://www.instagram.com/${encodeURIComponent(rem.user!)}/`, { class: 'rnote rlink' }, T`Profil @${rem.user} v Instagrame ↗`, T`Sledovať @${rem.user}…`) : null,
       h('div', { class: 'rnote dim' }, (followWindow(app.id === 'messenger' ? 'facebook' : app.id) && FOLLOW_NOTE[app.id]) || REMOTE[app.id]!.note)),
   ];
