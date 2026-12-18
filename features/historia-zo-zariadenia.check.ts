@@ -85,7 +85,6 @@ export default async function (w: Weft) {
     await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 0; });
     await Bun.sleep(250);
   }
-  if (!w.naozaj) await fetch(`${w.base}/_demo/paged?n=0`); // the pretend server as the other checks know it
   const got = w.naozaj ? [] : await shown();
   say(`hore: ${n} správ, asus sa pýtal ${asked.length}× (${asked.join(', ')})`);
   if (asked.includes('homeserver')) fail('Weft si staré správy pýtal od servera, hoci chat má v zariadení celý');
@@ -95,4 +94,39 @@ export default async function (w: Weft) {
   if (lost.length) fail(`z kópie v zariadení chýba ${lost.length} správ, ktoré chat ukazoval zo servera`);
   if (got.filter((id) => first.includes(id)).join() !== first.join()) fail('správy z kópie v zariadení sú v inom poradí, než v akom ich chat ukazoval zo servera');
   if (asked.length > (w.naozaj ? 0 : 1)) fail(`Weft sa archívu na asuse pýtal ${asked.length}× skôr, než dočítal kópiu v zariadení`);
+  if (w.naozaj) return;
+
+  // Without asus: the newest messages come from the small copy Weft starts from, the rest from the whole one.
+  const toStart = async () => { for (let i = 0; i < 200 && !(await page.$('[data-scroll=chat] .cintro')); i++) { await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 0; }); await Bun.sleep(150); } };
+  await w.offline(true);
+  await page.reload();
+  await page.waitForSelector('.side .item', { timeout: 20000 });
+  await openChat(chat![1]);
+  await toStart();
+  const alone = await shown();
+  say(`bez spojenia ${alone.length} správ`);
+  if (alone.join() !== first.join()) fail('bez spojenia sú správy v inom poradí, než v akom ich chat ukazoval zo servera');
+  await w.offline(false);
+
+  // Without a copy the same messages come from the server by pages, newest first: the chat reads the same, also where
+  // two messages were sent at the same time (the pretend chat has such pairs).
+  await page.evaluate(() => new Promise<void>((done, no) => {
+    const req = indexedDB.open('weft-offline', 1);
+    req.onerror = () => no(new Error('kópia sa nedá otvoriť'));
+    req.onsuccess = () => {
+      const tx = req.result.transaction('kv', 'readwrite');
+      tx.objectStore('kv').clear();
+      tx.oncomplete = () => done();
+      tx.onerror = () => no(new Error('kópia sa nedá zmazať'));
+    };
+  }));
+  asked.length = 0;
+  await page.reload();
+  await page.waitForSelector('.side .item', { timeout: 60000 });
+  await openChat(chat![1]);
+  await toStart();
+  const paged = await shown();
+  say(`po stránkach zo servera ${paged.length} správ, pýtal sa ${asked.length}×`);
+  if (!asked.includes('homeserver')) fail('kontrola nestránkovala staršie správy zo servera');
+  if (paged.join() !== first.join()) fail('staršie správy stránkované zo servera sú v inom poradí, než v akom prišli');
 }

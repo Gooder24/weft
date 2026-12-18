@@ -302,7 +302,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (per device, localStorage `ep_files`; on by itself only in the owner's desktop app, not an invited person's; off
   deletes the copy) the files of those messages are kept too (`app/src/main/51-files-in-the-device.ts`, cache
   `weft-files-v1`: only what asus has, a bridge or Discord is never asked) and open from the device before asus.
-  Checks: `features/offline-cela-historia`, `features/historia-zo-zariadenia`, `features/subory-v-zariadeni`,
+  Messages of one time (an album, two in one second on WhatsApp) show in the order they were sent: pages come newest
+  first, so whatever pages history in calls `settleTies` (`app/src/page-order.ts`) after it.
+  Checks: `bun test tests/page-order`, `features/offline-cela-historia`, `features/historia-zo-zariadenia`, `features/subory-v-zariadeni`,
   `features/hladanie-v-zariadeni`, `bun test tests/device-search`.
 - Merged chats (like Beeper): one person's DMs on Messenger, Instagram, WhatsApp and Discord become one inbox row
   and one history. Clear cases merge on their own after each sync (`autoMerge`: the same full name, also with a middle

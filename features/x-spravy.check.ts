@@ -1,4 +1,4 @@
-import { fail, until, type Weft } from './weft.ts';
+import { boxOf, fail, until, type Weft } from './weft.ts';
 
 // X direct messages through mautrix-twitter: the pretend server's chat „Jakub Dev“ (m.bridge protocol „twitter“) and the
 // X login @ty_demo under /_bridges/twitter/.
@@ -21,6 +21,6 @@ export default async function ({ page, openChat, key }: Weft) {
   await page.waitForSelector('[data-root="acct:x"]', { timeout: 5000 }).catch(() => fail('v Účtoch nie je X'));
   const row = await page.$eval('[data-root="acct:x"]', (e) => (e as HTMLElement).innerText);
   if (!/^X/.test(row.trim()) || !row.includes('@ty_demo')) fail(`riadok X v Účtoch: „${row.replace(/\s+/g, ' ')}“`);
-  await (await page.$('[data-root="acct:x"]'))!.scrollIntoView();
+  await boxOf(page, '[data-root="acct:x"]'); // in sight for the picture
   await shot('02-ucty');
 }

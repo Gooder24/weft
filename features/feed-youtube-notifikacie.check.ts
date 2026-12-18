@@ -1,4 +1,4 @@
-import { fail, until, type Weft } from './weft.ts';
+import { clickText, fail, until, type Weft } from './weft.ts';
 
 // The stand-in's record in the page (window.__yt); page functions are serialized, so each reads it itself.
 type Stand = { asked: string; sent: { google?: { name: string }[] } | null; done: (cookies: unknown) => void };
@@ -6,8 +6,7 @@ type Stand = { asked: string; sent: { google?: { name: string }[] } | null; done
 export default async function ({ page, key, texts }: Weft) {
   await key('Control+Shift+F');
   await page.waitForSelector('.feed-tile', { timeout: 8000 }).catch(() => fail('Ctrl+Shift+F neotvorí Feed'));
-  const tabs = await page.$$('.feed-filters button');
-  for (const t of tabs) if ((await t.evaluate((e) => e.textContent || '')).startsWith('YouTube')) { await t.click(); break; }
+  await clickText(page, '.feed-filters button', 'YouTube');
   await until(page, () => !!document.querySelector('.feed-list'), 'karta YouTube sa neotvorí');
   const rows = await texts('.feed-row');
   const stream = rows.find((r) => r.includes('Kreslíme svetlom naživo'));
@@ -30,13 +29,12 @@ export default async function ({ page, key, texts }: Weft) {
     }) as typeof fetch;
   });
 
-  const buttons = await page.$$('.feed-head button');
-  for (const b of buttons) if ((await b.evaluate((e) => e.textContent)) === 'Zdroje a filtre') { await b.click(); break; }
+  await clickText(page, '.feed-head button', 'Zdroje a filtre');
   await until(page, () => !!document.querySelector('[data-key="sec:YouTube"]'), 'v Zdroje a filtre nie je sekcia YouTube');
   const [section = ''] = await texts('[data-key="sec:YouTube"]');
   if (!section.includes('Notifikácie sa čítajú do feedu') || !section.includes('Odpojiť')) fail(`sekcia YouTube nehovorí, že notifikácie sa čítajú, alebo chýba Odpojiť: ${section}`);
 
-  for (const b of await page.$$('[data-key="sec:YouTube"] button')) if ((await b.evaluate((e) => e.textContent)) === 'Znova prihlásiť') { await b.click(); break; }
+  await clickText(page, '[data-key="sec:YouTube"] button', 'Znova prihlásiť');
   await until(page, () => (document.querySelector('[data-key="sec:YouTube"]')?.textContent ?? '').includes('Prihlás sa do Googlu v okne prehliadača'),
     'po Znova prihlásiť sekcia YouTube nepovie, že sa prihlasujem v okne prehliadača');
   const [waiting = ''] = await texts('[data-key="sec:YouTube"]');

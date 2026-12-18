@@ -54,9 +54,9 @@ async function real(page: Weft['page'], texts: Weft['texts'], key: Weft['key']) 
     if (!/\d{1,3} %/.test(card) || !/Od /.test(card)) fail(`karta vo Feede nemá percentá a odkedy: ${card}`);
     return;
   }
-  const row = await page.$('.side .item:has(.shipbar), .side .item:has(.shipneed)');
-  const line = await row!.evaluate((e) => (e.querySelector('.prev') as HTMLElement).innerText.replace(/\s+/g, ' ').trim());
+  const row = '.side .item:has(.shipbar), .side .item:has(.shipneed)';
+  const line = await page.$eval(row, (e) => (e.querySelector('.prev') as HTMLElement).innerText.replace(/\s+/g, ' ').trim());
   if (!/^\d{1,3} % · |^Treba ťa: |^Mešká /.test(line)) fail(`riadok zásielky neukazuje stav, ale: ${line}`);
-  await row!.click();
+  await page.click(row);
   await page.waitForSelector('.shipcard', { timeout: 10000 }).catch(() => fail('v chate zásielky nie je karta stavu'));
 }

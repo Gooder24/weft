@@ -1,5 +1,6 @@
 import { T } from '../i18n.ts';
 import { BEACON_INFO } from '../location.ts';
+import { mergeKept, settleTies } from '../page-order.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
 import { inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, bridgeChannel, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
@@ -238,9 +239,11 @@ const HIST_WHOLE = 'hist-whole';
 /** The newest message sync had brought (Room.tip) when hist:<id> last held the chat whole: every message older than it
  *  in the room's timeline is in the copy. '' for a chat sync brought no message of. */
 const HIST_TIP = 'hist-tip';
-/** `{ v, imports }`: the form of the copies (2: with sent:<id>, the bridges' word on Karchi's messages) and the archive's
+/** `{ v, imports }`: the form of the copies (2: with sent:<id>, the bridges' word on Karchi's messages; 3: messages of
+ *  one time in the order they were sent in, page-order.ts) and the archive's
  *  imports stamp they were taken at (X-Weft-Imports of /_archive/chats). Another of either: every chat is taken again. */
 const HIST_STAMP = 'hist-stamp';
+const HIST_FORM = 3;
 
 /** What the device holds whole, for the paging (keepAllHistory), the reading (keptReaches) and Settings → Správy.
  *  `ready`: the marks are read and the archive said no import came since; until then asus is asked as before.
@@ -251,12 +254,12 @@ let keptRead: Promise<void> | null = null;
 /** Raised when the copies are forgotten (forgetSnapshot: signing out): a read or an archive's answer still on its way
  *  for the account before leaves no mark, so the next account of this device does not get its imports stamp. */
 let keptLife = 0;
-/** The marks, read once. Copies of an older form (no sent:<id>) are not whole: their chats are paged again. */
+/** The marks, read once. Copies of an older form are not whole: their chats are paged again. */
 export const keptLoad = () => keptRead ||= (async () => {
   const life = keptLife;
   const [whole, tips, stamp] = await Promise.all([HIST_WHOLE, HIST_TIP, HIST_STAMP].map((key) => kvDo<unknown>('readonly', (st) => st.get(key)).catch(() => undefined)));
   const form = stamp as { v?: number; imports?: string } | undefined;
-  if (form?.v !== 2 || life !== keptLife) return;
+  if (form?.v !== HIST_FORM || life !== keptLife) return;
   kept.whole = new Map(Object.entries((whole || {}) as Record<string, number>));
   kept.tips = new Map(Object.entries((tips || {}) as Record<string, string>));
   kept.imports = form.imports;
@@ -273,7 +276,7 @@ async function saveMarks(now = false) {
   await kvDo('readwrite', (st) => {
     st.put(Object.fromEntries(kept.whole), HIST_WHOLE);
     st.put(Object.fromEntries(kept.tips), HIST_TIP);
-    return st.put({ v: 2, imports: kept.imports }, HIST_STAMP);
+    return st.put({ v: HIST_FORM, imports: kept.imports }, HIST_STAMP);
   }).catch(() => {});
 }
 /** The archive's imports stamp came with its list of old chats (main/05-sync.ts). Another than the copies were taken
@@ -328,9 +331,7 @@ function keepHistory(id: string, events: Ev[], sent: Room['sent']) {
   return kvDo('readwrite', (st) => {
     const get = st.get(`hist:${id}`);
     get.onsuccess = () => {
-      const all = new Map(((get.result || []) as Ev[]).map((ev) => [ev.event_id, ev]));
-      for (const ev of events) all.set(ev.event_id, ev);
-      st.put([...all.values()].sort(byTime), `hist:${id}`);
+      st.put(mergeKept((get.result || []) as Ev[], events), `hist:${id}`);
     };
     if (sent.size) {
       const was = st.get(`sent:${id}`);
@@ -507,6 +508,7 @@ export async function readKeptHistory(r: Room) {
   r.loading = true;
   const copy = await keptOf(r.id);
   for (const ev of copy.events) if (!r.events.has(ev.event_id) || r.events.get(ev.event_id)!.archivePreview) r.events.set(ev.event_id, ev);
+  settleTies(r.events, copy.events.map((ev) => ev.event_id).reverse());
   for (const [id, word] of copy.sent) if (!r.sent.has(id)) r.sent.set(id, word);
   r.loading = false;
   // Nothing older comes until the network does: the chat shows all it has (a merged chat no longer waits for this

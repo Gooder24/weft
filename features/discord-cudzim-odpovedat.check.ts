@@ -1,4 +1,4 @@
-import { fail, until, type Weft } from './weft.ts';
+import { boxOf, fail, until, type Weft } from './weft.ts';
 
 // A Discord DM with riko_kocky, who wrote to Karchi but is not his friend (the pretend server's /_demo/stranger). The
 // pretend bridge refuses a message there until PUT …/v1/strangers/<id>, as discord-weft-strangers.patch does.
@@ -58,7 +58,7 @@ export default async function ({ page, base, openChat, key }: Weft) {
   await until(page, () => !!document.querySelector('[data-key="dcstranger:900000000000000003"]'), 'Nastavenia → Účty → Discord neukážu riko_kocky medzi ľuďmi mimo priateľov');
   const row = await page.$eval('[data-key="dcstranger:900000000000000003"]', (e) => (e as HTMLElement).innerText);
   if (!row.includes('riko_kocky') || !/Vziať späť/.test(row)) fail(`riadok povoleného človeka: „${row}“`);
-  await (await page.$('[data-key="dcstranger:900000000000000003"]'))!.scrollIntoView();
+  await boxOf(page, '[data-key="dcstranger:900000000000000003"]'); // in sight for the picture
   await shot('03-nastavenia');
   await page.$eval('[data-key="dcstranger:900000000000000003"] button', (e) => (e as HTMLElement).click());
   await until(page, () => !document.querySelector('[data-key="dcstranger:900000000000000003"]') && !!document.querySelector('[data-key="dcstrangers"]'), '„Vziať späť“ riadok neodobral');

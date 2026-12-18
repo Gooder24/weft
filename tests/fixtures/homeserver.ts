@@ -198,6 +198,11 @@ function generated(count: number, messages: number): { people: Record<string, [s
     for (let k = messages - 1; k >= 0; k--) said.push([newest + k * (3 + (next() % 40)), next() % 3 ? key : null, LINES[next() % LINES.length]!]);
     // two old messages of one minute in a long chat: their order is the one the server gave them in
     if (messages > 100) said[11]![0] = said[10]![0];
+    // and nine of one minute over the 80th newest, where the device's small copy of a chat ends and its whole one goes on
+    if (messages > 100) {
+      const newestFirst = [...said].sort((a, b) => a[0] - b[0]);
+      for (const s of newestFirst.slice(75, 84)) s[0] = newestFirst[79]![0];
+    }
     // and an old message with words no other has: found only where the old messages are searched
     if (messages > 100) said[5]![2] = 'Kľúč od chaty je pod kvetináčom pri dverách.';
     // and one of Karchi's own (an edit of it from another device is never held for a reading window)

@@ -1,4 +1,4 @@
-import { fail, until, type Weft } from './weft.ts';
+import { fail, onReplaced, until, type Weft } from './weft.ts';
 
 // Every tab of Settings is built from app/src/set-kit.ts: sections over cards of rows, a row's note short, details
 // behind an arrow row that the keyboard opens and closes. Each tab's whole pane is kept as features/out/nastavenia-<tab>.png.
@@ -48,10 +48,7 @@ export default async function ({ page, key }: Weft) {
     await page.setViewport({ width: 1100, height: Math.ceil(Math.min(7000, height + 120)) });
     await Bun.sleep(200);
     // Settings is drawn whole on each render: a render between finding the pane and taking it detaches it, so again.
-    for (let i = 0; ; i++) {
-      try { await (await page.$('.panel:has(> .settings)'))!.screenshot({ path: `${import.meta.dir}/out/nastavenia-${tab}.png` }); break; }
-      catch (e) { if (i === 4 || !/detached/i.test(String(e))) throw e; await Bun.sleep(100); }
-    }
+    await onReplaced(() => page.$('.panel:has(> .settings)'), (e) => e.screenshot({ path: `${import.meta.dir}/out/nastavenia-${tab}.png` }), 'Nastavenia sa zavreli');
     await page.evaluate(() => { (document.querySelector('.settings') as HTMLElement).style.height = ''; (document.querySelector('.setpane') as HTMLElement).style.overflow = ''; });
     await page.setViewport({ width: 1366, height: 768 });
   }

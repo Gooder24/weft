@@ -50,24 +50,23 @@ export default async function ({ page, openChat }: Weft) {
 
   // The chevrons: shown under the pointer, saying what they do, stepping one block.
   await page.mouse.move(5, 5);
-  const prevBtn = await page.$('.crail .rnav.prev');
-  if (!prevBtn) fail('nad čiarkami nie je šípka na predošlý rozhovor');
-  if ((await prevBtn!.evaluate((e) => getComputedStyle(e).opacity)) !== '0') fail('šípka je vidno aj bez myši (v T3 sa ukáže až pod myšou)');
-  await prevBtn!.hover();
+  const prev = '.crail .rnav.prev', next = '.crail .rnav.next';
+  if (!await page.$(prev)) fail('nad čiarkami nie je šípka na predošlý rozhovor');
+  if ((await page.$eval(prev, (e) => getComputedStyle(e).opacity)) !== '0') fail('šípka je vidno aj bez myši (v T3 sa ukáže až pod myšou)');
+  await page.hover(prev);
   await new Promise((ok) => setTimeout(ok, 250));
-  if ((await prevBtn!.evaluate((e) => getComputedStyle(e).opacity)) !== '1') fail('šípka sa pod myšou neukáže');
+  if ((await page.$eval(prev, (e) => getComputedStyle(e).opacity)) !== '1') fail('šípka sa pod myšou neukáže');
   const prevCard = await card();
   if (!/Predošlý rozhovor|Načítať staršie správy/.test(prevCard.text)) fail(`horná šípka nepovie, čo robí („${prevCard.text}“)`);
   const keys = await page.$$eval('.crail .rtick', (els) => els.flatMap((e) => { const a = Number((e as HTMLElement).dataset.a), b = Number((e as HTMLElement).dataset.b); return a === b ? [(e as HTMLElement).dataset.key!] : []; }));
   const k = keys.indexOf(target);
   if (k > 0) {
-    await prevBtn!.click();
+    await page.click(prev);
     if (!(await atTop(keys[k - 1]!))) fail('horná šípka neskočila na predošlý rozhovor');
-    const next = await page.$('.crail .rnav.next');
-    await next!.hover();
+    await page.hover(next);
     await new Promise((ok) => setTimeout(ok, 250));
     if (!/Ďalší rozhovor/.test((await card()).text)) fail('dolná šípka nepovie „Ďalší rozhovor“');
-    await next!.click();
+    await page.click(next);
     if (!(await atTop(target))) fail('dolná šípka neskočila na ďalší rozhovor');
   }
 

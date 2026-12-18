@@ -2,6 +2,7 @@ import type { Content, Ev, MediaInfo, Obj, Room, RoomModel } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
+import { settleTies } from '../page-order.ts';
 import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
@@ -292,6 +293,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
       const data = await call<{ chunk?: Ev[]; end?: string }>('GET', `/rooms/${q(r.id)}/messages?dir=b&limit=${stored ? 500 : 50}&from=${q(r.prevBatch)}&filter=${filter}`);
       if (epoch === r.epoch) {
         for (const ev of data.chunk || []) roomEvent(r, ev, true);
+        settleTies(r.events, (data.chunk || []).map((ev) => ev.event_id));
         r.prevBatch = data.end && data.chunk?.length ? data.end : null;
         if (!r.prevBatch) r.matrixDone = true;
         await loadExportGaps(r, epoch);
@@ -328,6 +330,7 @@ export async function loadExportGaps(r: Room, epoch: number | undefined) {
     const { messages = [] } = await res.json() as { messages?: Archived[] };
     if (epoch !== r.epoch) return;
     for (const a of messages) r.events.set(a.id, archivedEvent(r, a));
+    settleTies(r.events, messages.map((a) => a.id));
     if (messages.length < 500) break;
     const last = messages[messages.length - 1]!;
     if (last.ts === before && last.id === id) throw new Error('Archived history cursor did not advance');
@@ -363,6 +366,7 @@ export async function loadArchive(r: Room, epoch: number | undefined, stored = f
   if (epoch !== r.epoch) return true; // emptied meanwhile: page again from the new start
   r.archiveUntil = until || 0;
   for (const a of messages) r.events.set(a.id, archivedEvent(r, a));
+  settleTies(r.events, messages.map((a) => a.id));
   return messages.length > 0 && !end; // `end`: the archive says nothing is older (a chat no bridge serves)
 }
 
@@ -422,7 +426,9 @@ export async function loadContext(r: Room, eventId: string) {
   r.island = true; // what comes now stands apart from the loaded timeline: the copy cannot tell where it joins
   try {
     const data = await call<{ events_before?: Ev[]; event?: Ev | null; events_after?: Ev[] }>('GET', `/rooms/${q(r.id)}/context/${q(eventId)}?limit=20&filter=${q(JSON.stringify({ types: TIMELINE_TYPES }))}`);
-    for (const ev of [...(data.events_before || []), data.event, ...(data.events_after || [])]) if (ev) roomEvent(r, ev, true);
+    const { events_before: before = [], event, events_after: after = [] } = data;
+    for (const ev of [...before, event, ...after]) if (ev) roomEvent(r, ev, true);
+    settleTies(r.events, [...[...after].reverse(), event, ...before].flatMap((ev) => ev?.event_id ?? []));
     r.version++;
     refresh();
   } catch {

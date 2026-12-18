@@ -1,4 +1,5 @@
 import type { Ev } from '../types.ts';
+import { settleTies } from '../page-order.ts';
 import { ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
@@ -386,6 +387,7 @@ export async function loadHistory(from: string | null) {
     while (token && roomId === S.roomId) {
       const data: HistoryPage = await call<HistoryPage>('GET', `/rooms/${q(roomId)}/messages?dir=b&limit=500&from=${q(token)}&filter=${q(JSON.stringify({ lazy_load_members: false }))}`);
       (data.chunk || []).forEach(addEvent);
+      settleTies(S.events, (data.chunk || []).map((ev) => ev.event_id));
       (data.state || []).forEach(addEvent);
       token = data.end && data.chunk?.length ? data.end : null;
     }

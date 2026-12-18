@@ -1,4 +1,4 @@
-import { fail, until, type Weft } from './weft.ts';
+import { boxOf, fail, until, type Weft } from './weft.ts';
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGNwyzuBFTEMLQkA/mRfATt6QYoAAAAASUVORK5CYII=';
 
@@ -37,12 +37,7 @@ export default async function ({ page, openChat }: Weft) {
   // Dragged by the mouse: the wheel and a slider keep the drag and save where it was let go.
   const cls = () => page.$eval('[data-scroll=chat]', (e) => e.className.match(/look-h\w+/)?.[0] || '');
   const drag = async (sel: string, from: [number, number], to: [number, number]) => {
-    // a render may replace the element just found: ask again until one stays
-    let b = null;
-    for (let i = 0; i < 20 && !b; i++) { await page.waitForSelector(sel, { visible: true, timeout: 5000 }).catch(() => null); b = await (await page.$(sel))?.boundingBox().catch(() => null); }
-    if (!b) return fail(`${sel} nie je na obrazovke`);
-    await page.$eval(sel, (e) => e.scrollIntoView({ block: 'center' }));
-    b = (await (await page.$(sel))!.boundingBox())!;
+    const b = await boxOf(page, sel);
     await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1]);
     await page.mouse.down();
     for (let i = 1; i <= 8; i++) await page.mouse.move(b.x + b.width * (from[0] + (to[0] - from[0]) * i / 8), b.y + b.height * (from[1] + (to[1] - from[1]) * i / 8));
