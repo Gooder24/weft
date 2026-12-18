@@ -104,6 +104,7 @@ const USES: Record<string, Record<string, number>> = {
   "icon('check'": { 'board.ts': 1, 'main/14-rozoslat.ts': 1, 'main/34-new-edupage-message.ts': 2, 'main/37-new-whatsapp-group.ts': 1, 'main/48-mail-senders.ts': 2 },
   'mstate': { 'main/22-view.ts': 1, 'main/30-gallery.ts': 5, 'main/54-look-custom.ts': 2, 'main/44-people-map.ts': 2, 'main/32-blocks-the-rail-beside.ts': 1 },
   // Read receipts, which the faces are made of.
+  'receiptAt': { 'types.ts': 1, 'main/03-offline.ts': 8, 'main/06-bridged-chats.ts': 3, 'main/30-gallery.ts': 2 },
   'receiptLog': { 'types.ts': 1, 'main/30-gallery.ts': 3 },
   'read?.at': { 'main/30-gallery.ts': 2 },
   'read?.pos': { 'main/30-gallery.ts': 1 },
@@ -199,7 +200,7 @@ const OWN_CLASSES = new Set([
   "`msg mine later${it.failed ? ' failed' : ''}`",
   "`msg${mine ? ' mine' : lookClass(r, ev.sender)}${mirrorMark(ev) ? ' mirrored' : ''}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`",
 ]);
-const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has|entries|values|keys|forEach)\(|\breceipts\b|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_SINCE|send-circle|check-question|check-circle|eduSent|\bSEND_STATUS\b|message_send_status|eduMark|receiptLog|readMarks|\bread\??\.(at|pos|far)\b/u;
+const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has|entries|values|keys|forEach)\(|\breceipts\b|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_SINCE|send-circle|check-question|check-circle|eduSent|\bSEND_STATUS\b|message_send_status|eduMark|receiptLog|receiptAt|readMarks|\bread\??\.(at|pos|far)\b/u;
 const MSTATE = /class: [^,}]*\bmstate\b/u;
 const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
 for (const rel of files) {
