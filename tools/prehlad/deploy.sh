@@ -34,7 +34,9 @@ ssh hp 'systemctl --user daemon-reload && systemctl --user enable weft-prehlad >
 
 DEST=~/.local/share/weft-prehlad
 mkdir -p "$DEST" ~/.config/systemd/user
-cp zber.ts siete.ts platformy.ts typy.ts "$DEST/"
+mkdir -p "$DEST/znacky"
+cp zber.ts siete.ts platformy.ts typy.ts weby.ts "$DEST/"
+cp znacky/o-sebe.json "$DEST/znacky/"
 bun build.ts --jeden "$DEST/prehlad.html"
 cat > ~/.config/systemd/user/weft-prehlad-zber.service <<EOF
 [Unit]

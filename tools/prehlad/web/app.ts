@@ -113,6 +113,12 @@ function napln(el: Element, ...kids: Kid[]) {
   add(el, kids);
 }
 /** A link out; an address that is not http(s) stays plain text. */
+/** The site's name without www, for a link's words. */
+function hostOf(url: string): string {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+}
+/** A day as „18. 12. 2026“. */
+const datum = (iso: string) => { const [r, m, d] = iso.split('-').map(Number); return `${d}. ${m}. ${r}`; };
 function odkaz(text: string, url: string, cls = ''): HTMLElement {
   let ok = false;
   try { ok = /^https?:$/.test(new URL(url).protocol); } catch { /* not an address */ }
@@ -541,6 +547,11 @@ function kresliDetail(odVrchu: boolean) {
       h(`span.stitok.cesta.${s.cesta}`, { title: CESTA_VETA[s.cesta] }, `cesta: ${CESTA[s.cesta].toLowerCase()}`),
       h(`span.stitok.riz.${s.riziko}`, { title: RIZIKO[s.riziko] }, rizikoZnak(s.riziko), `riziko ${s.riziko}`)),
     h('p.ticho', null, `${STAV_VETA[s.stav]}; ${CESTA_VETA[s.cesta]}; ${RIZIKO[s.riziko]}.`),
+    s.web || s.oSebe ? h('div.osebe', null,
+      s.oSebe ? h('blockquote', { lang: s.oSebe.jazyk || undefined, cite: s.oSebe.zdroj }, `„${s.oSebe.text}“`) : h('p.ticho', null, 'Ich stránka o sebe nič nenapísala (alebo ju nedala prečítať).'),
+      h('p.zdroj', null, s.web ? odkaz(`${hostOf(s.web)} ↗`, s.web) : null,
+        s.oSebe && s.web && hostOf(s.oSebe.zdroj) !== hostOf(s.web) ? [h('span.ticho', null, ' · citát z '), odkaz(hostOf(s.oSebe.zdroj), s.oSebe.zdroj)] : null,
+        s.oSebe ? h('span.ticho', null, ` · ${s.oSebe.kde === 'title' ? 'názov stránky' : s.oSebe.kde}, ${datum(s.oSebe.cas)}`) : null)) : null,
     moje.length ? h('ul.nalezy', null, moje.map(nalezEl)) : null,
     bod ? h('div.bodk', null, h('h3', null, bod.meno),
       h('p', null, znak((s.body[bod.id] ?? { h: 'nevieme' }).h), h('b', null, `${s.meno}: ${HODNOTA[(s.body[bod.id] ?? { h: 'nevieme' }).h]}`), s.body[bod.id]?.pozn ? `, ${s.body[bod.id]?.pozn}` : null),

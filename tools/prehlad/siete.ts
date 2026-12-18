@@ -3,6 +3,8 @@
 // bridge roadmaps, market news) comes from zber.ts. A cell left out means „nevieme“: nobody has tried it here.
 import { PLATFORMY } from "./platformy.ts";
 import type { Bod, BodId, Ciele, Hrac, Katalog, Odpoved, Protokol, Siet } from "./typy.ts";
+import { WEBY } from "./weby.ts";
+import O_SEBE from "./znacky/o-sebe.json";
 
 const ano = (pozn?: string): Odpoved => ({ h: "ano", pozn });
 const cast = (pozn: string): Odpoved => ({ h: "ciastocne", pozn });
@@ -583,4 +585,10 @@ const sKrokom = (s: Siet): Siet =>
       : { co: "Nikto to tu ešte neskúsil.", kto: "my", riesenie: "skúsiť cestu z „Ako je pripojená“ na vlastnom účte a „nevieme“ prepísať na skutočné odpovede" }],
   };
 
-export const KATALOG: Katalog = { aktualne: "2026-12-18", body: BODY, protokol: PROTOKOL, siete: [...SIETE, ...PLATFORMY].map(sKrokom), trh: TRH, ciel: CIEL };
+/** Its site and what it says of itself there, when znacky.ts found words (a logo alone gives no oSebe). */
+const sWebom = (s: Siet): Siet => {
+  const o = (O_SEBE as Record<string, { text: string; kde: string; zdroj: string; jazyk?: string; cas: string }>)[s.id];
+  return { ...s, web: WEBY[s.id], oSebe: o?.text ? { text: o.text, kde: o.kde, zdroj: o.zdroj, jazyk: o.jazyk, cas: o.cas } : undefined };
+};
+
+export const KATALOG: Katalog = { aktualne: "2026-12-18", body: BODY, protokol: PROTOKOL, siete: [...SIETE, ...PLATFORMY].map(sKrokom).map(sWebom), trh: TRH, ciel: CIEL };

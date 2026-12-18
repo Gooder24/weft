@@ -63,6 +63,10 @@ export type Siet = {
   problemy: Problem[];
   /** Weft's runnable checks (features/<name>.md) that prove it, when there are any. */
   overene?: string[];
+  /** Its own web site (weby.ts). */
+  web?: string;
+  /** How it describes itself on that site, word for word (znacky/o-sebe.json, read by znacky.ts). */
+  oSebe?: { text: string; kde: string; zdroj: string; jazyk?: string; cas: string };
 };
 
 export type Bod = { id: BodId; meno: string; skupina: "spravy" | "ludia" | "spojenie" };

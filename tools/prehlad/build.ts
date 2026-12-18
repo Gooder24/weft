@@ -40,14 +40,16 @@ if (outAt < 0 && !jeden) rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'fonts'), { recursive: true });
 mkdirSync(join(out, 'obrazky'), { recursive: true });
 
-// A network wears the picture Weft itself shows for it (app/<id>.<ext>); one without gets its initial on the page.
+// A network wears the picture Weft itself shows for it (app/<id>.<ext>), else the logo znacky.ts kept from its own
+// site (znacky/<id>.png|svg); one without either gets its initial on the page.
 const obrazky: Record<string, string> = {};
 for (const s of katalog.siete) {
   if (!/^[a-z0-9-]+$/.test(s.id)) throw new Error(`network id ${JSON.stringify(s.id)}: only a-z, 0-9 and - (it names a file and a link)`);
-  const ext = ['svg', 'png', 'webp', 'ico'].find((e) => existsSync(join(APP, `${s.id}.${e}`)));
-  if (!ext) continue;
-  cpSync(join(APP, `${s.id}.${ext}`), join(out, 'obrazky', `${s.id}.${ext}`));
-  obrazky[s.id] = jeden ? dataUrl(join(APP, `${s.id}.${ext}`)) : `obrazky/${s.id}.${ext}`;
+  const file = [...['svg', 'png', 'webp', 'ico'].map((e) => join(APP, `${s.id}.${e}`)), ...['png', 'svg'].map((e) => join(TU, 'znacky', `${s.id}.${e}`))].find((f) => existsSync(f));
+  if (!file) continue;
+  const name = `${s.id}.${file.split('.').pop()}`;
+  cpSync(file, join(out, 'obrazky', name));
+  obrazky[s.id] = jeden ? dataUrl(file) : `obrazky/${name}`;
 }
 
 const r = await Bun.build({

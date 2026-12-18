@@ -141,8 +141,9 @@ h4 { margin: 12px 0 4px; color: var(--text); }
 .riz.T4 { color: var(--error); }
 .obr { flex: none; width: 16px; height: 16px; border-radius: 4px; }
 /* X's mark is drawn in black alone: on the dark theme it is turned to white. */
-.obr[src$="/x.svg"] { filter: invert(1); }
-@media (prefers-color-scheme: light) { .obr[src$="/x.svg"] { filter: none; } }
+/* Logos are drawn for light pages: on the dark one each sits on a light tile, so a black one (X, GitHub) shows. */
+img.obr { background: var(--text); padding: 1px; box-sizing: border-box; }
+@media (prefers-color-scheme: light) { img.obr { background: none; padding: 0; } }
 .obr.mono { display: inline-block; background: var(--soft); color: var(--muted); text-align: center; line-height: 16px; }
 
 /* ——— 1 Protokol ——— */
@@ -337,3 +338,8 @@ tr.s .medzera { position: relative; }
   tr.s:hover > :not(.presah), tr.s.kurzor > :not(.presah) { background: none; }
   .tkan td.b.k { outline: 0; }
 }
+
+/* How a network describes itself on its own site, quoted, and the link there. */
+.osebe { margin: 12px 0; }
+.osebe blockquote { margin: 0; padding: 6px 0 6px 10px; border-left: 2px solid var(--line); }
+.osebe .zdroj { margin-top: 4px; }
