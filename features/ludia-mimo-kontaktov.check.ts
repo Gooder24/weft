@@ -43,8 +43,14 @@ export default async function ({ page, base, key, texts }: Weft) {
   await shot('02-odmietnuty');
   const before = (await asked()).length;
   await page.keyboard.press('ArrowDown');
-  await until(page, () => document.querySelector('.cmd.new .rrow[data-key="closed:jana.kovacova.art"] .res.on'), 'šípka nedôjde na človeka, ktorému sa nedá napísať');
+  await until(page, () => !!document.querySelector('.cmd.new .rrow[data-key="closed:jana.kovacova.art"] .res.on'), 'šípka nedôjde na človeka, ktorému sa nedá napísať');
   await shot('02b-neda-sa-napisat');
+  // Enter on them opens their profile (in a browser a new tab of instagram.com), not a chat.
+  const tab = page.browser().waitForTarget((t) => t.url().startsWith('https://www.instagram.com/jana.kovacova.art'), { timeout: 8000 })
+    .catch(() => fail('Enter na človeku, ktorému sa nedá napísať, neotvorí jeho profil'));
+  await page.keyboard.press('Enter');
+  await (await (await tab).page())?.close();
+  if (!await page.$('.cmd.new')) fail('Enter na profil zavrel hľadanie');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowDown');
