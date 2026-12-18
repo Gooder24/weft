@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the legacy Discord bridge Weft runs: v0.7.7 with discord-polls.patch (live polls), discord-weft.patch (the
-# reply guard, GET /v1/account and /v1/contacts, POST /v1/channels/{id}/open, GET /v1/guilds/{id}/members) and
-# discord-weft-profile.patch (GET /v1/weft/profile/{id}), applied in that order. Run on asus. The binary lands in
+# reply guard, GET /v1/account and /v1/contacts, POST /v1/channels/{id}/open, GET /v1/guilds/{id}/members),
+# discord-weft-profile.patch (GET /v1/weft/profile/{id}), discord-weft-strangers.patch (replies to non-friends
+# Karchi allowed, GET/PUT/DELETE /v1/strangers), applied in that order. Run on asus. The binary lands in
 # ~/build; swapping it for ~/matrix-spike/bin/mautrix-discord is a separate, backed-up step (DISCORD-PLAN.md, section 5).
 set -eu
 SRC=${SRC:-$HOME/build/discord-weft}
@@ -11,7 +12,7 @@ if [ ! -d "$SRC" ]; then git clone -q https://github.com/mautrix/discord "$SRC";
 cd "$SRC"
 git checkout -q --detach v0.7.7
 git reset -q --hard && git clean -qfd
-for p in discord-polls discord-weft discord-weft-profile; do git apply "$HERE/$p.patch"; done
+for p in discord-polls discord-weft discord-weft-profile discord-weft-strangers; do git apply "$HERE/$p.patch"; done
 # encryption.allow is false in the bridge's config; nocrypto needs no libolm on asus.
 go vet -tags nocrypto .
 go test -race -tags nocrypto .

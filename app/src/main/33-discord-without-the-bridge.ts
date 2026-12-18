@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomAvatar, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail } from './all.ts';
+import { mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomAvatar, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -88,6 +88,88 @@ export async function discordContacts() {
     const open = room ? {} : c.dm_channel && c.relationship !== 'blocked' ? { discord: byChannel.get(c.dm_channel) || { channel: c.dm_channel, type: 'dm' } } : { discordProfile: c.id };
     return { id: c.id, name: c.name || c.username || c.id, app: 'discord', dm_room_mxid: room, note: FRIENDSHIP[c.relationship](), ...open };
   });
+}
+
+// ------------------------------------------------------------------ replies to people who are not friends
+/* The Discord bridge sends nothing to a non-friend by itself (forbid_dming_strangers). With Weft's patch
+ * (server/bridges/discord-weft-strangers.patch) it lets through a reply in a DM channel that already exists, to a person
+ * Karchi allowed once: his first message to them asks „Poslať aj tak?“ and the yes is the bridge's
+ * PUT /v1/strangers/<id>; Settings → Účty → Discord lists them and takes it back (DELETE). A new DM, a friend request
+ * or a captcha stay in the Discord app (Karchi, 2026-12-18). A bridge without the patch (404) or one still connecting
+ * asks nothing here; the bridge decides and its refusal shows under the message. */
+type Stranger = { id: string; name?: string; username?: string; since?: number; relationship?: string; dm_room_mxid?: string };
+export const strangers: { list: Stranger[] | null | undefined; rel: Map<string, string> | null; at: number; loading: Promise<void> | null; asking: boolean } =
+  { list: undefined, rel: null, at: 0, loading: null, asking: false };
+const legacyBase = () => LINKS.find((a) => a.id === 'discord')!.legacy;
+/** Whom Karchi allowed and every friendship the bridge knows, at most once a minute (`force`: now). */
+export function loadStrangers(force = false) {
+  if (!S.links.discord?.length) return Promise.resolve();
+  if (strangers.loading) return strangers.loading;
+  if (!force && strangers.list !== undefined && Date.now() - strangers.at < 60e3) return Promise.resolve();
+  const signal = AbortSignal.timeout(8000);
+  strangers.loading = Promise.all([
+    call<{ strangers?: Stranger[] }>('GET', '/strangers', undefined, legacyBase(), signal),
+    call<{ contacts?: DcContact[] }>('GET', '/contacts', undefined, legacyBase(), signal),
+  ]).then(([a, c]) => {
+    strangers.list = Array.isArray(a.strangers) ? a.strangers : null;
+    strangers.rel = Array.isArray(c.contacts) ? new Map(c.contacts.filter((x) => x.id).map((x): [string, string] => [x.id!, x.bot ? 'bot' : x.relationship])) : null;
+  }).catch(() => { strangers.list = null; strangers.rel = null; })
+    .finally(() => { strangers.at = Date.now(); strangers.loading = null; if (S.panel === 'settings') render(); });
+  return strangers.loading;
+}
+/** The Discord account of a ghost of the bridge (@discord_<id>:server), else ''. */
+export const discordUser = (mxid: string) => /^@discordg?_(\d{1,20}):/.exec(mxid)?.[1] || '';
+
+/** Before a message goes into a Discord DM: false when it must not go now (Karchi said no, or the person is blocked);
+ *  the text then stays where it is. Asks only about a non-friend nobody allowed yet, once a person. */
+export async function strangerYes(r: Room | null | undefined) {
+  if (r?.app !== 'discord') return true;
+  const other = dmPartner(r);
+  const uid = other ? discordUser(other[0]) : '';
+  if (!uid) return true;
+  await loadStrangers();
+  const rel = strangers.rel?.get(uid);
+  // Unknown (an old bridge, one still connecting, not reachable) or a friend: the bridge decides, as before.
+  if (!strangers.list || !strangers.rel || rel === undefined || rel === 'friend' || rel === 'bot') return true;
+  if (strangers.list.some((x) => x.id === uid)) return true;
+  const name = other![1]?.name || uid;
+  if (rel === 'blocked') { alert(T`${name} je na Discorde zablokovaný, správa mu neodíde.`); return false; }
+  if (strangers.asking) return false;
+  strangers.asking = true;
+  try {
+    if (!confirm(T`${name} nie je tvoj priateľ na Discorde. Poslať aj tak?\n\nDiscord správu doručí, len ak to ${name} dovoľuje (inak ju odmietne alebo skončí v jeho žiadostiach o správu). Písanie ľuďom mimo priateľov Discord sleduje prísnejšie. Ďalšie správy ${name} už pôjdu bez otázky; vziať späť sa to dá v Nastaveniach → Účty → Discord.`)) return false;
+    await call('PUT', `/strangers/${q(uid)}`, {}, legacyBase(), AbortSignal.timeout(15e3));
+    strangers.list = [...strangers.list.filter((x) => x.id !== uid), { id: uid, name, since: Date.now(), relationship: rel, dm_room_mxid: r.id }];
+    return true;
+  } catch (err) {
+    alert(T`Povolenie sa neuložilo, správa ostala v poli: ${(err as CallError).status === 404 ? T('s týmto človekom nemáš na Discorde chat') : (err as Error).message}`);
+    return false;
+  } finally {
+    strangers.asking = false;
+  }
+}
+
+/** Settings → Účty → Discord: whom Karchi allowed to write to without being friends, each with „Vziať späť“. */
+export function discordStrangers() {
+  if (!S.links.discord?.length) return null;
+  if (strangers.list === undefined) { loadStrangers(); return sk.row({ key: 'dcstrangers', label: T('Ľudia mimo priateľov'), note: T('Zisťujem…') }); }
+  if (strangers.list === null) return null; // a bridge without the patch: nothing to list
+  if (!strangers.list.length) return sk.row({ key: 'dcstrangers', label: T('Ľudia mimo priateľov'), note: T('Nikto. Pri prvej správe človeku, ktorý nie je priateľ, sa Weft spýta.') });
+  return [
+    sk.list('discord-strangers', strangers.list.map((x) => sk.row({ key: `dcstranger:${x.id}`, label: x.name || x.username || x.id,
+      note: x.since ? T`mimo priateľov · smieš mu písať od ${new Date(x.since).toLocaleDateString('sk-SK')}` : T('mimo priateľov · smieš mu písať'),
+      control: h('button', { class: 'ghost danger', type: 'button', onclick: () => takeBackStranger(x) }, T('Vziať späť')) }))),
+    h('p', {}, T('Týmto ľuďom Weft pošle správu, aj keď nie ste priatelia, len do chatu, ktorý už na Discorde máte. Nový chat začneš v appke Discord.')),
+  ];
+}
+async function takeBackStranger(x: Stranger) {
+  try {
+    await call('DELETE', `/strangers/${q(x.id)}`, undefined, legacyBase(), AbortSignal.timeout(15e3));
+    strangers.list = (strangers.list || []).filter((y) => y.id !== x.id);
+  } catch (err) {
+    alert(T`Nepodarilo sa: ${(err as Error).message}`);
+  }
+  render();
 }
 
 /** One of Karchi's Discord channels as a live room: the bridge opens it like its create-portal command

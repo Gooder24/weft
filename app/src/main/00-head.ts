@@ -75,7 +75,10 @@ export function bridgeFailure(ev: Ev) {
   const target = rel?.['m.in_reply_to']?.event_id || (rel?.rel_type === 'm.reference' ? rel.event_id : null);
   return hit ? { target, kind: hit[1]!, sure: hit[2] === 'was not', reason: hit[3]!.trim() } : null;
 }
-export const failReason = (reason: string) => (/aren't on your friends list|not on your friends list/i.test(reason) ? T('Discord tu dovolí písať len priateľom. Napíš mu v appke Discord alebo mu tam pošli žiadosť o priateľstvo.')
+export const failReason = (reason: string) => (/aren't on your friends list|not on your friends list/i.test(reason) ? T('Nie ste priatelia na Discorde, tak ju most bez tvojho súhlasu nepustil. Daj „Znova odoslať“ a Weft sa spýta, či ju poslať aj tak.')
+  // Discord itself refused (50007): the person takes messages only from friends or people of a shared server.
+  : /can't send messages to this user/i.test(reason) ? T('Discord ju tomuto človeku nedoručil: správy prijíma len od priateľov alebo ľudí zo spoločného servera. Napíš mu v appke Discord.')
+  : /verify your account in the Discord app/i.test(reason) ? T('Discord chce overiť tvoj účet. Otvor appku Discord; dovtedy ľuďom mimo priateľov nič neodíde.')
   // The Discord bridge's reply guard (server/bridges/discord-weft.patch, weft_reply.go): the message went nowhere.
   : /replied to is not on Discord/i.test(reason) ? T('Správu, na ktorú odpovedáš, Discord nepozná, takže odpoveď neodišla.')
   : /replied to is in a Discord thread/i.test(reason) ? T('Správa, na ktorú odpovedáš, je vo vlákne na Discorde. Odpovedať na ňu sa dá len v appke Discord.')

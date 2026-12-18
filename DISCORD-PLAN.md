@@ -4,9 +4,11 @@ Návrh, podľa ktorého sú postavené fázy 0 a 1. Zadanie: „Čerstvo si prip
 striedam s originálnou appkou.“ Cieľ: aby dôvodov otvoriť appku Discord ostalo čo najmenej a aby žiadny krok
 neohrozil účet. Návrh prešiel štyrmi kolami rady (sekcia 9).
 
-**Rozhodnutie (Karchi, 20. 11. 2026): stavajú sa fázy 0 a 1. Fáza 2 (zápisy na Discord: nový chat, správa
-ne-priateľovi, žiadosť o priateľstvo, správa po jej prijatí) sa zatiaľ nestavia.** Jej návrh v tomto súbore
-ostáva pre neskôr a je označený ako odložený; staviteľ z neho nestavia nič.
+**Rozhodnutie (Karchi, 18. 12. 2026): stavajú sa fázy 0 a 1 a z fázy 2 len odpovede cudzím** (bod 1, krok 7):
+správa ne-priateľovi do DM kanála, ktorý na Discorde už existuje, po jednom „Poslať aj tak?“ na človeka, ktoré sa
+dá vziať späť v Nastaveniach. Nový DM (`create_dm`), žiadosť o priateľstvo, správa po jej prijatí a captcha sa
+nestavajú; ich návrh v tomto súbore ostáva pre neskôr a je označený ako odložený (20. 11. Karchi odložil celú
+fázu 2).
 
 **Zmena 25. 11. 2026:** fázy 0 a 1 bežia od 19. 11. Dve veci sa z klienta a archívu presunuli do mosta, lebo
 rozhádzané po Wefte stále niekde unikali: poistka odpovedí na správy z vlákien (bod 1, krok 4) a otvorenie
@@ -23,9 +25,9 @@ starého chatu (bod 1, krok 2), ktoré už neposiela príkaz do miestnosti bota.
   jednom a len na kliknutie; priateľom v nich hneď napíšeš.
 - **Zvyšok chce malý patch mosta.** Fáza 1 len číta: zoznam priateľov, stav priateľstva, hľadanie členov
   servera pri „@“. Stavia sa.
-- **Fáza 2 sa zatiaľ nestavia (tvoje rozhodnutie z 20. 11.).** Zapisovala by na Discord: nový chat, správa
-  ne-priateľovi, žiadosť o priateľstvo a správa, ktorá odíde po jej prijatí. Na toto všetko ostáva appka
-  Discord a Weft na ňu dá odkaz. Rada sa na fáze 2 nezhodla (Sol by ju nechal v appke úplne, Opus by ju
+- **Z fázy 2 sa stavajú len odpovede cudzím (tvoje rozhodnutie z 18. 12.).** Človeku, ktorý nie je priateľ,
+  odpíšeš do chatu, ktorý na Discorde už máte, keď pri prvej správe povieš „Poslať aj tak?“. Nový chat,
+  žiadosť o priateľstvo a správa, ktorá odíde po jej prijatí, ostávajú v appke Discord a Weft na ňu dá odkaz. Rada sa na fáze 2 nezhodla (Sol by ju nechal v appke úplne, Opus by ju
   staval s presným tvarom požiadavky ako z appky) a pre žiadnu z jej akcií neexistuje doložený bezpečný
   počet.
 - **Kanály s jednou funkciou:** miestnosťou sú dnes len textové a oznamové kanály. Oznamy dostanú vlastnú
@@ -94,8 +96,12 @@ autentifikácia, `login_id`).
 - Fáza 1: Ctrl+N ponúka aj priateľov, s ktorými ešte chat vo Wefte nemá; pri mene je „Priateľ“, „Žiadosť
   odoslaná“, „Nie ste priatelia“ alebo „Zablokovaný“. Kto má na Discorde DM kanál, otvorí sa ako vo fáze 0;
   12 priateľov bez kanála má len odkaz „Otvoriť v Discorde“.
-- Fáza 2 (odložená, nestavia sa): nový chat s priateľom bez DM; pri ne-priateľovi otázka „Poslať aj tak?“,
-  raz na človeka, v Nastaveniach sa dá vziať späť.
+- Odpovede cudzím (stavia sa): v DM s ne-priateľom sa Weft pri prvej správe raz spýta „Poslať aj tak?“; áno
+  ju pošle a ďalšie idú bez otázky, nie ju nechá v poli. Nastavenia → Účty → Discord vypíšu povolených
+  s „Vziať späť“. Správa, ktorú most nepustil (prišla z `weft` či iného zariadenia), má pod sebou dôvod a „Znova
+  odoslať“, ktoré sa spýta. Zablokovanému nič.
+- Fáza 2 (odložená, nestavia sa): nový chat s priateľom aj cudzím bez DM: Weft dá profil v appke Discord; keď
+  tam padne prvá správa, most chat otvorí a ďalej sa píše vo Wefte.
 
 **Ako.**
 1. F0, zoznam: `archive.py` (už číta `discord/bridge.db` len na čítanie) pridá `GET /_archive/discord/dms`:
@@ -145,14 +151,18 @@ autentifikácia, `login_id`).
 6. F2 (odložené): `POST /v1/create_dm/<user id>` len pre človeka **bez** DM kanála: `UserChannelCreate` s
    `X-Context-Properties` a `Referer` ako appka. Podľa dokumentácie druhá strana prázdny DM kanál neuvidí,
    kým v ňom nie je správa; overené to nie je. Keď kanál už existuje, vráti ho bez požiadavky na Discord.
-7. F2 (odložené), cudzí: stráž mosta ostáva. Patch ju pustí, len keď sú zápisy zapnuté **a** človek je v zozname
-   povolených: `PUT /v1/strangers/<id>` po Karchiho „Poslať aj tak?“, `DELETE` to vezme späť, zoznam je
-   v súbore vedľa `bridge.db`. Kontrola je pred každým volaním, ktoré na Discord zapisuje: úprava
-   (`portal.go:1582`), príprava prílohy (`:1685`) a odoslanie (`:1747`), nielen na začiatku (`:1551`), takže
-   vypnutie zápisov počas nahrávania súboru zastaví aj finálnu správu. Všetky tri idú povolenému cudziemu
-   bez opakovania (`WithRestRetries(0)`, `WithRetryOnRatelimit(false)`). Blokovaný človek sa povoliť nedá.
-   `weft` (CLI) príkaz na povolenie nedostane. To chráni pred omylom, nie pred agentom, ktorý by adresu
-   zavolal úmyselne: má Karchiho token.
+7. Odpovede cudzím (stavia sa, `server/bridges/discord-weft-strangers.patch`, `weft_strangers.go`): stráž mosta
+   (`forbid_dming_strangers: true`) ostáva. Pustí správu ne-priateľovi, len keď je človek v zozname povolených:
+   `PUT /v1/strangers/<id>` po Karchiho „Poslať aj tak?“ (404 bez existujúceho DM kanála, 409 zablokovanému,
+   503 pred READY), `DELETE` to vezme späť, `GET /v1/strangers` ich vypíše s menom. Zoznam je v
+   `weft-strangers.json` vedľa `bridge.db` (pracovný priečinok mosta, 600), nie v jej schéme. Vypínač zápisov
+   nie je: prázdny zoznam je pôvodný most. Kontrola je pred každým volaním, ktoré na Discord zapisuje: úprava,
+   príprava prílohy a odoslanie, nielen na začiatku, takže „Vziať späť“ počas nahrávania súboru zastaví aj
+   finálnu správu. Všetky tri idú povolenému cudziemu bez opakovania (`WithRestRetries(0)`,
+   `WithRetryOnRatelimit(false)`). Kým Discord chce od účtu overenie (`required_action`), cudziemu neodíde nič.
+   Discord sám správu doručí, ak to príjemca dovoľuje (správy od členov spoločného servera), inak 50007, a môže
+   skončiť v jeho Message Requests; Weft to povie po slovensky. `weft` (CLI) príkaz na povolenie nedostane. To
+   chráni pred omylom, nie pred agentom, ktorý by adresu zavolal úmyselne: má Karchiho token.
 8. Limit 5 pri štarte sa nemení. Riadok v inboxe zo 17. 11. („viac než 5 starých DM?“) tým stráca zmysel.
 
 **Pokus (nič nepošle).**
@@ -174,12 +184,13 @@ autentifikácia, `login_id`).
   členstvo; v logu mosta jedna GET na `/channels/<id>` a jedna na `/channels/<id>/messages`, žiadna POST.
 - F1: `contacts` vracia každého práve raz a každý `dm_room_mxid` sedí s `portal` (kanál, druhá strana,
   miestnosť); počas volania nula požiadaviek na Discord. Počty zo Z1 netestovať natvrdo.
-- F2 (odložené), Go proti falošnému Discordu: nepovolený cudzí → odmietnuté pri správe aj pri úprave; po `PUT
-  strangers` prejde; po `DELETE` nie; povolený cudzí pri vypnutých zápisoch → odmietnuté; zápisy vypnuté medzi
-  prípravou prílohy a správou → správa neodíde; 429 na správu, úpravu aj prípravu prílohy povolenému cudziemu
-  → žiadna druhá požiadavka; blokovaný sa povoliť nedá; `create_dm` bez kanála pošle jednu požiadavku a test
-  porovná jej telo aj hlavičky so vzorom, s kanálom žiadnu; šiesty nový DM s cudzím za deň → odmietnuté bez
-  požiadavky.
+- Odpovede cudzím, Go proti falošnému Discordu (`weft_strangers_test.go`): nepovolený cudzí → nula požiadaviek
+  pri správe aj úprave; po `PUT strangers` práve jedna, po `DELETE` nula; zoznam prežije reštart; „Vziať späť“
+  počas sťahovania prílohy z Matrixu → správa neodíde; 429, 502 aj 50007 povolenému cudziemu → žiadna druhá
+  požiadavka; zablokovaný a človek bez DM sa povoliť nedá; povolený a potom zablokovaný → nula; `required_action`
+  → nula a hláška; priateľ ide ako dnes. Weft: `features/discord-cudzim-odpovedat`.
+- F2 (odložené): `create_dm` bez kanála pošle jednu požiadavku a test porovná jej telo aj hlavičky so vzorom,
+  s kanálom žiadnu; šiesty nový DM s cudzím za deň → odmietnuté bez požiadavky.
 
 **Riziko.** F0 a F1: nízke, pribudne len čítanie, ktoré most robí aj dnes pri každej novej správe. F2: nový
 DM s cudzím a prvá správa cudziemu sú hlavný signál spamu, keď sa dejú hromadne. Strop 5 nových DM s cudzími
@@ -387,10 +398,12 @@ bez ostatných.
 - zostaviť na asuse `server/bridges/build-discord-weft` (aplikuje patche, `go vet`, `go test -race`), binárku
   nechať vedľa živej pod iným menom, živú meniť až pri nasadení.
 
-**Fáza 2, zápisy na Discord: odložená, nestavať (Karchi, 20. 11.).** Patch fázy 1 preto nemá žiadnu
-zapisujúcu adresu, žiadny vypínač `bridge.weft.writes` a stráž cudzích v moste ostáva, ako je. Čo nasleduje,
-je návrh pre neskôr (ten istý patch, `server/sendlater/sendlater.py`, `app/`):
-- `create_dm`, `strangers/<id>` (PUT, DELETE); `relationships/<id>` (PUT) len ak je doložený tvar požiadavky
+**Odpovede cudzím** (`server/bridges/discord-weft-strangers.patch` za `discord-weft-profile.patch`, `app/`): bod 1,
+krok 7; Weft sa pýta v `sendChat` a „Znova odoslať“ (`strangerYes`), zoznam je v Nastaveniach → Účty → Discord.
+
+**Zvyšok fázy 2, zápisy na Discord: odložený, nestavať (Karchi, 20. 11. a 18. 12.).** Žiadna adresa, ktorá
+otvára DM alebo posiela žiadosť, a žiadny vypínač `bridge.weft.writes`. Čo nasleduje, je návrh pre neskôr:
+- `create_dm`; `relationships/<id>` (PUT) len ak je doložený tvar požiadavky
   (bod 2, krok 1), inak sa nepostaví ani to, čo na ňom stojí (`requests/<id>`, cyklus žiadosti, čakajúca
   správa), a Weft dá pri ne-priateľovi odkaz do appky; záznam cyklu žiadosti, vzťahy z READY a
   udalosti priateľstiev v jednom poradí, jednorazové odoslanie udalosti s `sk.karchi.discord.request`, slučka
@@ -403,7 +416,7 @@ je návrh pre neskôr (ten istý patch, `server/sendlater/sendlater.py`, `app/`)
 - keď má účet `required_action` (z READY aj z neskoršej udalosti USER_REQUIRED_ACTION_UPDATE, most drží
   aktuálnu hodnotu) alebo je označený, zápisy odmietne most sám a Weft povie „Discord
   chce overenie účtu, otvor appku“;
-- zoznam povolených, cykly žiadostí, stropy a časy akcií v súbore vedľa `bridge.db`, nie v jej schéme (aby
+- cykly žiadostí, stropy a časy akcií v súbore vedľa `bridge.db` (ako zoznam povolených cudzích), nie v jej schéme (aby
   migrácia na `megadiscord` nenašla cudziu tabuľku); tam je aj `writes_epoch`;
 - testy v Go proti `httptest` falošnému Discordu (prepísaním `discordgo.Endpoint*`); žiadny test sa nepripája
   na discord.com.
@@ -416,6 +429,7 @@ je návrh pre neskôr (ten istý patch, `server/sendlater/sendlater.py`, `app/`)
 | 2 | `matrix-spike-archive` | `archive.py`, `discord_weft.py` bez `discord/open` | `GET /_archive/discord/dms` odpovedá | staré súbory, reštart |
 | 3 | Weft (`tools/deploy-app`) | otvorenie cez most, „@“ s členmi | `curl` na `POST …/v1/channels/<id>/open` pri chate, ktorý už je (bod 1), nie v prehliadači | predchádzajúce vydanie |
 | 4b | `matrix-spike-discord` | `bridge.weft.member_search: true` a reštart, hneď potom živý pokus z bodu 3 cez `curl` | hľadaný člen je vo výsledku | riadok späť, reštart |
+| 5 | `matrix-spike-discord`, Weft | binárka s `discord-weft-strangers.patch` (záloha `mautrix-discord.bak-<dátum>-strangers`), potom `tools/deploy-app` | `curl` `GET …/v1/strangers` → `{"strangers": []}`, `…/v1/account` connected; nič sa neposiela | stará binárka a reštart; `weft-strangers.json` sa dá zmazať |
 
 Živé kontroly pri nasadení robí agent cez `curl` s testovacím tokenom, nikdy otvorením živého Weftu (ten pri
 štarte odošle, čo má vo fronte). Vzhľad a správanie sa overujú v testovacom prehliadači so zachytenými
@@ -435,14 +449,15 @@ kľúče `bridge.weft.*` z configu vymaže, takže po opätovnej výmene je hľa
    patch nepridáva žiadnu požiadavku, ktorá na Discord zapisuje.
 3. Weft s falošným mostom v oboch stavoch (404 = starý most, most s fázou 1): v každom ukáže len to, čo most
    vie, bez chyby v konzole a bez tlačidiel fázy 2.
-4. Z fázy 2 sa nestavia nič: žiadna zmena `sendlater.py`, žiadny kľúč `sk.karchi.discord.pending`.
+4. Z fázy 2 sa stavajú len odpovede cudzím: žiadna zmena `sendlater.py`, žiadny kľúč `sk.karchi.discord.pending`, žiadny `create_dm`.
 5. Počas všetkých testov nula požiadaviek na discord.com. Živé pokusy (otvorenie jedného chatu cez `curl`,
    krok 4b) sú až pri nasadení a robia len vymenované čítania.
 6. Nezávislý overovateľ cez `tools/verify-on-asus`.
 
 **Čo zámerne nie je v rozsahu:** prijímanie cudzích žiadostí, zrušenie vlastnej žiadosti, blokovanie,
 vytvorenie skupinového DM, role a @everyone, kto je v hlasovom kanáli, fóra a hlasový chat, zobrazenie
-vlákien, pravidlá na druh kanála, prechod na `megadiscord`, zmena limitu 5. A celá fáza 2 (Karchi, 20. 11.).
+vlákien, pravidlá na druh kanála, prechod na `megadiscord`, zmena limitu 5. A fáza 2 okrem odpovedí cudzím
+(Karchi, 20. 11. a 18. 12.).
 
 ## 6. Riziká a poistky
 
@@ -455,7 +470,7 @@ vlákien, pravidlá na druh kanála, prechod na `megadiscord`, zmena limitu 5. A
 | hľadať členov pri „@“ | 1 | 1 gateway op 8 | písanie | vypnuté do živého overenia; pamäť, 1 / s | nízke, neoverené (Z8) |
 | nový DM s priateľom |2, odložená | 1 POST | klik | vypínač zápisov | nízke |
 | nový DM s cudzím |2, odložená | 1 POST | klik | 5 / deň, tvar ako appka | stredné až vyššie |
-| správa cudziemu |2, odložená | 1 POST | Enter, človek povolený raz | zoznam povolených, bez opakovania | stredné |
+| správa cudziemu do existujúceho DM | stavia sa (18. 12.) | 1 POST (úprava 1 PATCH) | Enter, človek povolený raz | zoznam povolených, kontrola pred každou požiadavkou, bez opakovania, nič pri `required_action` | stredné |
 | žiadosť o priateľstvo |2, odložená | 1 PUT | klik | 5 / deň, 30 s, doložený tvar ako appka | vyššie |
 | správa po prijatí žiadosti |2, odložená | 1 POST priateľovi (a 1 POST na DM kanál, ak ešte nie je) | sendlater | len po prijatí videnom naživo, jednorazovo v moste | nízke |
 
@@ -466,7 +481,8 @@ nie je a nebude ani po prechode na `megadiscord`.
 
 ## 7. Karchiho kroky
 
-1. Rozhodnuté 20. 11.: fáza 2 sa zatiaľ nestavia, fázy 0 a 1 áno. Keď sa k nej vrátiš, lacnejšia cesta
+1. Rozhodnuté 20. 11. a 18. 12.: z fázy 2 sa stavajú len odpovede cudzím; prvú skutočnú správu cudziemu pošleš
+   sám (napr. v chate „Jperm“), Weft sa spýta „Poslať aj tak?“. Zvyšok fázy 2 sa nestavia. Keď sa k nej vrátiš, lacnejšia cesta
    (Opus) je správa, ktorá po prijatí neodíde sama: Weft povie „Prijal žiadosť“ a text čaká na tvoj Enter.
 2. Rozhodnuté 25. 11.: otvorenie a poistka vlákien do mosta, nasadiť po recenzii a zapnúť hľadanie členov
    s jedným živým pokusom (krok 4b).

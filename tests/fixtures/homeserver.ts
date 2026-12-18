@@ -52,6 +52,10 @@ const PEOPLE: Record<string, [string, string]> = {
   ali: [`@cx_orders_ali:${HS}`, 'AliExpress'],
   packeta: [`@cx_packeta:${HS}`, 'Packeta'],
 };
+// Someone on Discord who is not Karchi's friend (GET /_demo/stranger makes their DM).
+const STRANGER_ID = '900000000000000003';
+const STRANGER: [string, string] = [`@discord_${STRANGER_ID}:${HS}`, 'riko_kocky'];
+const STRANGER_ROOM = `!riko:${HS}`;
 const BRIDGES: Record<string, [string, string]> = {
   messenger: ['facebookgo', 'Messenger'], instagram: ['instagramgo', 'Instagram'], whatsapp: ['whatsapp', 'WhatsApp'],
   discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'],
@@ -637,6 +641,24 @@ export class World {
       ...(refused ? { status: 'FAIL_PERMANENT', reason: 'm.event_not_handled', message: refused } : { status: 'SUCCESS' }) });
   }
 
+  /** Discord people who are not Karchi's friends and whom he allowed in Weft (discord-weft-strangers.patch): id → ms. */
+  strangers = new Map<string, number>();
+  /** A Discord DM with someone who is not his friend, who wrote to him (GET /_demo/stranger): the legacy bridge
+   *  refuses his message there until he allows that person (PUT …/v1/strangers/<id>). */
+  stranger() {
+    const rid = STRANGER_ROOM;
+    if (!this.rooms.has(rid)) {
+      const r = this.room(rid, ME, [STRANGER], undefined, { bridgebot: `@discordbot:${HS}`, protocol: { id: 'discord', displayname: 'Discord' }, channel: { id: STRANGER[0], displayname: STRANGER[1] } });
+      r.timeline.push(this.event(rid, STRANGER[0], Date.now() - 2 * MIN, 'm.room.message', { msgtype: 'm.text', body: 'ahoj, videl som tvoj build na serveri, máš ho niekde?' }));
+      this.change(rid, 'join', null);
+    }
+    return rid;
+  }
+  /** What the legacy Discord bridge says of a message to a non-friend nobody allowed. */
+  private strangerRefuses(r: Room) {
+    return r.id === STRANGER_ROOM && !this.strangers.has(STRANGER_ID) ? "You can't message users who aren't on your friends list. Use the Discord app to chat or add them as a friend to continue." : '';
+  }
+
   /** Someone of Co-Founder Matching who only invited him: no message box, their invitation's page (GET /_demo/invite). */
   invite() {
     const rid = `!cofounder-oto:${HS}`;
@@ -655,7 +677,7 @@ export class World {
     r.timeline.push(e);
     r.receipts.set(ME, e.event_id);
     this.change(rid, 'timeline', e);
-    const refused = this.refuse;
+    const refused = this.refuse || this.strangerRefuses(r);
     if (type === 'm.room.message') setTimeout(() => {
       const said = this.taken(r, e.event_id, Date.now(), refused);
       if (said) { r.timeline.push(said); this.change(rid, 'timeline', said); }
@@ -957,6 +979,19 @@ location.replace('/');
       const about = found.find((c) => c.id === who)?.about;
       return about ? json(about) : json({ errcode: 'M_LIMIT_EXCEEDED', error: 'Too many profiles in an hour' }, 429);
     }
+    // The legacy Discord bridge with Weft's patches: friendships and the non-friends Karchi allowed.
+    if (net === 'discord' && path.endsWith('/v1/contacts')) return json({ contacts: [
+      { id: '900000000000000001', name: 'nova_byte', relationship: 'friend', dm_channel: '700000000000000001', dm_room_mxid: `!nova:${HS}` },
+      ...world.rooms.has(STRANGER_ROOM) ? [{ id: STRANGER_ID, name: STRANGER[1], relationship: 'none', dm_channel: '700000000000000003', dm_room_mxid: STRANGER_ROOM }] : []] });
+    if (net === 'discord' && path.endsWith('/v1/strangers')) return json({ strangers: [...world.strangers].map(([id, since]) => ({ id, name: id === STRANGER_ID ? STRANGER[1] : id, since, relationship: 'none', ...id === STRANGER_ID ? { dm_room_mxid: STRANGER_ROOM } : {} })) });
+    const allow = net === 'discord' ? /\/v1\/strangers\/(\d+)$/.exec(path)?.[1] : undefined;
+    if (allow && (req.method === 'PUT' || req.method === 'DELETE')) {
+      world.writes++;
+      if (req.method === 'DELETE') world.strangers.delete(allow);
+      else if (allow !== STRANGER_ID || !world.rooms.has(STRANGER_ROOM)) return json({ errcode: 'M_NOT_FOUND', error: 'No Discord DM with this person' }, 404);
+      else world.strangers.set(allow, Date.now());
+      return json({ id: allow, allowed: req.method === 'PUT' });
+    }
     if (req.method === 'GET') return json({});
     world.writes++;
     if (net === 'teams' && /\/meeting\/[^/]+$/.test(path) && req.method === 'POST') {
@@ -1038,6 +1073,7 @@ location.replace('/');
       if (path === '/_demo/paged') { world.paged = Number(u.searchParams.get('n')) || 0; return json({ paged: world.paged }); }
       if (path === '/_demo/profiles') { if (u.searchParams.has('ms')) world.profileLag = Number(u.searchParams.get('ms')); return json(world.profiles); }
       if (path === '/_demo/invite') return json({ room: world.invite() });
+      if (path === '/_demo/stranger') return json({ room: world.stranger(), allowed: [...world.strangers.keys()] });
       if (path === '/_demo/taken') { world.takeLag = Number(u.searchParams.get('ms') ?? 150); world.refuse = u.searchParams.get('refuse') || ''; return json({ ms: world.takeLag }); }
       if (path === '/_demo/edit') return json({ edited: world.edit(u.searchParams.get('text') || '\0', u.searchParams.get('to') || '') });
       if (path === '/_demo/typing') return json({ typing: world.typing(u.searchParams.get('chat') || '', (u.searchParams.get('who') || '').split(',').filter(Boolean)) });

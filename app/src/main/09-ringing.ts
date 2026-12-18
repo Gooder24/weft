@@ -2,7 +2,7 @@ import type { Content, Ev, MediaInfo, Obj, Room, RoomModel } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
-import { carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew } from './all.ts';
+import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -667,6 +667,10 @@ export type Part = { file?: File; text?: string; txn?: string; content?: Promise
 export async function sendChat(r: Room, given: Given | null = null): Promise<boolean> {
   if (r?.archiveOnly) return false;
   if (!given) typingStop();
+  // A Discord DM with someone who is not a friend asks once (strangerYes); a no keeps the box as it is. Asked before
+  // the box is read, so what was typed meanwhile goes too.
+  const some = given ? !!given.text.trim() : !!(S.drafts.get(r.id) || '').trim() || !!S.attach.get(r.id)?.length;
+  if (r.app === 'discord' && some && !await strangerYes(r)) return false;
   const draft = given ? given.text : S.drafts.get(r.id) || '';
   const text = draft.trim();
   const files = given ? [] : S.attach.get(r.id) || [];
@@ -890,6 +894,7 @@ export async function resendFailed(r: Room, ev: Ev) {
   let why: string;
   try { why = await heldReply(r, r.id, rel?.['m.in_reply_to']?.event_id); } catch { return alert(T('Teraz to nejde, skús to znova, keď bude sieť.')); }
   if (why) return alert(why);
+  if (!await strangerYes(r)) return;
   if (ev.pending) {
     r.pending.delete(ev.event_id);
     r.version++;

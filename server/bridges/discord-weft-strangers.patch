@@ -1,0 +1,604 @@
+Subject: [PATCH] Weft: replies to Discord non-friends Karchi allowed
+
+The bridge's forbid_dming_strangers guard stays on. A message, edit or attachment to a non-friend in a DM channel
+that already exists goes through only when Karchi allowed that person in Weft („Poslať aj tak?“):
+GET /v1/strangers, PUT and DELETE /v1/strangers/{userID} (404 without an existing DM, 409 when blocked, 503 before
+READY), kept in weft-strangers.json beside bridge.db (mode 600). Each request to them is checked again right before
+it goes and sent once (no retries on 429 or 5xx); nothing goes to a stranger while Discord asks the account for a
+required action. No new DM, friend request or captcha (DISCORD-PLAN.md, Karchi 2026-12-18).
+
+Applies after discord-polls.patch, discord-weft.patch and discord-weft-profile.patch (server/bridges/build-discord-weft).
+---
+diff --git a/portal.go b/portal.go
+index 62f8f97..6561b74 100644
+--- a/portal.go
++++ b/portal.go
+@@ -1260,6 +1260,8 @@ func errorToStatusReason(err error) (reason event.MessageStatusReason, status ev
+ 		errors.Is(err, attachment.UnsupportedAlgorithm),
+ 		errors.Is(err, errCantStartThread):
+ 		return event.MessageStatusUnsupported, event.MessageStatusFail, true, true, "", nil
++	case errors.Is(err, errWeftVerify):
++		return event.MessageStatusGenericError, event.MessageStatusFail, true, true, errWeftVerify.Error(), nil
+ 	case weftRefusal(err) != "":
+ 		return event.MessageStatusUnsupported, event.MessageStatusFail, true, true, weftRefusal(err), nil
+ 	case errors.Is(err, errDMingStranger):
+@@ -1562,6 +1564,19 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+ 		return
+ 	}
+ 	isWebhookSend := sess == nil
++	// Weft (weft_strangers.go): a non-friend Karchi allowed in Weft. Each request to them is checked again right
++	// before it goes, and goes once (weftNoRetry).
++	var weftStranger []discordgo.RequestOption
++	weftStillAllowed := func() bool {
++		if weftStranger == nil {
++			return true
++		}
++		if err := weftStrangerCheck(sender, portal.OtherUserID); err != nil {
++			go portal.sendMessageMetrics(evt, err, "Dropping")
++			return false
++		}
++		return true
++	}
+ 
+ 	if portal.IsPrivateChat() {
+ 		if sender.DiscordID != portal.Key.Receiver {
+@@ -1583,8 +1598,12 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+ 				sender.relationshipLock.RUnlock()
+ 
+ 				if !hasRelationship || relationship.Type != discordgo.RelationshipFriend {
+-					go portal.sendMessageMetrics(evt, errDMingStranger, "")
+-					return
++					if err := weftStrangerCheck(sender, portal.OtherUserID); err != nil {
++						go portal.sendMessageMetrics(evt, err, "")
++						return
++					}
++					weftStranger = weftNoRetry
++					portal.log.Info().Str("other_user_id", portal.OtherUserID).Msg("Weft: message to an allowed stranger")
+ 				}
+ 			}
+ 		}
+@@ -1599,9 +1618,12 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+ 			discordContent, allowedMentions := portal.parseMatrixHTML(content.NewContent, parseAllowedLinkPreviews(newContentRaw))
+ 			var err error
+ 			var msg *discordgo.Message
++			if !weftStillAllowed() {
++				return
++			}
+ 			if !isWebhookSend {
+ 				// TODO save edit in message table
+-				msg, err = sess.ChannelMessageEdit(edits.DiscordProtoChannelID(), edits.DiscordID, discordContent)
++				msg, err = sess.ChannelMessageEdit(edits.DiscordProtoChannelID(), edits.DiscordID, discordContent, weftStranger...)
+ 			} else {
+ 				msg, err = relayClient.WebhookMessageEdit(portal.RelayWebhookID, portal.RelayWebhookSecret, edits.DiscordID, &discordgo.WebhookEdit{
+ 					Content:         &discordContent,
+@@ -1717,6 +1739,9 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+ 			}
+ 			sendReq.Attachments = []*discordgo.MessageAttachment{att}
+ 			isClip := false
++			if !weftStillAllowed() {
++				return
++			}
+ 			prep, err := sender.Session.ChannelAttachmentCreate(channelID, &discordgo.ReqPrepareAttachments{
+ 				Files: []*discordgo.FilePrepare{{
+ 					Size: len(data),
+@@ -1726,7 +1751,7 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+ 					IsClip:              &isClip,
+ 					OriginalContentType: att.OriginalContentType,
+ 				}},
+-			}, portal.RefererOpt(threadID))
++			}, append([]discordgo.RequestOption{portal.RefererOpt(threadID)}, weftStranger...)...)
+ 			if err != nil {
+ 				go portal.sendMessageMetrics(evt, err, "Error preparing to reupload media in")
+ 				return
+@@ -1778,8 +1803,11 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+ 	sendReq.Nonce = generateNonce()
+ 	var msg *discordgo.Message
+ 	var err error
++	if !weftStillAllowed() {
++		return
++	}
+ 	if !isWebhookSend {
+-		msg, err = sess.ChannelMessageSendComplex(channelID, &sendReq, portal.RefererOptIfUser(sess, threadID)...)
++		msg, err = sess.ChannelMessageSendComplex(channelID, &sendReq, append(portal.RefererOptIfUser(sess, threadID), weftStranger...)...)
+ 	} else {
+ 		username, avatarURL := portal.getRelayUserMeta(sender)
+ 		msg, err = relayClient.WebhookThreadExecute(portal.RelayWebhookID, portal.RelayWebhookSecret, true, threadID, &discordgo.WebhookParams{
+diff --git a/provisioning.go b/provisioning.go
+index d57b83f..25a437b 100644
+--- a/provisioning.go
++++ b/provisioning.go
+@@ -78,6 +78,8 @@ func newProvisioningAPI(br *DiscordBridge) *ProvisioningAPI {
+ 	r.HandleFunc("/v1/channels/{channelID}/open", p.weftOpen).Methods(http.MethodPost)
+ 	r.HandleFunc("/v1/guilds/{guildID}/members", p.weftMembers).Methods(http.MethodGet)
+ 	r.HandleFunc("/v1/weft/profile/{userID}", p.weftProfile).Methods(http.MethodGet)
++	r.HandleFunc("/v1/strangers", p.weftStrangersList).Methods(http.MethodGet)
++	r.HandleFunc("/v1/strangers/{userID}", p.weftStrangerSet).Methods(http.MethodPut, http.MethodDelete)
+ 
+ 	if p.bridge.Config.Bridge.Provisioning.DebugEndpoints {
+ 		p.log.Debugln("Enabling debug API at /debug")
+diff --git a/weft_strangers.go b/weft_strangers.go
+new file mode 100644
+index 0000000..1bdebc7
+--- /dev/null
++++ b/weft_strangers.go
+@@ -0,0 +1,245 @@
++package main
++
++// Replies to people who are not Karchi's Discord friends (DISCORD-PLAN.md, point 1, step 7; Karchi, 2026-12-18:
++// "zatiaľ iba odpovede cudzím"). The bridge's own guard (forbid_dming_strangers, handleMatrixMessage in portal.go)
++// stays on; it lets a message to a non-friend through only when Karchi allowed that very person in Weft ("Poslať aj
++// tak?"), in a DM channel that already exists on Discord. Nothing here opens a DM, sends a friend request or answers
++// a captcha.
++//
++//	GET    /v1/strangers           whom Karchi allowed, with the name and friendship of each; 503 before READY
++//	PUT    /v1/strangers/{userID}  allow one person: 404 without an existing DM with them, 409 when blocked
++//	DELETE /v1/strangers/{userID}  take it back (also when never allowed)
++//
++// The list lives in weft-strangers.json in the bridge's working directory, beside bridge.db and not in its schema
++// (a later migration to megadiscord must not meet a table it does not know). Every message, edit and attachment that
++// goes to an allowed stranger is checked again right before its request and goes without the library's retries,
++// so taking it back during an upload stops the message, and a 429 or a 5xx is never sent twice. While Discord asks
++// the account for a required action (a verification), nothing goes to a stranger at all.
++
++import (
++	"encoding/json"
++	"errors"
++	"net/http"
++	"os"
++	"path/filepath"
++	"sort"
++	"sync"
++	"time"
++
++	"github.com/bwmarrin/discordgo"
++	"github.com/gorilla/mux"
++	"maunium.net/go/mautrix/id"
++)
++
++var errWeftVerify = errors.New("Discord wants you to verify your account in the Discord app first, so the message was not sent")
++
++// weftStrangersFile: the allowlist's file, relative to the bridge's working directory (tests point it elsewhere).
++var weftStrangersFile = "weft-strangers.json"
++
++type weftAllowed struct {
++	Since int64 `json:"since"` // ms, when Karchi allowed them
++}
++
++// weftStrangerList: { Discord account: { user id: when } }, read once from its file, written whole on every change.
++type weftStrangerList struct {
++	sync.Mutex
++	path   string
++	people map[string]map[string]weftAllowed
++}
++
++var weftStrangers = &weftStrangerList{}
++
++func (l *weftStrangerList) load() {
++	if l.people != nil && l.path == weftStrangersFile {
++		return
++	}
++	l.path, l.people = weftStrangersFile, map[string]map[string]weftAllowed{}
++	data, err := os.ReadFile(l.path)
++	if err == nil {
++		err = json.Unmarshal(data, &l.people)
++	}
++	if err != nil && !errors.Is(err, os.ErrNotExist) {
++		// An unreadable list allows nobody; the next change writes a new one.
++		l.people = map[string]map[string]weftAllowed{}
++	}
++}
++
++func (l *weftStrangerList) save() error {
++	data, err := json.MarshalIndent(l.people, "", "  ")
++	if err != nil {
++		return err
++	}
++	tmp, err := os.CreateTemp(filepath.Dir(l.path), ".weft-strangers-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(tmp.Name())
++	if _, err = tmp.Write(append(data, '\n')); err == nil {
++		err = tmp.Chmod(0o600)
++	}
++	if cerr := tmp.Close(); err == nil {
++		err = cerr
++	}
++	if err != nil {
++		return err
++	}
++	return os.Rename(tmp.Name(), l.path)
++}
++
++func (l *weftStrangerList) allowed(account, user string) bool {
++	l.Lock()
++	defer l.Unlock()
++	l.load()
++	_, ok := l.people[account][user]
++	return ok
++}
++
++func (l *weftStrangerList) of(account string) map[string]weftAllowed {
++	l.Lock()
++	defer l.Unlock()
++	l.load()
++	out := map[string]weftAllowed{}
++	for uid, a := range l.people[account] {
++		out[uid] = a
++	}
++	return out
++}
++
++func (l *weftStrangerList) set(account, user string, allow bool) error {
++	l.Lock()
++	defer l.Unlock()
++	l.load()
++	if _, had := l.people[account][user]; had == allow {
++		return nil
++	}
++	if allow {
++		if l.people[account] == nil {
++			l.people[account] = map[string]weftAllowed{}
++		}
++		l.people[account][user] = weftAllowed{Since: time.Now().UnixMilli()}
++	} else {
++		delete(l.people[account], user)
++		if len(l.people[account]) == 0 {
++			delete(l.people, account)
++		}
++	}
++	if err := l.save(); err != nil {
++		l.people = nil // read the file again: memory never says more than the file
++		return err
++	}
++	return nil
++}
++
++// weftStrangerCheck: nil when `sender` may message `other`, a non-friend of a DM portal (not a bot), right now:
++// Karchi allowed them, they are not blocked and Discord asks the account for nothing. Called before each request.
++func weftStrangerCheck(sender *User, other string) error {
++	sender.relationshipLock.RLock()
++	ready := sender.relationshipsReady
++	rel, has := sender.relationships[other]
++	sender.relationshipLock.RUnlock()
++	if !ready {
++		return errRelationshipsNotReady
++	}
++	if has && rel.Type == discordgo.RelationshipFriend {
++		return nil
++	}
++	if has && rel.Type == discordgo.RelationshipBlocked {
++		return errDMingStranger
++	}
++	if !weftStrangers.allowed(sender.DiscordID, other) {
++		return errDMingStranger
++	}
++	s := sender.weft()
++	s.RLock()
++	action := s.requiredAction
++	s.RUnlock()
++	if action != "" {
++		return errWeftVerify
++	}
++	return nil
++}
++
++// weftNoRetry: a request to a stranger goes once; a 429 or 5xx comes back as the error it is.
++var weftNoRetry = []discordgo.RequestOption{discordgo.WithRestRetries(0), discordgo.WithRetryOnRatelimit(false)}
++
++type weftStrangerView struct {
++	ID           string    `json:"id"`
++	Name         string    `json:"name"`
++	Username     string    `json:"username,omitempty"`
++	AvatarURL    string    `json:"avatar_url,omitempty"`
++	Since        int64     `json:"since"`
++	Relationship string    `json:"relationship"`
++	DMChannel    string    `json:"dm_channel,omitempty"`
++	DMRoomMXID   id.RoomID `json:"dm_room_mxid,omitempty"`
++}
++
++func (p *ProvisioningAPI) weftStrangersList(w http.ResponseWriter, r *http.Request) {
++	user := r.Context().Value("user").(*User)
++	account, _, rel, users, ok := user.weftNow()
++	if !ok {
++		jsonResponse(w, http.StatusServiceUnavailable, Error{Error: "Discord has not sent the friend list yet", ErrCode: "FI.MAU.DISCORD.NOT_READY"})
++		return
++	}
++	dms := map[string]*weftStrangerView{}
++	for _, portal := range p.bridge.DB.Portal.FindPrivateChatsOf(account) {
++		if portal.OtherUserID != "" {
++			dms[portal.OtherUserID] = &weftStrangerView{DMChannel: portal.Key.ChannelID, DMRoomMXID: portal.MXID}
++		}
++	}
++	list := []*weftStrangerView{}
++	for uid, a := range weftStrangers.of(account) {
++		v := dms[uid]
++		if v == nil {
++			v = &weftStrangerView{}
++		}
++		v.ID, v.Since, v.Relationship = uid, a.Since, "none"
++		if kind, known := rel[uid]; known {
++			v.Relationship = kind
++		}
++		c := &weftContact{ID: uid}
++		weftName(c, p.bridge.DB.Puppet.Get(uid), users[uid])
++		v.Name, v.Username, v.AvatarURL = c.Name, c.Username, c.AvatarURL
++		list = append(list, v)
++	}
++	sort.Slice(list, func(i, j int) bool {
++		return list[i].Since < list[j].Since || (list[i].Since == list[j].Since && list[i].ID < list[j].ID)
++	})
++	jsonResponse(w, http.StatusOK, map[string]any{"strangers": list})
++}
++
++func (p *ProvisioningAPI) weftStrangerSet(w http.ResponseWriter, r *http.Request) {
++	user := r.Context().Value("user").(*User)
++	other := mux.Vars(r)["userID"]
++	if !weftChannelID.MatchString(other) {
++		jsonResponse(w, http.StatusBadRequest, Error{Error: "Not a user ID", ErrCode: "M_INVALID_PARAM"})
++		return
++	}
++	allow := r.Method == http.MethodPut
++	account, _, rel, _, ok := user.weftNow()
++	if !ok {
++		jsonResponse(w, http.StatusServiceUnavailable, Error{Error: "Discord has not sent the friend list yet", ErrCode: "FI.MAU.DISCORD.NOT_READY"})
++		return
++	}
++	if allow {
++		if rel[other] == "blocked" {
++			jsonResponse(w, http.StatusConflict, Error{Error: "You blocked this person on Discord", ErrCode: "SK.KARCHI.WEFT.BLOCKED"})
++			return
++		}
++		// Only someone Karchi already has a DM channel with: a new DM is not Weft's to open.
++		hasDM := false
++		for _, portal := range p.bridge.DB.Portal.FindPrivateChatsOf(account) {
++			hasDM = hasDM || portal.OtherUserID == other
++		}
++		if !hasDM {
++			jsonResponse(w, http.StatusNotFound, Error{Error: "No Discord DM with this person", ErrCode: "M_NOT_FOUND"})
++			return
++		}
++	}
++	if err := weftStrangers.set(account, other, allow); err != nil {
++		p.log.Warnfln("Weft: failed to save the strangers list: %v", err)
++		jsonResponse(w, http.StatusInternalServerError, Error{Error: "The list was not saved", ErrCode: "M_UNKNOWN"})
++		return
++	}
++	p.log.Infofln("Weft: stranger %s %s", other, map[bool]string{true: "allowed", false: "taken back"}[allow])
++	jsonResponse(w, http.StatusOK, map[string]any{"id": other, "allowed": allow})
++}
+diff --git a/weft_strangers_test.go b/weft_strangers_test.go
+new file mode 100644
+index 0000000..6ffc329
+--- /dev/null
++++ b/weft_strangers_test.go
+@@ -0,0 +1,229 @@
++package main
++
++import (
++	"encoding/json"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"net/url"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/bwmarrin/discordgo"
++	"gopkg.in/yaml.v3"
++	"maunium.net/go/mautrix"
++	"maunium.net/go/mautrix/event"
++	"maunium.net/go/mautrix/id"
++
++	"go.mau.fi/mautrix-discord/database"
++)
++
++// strangerFake: Karchi's DMs 200 with stranger 301 (room !dm), 201 with friend 302, 202 with 303 whom he blocked; the
++// bridge's guard on, its list of allowed strangers in a file of the test's own.
++func strangerFake(t *testing.T) (*weftFake, *Portal) {
++	t.Helper()
++	weftStrangersFile = filepath.Join(t.TempDir(), "weft-strangers.json")
++	weftStrangers.people = nil
++	f := newWeftFake(t)
++	if err := yaml.Unmarshal([]byte("username_template: 'discord_{{.}}'\ndisplayname_template: '{{.Username}}'\nchannel_name_template: '{{.Name}}'\nguild_name_template: '{{.Name}}'\n"), &f.br.Config.Bridge); err != nil {
++		t.Fatal(err)
++	}
++	f.br.Config.Bridge.ForbidDMingStrangers = true
++	f.ready()
++	for _, x := range []struct{ channel, other string }{{"200", "301"}, {"201", "302"}, {"202", "303"}} {
++		row := f.br.DB.Portal.New()
++		row.Key, row.Type, row.OtherUserID, row.MXID = database.NewPortalKey(x.channel, "me"), discordgo.ChannelTypeDM, x.other, id.RoomID("!dm"+x.channel)
++		row.Insert()
++		pup := f.br.DB.Puppet.New()
++		pup.ID, pup.Name, pup.Username = x.other, "Name "+x.other, "user_"+x.other
++		pup.Insert()
++	}
++	f.user.relationshipsReady = true
++	f.user.relationships = map[string]*discordgo.Relationship{
++		"302": {ID: "302", Type: discordgo.RelationshipFriend},
++		"303": {ID: "303", Type: discordgo.RelationshipBlocked},
++	}
++	f.user.weftEvent(f.user.Session, &discordgo.Ready{User: &discordgo.User{ID: "me"}, Relationships: []*discordgo.Relationship{
++		{ID: "302", Type: discordgo.RelationshipFriend}, {ID: "303", Type: discordgo.RelationshipBlocked}}})
++	return f, f.br.GetExistingPortalByID(database.NewPortalKey("200", "me"))
++}
++
++func (f *weftFake) strangers(t *testing.T, method, who string) (int, map[string]any) {
++	t.Helper()
++	if who == "" {
++		return f.serve(t, "GET", "/v1/strangers", "/v1/strangers", func(p *ProvisioningAPI) http.HandlerFunc { return p.weftStrangersList })
++	}
++	return f.serve(t, method, "/v1/strangers/"+who, "/v1/strangers/{userID}", func(p *ProvisioningAPI) http.HandlerFunc { return p.weftStrangerSet })
++}
++
++func (f *weftFake) sends() (n int) {
++	for _, r := range f.requests() {
++		if strings.HasPrefix(r, "POST ") && strings.HasSuffix(r, "/messages") || strings.HasPrefix(r, "PATCH ") || strings.HasSuffix(r, "/attachments") {
++			n++
++		}
++	}
++	return
++}
++
++func dmEvt(t *testing.T, room id.RoomID, raw map[string]any) *event.Event {
++	evt := weftEvt(t, nil)
++	evt.RoomID = room
++	if raw != nil {
++		data, _ := json.Marshal(raw)
++		evt.Content.VeryRaw, evt.Content.Parsed = data, nil
++		if err := evt.Content.ParseRaw(evt.Type); err != nil {
++			t.Fatal(err)
++		}
++	}
++	return evt
++}
++
++func TestWeftStrangerNeedsKarchisYes(t *testing.T) {
++	f, portal := strangerFake(t)
++	portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", nil))
++	if got := f.requests(); len(got) != 0 {
++		t.Fatalf("a message to a stranger nobody allowed reached Discord: %v", got)
++	}
++	if code, body := f.strangers(t, "PUT", "301"); code != 200 || body["allowed"] != true {
++		t.Fatalf("allow: %d %v", code, body)
++	}
++	portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", nil))
++	if got := f.requests(); len(got) != 1 || got[0] != "POST /api/v9/channels/200/messages" {
++		t.Fatalf("an allowed stranger: want exactly one message, got %v", got)
++	}
++	// Kept in the file: a restarted bridge still knows.
++	weftStrangers.people = nil
++	if !weftStrangers.allowed("me", "301") {
++		t.Fatal("the list did not survive a reload")
++	}
++	if info, err := os.Stat(weftStrangersFile); err != nil || info.Mode().Perm() != 0o600 {
++		t.Fatalf("the list's file: %v %v", info, err)
++	}
++	if code, body := f.strangers(t, "", ""); code != 200 {
++		t.Fatalf("list: %d", code)
++	} else if list, _ := body["strangers"].([]any); len(list) != 1 || list[0].(map[string]any)["name"] != "Name 301" ||
++		list[0].(map[string]any)["dm_room_mxid"] != "!dm200" || list[0].(map[string]any)["relationship"] != "none" {
++		t.Fatalf("list: %v", body)
++	}
++	if code, body := f.strangers(t, "DELETE", "301"); code != 200 || body["allowed"] != false {
++		t.Fatalf("take back: %d %v", code, body)
++	}
++	before := len(f.requests())
++	portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", nil))
++	if len(f.requests()) != before {
++		t.Fatalf("taken back, still sent: %v", f.requests())
++	}
++	if code, body := f.strangers(t, "", ""); code != 200 || len(body["strangers"].([]any)) != 0 {
++		t.Fatalf("list after taking back: %v", body)
++	}
++}
++
++func TestWeftStrangerEditToo(t *testing.T) {
++	f, portal := strangerFake(t)
++	msg := f.br.DB.Message.New()
++	msg.Channel, msg.DiscordID, msg.MXID, msg.SenderID = portal.Key, "700", "$mine", "me"
++	msg.Insert()
++	edit := map[string]any{"msgtype": "m.text", "body": "* hi", "m.new_content": map[string]any{"msgtype": "m.text", "body": "hi"},
++		"m.relates_to": map[string]any{"rel_type": "m.replace", "event_id": "$mine"}}
++	portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", edit))
++	if n := f.sends(); n != 0 {
++		t.Fatalf("an edit to a stranger nobody allowed: %v", f.requests())
++	}
++	f.strangers(t, "PUT", "301")
++	portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", edit))
++	if got := f.requests(); len(got) != 1 || got[0] != "PATCH /api/v9/channels/200/messages/700" {
++		t.Fatalf("an edit to an allowed stranger: %v", got)
++	}
++}
++
++func TestWeftStrangerNeverRetried(t *testing.T) {
++	for name, reply := range map[string]func(w http.ResponseWriter, r *http.Request){
++		"429": func(w http.ResponseWriter, r *http.Request) {
++			w.Header().Set("Content-Type", "application/json")
++			w.WriteHeader(http.StatusTooManyRequests)
++			_, _ = io.WriteString(w, `{"message":"You are being rate limited.","retry_after":0.01,"global":false}`)
++		},
++		"502": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) },
++		"50007": func(w http.ResponseWriter, r *http.Request) {
++			w.WriteHeader(http.StatusForbidden)
++			_, _ = io.WriteString(w, `{"code":50007,"message":"Cannot send messages to this user"}`)
++		},
++	} {
++		t.Run(name, func(t *testing.T) {
++			f, portal := strangerFake(t)
++			f.strangers(t, "PUT", "301")
++			f.reply = reply
++			portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", nil))
++			if got := f.requests(); len(got) != 1 {
++				t.Fatalf("want one request and no retry, got %v", got)
++			}
++		})
++	}
++}
++
++func TestWeftStrangerRules(t *testing.T) {
++	f, portal := strangerFake(t)
++	if code, _ := f.strangers(t, "PUT", "303"); code != http.StatusConflict {
++		t.Errorf("a blocked person was allowed: %d", code)
++	}
++	if code, _ := f.strangers(t, "PUT", "304"); code != http.StatusNotFound {
++		t.Errorf("someone without a DM channel was allowed (a new DM is not Weft's): %d", code)
++	}
++	if code, _ := f.strangers(t, "PUT", "x/y"); code != http.StatusNotFound && code != http.StatusBadRequest {
++		t.Errorf("not an id: %d", code)
++	}
++	// A friend goes as before, with the library's own retries; Weft's list is not asked.
++	friend := f.br.GetExistingPortalByID(database.NewPortalKey("201", "me"))
++	friend.handleMatrixMessage(f.user, dmEvt(t, "!dm201", nil))
++	if got := f.requests(); len(got) != 1 || got[0] != "POST /api/v9/channels/201/messages" {
++		t.Fatalf("a friend: %v", got)
++	}
++	// Allowed, then blocked in the Discord app: nothing goes.
++	f.strangers(t, "PUT", "301")
++	f.user.relationships["301"] = &discordgo.Relationship{ID: "301", Type: discordgo.RelationshipBlocked}
++	portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", nil))
++	if got := f.requests(); len(got) != 1 {
++		t.Fatalf("allowed but blocked since: %v", got)
++	}
++	delete(f.user.relationships, "301")
++	// Discord wants the account verified: nothing to a stranger, the notice says why.
++	f.user.weftEvent(f.user.Session, &discordgo.UserRequiredActionUpdate{RequiredAction: "REQUIRE_VERIFIED_PHONE"})
++	portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", nil))
++	if got := f.requests(); len(got) != 1 {
++		t.Fatalf("sent while Discord wants a verification: %v", got)
++	}
++	if _, _, _, notice, human, _ := errorToStatusReason(errWeftVerify); !notice || human == "" {
++		t.Errorf("no notice for a verification: %v %q", notice, human)
++	}
++	// Before READY nobody can be allowed (the friend list is not known).
++	g := newWeftFake(t)
++	if code, _ := g.strangers(t, "PUT", "301"); code != http.StatusServiceUnavailable {
++		t.Errorf("before READY: %d", code)
++	}
++}
++
++// Taken back while a file is being read from Matrix: its message does not go.
++func TestWeftStrangerTakenBackDuringUpload(t *testing.T) {
++	f, portal := strangerFake(t)
++	f.strangers(t, "PUT", "301")
++	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if strings.Contains(r.URL.Path, "/download/") {
++			_ = weftStrangers.set("me", "301", false)
++			_, _ = io.WriteString(w, "file bytes")
++			return
++		}
++		w.Header().Set("Content-Type", "application/json")
++		_, _ = io.WriteString(w, `{}`)
++	}))
++	defer media.Close()
++	to, _ := url.Parse(media.URL)
++	portal.MainIntent().Client.HomeserverURL = to
++	portal.MainIntent().Client.SpecVersions = &mautrix.RespVersions{}
++	file := map[string]any{"msgtype": "m.file", "body": "a.txt", "url": "mxc://example/abc", "info": map[string]any{"mimetype": "text/plain", "size": 10}}
++	portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", file))
++	if n := f.sends(); n != 0 {
++		t.Fatalf("a file reached Discord after the yes was taken back: %v", f.requests())
++	}
++}
