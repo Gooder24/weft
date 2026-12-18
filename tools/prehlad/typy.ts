@@ -1,0 +1,114 @@
+// The shapes behind weft.dvoriste.xyz („Prehľad sietí“): the catalog written by hand in siete.ts (siete.json on the
+// page) and what the collector on asus measures every few minutes (stav.json). The page reads both; nothing else.
+
+/** One line of the checklist every network is judged by. Weft's own protocol answers the same lines first. */
+export type BodId =
+  | "text" | "formatovanie" | "subory" | "hlasovky" | "odpovede" | "upravy" | "mazanie" | "reakcie"
+  | "precitane" | "dorucene" | "pise" | "skupiny" | "nove-chaty" | "historia" | "hovory" | "poloha"
+  | "ankety" | "sifrovanie" | "profil";
+
+/** ano = works, ciastocne = partly (the note says what), nie = not built yet, neda-sa = the network has no such
+ *  thing or refuses it, nevieme = nobody has tried it here. */
+export type Hodnota = "ano" | "ciastocne" | "nie" | "neda-sa" | "nevieme";
+
+export type Odpoved = { h: Hodnota; pozn?: string };
+
+/** How a network reaches Weft, from the safest: oficialne (its own API), zakon (opened by law, the EU's DMA),
+ *  zariadenie (the person's own phone or computer: notifications, an export), neoficialne (a bridge acting as one
+ *  more client of the person's account, against the network's terms), nic (no way yet). */
+export type Cesta = "oficialne" | "zakon" | "zariadenie" | "neoficialne" | "nic";
+
+/** Where it is in Weft: vo-wefte (runs for Karchi), cez-telefon (only through Weft Telefón's notifications),
+ *  pripravene (built or downloaded, switched off), mozne (a bridge exists, never tried here), nie (no way today). */
+export type StavVoWefte = "vo-wefte" | "cez-telefon" | "pripravene" | "mozne" | "nie";
+
+/** Ban risk as in docs/navrhy/2026-11-konektory: T0 nothing asks the network … T4 the network locks accounts for it. */
+export type Riziko = "T0" | "T1" | "T2" | "T3" | "T4";
+
+export type Problem = {
+  co: string;
+  /** Who can solve it: the Matrix protocol (an MSC), the network itself, or us. */
+  kto: "matrix" | "siet" | "my";
+  riesenie: string;
+};
+
+export type Siet = {
+  id: string;
+  meno: string;
+  skupina: "chat" | "praca" | "mail" | "skola" | "zabavne" | "otvorene" | "telefon";
+  stav: StavVoWefte;
+  cesta: Cesta;
+  /** How it is connected today (or would be), in one sentence. */
+  spojenie: string;
+  /** The official or legal way in, when there is one. */
+  oficialne: string;
+  riziko: Riziko;
+  /** The bridge's repository on GitHub (owner/name): its ROADMAP.md is read every few hours. */
+  most?: string;
+  /** The component's name on beeperstatus.com, when Beeper runs the same network. */
+  beeper?: string;
+  /** The systemd units on asus that carry it. */
+  sluzby?: string[];
+  body: Partial<Record<BodId, Odpoved>>;
+  /** How the past gets in: what the bridge fetches by itself and what an export gives. */
+  historia: string;
+  /** Why this network works differently from the others (its logic), in plain words. */
+  preco: string;
+  /** What it has that no other network has, and what Weft does with it. */
+  svoje?: string;
+  problemy: Problem[];
+  /** Weft's runnable checks (features/<name>.md) that prove it, when there are any. */
+  overene?: string[];
+};
+
+export type Bod = { id: BodId; meno: string; skupina: "spravy" | "ludia" | "spojenie" };
+
+/** Weft's own protocol on top: the best answer to every line, and what comes next. */
+export type Protokol = {
+  veta: string;
+  body: Record<BodId, Odpoved>;
+  /** What only Weft adds above all networks (attention, identity, history, agents). */
+  navyse: { meno: string; popis: string }[];
+  /** How it has to hold up later: agents, glasses, a brain–computer interface. */
+  buducnost: { meno: string; popis: string }[];
+};
+
+/** A player of the market watched for its direction (bridges, Matrix and the law, home servers, AI agents). */
+export type Hrac = {
+  meno: string;
+  skupina: "mosty" | "matrix-dma" | "domace" | "ai-agenti";
+  /** Where it stands today, in two or three sentences, with the date it was read. */
+  postoj: string;
+  /** What to watch for next. */
+  sledovat: string;
+  odkaz: string;
+};
+
+export type Katalog = { aktualne: string; body: Bod[]; protokol: Protokol; siete: Siet[]; trh: Hrac[] };
+
+// ——— stav.json, written by tools/prehlad/zber.ts on asus ———
+
+export type Polozka = { nazov: string; odkaz: string; cas: number };
+
+/** od: when it last started (ms); restarty: how many times it restarted in the last 24 hours. */
+export type Sluzba = { unit: string; aktivna: boolean; od?: number; pamatMB?: number; restarty?: number };
+
+/** One login of one person in one bridge, as the bridge itself reports it. Guests are named by their localpart. */
+export type Ucet = { siet: string; kto: string; vlastnik: boolean; stav: string; chyba?: string; meno?: string };
+
+export type Roadmapa = { repo: string; hotove: number; chyba: number; chybajuce: string[]; zmena?: number; push?: number };
+
+export type Zdroj = { id: string; meno: string; skupina: Hrac["skupina"]; odkaz: string; polozky: Polozka[]; chyba?: string };
+
+export type Stav = {
+  /** When the collector finished, ms since 1970. The page calls the data stale after 30 minutes. */
+  cas: number;
+  sluzby: Sluzba[];
+  ucty: Ucet[];
+  /** beeperstatus.com: name → OPERATIONAL | DEGRADEDPERFORMANCE | PARTIALOUTAGE | MAJOROUTAGE | UNDERMAINTENANCE */
+  beeper: Record<string, string>;
+  beeperIncidenty: Polozka[];
+  mosty: Roadmapa[];
+  trh: Zdroj[];
+  chyby: string[];
+};

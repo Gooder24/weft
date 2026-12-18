@@ -1,0 +1,213 @@
+{
+  "aktualne": "2025-12-18",
+  "body": [
+    { "id": "text", "meno": "Text", "skupina": "spravy" },
+    { "id": "formatovanie", "meno": "Formátovanie", "skupina": "spravy" },
+    { "id": "subory", "meno": "Fotky a súbory", "skupina": "spravy" },
+    { "id": "hlasovky", "meno": "Hlasovky", "skupina": "spravy" },
+    { "id": "odpovede", "meno": "Odpoveď na správu", "skupina": "spravy" },
+    { "id": "upravy", "meno": "Úprava", "skupina": "spravy" },
+    { "id": "mazanie", "meno": "Zmazanie", "skupina": "spravy" },
+    { "id": "reakcie", "meno": "Reakcie", "skupina": "spravy" },
+    { "id": "ankety", "meno": "Ankety", "skupina": "spravy" },
+    { "id": "poloha", "meno": "Poloha", "skupina": "spravy" },
+    { "id": "precitane", "meno": "Prečítané", "skupina": "ludia" },
+    { "id": "dorucene", "meno": "Doručené", "skupina": "ludia" },
+    { "id": "pise", "meno": "Píše…", "skupina": "ludia" },
+    { "id": "profil", "meno": "Profil človeka", "skupina": "ludia" },
+    { "id": "skupiny", "meno": "Skupiny", "skupina": "ludia" },
+    { "id": "nove-chaty", "meno": "Nový chat z Weftu", "skupina": "spojenie" },
+    { "id": "historia", "meno": "Stará história", "skupina": "spojenie" },
+    { "id": "hovory", "meno": "Hovory", "skupina": "spojenie" },
+    { "id": "sifrovanie", "meno": "Šifrovanie", "skupina": "spojenie" }
+  ],
+  "protokol": {
+    "veta": "Ukážkový protokol: jedna schránka nad všetkými sieťami, každý riadok zoznamu má svoju najlepšiu odpoveď.",
+    "body": {
+      "text": { "h": "ano" },
+      "formatovanie": { "h": "ano", "pozn": "tučné, kurzíva, kód a odkazy" },
+      "subory": { "h": "ano" },
+      "hlasovky": { "h": "ano" },
+      "odpovede": { "h": "ano" },
+      "upravy": { "h": "ano" },
+      "mazanie": { "h": "ano" },
+      "reakcie": { "h": "ano" },
+      "ankety": { "h": "ciastocne", "pozn": "ukážka: hlasovanie áno, zakladanie ešte nie" },
+      "poloha": { "h": "ano" },
+      "precitane": { "h": "ano" },
+      "dorucene": { "h": "ano" },
+      "pise": { "h": "ano" },
+      "profil": { "h": "ano" },
+      "skupiny": { "h": "ano" },
+      "nove-chaty": { "h": "ano" },
+      "historia": { "h": "ano", "pozn": "celá v archíve" },
+      "hovory": { "h": "nie", "pozn": "ukážka: plánované" },
+      "sifrovanie": { "h": "ano" }
+    },
+    "navyse": [
+      { "meno": "Okná čítania", "popis": "Správy čakajú a ukážu sa naraz, keď si na ne človek nájde čas." },
+      { "meno": "Jeden človek, jeden chat", "popis": "Chaty toho istého človeka z viacerých sietí sú jeden riadok." }
+    ],
+    "buducnost": [
+      { "meno": "Agenti", "popis": "Správy číta a pripravuje aj program, posiela ich len človek." },
+      { "meno": "Okuliare", "popis": "Tá istá schránka bez obrazovky: hlas a krátky riadok." }
+    ]
+  },
+  "siete": [
+    {
+      "id": "whatsapp",
+      "meno": "WhatsApp",
+      "skupina": "chat",
+      "stav": "vo-wefte",
+      "cesta": "neoficialne",
+      "spojenie": "Most ako ďalšie prepojené zariadenie účtu.",
+      "oficialne": "DMA: chaty tretích strán v EÚ, zmluva so sieťou.",
+      "riziko": "T2",
+      "most": "mautrix/whatsapp",
+      "beeper": "WhatsApp",
+      "sluzby": ["matrix-spike-whatsapp"],
+      "body": {
+        "text": { "h": "ano" },
+        "formatovanie": { "h": "ano" },
+        "subory": { "h": "ano" },
+        "hlasovky": { "h": "ano" },
+        "odpovede": { "h": "ano" },
+        "upravy": { "h": "ano" },
+        "mazanie": { "h": "ano" },
+        "reakcie": { "h": "ano" },
+        "ankety": { "h": "ano" },
+        "poloha": { "h": "ciastocne", "pozn": "živá poloha len v appke siete" },
+        "precitane": { "h": "ano" },
+        "dorucene": { "h": "ano" },
+        "pise": { "h": "ano" },
+        "profil": { "h": "ano" },
+        "skupiny": { "h": "ano" },
+        "nove-chaty": { "h": "ano" },
+        "historia": { "h": "ciastocne", "pozn": "posledné správy z telefónu, staršie exportom" },
+        "hovory": { "h": "nie" },
+        "sifrovanie": { "h": "ciastocne", "pozn": "most správu musí prečítať" }
+      },
+      "historia": "Telefón pošle posledné správy pri prepojení; staršie dá export chatu.",
+      "preco": "Telefón je zdroj pravdy a všetko ostatné je len prepojené zariadenie.",
+      "svoje": "Statusy na 24 hodín; Weft ich ukáže v profile človeka.",
+      "problemy": [
+        { "co": "Prepojené zariadenie sa po 14 dňoch bez telefónu odhlási.", "kto": "siet", "riesenie": "Raz za čas otvoriť appku v telefóne." },
+        { "co": "Živá poloha nemá v Matrixe hotový tvar.", "kto": "matrix", "riesenie": "MSC3489 (ukážka)." }
+      ],
+      "overene": ["skupina-pre-cloveka-bez-uctu"]
+    },
+    {
+      "id": "instagram",
+      "meno": "Instagram",
+      "skupina": "chat",
+      "stav": "vo-wefte",
+      "cesta": "neoficialne",
+      "spojenie": "Most, ktorý sa správa ako web siete.",
+      "oficialne": "Žiadna pre osobné účty; API len pre firmy.",
+      "riziko": "T4",
+      "most": "mautrix/meta",
+      "beeper": "Instagram",
+      "sluzby": ["matrix-spike-meta"],
+      "body": {
+        "text": { "h": "ano" },
+        "formatovanie": { "h": "neda-sa", "pozn": "sieť ho nemá" },
+        "subory": { "h": "ano" },
+        "hlasovky": { "h": "ano" },
+        "odpovede": { "h": "ano" },
+        "upravy": { "h": "ano" },
+        "mazanie": { "h": "ano" },
+        "reakcie": { "h": "ano" },
+        "ankety": { "h": "nevieme" },
+        "poloha": { "h": "ano" },
+        "precitane": { "h": "ano" },
+        "dorucene": { "h": "neda-sa" },
+        "pise": { "h": "ano" },
+        "profil": { "h": "ciastocne", "pozn": "meno a kto z mojich ho sleduje" },
+        "skupiny": { "h": "ano" },
+        "nove-chaty": { "h": "ciastocne", "pozn": "hľadanie podľa mena" },
+        "historia": { "h": "ciastocne", "pozn": "export zo siete" },
+        "hovory": { "h": "nie" },
+        "sifrovanie": { "h": "neda-sa" }
+      },
+      "historia": "Most stiahne prvú stranu schránky; zvyšok dá export účtu.",
+      "preco": "Sieť nemá API pre ľudí, preto most hrá jej vlastnú webovú stránku.",
+      "problemy": [
+        { "co": "Sieť si občas vypýta overenie a most odhlási.", "kto": "my", "riesenie": "Prihlásiť sa znova v okne appky." }
+      ]
+    },
+    {
+      "id": "sms",
+      "meno": "SMS",
+      "skupina": "telefon",
+      "stav": "cez-telefon",
+      "cesta": "zariadenie",
+      "spojenie": "Appka v telefóne posiela SMS a notifikácie do Weftu.",
+      "oficialne": "Telefón je vlastné zariadenie, nič sa siete nepýta.",
+      "riziko": "T0",
+      "body": {
+        "text": { "h": "ano" },
+        "subory": { "h": "nie", "pozn": "MMS zatiaľ nie" },
+        "skupiny": { "h": "neda-sa" },
+        "nove-chaty": { "h": "ciastocne", "pozn": "beta" },
+        "hovory": { "h": "neda-sa" },
+        "sifrovanie": { "h": "neda-sa" }
+      },
+      "historia": "Len to, čo príde po spárovaní telefónu.",
+      "preco": "SMS nemá server, na ktorý by sa dalo pripojiť: správy sú len v telefóne.",
+      "problemy": []
+    },
+    {
+      "id": "telegram",
+      "meno": "Telegram",
+      "skupina": "chat",
+      "stav": "mozne",
+      "cesta": "oficialne",
+      "spojenie": "Most cez vlastné API siete; tu ho nikto neskúsil.",
+      "oficialne": "Verejné API pre klientov tretích strán.",
+      "riziko": "T1",
+      "most": "mautrix/telegram",
+      "beeper": "Telegram",
+      "body": {
+        "text": { "h": "ano" },
+        "upravy": { "h": "ano" },
+        "reakcie": { "h": "ano" },
+        "hovory": { "h": "nie" }
+      },
+      "historia": "Sieť drží celú históriu na serveri, most ju vie stránkovať.",
+      "preco": "Jediná veľká sieť, ktorá cudzích klientov sama povoľuje.",
+      "problemy": [
+        { "co": "Nikto z okruhu ho nepoužíva.", "kto": "my", "riesenie": "Zapnúť, až keď bude treba." }
+      ]
+    }
+  ],
+  "trh": [
+    {
+      "meno": "Mosty mautrix",
+      "skupina": "mosty",
+      "postoj": "Ukážka: mosty vychádzajú každý mesiac a držia krok so zmenami sietí.",
+      "sledovat": "Či nové vydanie nemení prihlásenie.",
+      "odkaz": "https://github.com/mautrix"
+    },
+    {
+      "meno": "Domáce servery",
+      "skupina": "domace",
+      "postoj": "Ukážka: krabička do obývačky, na ktorej beží vlastná schránka.",
+      "sledovat": "Či pribudne obchod s appkami pre správy.",
+      "odkaz": "https://example.org/domace"
+    },
+    {
+      "meno": "Matrix a zákon",
+      "skupina": "matrix-dma",
+      "postoj": "Ukážka: zákon otvára veľké siete, podmienky sa ešte ladia.",
+      "sledovat": "Prvé prepojenie cez Matrix.",
+      "odkaz": "https://example.org/dma"
+    },
+    {
+      "meno": "Agenti",
+      "skupina": "ai-agenti",
+      "postoj": "Ukážka: asistenti začínajú čítať a pripravovať správy za človeka.",
+      "sledovat": "Kto dá agentom prístup k správam bezpečne.",
+      "odkaz": "https://example.org/agenti"
+    }
+  ]
+}
