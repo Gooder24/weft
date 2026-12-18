@@ -105,6 +105,9 @@ const USES: Record<string, Record<string, number>> = {
   // Read receipts, which the faces are made of.
   'receiptLog': { 'types.ts': 1, 'main/30-gallery.ts': 3 },
   'read?.at': { 'main/30-gallery.ts': 2 },
+  'read?.pos': { 'main/30-gallery.ts': 1 },
+  'read?.far': { 'main/30-gallery.ts': 1 },
+  'aria-busy': {},
   'readMarks(': { 'main/30-gallery.ts': 1, 'main/32-blocks-the-rail-beside.ts': 1 },
   'receiptLogFor(': { 'main/30-gallery.ts': 1, 'main/32-blocks-the-rail-beside.ts': 1 },
   // The marks' own pictures, which only SEND_ICONS names.
@@ -156,6 +159,10 @@ const ICON_PICK = /icon\([^()]*\?[^()]*'(send|check|send-circle|check-circle|che
 const ICON_PICKS: Record<string, number> = { 'board.ts': 1, 'main/48-mail-senders.ts': 1 };
 // Where the bridges' word about a message (Room.sent) is read today.
 const SENT_READS: Record<string, number> = { 'main/03-offline.ts': 4, 'main/06-bridged-chats.ts': 1, 'main/07-batches.ts': 2, 'main/30-gallery.ts': 1 };
+// What is chosen by whether a message is still on its way (`x.pending ?`, `x.waiting &&`), where it is today: a
+// new one is a new look of a sending message, so it comes with Karchi's yes.
+const PENDING_IF = /\b\w+\??\.(pending|waiting)\s*(\?(?!\.)|&&)/gu;
+const PENDING_IFS: Record<string, number> = { 'main/03-offline.ts': 1, 'main/07-batches.ts': 3, 'main/16-forward.ts': 2, 'main/20-merged-chats.ts': 1, 'main/22-view.ts': 6, 'main/23-inbox-panels-shortcuts.ts': 2, 'main/24-open-chat.ts': 4, 'main/26-shared-reels-and-stories.ts': 1, 'main/27-voice-messages.ts': 1, 'main/29-photo-viewer.ts': 2, 'main/30-gallery.ts': 7, 'main/31-editing-and-deleting-own.ts': 2, 'main/46-moving-over-from-beeper.ts': 2, 'main/49-chat-find.ts': 1, 'main/58-mirror.ts': 2 };
 const IMPORTS_OK: Record<string, string[]> = {
   'main/06-bridged-chats.ts': ['SEND_STATUS'],
   'main/32-blocks-the-rail-beside.ts': ['readMarks', 'receiptLogFor'],
@@ -171,6 +178,8 @@ for (const rel of files) {
   if (/import\s*\*\s*as\s+\w+\s+from\s+['"][^'"]*(all|30-gallery|00-head|22-view)\.ts['"]/u.test(text)) bad.push(`src/${rel}: imports the whole of Weft's main; name what it takes`);
   const sentReads = text.match(/\.sent\??\.(get|has|entries|values|keys|forEach)\(|\.sent\??\.size\b|\bof\s+[\w.?]+\.sent\b/gu)?.length ?? 0;
   if (sentReads > (SENT_READS[rel] ?? 0)) bad.push(`src/${rel}: reads Room.sent ${sentReads}× (ui-check's SENT_READS); a sent message's state is shown only by sendMark`);
+  const ifs = text.match(PENDING_IF)?.length ?? 0;
+  if (ifs > (PENDING_IFS[rel] ?? 0)) bad.push(`src/${rel}: something drawn while a message is on its way ${ifs}× (ui-check's PENDING_IFS); it shows only in its mark`);
   const sets = text.match(/\.style\.(\w+\s*=(?!=)|setProperty\()/gu)?.length ?? 0;
   const picks = text.match(ICON_PICK)?.length ?? 0;
   if (picks > (ICON_PICKS[rel] ?? 0)) bad.push(`src/${rel}: an icon picked between a plane, a tick or a clock ${picks}× (ui-check's ICON_PICKS); a sent message's state is shown only by sendMark`);
@@ -180,7 +189,7 @@ for (const rel of files) {
 }
 // No element's class (a message's, its bubble's, any other) reads how far a message got on its network; Weft's own
 // states (`pending`: still in Weft, `failed`: refused) stay as they are (OWN_STATES).
-const CLASS_VALUE = /\bstyle:\s*(\{[^}]*\})|'data-[\w-]+':\s*([^,}]+)|style\.setProperty\(([^)]*)\)|\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)|setAttribute\(\s*['"](?:class|style|data-[\w-]+)['"]\s*,([^)]*)\)|\.style\.\w+\s*=\s*([^;]+)|\.className\s*=\s*([^;]+)/gu;
+const CLASS_VALUE = /'aria-[\w-]+':\s*([^,}]+)|\bstyle:\s*(\{[^}]*\})|'data-[\w-]+':\s*([^,}]+)|style\.setProperty\(([^)]*)\)|\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)|setAttribute\(\s*['"](?:class|style|data-[\w-]+)['"]\s*,([^)]*)\)|\.style\.\w+\s*=\s*([^;]+)|\.className\s*=\s*([^;]+)/gu;
 // Weft's own states of a message (still in Weft, refused) in a class only where they are today.
 const OWN_CLASSES = new Set([
   "`reply${bot ? ' bot' : ''}${r.pending ? ' pending' : ''}`",
