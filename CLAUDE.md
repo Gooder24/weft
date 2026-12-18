@@ -643,7 +643,7 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   has the message box, and the host mails each message as the answer to that person's newest message or match mail, to
   its Reply-To, in its Gmail thread (`server/connect/answer.ts`, room state `sk.karchi.connect.reply`; the Gmail bridge's
   `unsubscribe/headers` gives `reply_to`, with `trash: true` also of a mail moved to Trash, as Nechcem on YC's address does); a later mail's „Past messages“ never posts it twice. Who only invited him has no message box: the invitation's mail has
-  no Reply-To and YC sends no mail when he accepts, so the chat says so and opens that invitation on the site (room
+  no Reply-To and YC sends no mail when he accepts, so the chat says so and accepts („Prijať“, in his signed-in browser) or opens that invitation on the site (room
   state `sk.karchi.connect.invite`, `inviteNote`); their first message brings the box. That person's profile is
   room state `sk.karchi.connect.profile`, shown at the top of the chat, never a message (`55-connector-profile.ts`;
   a connector's `rev` rewords what it posted before). Settings → Účty → „Z mailov“ switches each. „Objednávky“

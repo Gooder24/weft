@@ -674,7 +674,7 @@ export class World {
     const rid = `!cofounder-oto:${HS}`;
     const oto: [string, string] = [`@cx_cofounder_oto:${HS}`, 'Oto Kováčik'];
     const r = this.room(rid, ME, [oto], undefined, { bridgebot: `@connectbot:${HS}`, protocol: { id: 'cofounder', displayname: 'Co-Founder Matching' }, channel: { id: oto[0], displayname: oto[1] } });
-    r.state.push(this.event(rid, `@connectbot:${HS}`, Date.now(), 'sk.karchi.connect.invite', { link: 'https://www.startupschool.org/cofounder-matching/inbox?conversation=demo1' }, ''));
+    r.state.push(this.event(rid, `@connectbot:${HS}`, Date.now(), 'sk.karchi.connect.invite', { link: 'https://www.startupschool.org/cofounder-matching/inbox?conversation=demo1', accept: 'https://www.startupschool.org/cofounder-matching/update-request/demo1?type=accept' }, ''));
     r.timeline.push(this.event(rid, oto[0], Date.now(), 'm.room.message', { msgtype: 'm.text', body: 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke.' }));
     this.change(rid, 'join', null);
     return rid;

@@ -41,9 +41,11 @@ export default async function ({ page, base, key, texts, openChat }: Weft) {
   await page.evaluate(async (url) => { await fetch(url); }, `${base}/_demo/invite`);
   await until(page, () => [...document.querySelectorAll('.side .item')].some((e) => (e as HTMLElement).innerText.includes('Oto Kováčik')), 'pozvánka od Ota Kováčika nie je v inboxe');
   await openChat('Oto Kováčik');
-  await until(page, () => !!document.querySelector('.cinvite a.primary'), 'pod chatom človeka, ktorý ma len pozval, nie je tlačidlo Otvoriť pozvánku');
+  await until(page, () => !!document.querySelector('.cinvite a.primary'), 'pod chatom človeka, ktorý ma len pozval, nie je tlačidlo Prijať');
   if (await page.$('.ccompose textarea')) fail('pod neprijatou pozvánkou je políčko, z ktorého sa nedá nič poslať');
-  const href = await page.$eval('.cinvite a.primary', (e) => (e as HTMLAnchorElement).href);
-  if (!href.endsWith('/cofounder-matching/inbox?conversation=demo1')) fail(`Otvoriť pozvánku neotvorí jeho pozvánku: ${href}`);
+  const links = await page.$$eval('.cinvite a', (es) => es.map((e) => [(e as HTMLElement).innerText.trim(), (e as HTMLAnchorElement).href, (e as HTMLAnchorElement).target]));
+  const to = (name: string) => links.find(([words]) => words === name) ?? [];
+  if (!to('Prijať')[1]?.endsWith('/cofounder-matching/update-request/demo1?type=accept') || to('Prijať')[2] !== '_blank') fail(`Prijať neotvorí prijatie jeho pozvánky v prehliadači: ${links.join(' | ')}`);
+  if (!to('Otvoriť pozvánku')[1]?.endsWith('/cofounder-matching/inbox?conversation=demo1')) fail(`Otvoriť pozvánku neotvorí jeho pozvánku: ${links.join(' | ')}`);
   if (!(await texts('.cinvite')).join(' ').includes('keď pozvánku prijmeš')) fail('chat nepovie, kedy sa bude dať písať');
 }

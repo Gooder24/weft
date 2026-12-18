@@ -338,6 +338,7 @@ export default {
   "Odišla. Či prišla a či ju niekto videl, sa tu nedá zistiť": "Sent. Whether it arrived or was seen cannot be known here",
   "Odtiaľto sa dá písať, až keď pozvánku prijmeš a príde odpoveď. Prvú správu pošli na ich stránke.": "You can write from here once you accept the invitation and an answer comes. Send the first message on their site.",
   "Otvoriť pozvánku": "Open the invitation",
+  "Prijať": "Accept",
   "Odoslané": "Sent",
   "Je na serveri Weftu": "It is on Weft's server",
   "{} ju prijal, doručenie zatiaľ nehlási": "{} took it, no delivery reported yet",

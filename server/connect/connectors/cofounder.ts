@@ -5,13 +5,14 @@
 // („… - You, September 30, 2026“): those come into the chat as his, once the person writes again after them. A message
 // or match mail takes replies („-- Reply above this line --“, „You can also reply directly to this email“): what
 // Karchi writes in the person's chat goes out as its answer (answer.ts) and reaches them on the site. An invitation's
-// mail has no Reply-To and YC sends none when he accepts it, so until the person writes the chat only opens it there. The mails' links
+// mail has no Reply-To and YC sends none when he accepts it, so until the person writes the chat only accepts or opens it there. The mails' links
 // log in by themselves (`sus_t`): none of them goes into a chat.
 import type { Connector, Item, Mail, Profile } from '../types.ts';
 import { between } from '../mail.ts';
 
 const DAY = 86_400_000;
 const LINK = 'https://www.startupschool.org/cofounder-matching/inbox';
+const REQUEST = 'https://www.startupschool.org/cofounder-matching/update-request';
 /** Where the mail's own text ends: its footer, or the profile it shows below a message. */
 const FOOT = /\s*(?:P\.S\. For your convenience|Y Combinator Logo|Email Preferences|Spam, a sales pitch|View conversation|For your convenience|Report this message|Past messages|Send them a message|You can also reply directly|Accept\s*\(\s*https?:|Don't reply to this email)|$/;
 /** A message's time as the mail prints it after the message: „4:18 PM on December 7, 2026“. */
@@ -127,9 +128,11 @@ export function parse(m: Mail): Item[] {
     // The invitation's own words end where the profile below it starts, with the person's name.
     const said = clean(between(m.text, /\bsays,\s*/, new RegExp(`${escape(name)}|${FOOT.source}`, 'i')));
     const about = profile(m.text, name, /\bsays,\s*/);
-    // The invitation's page without the mail's login token: Karchi's own browser is signed in there.
+    // The invitation's page and the address of the mail's Accept button (its id is the conversation's; in some mails
+    // the button shares a line with <style>, which flatten drops), without the login token: Karchi's browser is signed
+    // in there, and where it is not the site asks him to and goes on to the same address.
     const id = m.text.match(/inbox\?conversation=([\w-]+)/)?.[1];
-    const link = id ? { invite: `${LINK}?conversation=${id}` } : {};
+    const link = id ? { invite: { link: `${LINK}?conversation=${id}`, accept: `${REQUEST}/${id}?type=accept` } } : {};
     return [
       person(name, invite
         ? { text: 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke.', once: `invite:${name}`, ...link, ...(about ? { profile: about } : {}) }
@@ -153,7 +156,8 @@ export const cofounder: Connector = {
   back: 365 * DAY, // few mails, and old matches still matter: the first start reads a year back
   answers: true,
   // 1: the profile left the match and invitation lines for the top of the chat; 2: an invitation's page (INVITE);
-  // 3: an invitation's Accept and Ignore buttons and „Don't reply to this email“ are not the profile's
-  rev: '3',
+  // 3: an invitation's Accept and Ignore buttons and „Don't reply to this email“ are not the profile's;
+  // 4: an invitation can be accepted from its chat
+  rev: '4',
   mail: { from: (sender) => /YC Co-Founder Matching/i.test(sender) && /@ycombinator\.com>?\s*$/i.test(sender), parse },
 };

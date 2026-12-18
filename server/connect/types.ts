@@ -17,10 +17,13 @@ export type Item = {
   keep?: boolean; // the mail stays in the mailbox even when its connector trashes mail (it carries a problem)
   profile?: Profile; // who the chat is with: the room's PROFILE state, shown at the top of the chat, never a message
   answer?: boolean; // the mail takes replies (its Reply-To reaches the person): Karchi's messages in the chat answer it
-  invite?: string; // the platform's page where the person's invitation waits for Karchi's yes; until a mail that takes
-  // replies comes, their chat says so and opens it (the room's INVITE state)
+  invite?: Invite; // the person's invitation waits for Karchi's yes: until a mail that takes replies comes, their chat
+  // says so and offers it (the room's INVITE state)
   avatar?: string; // the person's picture as the phone saw it (base64 PNG): their ghost's avatar
 };
+
+/** An invitation on the platform: its page, and the address that accepts it when opened where Karchi is signed in. */
+export type Invite = { link: string; accept: string };
 
 /** A person's profile as the platform's mail shows it; `facts` are short „label: value“ lines, `sections` longer texts,
  *  both under the platform's own (English) labels, which Weft words in Slovak. */

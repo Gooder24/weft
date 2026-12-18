@@ -523,7 +523,9 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 .cnote { align-self: center; margin: 8px 0 2px; font-size: var(--fs); color: var(--muted); text-align: center; }
 .cnote > .primary { margin: 2px 0 10px; }
 .cnote.cinvite { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.cnote.cinvite .primary { text-decoration: none; }
+.cinvitego { display: flex; align-items: center; gap: 10px; }
+.cinvitego a { text-decoration: none; }
+.cinvitego .ghost:hover, .cinvitego .ghost:focus-visible { color: var(--text); }
 /* An old chat's people to write to, one click each (archiveCompose). */
 .reach { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 6px; width: min(420px, 100%); margin: 8px 0 10px; font-size: var(--fs); color: var(--muted); text-align: center; }
 .reach .row { display: flex; align-items: center; gap: 12px; }

@@ -22,14 +22,17 @@ export function connectorProfile(r: Room | null | undefined): ConnectorProfile |
 export const connectorTakes = (r: Room) => !!r.state.get(`${REPLY}|`);
 
 /** Under the chat of a person who only invited Karchi: why he cannot write yet, and their invitation on the platform
- *  (the host's INVITE). Their first mail that takes replies brings the message box instead. */
+ *  (the host's INVITE). „Prijať“ opens the address that accepts it in his browser, where he is signed in (Karchi,
+ *  2026-12-18: „tak aby som ich mohol prijať“); Weft itself never asks the platform. Their first mail that takes replies brings the message box instead. */
 export const INVITE = 'sk.karchi.connect.invite';
 export function inviteNote(r: Room) {
-  const link = (r.state.get(`${INVITE}|`) as { link?: unknown } | undefined)?.link;
-  if (typeof link !== 'string' || !/^https:\/\//.test(link)) return null;
+  const { link, accept } = (r.state.get(`${INVITE}|`) ?? {}) as { link?: unknown; accept?: unknown };
+  const page = (x: unknown): x is string => typeof x === 'string' && /^https:\/\//.test(x);
+  if (!page(link)) return null;
+  const open = (href: string, cls: string, words: string) => h('a', { class: cls, href, target: '_blank', rel: 'noopener noreferrer' }, words);
   return h('div', { class: 'cnote cinvite', 'data-key': 'invite' },
     h('span', {}, T('Odtiaľto sa dá písať, až keď pozvánku prijmeš a príde odpoveď. Prvú správu pošli na ich stránke.')),
-    h('a', { class: 'primary', href: link, target: '_blank', rel: 'noopener noreferrer' }, T('Otvoriť pozvánku')));
+    h('div', { class: 'cinvitego' }, page(accept) ? open(accept, 'primary', T('Prijať')) : null, open(link, page(accept) ? 'ghost' : 'primary', T('Otvoriť pozvánku'))));
 }
 
 /** The platform's labels in Weft's words; one it does not know stays as the platform wrote it. */

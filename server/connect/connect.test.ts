@@ -62,12 +62,13 @@ describe('cofounder', () => {
       [undefined, 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke.', { location: 'Nitra, Slovakia', about: 'Dizajnérka.' }, undefined],
       ['Eva Veselá', 'Ahoj, poďme spolu!', undefined, undefined], // an invitation is answered on the site
     ]);
-    expect(invite[0]!.invite).toBe('https://www.startupschool.org/cofounder-matching/inbox?conversation=x'); // its page, without the login
+    expect(invite[0]!.invite).toEqual({ link: 'https://www.startupschool.org/cofounder-matching/inbox?conversation=x', accept: 'https://www.startupschool.org/cofounder-matching/update-request/x?type=accept' }); // its page and Accept, without the login
     expect(match!.invite).toBeUndefined();
     expect(JSON.stringify([match, invite])).not.toContain('sus_t');
     // Since December an invitation ends with its buttons and a line that it takes no reply: neither is the profile's.
-    const [buttons] = cofounderParse(yc('Eva Veselá wants to match with you on co-founder matching!', 'Hi Adam, Eva says, Ahoj! Eva VeseláNitra, SlovakiaDizajnérka.InterestsGaming, Financial/Fintech ( https://startupschool.org/cofounder-matching/inbox?conversation=x&sus_t=SECRET )Accept ( https://startupschool.org/cofounder-matching/inbox?conversation=x&sus_t=SECRET )Ignore ( https://startupschool.org/x )Don\'t reply to this email: Eva won\'t see it. To respond, use Accept or Ignore above.'));
+    const [buttons] = cofounderParse(yc('Eva Veselá wants to match with you on co-founder matching!', 'Hi Adam, Eva says, Ahoj! Eva VeseláNitra, SlovakiaDizajnérka.InterestsGaming, Financial/Fintech ( https://startupschool.org/cofounder-matching/inbox?conversation=x&sus_t=SECRET )Accept ( https://startupschool.org/cofounder-matching/update-request/x?sus_t=SECRET&type=accept )Ignore ( https://startupschool.org/cofounder-matching/update-request/x?sus_t=SECRET&type=decline )Don\'t reply to this email: Eva won\'t see it. To respond, use Accept or Ignore above.'));
     expect(buttons!.profile).toEqual({ location: 'Nitra, Slovakia', about: 'Dizajnérka.', sections: [['Interests', 'Gaming, Financial/Fintech']] });
+    expect(buttons!.invite).toEqual(invite[0]!.invite);
   });
   test('a profile splits into the place, what they say, short facts and sections, labels glued as the mail has them', () => {
     expect(profileOf('Brno, CzechiaAhoj, som Jana a staviam veci.Has idea: Committed to an ideaTechnical: YesTiming: I\'m already full-timeEducationVUT Brno, 2026EmploymentFounder, Appka, 2025 - PresentImpressive accomplishmentPostavila som appku.ResponsibilitiesEngineering, ProductInterestsEducation/Edtech, Fintech'))
@@ -580,12 +581,12 @@ describe('host', () => {
 
     test('the chat of someone who only invited him gets the invitation\'s page once', async () => {
       const { add, hs, host } = setup();
-      const at = 'You have received a new co-founder matching invitation ( https://startupschool.org/cofounder-matching/inbox?conversation=x1&sus_t=SECRET ) from Eva Veselá. Eva says, Eva VeseláNitra, Slovakia';
+      const at = 'You have received a new co-founder matching invitation ( https://startupschool.org/cofounder-matching/inbox?conversation=x1&sus_t=SECRET ) from Eva Veselá. Eva says, Eva VeseláNitra, Slovakia Accept ( https://startupschool.org/cofounder-matching/update-request/x1?sus_t=SECRET&type=accept )Ignore ( https://startupschool.org/cofounder-matching/update-request/x1?sus_t=SECRET&type=decline )';
       add(G(1), YC, `Eva Veselá wants to match with you on co-founder matching!\n Hi Adam, ${at}`, NOW - 60_000, 'gmail:a:1');
       add(G(2), YC, `Eva Veselá's co-founder matching invite is still waiting for your response\n Hi Adam, ${at}`, NOW - 30_000, 'gmail:a:2');
       await host.round();
       const put = () => hs.calls.filter((c) => c.path.endsWith('/state/sk.karchi.connect.invite/')).map((c) => c.body);
-      expect(put()).toEqual([{ link: 'https://www.startupschool.org/cofounder-matching/inbox?conversation=x1' }]);
+      expect(put()).toEqual([{ link: 'https://www.startupschool.org/cofounder-matching/inbox?conversation=x1', accept: 'https://www.startupschool.org/cofounder-matching/update-request/x1?type=accept' }]);
       expect(hs.calls.some((c) => c.path.endsWith('/state/sk.karchi.connect.reply/'))).toBe(false);
       await new Host({ ...host.opts, connectors: [{ ...cofounder, rev: 'next' }] }).round();
       expect(put()).toHaveLength(1);

@@ -519,10 +519,11 @@ export class Host {
   /** Where the person's invitation waits, for their chat (INVITE), written only when it changed. */
   private async putInvite(c: Connector, item: Item) {
     const key = `invite:${c.id}:${item.thread}`;
-    if (this.db.query<{ value: string }, [string]>('SELECT value FROM kv WHERE key = ?').get(key)?.value === item.invite) return;
+    const json = JSON.stringify(item.invite);
+    if (this.db.query<{ value: string }, [string]>('SELECT value FROM kv WHERE key = ?').get(key)?.value === json) return;
     const room = await this.room(c, item);
-    await this.opts.matrix.call('PUT', `/rooms/${q(room)}/state/${INVITE}/`, { link: item.invite });
-    this.db.query('INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, item.invite!);
+    await this.opts.matrix.call('PUT', `/rooms/${q(room)}/state/${INVITE}/`, item.invite);
+    this.db.query('INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, json);
   }
 
   /** A chat that takes Karchi's messages says so in its room (REPLY) once its first mail that takes replies came. */
