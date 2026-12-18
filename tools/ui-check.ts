@@ -159,10 +159,10 @@ const ICON_PICK = /icon\([^()]*\?[^()]*'(send|check|send-circle|check-circle|che
 const ICON_PICKS: Record<string, number> = { 'board.ts': 1, 'main/48-mail-senders.ts': 1 };
 // Where the bridges' word about a message (Room.sent) is read today.
 const SENT_READS: Record<string, number> = { 'main/03-offline.ts': 4, 'main/06-bridged-chats.ts': 1, 'main/07-batches.ts': 2, 'main/30-gallery.ts': 1 };
-// What is chosen by whether a message is still on its way (`x.pending ?`, `x.waiting &&`), where it is today: a
+// What is chosen by whether a message is still on its way (`x.pending ?`, `x.waiting &&`, `if (x.pending)`), where it is today: a
 // new one is a new look of a sending message, so it comes with Karchi's yes.
-const PENDING_IF = /\b\w+\??\.(pending|waiting)\s*(\?(?!\.)|&&)/gu;
-const PENDING_IFS: Record<string, number> = { 'main/03-offline.ts': 1, 'main/07-batches.ts': 3, 'main/16-forward.ts': 2, 'main/20-merged-chats.ts': 1, 'main/22-view.ts': 6, 'main/23-inbox-panels-shortcuts.ts': 2, 'main/24-open-chat.ts': 4, 'main/26-shared-reels-and-stories.ts': 1, 'main/27-voice-messages.ts': 1, 'main/29-photo-viewer.ts': 2, 'main/30-gallery.ts': 7, 'main/31-editing-and-deleting-own.ts': 2, 'main/46-moving-over-from-beeper.ts': 2, 'main/49-chat-find.ts': 1, 'main/58-mirror.ts': 2 };
+const PENDING_IF = /\b\w+\??\.(pending|waiting)\s*(\?(?!\.)|&&)|\bif\s*\(\s*!?[\w.?]+\.(pending|waiting)\b/gu;
+const PENDING_IFS: Record<string, number> = { 'main/03-offline.ts': 3, 'main/07-batches.ts': 3, 'main/09-ringing.ts': 4, 'main/16-forward.ts': 2, 'main/20-merged-chats.ts': 1, 'main/21-actions.ts': 1, 'main/22-view.ts': 6, 'main/23-inbox-panels-shortcuts.ts': 2, 'main/24-open-chat.ts': 4, 'main/25-shared-links.ts': 1, 'main/26-shared-reels-and-stories.ts': 1, 'main/27-voice-messages.ts': 1, 'main/29-photo-viewer.ts': 2, 'main/30-gallery.ts': 11, 'main/31-editing-and-deleting-own.ts': 2, 'main/35-search-new-chat-menus.ts': 1, 'main/46-moving-over-from-beeper.ts': 3, 'main/47-one-time-codes.ts': 1, 'main/49-chat-find.ts': 1, 'main/51-files-in-the-device.ts': 1, 'main/56-location.ts': 1, 'main/58-mirror.ts': 2 };
 const IMPORTS_OK: Record<string, string[]> = {
   'main/06-bridged-chats.ts': ['SEND_STATUS'],
   'main/32-blocks-the-rail-beside.ts': ['readMarks', 'receiptLogFor'],
