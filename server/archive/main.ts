@@ -68,7 +68,8 @@ function parser() {
     .flag('--dry-run', { help: 'only count; write nothing' }).flag('--list', { help: "only print the backup's files the import reads" });
   p.command('collect').positional('network', { help: 'discord or whatsapp' }).option('--root', { default: cfg.spike }).option('--store', { default: STORE })
     .option('--guild', { default: guild, help: 'authorized Discord guild ID (default: WEFT_DISCORD_GUILD in ~/.config/weft/weft.env)' })
-    .flag('--no-dms', { help: "only the guild's channels, not direct messages" });
+    .flag('--no-dms', { help: "only the guild's channels, not direct messages" })
+    .option('--channel', { help: "only these channels of the guild and their threads, comma-separated IDs" });
   p.command('import-history').positional('source', { nargs: '?' }).option('--db', { default: cfg.db }).flag('--dry-run');
   p.command('estimate').positional('source', { help: 'archive, gmail, messenger, instagram, beeper or whatsapp' })
     .positional('paths', { nargs: '*', help: "ZIP files, Beeper's folder or a Gmail address" }).option('--db', { default: cfg.db })
@@ -137,7 +138,7 @@ async function main() {
       if (network === 'discord' && !a.guild) return fail('collect: error: Discord requires --guild or WEFT_DISCORD_GUILD', 2);
       const c = openStore(str('store'));
       try {
-        const result = network === 'discord' ? await discord(c, str('root'), str('guild'), !a.no_dms) : whatsapp(c, str('root'));
+        const result = network === 'discord' ? await discord(c, str('root'), str('guild'), !a.no_dms, console.log, a.channel ? new Set(String(a.channel).split(',').map((x) => x.trim()).filter(Boolean)) : null) : whatsapp(c, str('root'));
         console.log(pyDumps({ network, result }, null, { compact: true, sortKeys: true }));
       } finally {
         c.close();

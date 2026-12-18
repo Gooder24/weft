@@ -63,7 +63,8 @@ const HISTORY_PATH = /^\/(?:channels\/\d+\/(?:messages|threads\/archived\/(?:pub
 export class Reader {
   requests = 0;
   private last = 0;
-  constructor(private token: string, private delay = 1100, private base = process.env.DISCORD_API ?? 'https://discord.com/api/v9') {}
+  // A fake API (DISCORD_API, tests) is not paced; Discord itself gets one request every 1.1 s.
+  constructor(private token: string, private base = process.env.DISCORD_API ?? 'https://discord.com/api/v9', private delay = process.env.DISCORD_API ? 0 : 1100) {}
 
   async get(path: string): Promise<unknown> {
     // The caller cannot turn this into an arbitrary authenticated request.
@@ -110,7 +111,8 @@ const qs = (o: Record<string, string | number>) => new URLSearchParams(Object.en
 
 type Portal = { id: string; title: string; room: string | null; type: number; guild: string | null };
 
-export async function discord(c: Database, root: string, guild: string, dms = true, log: Log = console.log) {
+/** `only`: just these channels of the guild (and their threads); an id the guild does not have is an error. */
+export async function discord(c: Database, root: string, guild: string, dms = true, log: Log = console.log, only: Set<string> | null = null) {
   const b = new Database(resolve(root, 'discord/bridge.db'), { readonly: true });
   try {
     const user = b.query("SELECT dcid,discord_token FROM user WHERE discord_token IS NOT NULL AND discord_token!=''").values()[0];
@@ -149,11 +151,17 @@ export async function discord(c: Database, root: string, guild: string, dms = tr
       const p = portals.get(id)!;
       p.title = String(g(d, 'name') || p.title || id);
     }
+    if (only) {
+      const missing = [...only].filter((id) => portals.get(id)?.guild !== guild);
+      if (missing.length) throw new Error(`Not channels of guild ${guild}: ${missing.join(', ')}`);
+      for (const [id, p] of portals) if (p.guild === guild && !only.has(id)) portals.delete(id);
+    }
+    const wanted = (thread: unknown) => !only || only.has(String(g(thread, 'parent_id')));
     // One denied channel must not suppress discovery in every later channel.
     const discoveryErrors: Json[] = [];
     let threads: unknown[] = [];
     try {
-      threads = list(g(await reader.get(`/guilds/${guild}/threads/active`), 'threads'));
+      threads = list(g(await reader.get(`/guilds/${guild}/threads/active`), 'threads')).filter(wanted);
     } catch (e) {
       if (!(e instanceof HttpError) || ![403, 404].includes(e.code)) throw e;
       discoveryErrors.push({ scope: 'active_threads', http: e.code });
@@ -173,7 +181,7 @@ export async function discord(c: Database, root: string, guild: string, dms = tr
             break;
           }
           const chunk = list(g(result, 'threads'));
-          threads.push(...chunk);
+          threads.push(...chunk.filter(wanted));
           if (!g(result, 'has_more') || !chunk.length) break;
           // Joined private archives use a thread ID cursor; public archives use archive time.
           const last = chunk.at(-1);
