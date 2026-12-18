@@ -73,6 +73,9 @@ export default async function (w: Weft) {
   const room = encodeURIComponent(chat![0]);
   page.on('request', (r) => {
     const u = r.url();
+    // Before „videné“ goes out while messages wait, Weft reads the timeline back to his last receipt (receiptSafe, 100
+    // at a time): not the chat's history, which comes by 50. The last step below fails if paging ever takes 100 too.
+    if (new URL(u).searchParams.get('limit') === '100') return;
     if ((u.includes(`/rooms/${room}/messages`) || u.includes(`/rooms/${chat![0]}/messages`)) && !u.includes('stored=1')) asked.push(u.includes('/_archive/') ? 'archív' : 'homeserver');
   });
   await openChat(chat![1]);
