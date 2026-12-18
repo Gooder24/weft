@@ -80,10 +80,12 @@ const USES: Record<string, Record<string, number>> = {
   'sendMark(': { 'main/30-gallery.ts': 2 },
   'eduMark': { 'main/22-view.ts': 3 },
   // What the state is made of: the bridges' word (Room.sent), the network's own marks and which networks tell.
-  'sent?.get(': { 'main/30-gallery.ts': 1, 'main/07-batches.ts': 1 },
-  'sent.get(': { 'main/06-bridged-chats.ts': 1 },
-  'sent?.has(': {},
-  'sent.has(': { 'main/03-offline.ts': 2 },
+  // Other people's receipts (what read faces are made of), the clocks and ticks a view could set beside a message.
+  'receipts': { 'i18n-en.ts': 1, 'types.ts': 1, 'main/03-offline.ts': 7, 'main/05-sync.ts': 1, 'main/06-bridged-chats.ts': 3, 'main/07-batches.ts': 3, 'main/16-forward.ts': 2, 'main/23-inbox-panels-shortcuts.ts': 1, 'main/30-gallery.ts': 13 },
+  "icon('alarm-clock'": { 'main/38-new-mail.ts': 1, 'main/60-new-drafts.ts': 1, 'main/22-view.ts': 1 },
+  "icon('clock'": {},
+  '✓': { 'main/55-connector-profile.ts': 1, 'main/30-gallery.ts': 1 },
+  '✔': {},
   'FROM_NETWORK': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
   'STATUS_APPS': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 3 },
   'TELLS_MORE': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
@@ -145,6 +147,8 @@ const STYLE_SETS: Record<string, number> = { 'automatizacie.ts': 1, 'main/27-voi
 // Icons chosen by a condition among the marks' kind of pictures, where that is done today (none for a message).
 const ICON_PICK = /icon\([^()]*\?[^()]*'(send|check|send-circle|check-circle|check-question|alarm-clock|clock)'/gu;
 const ICON_PICKS: Record<string, number> = { 'board.ts': 1, 'main/48-mail-senders.ts': 1 };
+// Where the bridges' word about a message (Room.sent) is read today.
+const SENT_READS: Record<string, number> = { 'main/03-offline.ts': 4, 'main/06-bridged-chats.ts': 1, 'main/07-batches.ts': 2, 'main/30-gallery.ts': 1 };
 const IMPORTS_OK: Record<string, string[]> = {
   'main/06-bridged-chats.ts': ['SEND_STATUS'],
   'main/32-blocks-the-rail-beside.ts': ['readMarks', 'receiptLogFor'],
@@ -158,6 +162,8 @@ for (const rel of files) {
     for (const one of m[1]!.split(',').map((x) => x.trim().replace(/^type\s+/u, '').split(/\s+as\s+/u)[0]!))
       if (STATE_NAMES.includes(one) && !IMPORTS_OK[rel]?.includes(one)) bad.push(`src/${rel}: imports ${one}; a sent message's state is shown only by sendMark`);
   if (/import\s*\*\s*as\s+\w+\s+from\s+['"][^'"]*(all|30-gallery|00-head|22-view)\.ts['"]/u.test(text)) bad.push(`src/${rel}: imports the whole of Weft's main; name what it takes`);
+  const sentReads = text.match(/\.sent\??\.(get|has|entries|values|keys|forEach)\(|\bof\s+[\w.?]+\.sent\b/gu)?.length ?? 0;
+  if (sentReads > (SENT_READS[rel] ?? 0)) bad.push(`src/${rel}: reads Room.sent ${sentReads}× (ui-check's SENT_READS); a sent message's state is shown only by sendMark`);
   const sets = text.match(/\.style\.(\w+\s*=(?!=)|setProperty\()/gu)?.length ?? 0;
   const picks = text.match(ICON_PICK)?.length ?? 0;
   if (picks > (ICON_PICKS[rel] ?? 0)) bad.push(`src/${rel}: an icon picked between a plane, a tick or a clock ${picks}× (ui-check's ICON_PICKS); a sent message's state is shown only by sendMark`);
@@ -167,7 +173,7 @@ for (const rel of files) {
 }
 // No element's class (a message's, its bubble's, any other) reads how far a message got on its network; Weft's own
 // states (`pending`: still in Weft, `failed`: refused) stay as they are (OWN_STATES).
-const CLASS_VALUE = /\bstyle:\s*(\{[^}]*\})|'data-[\w-]+':\s*([^,}]+)|style\.setProperty\(([^)]*)\)|\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)|setAttribute\(\s*['"](?:class|style)['"]\s*,([^)]*)\)|\.style\.\w+\s*=\s*([^;]+)|\.className\s*=\s*([^;]+)/gu;
+const CLASS_VALUE = /\bstyle:\s*(\{[^}]*\})|'data-[\w-]+':\s*([^,}]+)|style\.setProperty\(([^)]*)\)|\b(?:class|style):\s*(`[^`]*`|'[^']*'|"[^"]*"|[^,}]+)|\bclassName\s*[+]?=\s*([^;]+)|classList\.(?:add|toggle|replace)\(([^)]*)\)|setAttribute\(\s*['"](?:class|style|data-[\w-]+)['"]\s*,([^)]*)\)|\.style\.\w+\s*=\s*([^;]+)|\.className\s*=\s*([^;]+)/gu;
 // Weft's own states of a message (still in Weft, refused) in a class only where they are today.
 const OWN_CLASSES = new Set([
   "`reply${bot ? ' bot' : ''}${r.pending ? ' pending' : ''}`",
@@ -175,7 +181,7 @@ const OWN_CLASSES = new Set([
   "`msg mine later${it.failed ? ' failed' : ''}`",
   "`msg${mine ? ' mine' : lookClass(r, ev.sender)}${mirrorMark(ev) ? ' mirrored' : ''}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`",
 ]);
-const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has)\(|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_SINCE|send-circle|check-question|check-circle|eduSent|\bSEND_STATUS\b|message_send_status|eduMark|receiptLog|readMarks|\bread\??\.(at|pos|far)\b/u;
+const READS_STATE = /sendState|markSig|sendMark|sendWords|readFurther|SEND_ICONS|\.waiting\b|\bsent\??\.(get|has|entries|values|keys|forEach)\(|\breceipts\b|FROM_NETWORK|STATUS_APPS|TELLS_MORE|delivered_to_users|SEND_STATUS_SINCE|DISCORD_DM_SINCE|send-circle|check-question|check-circle|eduSent|\bSEND_STATUS\b|message_send_status|eduMark|receiptLog|readMarks|\bread\??\.(at|pos|far)\b/u;
 const MSTATE = /class: [^,}]*\bmstate\b/u;
 const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
 for (const rel of files) {
@@ -212,6 +218,9 @@ const OWN_STATES: Record<string, string> = {
   '.msg.later.failed .mtime': 'color: var(--error);',
   '.msg.mine.failed:not(.later) .bubble': 'background: var(--card); color: var(--text); border: 1.5px solid var(--error);',
   '.msg.mine.failed:not(.later) .mtime': 'color: var(--error); opacity: 1;',
+  // Not messages: a forward's note and the relay's that did not go.
+  '.replybar.fwdnote.failed': 'border-left-color: var(--error); color: var(--error);',
+  '.cnote.relay.failed': 'color: var(--error);',
 };
 const css = readText(join(APP, 'app.css')).replace(/\/\*[\s\S]*?\*\//gu, (c) => (c.includes('ui-ignore') ? c : c.replace(/[^\n]/gu, ' ')));
 const markRules: string[] = [];
@@ -236,9 +245,9 @@ for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
     const state = STATE_WORD.exec(one);
     if (state) bad.push(`${at}: ${one}: styled by a message's state (${state[0]}); the states differ only in their icon`);
     if (/:has\([^)]*(mstate|reader|\.seen\b)/u.test(one) || /mstate[^\s,]*\s*[+~]/u.test(one)) bad.push(`${at}: ${one}: the mark styles something besides itself`);
-    if (/\.(pending|failed)\b/u.test(one) && /\.(msg|mine|bubble|mtime|mwhen|mstate)\b/u.test(one) && OWN_STATES[one] !== body.trim().replace(/\s+/gu, ' '))
+    if (/\.(pending|failed|waiting)\b|\[data-([\w-]*-)?(pending|failed|waiting|sent|seen|read|state)\b/u.test(one) && OWN_STATES[one] !== body.trim().replace(/\s+/gu, ' '))
       bad.push(`${at}: ${one}: a message's own state looks only as it does today (ui-check's OWN_STATES)`);
-    if (/\.msg\b|\.mine\b|\.bubble\b/u.test(one) && /(^|;)\s*(opacity|filter)\s*:/u.test(body) && !FADED.has(one)) bad.push(`${at}: ${one} fades a message; its state shows only in its mark`);
+    if (/\.(msg|mine|bubble|mrow|reply|rt)\b/u.test(one) && /(^|;)\s*(opacity|filter)\s*:/u.test(body) && !FADED.has(one)) bad.push(`${at}: ${one} fades a message; its state shows only in its mark`);
   }
 }
 

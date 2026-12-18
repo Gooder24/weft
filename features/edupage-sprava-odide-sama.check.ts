@@ -29,6 +29,11 @@ export default async function ({ page, key, openChat, offline }: Weft) {
   await until(page, () => document.body.innerText.includes('čaká na sieť'), 'neodoslaná správa nečaká vo vlákne s „čaká na sieť“', 40000);
   if (alerts.length) fail(`Weft ukázal okno namiesto čakania: ${alerts[0]}`);
   await page.screenshot({ path: 'features/out/edupage-sprava-caka.png' });
+  // Its mark says it is on its way; the reply itself is not grey (Karchi, 2026-12-18: „šedé je blbosť“).
+  const grey = await page.evaluate((t) => [...document.querySelectorAll('body *')]
+    .filter((e) => e.textContent!.includes(t) && ![...e.children].some((c) => c.textContent!.includes(t)))
+    .map((e) => { let o = 1; for (let x: Element | null = e; x; x = x.parentElement) o *= Number(getComputedStyle(x).opacity); return o; }), first);
+  if (!grey.length || grey.some((o) => o !== 1)) fail(`čakajúca správa na EduPage je šedá (${grey}): má to povedať len znak`);
   await openChat('Výlet na Kriváň');
   await page.screenshot({ path: 'features/out/edupage-inde.png' });
   const there = await page.evaluate(() => location.hash);
