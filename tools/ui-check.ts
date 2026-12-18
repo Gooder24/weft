@@ -86,6 +86,7 @@ const USES: Record<string, Record<string, number>> = {
   "icon('clock'": {},
   '✓': { 'main/55-connector-profile.ts': 1, 'main/30-gallery.ts': 1 },
   '✔': {},
+  '⏳': {}, '⌛': {}, '⏱': {}, '⏲': {},
   'FROM_NETWORK': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
   'STATUS_APPS': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 3 },
   'TELLS_MORE': { 'main/00-head.ts': 1, 'main/30-gallery.ts': 2 },
@@ -137,6 +138,7 @@ const SEND_CODE: string[] = [
   between(gallery, 'export const markSig', '\n'),
   between(gallery, "mine ? (fail ? h('span', { class: 'mstate' }) : sendMark(r, ev, read))", '\n'),
   between(view, 'export function eduMark(', '\n}\n'),
+  between(view, "h('div', { class: 'rd' }, r.waiting", '\n'),
 ];
 if (SEND_CODE.some((x) => !x)) bad.push('src/main/30-gallery.ts, 22-view.ts: ui-check cannot find the code of a sent message\'s marks (sendState … markSig, eduMark, its one use)');
 // The five marks' pictures belong to that code too.
@@ -146,7 +148,7 @@ for (const name of ['send', 'send-circle', 'check', 'check-question', 'check-cir
   SEND_CODE.push(line ?? '');
   if (!line) bad.push(`src/icons.ts: the mark's picture ${name} is gone`);
 }
-const SEND_PRINT = 'fe35448dbe0796bd';
+const SEND_PRINT = '88d74c75a6a39c47';
 const print = new Bun.CryptoHasher('sha256').update(SEND_CODE.join('\u0000')).digest('hex').slice(0, 16);
 if (print !== SEND_PRINT) bad.push(`src/main/30-gallery.ts, 22-view.ts: the code of a sent message's marks changed (sendState … markSig, eduMark, its one use; fingerprint ${print}, ui-check's SEND_PRINT); only with Karchi's yes`);
 // Who may take the state, by any name (an import `as` another name too): what 30-gallery.ts exports and what it is made
@@ -159,10 +161,10 @@ const ICON_PICK = /icon\([^()]*\?[^()]*'(send|check|send-circle|check-circle|che
 const ICON_PICKS: Record<string, number> = { 'board.ts': 1, 'main/48-mail-senders.ts': 1 };
 // Where the bridges' word about a message (Room.sent) is read today.
 const SENT_READS: Record<string, number> = { 'main/03-offline.ts': 4, 'main/06-bridged-chats.ts': 1, 'main/07-batches.ts': 2, 'main/30-gallery.ts': 1 };
-// What is chosen by whether a message is still on its way (`x.pending ?`, `x.waiting &&`, `if (x.pending)`), where it is today: a
-// new one is a new look of a sending message, so it comes with Karchi's yes.
-const PENDING_IF = /\b\w+\??\.(pending|waiting)\s*(\?(?!\.)|&&)|\bif\s*\(\s*!?[\w.?]+\.(pending|waiting)\b/gu;
-const PENDING_IFS: Record<string, number> = { 'main/03-offline.ts': 3, 'main/07-batches.ts': 3, 'main/09-ringing.ts': 4, 'main/16-forward.ts': 2, 'main/20-merged-chats.ts': 1, 'main/21-actions.ts': 1, 'main/22-view.ts': 6, 'main/23-inbox-panels-shortcuts.ts': 2, 'main/24-open-chat.ts': 4, 'main/25-shared-links.ts': 1, 'main/26-shared-reels-and-stories.ts': 1, 'main/27-voice-messages.ts': 1, 'main/29-photo-viewer.ts': 2, 'main/30-gallery.ts': 11, 'main/31-editing-and-deleting-own.ts': 2, 'main/35-search-new-chat-menus.ts': 1, 'main/46-moving-over-from-beeper.ts': 3, 'main/47-one-time-codes.ts': 1, 'main/49-chat-find.ts': 1, 'main/51-files-in-the-device.ts': 1, 'main/56-location.ts': 1, 'main/58-mirror.ts': 2 };
+// Where code reads whether a message is still on its way (`.pending`, `.waiting`), as today: a new read is likely a
+// new look of a sending message, so it comes with Karchi's yes (and a count here).
+const PENDING_IF = /\.(pending|waiting)\b/gu;
+const PENDING_IFS: Record<string, number> = { 'feed.ts': 4, 'main/02-boot.ts': 2, 'main/03-offline.ts': 14, 'main/06-bridged-chats.ts': 1, 'main/07-batches.ts': 13, 'main/09-ringing.ts': 17, 'main/10-gifs.ts': 1, 'main/16-forward.ts': 5, 'main/17-authenticated-media.ts': 1, 'main/18-model.ts': 2, 'main/20-merged-chats.ts': 2, 'main/21-actions.ts': 9, 'main/22-view.ts': 8, 'main/23-inbox-panels-shortcuts.ts': 2, 'main/24-open-chat.ts': 4, 'main/25-shared-links.ts': 1, 'main/26-shared-reels-and-stories.ts': 1, 'main/27-voice-messages.ts': 1, 'main/28-recording-voice-messages.ts': 1, 'main/29-photo-viewer.ts': 2, 'main/30-gallery.ts': 15, 'main/31-editing-and-deleting-own.ts': 3, 'main/32-blocks-the-rail-beside.ts': 1, 'main/35-search-new-chat-menus.ts': 2, 'main/42-calendar.ts': 1, 'main/46-moving-over-from-beeper.ts': 9, 'main/47-one-time-codes.ts': 3, 'main/49-chat-find.ts': 1, 'main/51-files-in-the-device.ts': 1, 'main/56-location.ts': 1, 'main/58-mirror.ts': 3, 'main/59-update-keeps.ts': 1 };
 const IMPORTS_OK: Record<string, string[]> = {
   'main/06-bridged-chats.ts': ['SEND_STATUS'],
   'main/32-blocks-the-rail-beside.ts': ['readMarks', 'receiptLogFor'],
@@ -179,7 +181,7 @@ for (const rel of files) {
   const sentReads = text.match(/\.sent\??\.(get|has|entries|values|keys|forEach)\(|\.sent\??\.size\b|\bof\s+[\w.?]+\.sent\b/gu)?.length ?? 0;
   if (sentReads > (SENT_READS[rel] ?? 0)) bad.push(`src/${rel}: reads Room.sent ${sentReads}× (ui-check's SENT_READS); a sent message's state is shown only by sendMark`);
   const ifs = text.match(PENDING_IF)?.length ?? 0;
-  if (ifs > (PENDING_IFS[rel] ?? 0)) bad.push(`src/${rel}: something drawn while a message is on its way ${ifs}× (ui-check's PENDING_IFS); it shows only in its mark`);
+  if (ifs > (PENDING_IFS[rel] ?? 0)) bad.push(`src/${rel}: reads whether a message is on its way ${ifs}× (ui-check's PENDING_IFS); that shows only in its mark`);
   const sets = text.match(/\.style\.(\w+\s*=(?!=)|setProperty\()/gu)?.length ?? 0;
   const picks = text.match(ICON_PICK)?.length ?? 0;
   if (picks > (ICON_PICKS[rel] ?? 0)) bad.push(`src/${rel}: an icon picked between a plane, a tick or a clock ${picks}× (ui-check's ICON_PICKS); a sent message's state is shown only by sendMark`);
