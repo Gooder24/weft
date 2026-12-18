@@ -129,14 +129,21 @@ const between = (text: string, from: string, to: string) => {
   const a = text.indexOf(from), b = a < 0 ? -1 : text.indexOf(to, a);
   return a < 0 || b < 0 ? '' : text.slice(a, b + to.length);
 };
-const SEND_CODE = [
+const SEND_CODE: string[] = [
   between(gallery, 'export function sendState(', 'export const markSig'),
   between(gallery, 'export const markSig', '\n'),
   between(gallery, "mine ? (fail ? h('span', { class: 'mstate' }) : sendMark(r, ev, read))", '\n'),
   between(view, 'export function eduMark(', '\n}\n'),
 ];
 if (SEND_CODE.some((x) => !x)) bad.push('src/main/30-gallery.ts, 22-view.ts: ui-check cannot find the code of a sent message\'s marks (sendState … markSig, eduMark, its one use)');
-const SEND_PRINT = 'f69191d5b332dd45';
+// The five marks' pictures belong to that code too.
+const iconsText = readText(join(APP, 'src', 'icons.ts'));
+for (const name of ['send', 'send-circle', 'check', 'check-question', 'check-circle']) {
+  const line = splitLines(iconsText).find((l) => l.trimStart().startsWith(`'${name}':`));
+  SEND_CODE.push(line ?? '');
+  if (!line) bad.push(`src/icons.ts: the mark's picture ${name} is gone`);
+}
+const SEND_PRINT = 'fe35448dbe0796bd';
 const print = new Bun.CryptoHasher('sha256').update(SEND_CODE.join('\u0000')).digest('hex').slice(0, 16);
 if (print !== SEND_PRINT) bad.push(`src/main/30-gallery.ts, 22-view.ts: the code of a sent message's marks changed (sendState … markSig, eduMark, its one use; fingerprint ${print}, ui-check's SEND_PRINT); only with Karchi's yes`);
 // Who may take the state, by any name (an import `as` another name too): what 30-gallery.ts exports and what it is made
@@ -162,7 +169,7 @@ for (const rel of files) {
     for (const one of m[1]!.split(',').map((x) => x.trim().replace(/^type\s+/u, '').split(/\s+as\s+/u)[0]!))
       if (STATE_NAMES.includes(one) && !IMPORTS_OK[rel]?.includes(one)) bad.push(`src/${rel}: imports ${one}; a sent message's state is shown only by sendMark`);
   if (/import\s*\*\s*as\s+\w+\s+from\s+['"][^'"]*(all|30-gallery|00-head|22-view)\.ts['"]/u.test(text)) bad.push(`src/${rel}: imports the whole of Weft's main; name what it takes`);
-  const sentReads = text.match(/\.sent\??\.(get|has|entries|values|keys|forEach)\(|\bof\s+[\w.?]+\.sent\b/gu)?.length ?? 0;
+  const sentReads = text.match(/\.sent\??\.(get|has|entries|values|keys|forEach)\(|\.sent\??\.size\b|\bof\s+[\w.?]+\.sent\b/gu)?.length ?? 0;
   if (sentReads > (SENT_READS[rel] ?? 0)) bad.push(`src/${rel}: reads Room.sent ${sentReads}× (ui-check's SENT_READS); a sent message's state is shown only by sendMark`);
   const sets = text.match(/\.style\.(\w+\s*=(?!=)|setProperty\()/gu)?.length ?? 0;
   const picks = text.match(ICON_PICK)?.length ?? 0;
@@ -186,8 +193,9 @@ const MSTATE = /class: [^,}]*\bmstate\b/u;
 const FADE = /(?<![\w-])opacity\s*[:=]|style\.(opacity|filter)\b|\bfilter\s*:\s*['"`]?\s*(grayscale|blur|brightness|saturate|opacity|contrast)\(/u;
 for (const rel of files) {
   const text = readText(join(APP, 'src', rel));
+  const quoted = text.replace(/"/gu, "'"); // icon("check") counts as icon('check')
   for (const [name, allowed] of Object.entries(USES)) {
-    const n = text.match(new RegExp(`${/^\w/u.test(name) ? '(?<![\\w$])' : ''}${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}${/\w$/u.test(name) ? '(?![\\w$])' : ''}`, 'gu'))?.length ?? 0;
+    const n = quoted.match(new RegExp(`${/^\w/u.test(name) ? '(?<![\\w$])' : ''}${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}${/\w$/u.test(name) ? '(?![\\w$])' : ''}`, 'gu'))?.length ?? 0;
     if (n > (allowed[rel] ?? 0)) bad.push(`src/${rel}: ${name.replace(/\($/u, '')} used ${n}×; a sent message's state is shown only by sendMark`);
   }
   const lines = splitLines(text);
