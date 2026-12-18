@@ -1,7 +1,9 @@
 // The live half of weft.dvoriste.xyz, run on asus every 10 minutes by weft-prehlad-zber.timer (tools/prehlad/deploy.sh
 // installs it): the matrix-spike units, every login of every bridge (read-only: provisioning whoami and the bridges'
 // databases opened read-only), Beeper's public status, the mautrix bridges' roadmaps and the market's news. It writes
-// stav.json and copies it to hp, where the page lives, so a silent asus shows there as stale data.
+// stav.json and copies it to hp, where the page lives, so a silent asus shows there as stale data. With the single
+// page beside it (prehlad.html, build.ts --jeden) it also fills that in and copies it to x270, where it opens from the
+// disk without a network; a sleeping x270 only waits for the next round.
 //   bun tools/prehlad/zber.ts [--out <dir>] [--no-copy]
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -14,6 +16,8 @@ const argv = process.argv.slice(2);
 const OUT = argv.includes("--out") ? argv[argv.indexOf("--out") + 1]! : join(homedir(), ".cache/weft-prehlad");
 const SPIKE = process.env.SPIKE ?? join(homedir(), "matrix-spike");
 const HP = process.env.PREHLAD_HP ?? "hp:weft-prehlad/data/";
+const X270 = process.env.PREHLAD_X270 ?? "x270:osobné/Weft prehľad/Prehľad sietí.html";
+const SABLONA = join(import.meta.dir, "prehlad.html");
 const chyby: string[] = [];
 mkdirSync(OUT, { recursive: true });
 
@@ -235,6 +239,14 @@ if (import.meta.main) {
   if (!argv.includes("--no-copy")) {
     const r = Bun.spawnSync(["rsync", "-q", "--chmod=F644", file, HP]);
     if (r.exitCode) { console.error(`rsync na hp: ${r.stderr.toString().trim()}`); process.exit(1); }
+  }
+  if (existsSync(SABLONA)) {
+    const strana = join(OUT, "prehlad.html");
+    writeFileSync(strana, readFileSync(SABLONA, "utf8").replace("__STAV__", () => JSON.stringify(stav).replaceAll("<", "\\u003c")));
+    if (!argv.includes("--no-copy")) {
+      const r = Bun.spawnSync(["rsync", "-qs", "--mkpath", "--chmod=D700,F600", "--timeout=20", "-e", "ssh -o ConnectTimeout=5 -o BatchMode=yes", strana, X270], { timeout: 60_000 });
+      if (r.exitCode) console.error(`x270 nedostupný, kópia počká: ${r.stderr.toString().trim().split("\n").pop()}`);
+    }
   }
   console.log(`stav: ${stav.sluzby.length} služieb, ${u.length} účtov, ${Object.keys(stav.beeper).length} sietí Beeperu, ${m.length} máp, chyby ${chyby.length}`);
 }

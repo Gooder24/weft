@@ -7,8 +7,12 @@
 //                                                 only written into)
 //   bun tools/prehlad/build.ts --ukazka           the made-up ukazka/siete.json and ukazka/stav.json instead, to
 //                                                 look at the page without the catalog or a collector
+//   bun tools/prehlad/build.ts --jeden <file>     the whole page in one HTML file that opens from the disk without a
+//                                                 network: everything inlined, the catalog too, and in place of stav.json
+//                                                 the mark __STAV__, which zber.ts fills (the copy on x270)
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Katalog } from './typy.ts';
 
@@ -18,14 +22,21 @@ const WEB = join(TU, 'web');
 const args = process.argv.slice(2);
 const ukazka = args.includes('--ukazka');
 const outAt = args.indexOf('--out');
-const out = outAt >= 0 ? args[outAt + 1] : join(TU, 'dist');
+const jedenAt = args.indexOf('--jeden');
+const jeden = jedenAt >= 0 ? args[jedenAt + 1] : undefined;
+if (jedenAt >= 0 && !jeden) throw new Error('--jeden needs a file');
+const out = jeden ? mkdtempSync(join(tmpdir(), 'prehlad-')) : outAt >= 0 ? args[outAt + 1] : join(TU, 'dist');
 if (!out) throw new Error('--out needs a folder');
+const dataUrl = (file: string) => {
+  const typ: Record<string, string> = { svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', ico: 'image/x-icon', woff2: 'font/woff2' };
+  return `data:${typ[file.split('.').pop() ?? '']};base64,${readFileSync(file).toString('base64')}`;
+};
 
 const katalog: Katalog = ukazka
   ? (JSON.parse(readFileSync(join(TU, 'ukazka', 'siete.json'), 'utf8')) as Katalog)
   : (await import('./siete.ts')).KATALOG;
 
-if (outAt < 0) rmSync(out, { recursive: true, force: true });
+if (outAt < 0 && !jeden) rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'fonts'), { recursive: true });
 mkdirSync(join(out, 'obrazky'), { recursive: true });
 
@@ -36,7 +47,7 @@ for (const s of katalog.siete) {
   const ext = ['svg', 'png', 'webp', 'ico'].find((e) => existsSync(join(APP, `${s.id}.${e}`)));
   if (!ext) continue;
   cpSync(join(APP, `${s.id}.${ext}`), join(out, 'obrazky', `${s.id}.${ext}`));
-  obrazky[s.id] = `obrazky/${s.id}.${ext}`;
+  obrazky[s.id] = jeden ? dataUrl(join(APP, `${s.id}.${ext}`)) : `obrazky/${s.id}.${ext}`;
 }
 
 const r = await Bun.build({
@@ -47,7 +58,7 @@ const r = await Bun.build({
   naming: { entry: 'app.js' },
   minify: false,
   sourcemap: 'none',
-  define: { OBRAZKY: JSON.stringify(obrazky) },
+  define: { OBRAZKY: JSON.stringify(obrazky), ZNACKA: JSON.stringify(jeden ? dataUrl(join(APP, 'icon.svg')) : 'icon.svg') },
 });
 if (!r.success) throw new AggregateError(r.logs, 'bun build failed');
 
@@ -66,5 +77,25 @@ writeFileSync(join(out, 'index.html'), html);
 
 writeFileSync(join(out, 'siete.json'), JSON.stringify(katalog));
 if (ukazka) cpSync(join(TU, 'ukazka', 'stav.json'), join(out, 'stav.json'));
+
+if (jeden) {
+  // Inside <script> nothing may close it early: JSON gets its < escaped, the bundle its </script.
+  const json = (v: unknown) => JSON.stringify(v).replaceAll('<', '\\u003c');
+  const css = readFileSync(join(out, 'app.css'), 'utf8')
+    .replace("url('fonts/DepartureMono-Regular.woff2')", `url('${dataUrl(join(APP, 'fonts', 'DepartureMono-Regular.woff2'))}')`);
+  if (css.includes("url('fonts/")) throw new Error('app.css names a font the single file does not inline');
+  const js = readFileSync(join(out, 'app.js'), 'utf8').replaceAll('</script', '<\\/script');
+  const stav = ukazka ? json(JSON.parse(readFileSync(join(TU, 'ukazka', 'stav.json'), 'utf8'))) : '__STAV__';
+  const subor = readFileSync(join(WEB, 'index.html'), 'utf8')
+    .replace('href="icon.svg"', `href="${dataUrl(join(APP, 'icon.svg'))}"`)
+    .replace('<link rel="stylesheet" href="app.css">', () => `<style>${css}</style>`)
+    .replace('<script type="module" src="app.js"></script>', () =>
+      `<script type="application/json" id="vlozene-siete">${json(katalog)}</script>\n<script type="application/json" id="vlozene-stav">${stav}</script>\n<script type="module">${js}</script>`);
+  if (!subor.includes('id="vlozene-stav"') || !subor.includes('<style>')) throw new Error('index.html no longer names app.css and app.js');
+  writeFileSync(jeden, subor);
+  rmSync(out, { recursive: true, force: true });
+  console.log(`${jeden}: ${katalog.siete.length} networks in one file, ${Math.round(subor.length / 1024)} kB`);
+  process.exit(0);
+}
 
 console.log(`${out}: ${katalog.siete.length} networks, ${Object.keys(obrazky).length} with a picture${ukazka ? ' (made-up data)' : ''}`);

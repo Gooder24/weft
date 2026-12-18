@@ -1,7 +1,8 @@
 // The hand-written half of weft.dvoriste.xyz: every network against one checklist, Weft's own protocol on top and the
 // market around it. Change it here, then `tools/prehlad/deploy.sh`. The live half (logins, services, Beeper's status,
 // bridge roadmaps, market news) comes from zber.ts. A cell left out means „nevieme“: nobody has tried it here.
-import type { Bod, BodId, Hrac, Katalog, Odpoved, Protokol, Siet } from "./typy.ts";
+import { PLATFORMY } from "./platformy.ts";
+import type { Bod, BodId, Ciele, Hrac, Katalog, Odpoved, Protokol, Siet } from "./typy.ts";
 
 const ano = (pozn?: string): Odpoved => ({ h: "ano", pozn });
 const cast = (pozn: string): Odpoved => ({ h: "ciastocne", pozn });
@@ -81,7 +82,7 @@ const zTelefonu = (s: Pick<Siet, "id" | "meno" | "skupina" | "preco"> & Partial<
   ...s,
   body: {
     text: cast("útržok z notifikácie"),
-    subory: neda("notifikácia nesie len text („poslal ti Snap“)"),
+    subory: neda("notifikácia nesie len text, nie súbor"),
     odpovede: cast("cez tlačidlo Odpovedať, kým je notifikácia v telefóne"),
     profil: cast("obrázok z notifikácie"),
     skupiny: cast("skupina, ak ju appka v notifikácii pomenuje"),
@@ -302,7 +303,7 @@ export const SIETE: Siet[] = [
   zTelefonu({ id: "tiktok", meno: "TikTok", skupina: "zabavne", oficialne: "DM API len pre firemné účty a nie v EÚ", preco: "Správy sú hlavne zdieľané videá; odkazy už číta Weft (karty odkazov)." }),
   zTelefonu({ id: "threads", meno: "Threads", skupina: "zabavne", oficialne: "Threads API bez správ", preco: "Správy od 7/2025, len medzi sledujúcimi, nešifrované; Meta → nikdy heslo cez most." }),
   zTelefonu({ id: "bump", meno: "Bump", skupina: "zabavne", preco: "Takmer všetko je poloha (mapa, batéria, rýchlosť); patrí do Polohy ľudí, správy z notifikácií." }),
-  zTelefonu({ id: "bereal", meno: "BeReal", skupina: "zabavne", preco: "Dvojitá fotka raz denne; podmienky zakazujú boty, projekt neoficiálneho API dostal takedown." }),
+  zTelefonu({ id: "bereal", meno: "BeReal", skupina: "zabavne", preco: "Dvojitá fotka raz denne; podmienky zakazujú boty a automatický prístup." }),
   zTelefonu({ id: "locket", meno: "Locket", skupina: "zabavne", preco: "Fotka priamo vo widgete na ploche priateľov; žiadne API." }),
   zTelefonu({
     id: "viber", meno: "Viber", skupina: "chat", stav: "mozne",
@@ -323,6 +324,59 @@ export const SIETE: Siet[] = [
     problemy: [{ co: "Most cez Windows je krehký a riskantný.", kto: "siet", riesenie: "len notifikácie z telefónu" }],
   }),
 
+  // ——— in Weft from the mails a platform sends (server/connect/connectors), and in Feed ———
+  ...([
+    {
+      id: "vinted", meno: "Vinted", skupina: "nakupy",
+      spojenie: "Konektor číta maily Vintedu z archívu: chat ku každej veci (nákup, ponuka, nová správa) a stav zásielky ako karta.",
+      historia: "Každý mail Vintedu, ktorý je v archíve Gmailu, aj starý.",
+      preco: "Správy s predávajúcim sú vo Vinted appke; mail povie len, že prišla správa, preto chat ukazuje stav a odkaz do Vintedu, nie rozhovor.",
+      body: { odpovede: neda("odpovedá sa vo Vinted appke") },
+      problemy: [{ co: "Samotné správy s predávajúcim nie sú v maile celé.", kto: "siet", riesenie: "notifikácie Vinted appky cez Weft Telefón" }],
+    },
+    {
+      id: "packeta", meno: "Packeta", skupina: "nakupy",
+      spojenie: "Konektor číta maily Packety: chat ku každej zásielke s Z-BOXom, lehotou a kódom na vyzdvihnutie, stav ako karta.",
+      historia: "Každý mail Packety v archíve.", preco: "Nie je to rozhovor, ale stav: Weft ukáže, kde zásielka je a čo treba spraviť, nie zoznam mailov.",
+      body: { odpovede: neda("zásielke sa neodpovedá") }, problemy: [],
+    },
+    {
+      id: "orders", meno: "Objednávky (AliExpress, e-shopy, SPS)", skupina: "nakupy",
+      spojenie: "Konektor Objednávky: AliExpress chat ku každej veci, iné e-shopy ku každému číslu objednávky, kuriér SPS podľa čísla zásielky; maily, ktoré už prišli do chatu, idú do koša.",
+      historia: "Mesiac mailov sa prečíta znova pri každej zmene pravidiel; staršie podľa archívu.",
+      preco: "Každý e-shop píše inak; konektor z toho spraví jeden stav (objednané, odoslané, na ceste, na vyzdvihnutie) a mail, ktorému nerozumie, nechá v inboxe.",
+      body: { odpovede: neda("objednávke sa neodpovedá") }, problemy: [],
+    },
+    {
+      id: "cofounder", meno: "YC Co-Founder Matching", skupina: "matching",
+      spojenie: "Konektor číta maily YC: chat ku každému človeku s jeho profilom; čo mu napíšeš, odíde ako odpoveď na mail od YC na jeho Reply-To.",
+      historia: "Všetky maily YC v archíve vrátane „Past messages“ v novších mailoch, bez dvojitých správ.",
+      preco: "YC posiela každú správu mailom a odpoveď mailom prijme, preto je to jediný konektor s písaním. Kto ťa len pozval, nemá Reply-To: chat povie, že treba prijať na stránke.",
+      body: { odpovede: ano("ako odpoveď na mail od YC"), profil: ano("profil z mailu navrchu chatu"), "nove-chaty": neda("chat vznikne z mailu od YC") },
+      problemy: [{ co: "Prijatie pozvánky nepríde mailom.", kto: "siet", riesenie: "odkaz na pozvánku na stránke YC (už je v chate)" }],
+      overene: ["cofounder-z-mailov"],
+    },
+  ] satisfies (Pick<Siet, "id" | "meno" | "skupina" | "spojenie" | "historia" | "preco" | "body" | "problemy"> & Partial<Siet>)[]).map((s): Siet => ({
+    stav: "vo-wefte", cesta: "maily", riziko: "T0", oficialne: "žiadne API na správy; maily, ktoré platforma posiela", sluzby: ["matrix-spike-connect"],
+    overene: ["zasielky-stav"],
+    ...s,
+    body: {
+      text: cast("z mailu"), subory: neda(), upravy: neda(), mazanie: neda(), reakcie: neda(), precitane: neda(), dorucene: neda(), pise: neda(),
+      hovory: neda(), skupiny: neda(), historia: ano("každý mail v archíve"), "nove-chaty": neda("chat vznikne z mailu"), sifrovanie: neda("mail"),
+      ...s.body,
+    },
+  })),
+  {
+    id: "youtube", meno: "YouTube", skupina: "socialne", stav: "vo-feede", cesta: "oficialne", riziko: "T3",
+    spojenie: "Feed: RSS kanálov (oficiálne) a zvonček notifikácií cez tvoju reláciu YouTube (youtubei, len čítanie), aj neverejné streamy.",
+    oficialne: "RSS kanálov; YouTube Data API bez správ",
+    sluzby: ["matrix-spike-weft-api"],
+    body: { text: neda("správy YouTube nemá (zrušil ich v roku 2019, v roku 2025 len skúšal zdieľanie)"), historia: cast("Feed drží, čo prečítal, zvonček týždeň") },
+    historia: "Feed číta posledné videá kanálov z RSS a zvonček; staršie len na YouTube.",
+    preco: "Nie je to chat, ale zdroj: Weft ho ukáže v okne na čítanie medzi ostatnými zdrojmi, nie kedykoľvek.",
+    problemy: [{ co: "Zvonček stojí na neoficiálnom volaní webu YouTube.", kto: "siet", riesenie: "keď sa zmení, Feed ukáže chybu a nechá, čo už prečítal" }],
+    overene: ["feed-youtube-notifikacie", "feed-rychle-obnovenie"],
+  },
   // ——— ready on asus, switched off ———
   {
     id: "telegram", meno: "Telegram", skupina: "chat", stav: "pripravene", cesta: "oficialne", riziko: "T2",
@@ -388,14 +442,14 @@ export const SIETE: Siet[] = [
     problemy: [{ co: "Odpovede a hlasovky most nevie.", kto: "siet", riesenie: "sledovať roadmapu" }],
   },
   {
-    id: "x", meno: "X (Twitter)", skupina: "chat", stav: "mozne", cesta: "neoficialne", riziko: "T4",
-    spojenie: "mautrix-twitter cez cookies.", oficialne: "platené API, DM len vo vyšších plánoch", most: "mautrix/twitter", beeper: "X (Twitter)",
+    id: "x", meno: "X (Twitter)", skupina: "socialne", stav: "mozne", cesta: "neoficialne", riziko: "T4",
+    spojenie: "Príspevky profilov sú už vo Feede (verejné API FxTwitter, bez prihlásenia); správy by šli cez mautrix-twitter s cookies.", oficialne: "platené API, DM len vo vyšších plánoch", most: "mautrix/twitter", beeper: "X (Twitter)",
     body: { text: ano(), formatovanie: neda(), subory: ano(), reakcie: ano(), pise: nie(), precitane: nie(), historia: nie("ani pri vytvorení chatu") },
     historia: "Most nevie stiahnuť starú históriu.", preco: "Sieť príspevkov; správy sú vedľajšie a API je platené.",
     problemy: [{ co: "Bez histórie a prečítaných.", kto: "siet", riesenie: "sledovať roadmapu" }],
   },
   {
-    id: "bluesky", meno: "Bluesky", skupina: "chat", stav: "mozne", cesta: "oficialne", riziko: "T1",
+    id: "bluesky", meno: "Bluesky", skupina: "socialne", stav: "mozne", cesta: "oficialne", riziko: "T1",
     spojenie: "mautrix-bluesky cez oficiálne chat API (heslo aplikácie).", oficialne: "chat.bsky API (oficiálne)", most: "mautrix/bluesky",
     body: { text: ano(), reakcie: ano() },
     historia: "Podľa mostu.", preco: "Otvorený protokol AT pre príspevky, ale správy idú cez centrálnu službu Bluesky, nie federovane.",
@@ -488,4 +542,45 @@ export const TRH: Hrac[] = [
   },
 ];
 
-export const KATALOG: Katalog = { aktualne: "2026-12-18", body: BODY, protokol: PROTOKOL, siete: SIETE, trh: TRH };
+// Karchi, 18. 12. 2026: what must stand before he looks for people, because alone he can go no further.
+export const CIEL: Ciele = {
+  veta: "Kým toto nestojí, Weft rastie len Karchiho prácou. Keď stojí, ďalší krok sú ľudia: prví hostia, ktorí platia, a niekto, kto pomôže s mostami.",
+  body: [
+    {
+      meno: "Prehľad o každom moste", stav: "rozpracovane",
+      teraz: "Táto stránka: každá platforma proti jednému checklistu, ako sa pripája, ako ide stará história, čo jej chýba a kto to vyrieši; zdravie mostov každých 10 minút.",
+      dalej: "Otestovať každú platformu, ktorá je „možná“, a prepísať „nevieme“ na skutočné odpovede; potom napísať mautrixu mailom s týmto prehľadom.",
+    },
+    {
+      meno: "Každý most v jednej logike", stav: "na-rozhodnutie",
+      teraz: "Dnes je päť logík: mosty mautrix na bridgev2 (WhatsApp, Meta, naše EduPage a Matrix), starý most Discordu, vlastné Go mosty mailu a Microsoftu, chaty z mailov (konektory) a notifikácie z telefónu. Spoločné majú len to, že každý výsledok je miestnosť Matrixu.",
+      dalej: "Rozhodnúť: zmluva je Matrix (rovnaké udalosti a stavy sk.karchi.* pre každú sieť), kód nie. Nové mosty na bridgev2, aby mali rovnaké prihlásenie, stav a históriu; konektory a telefón ostanú zvlášť, lebo nie sú účty.",
+    },
+    {
+      meno: "Celá história Discordu pre Thea", stav: "rozpracovane",
+      teraz: "Archív má z Discordu 194 chatov a asi 107 tisíc správ od apríla 2021 (len GET, server, DM a vybrané kanály), prílohy na požiadanie; agent ich číta cez `weft search` a `weft read`.",
+      dalej: "Stiahnuť aj ostatné servery a pripraviť ukážku: agent nájde a zhrnie, čo v Discorde čaká na odpoveď. To je Theov problém s inboxom Discordu.",
+    },
+    {
+      meno: "Stroj na hosting a ako ho ponúknem", stav: "nezacate",
+      teraz: "Weft beží na asuse; hp ho neutiahne (bez SSE4.2, 1,9 GB). Hostia už majú každý vlastné dáta a vlastné mosty. Plány sú rozmyslené (Cloud: Individual, Duo, Family, Company; Managed selfhost; Selfhost), cena podľa toho, koľko kto zaplatí.",
+      dalej: "Vybrať stroj (mini PC so 16 GB), spraviť z neho inštaláciu na jeden príkaz a jednu stránku s ponukou; prvého človeka pripojiť ako hosťa na asuse.",
+    },
+  ],
+  preco: [
+    { meno: "Každý má mail a ešte jednu sieť", popis: "nikto nepíše len na jednom mieste, takže jedno miesto je výhoda pre každého, nielen pre toho, kto má päť sietí." },
+    { meno: "Poriadok, z ktorého sa nechce odísť", popis: "keď ich dáme na jedno miesto a pomôžeme im urobiť v tom poriadok (okná na čítanie, Maily, Odložiť), späť do piatich appiek sa nebudú chcieť vrátiť." },
+    { meno: "História ostane ich", popis: "archív a kópia v zariadení prežijú most, ban aj koniec siete." },
+  ],
+};
+
+/** A network outside Weft with nothing written against it still has one problem: who takes the next step. */
+const sKrokom = (s: Siet): Siet =>
+  s.problemy.length || s.stav === "vo-wefte" || s.stav === "vo-feede" ? s : {
+    ...s,
+    problemy: [s.stav === "nie"
+      ? { co: "Cesta do Weftu dnes nie je.", kto: "siet", riesenie: "čakať, kým sieť otvorí API, export alebo maily; dovtedy nič" }
+      : { co: "Nikto to tu ešte neskúsil.", kto: "my", riesenie: "skúsiť cestu z „Ako je pripojená“ na vlastnom účte a „nevieme“ prepísať na skutočné odpovede" }],
+  };
+
+export const KATALOG: Katalog = { aktualne: "2026-12-18", body: BODY, protokol: PROTOKOL, siete: [...SIETE, ...PLATFORMY].map(sKrokom), trh: TRH, ciel: CIEL };

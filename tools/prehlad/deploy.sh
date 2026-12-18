@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Puts weft.dvoriste.xyz live: builds the page from siete.ts, copies it with server.ts to hp (unit weft-prehlad,
-# 127.0.0.1 and Tailscale :8100) and installs the collector on asus (weft-prehlad-zber.timer, every 10 minutes).
+# 127.0.0.1 and Tailscale :8100) and installs the collector on asus (weft-prehlad-zber.timer, every 10 minutes),
+# which also fills in the single page (prehlad.html) and copies it to x270's „~/osobné/Weft prehľad/Prehľad sietí.html“.
 # Run on asus from the repo root: tools/prehlad/deploy.sh. Way back: `systemctl --user disable --now weft-prehlad`
-# on hp and `systemctl --user disable --now weft-prehlad-zber.timer` on asus.
+# on hp and `systemctl --user disable --now weft-prehlad-zber.timer` on asus (the copy on x270 then only ages; delete
+# its folder there by hand).
 set -euo pipefail
 cd "$(dirname "$0")"
 bun build.ts
@@ -32,10 +34,11 @@ ssh hp 'systemctl --user daemon-reload && systemctl --user enable weft-prehlad >
 
 DEST=~/.local/share/weft-prehlad
 mkdir -p "$DEST" ~/.config/systemd/user
-cp zber.ts siete.ts typy.ts "$DEST/"
+cp zber.ts siete.ts platformy.ts typy.ts "$DEST/"
+bun build.ts --jeden "$DEST/prehlad.html"
 cat > ~/.config/systemd/user/weft-prehlad-zber.service <<EOF
 [Unit]
-Description=Zber stavu pre weft.dvoriste.xyz (mosty, účty, Beeper, trh) a kópia na hp
+Description=Zber stavu pre weft.dvoriste.xyz (mosty, účty, Beeper, trh) a kópia na hp a x270
 
 [Service]
 Type=oneshot

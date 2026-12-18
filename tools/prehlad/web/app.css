@@ -137,6 +137,7 @@ h4 { margin: 12px 0 4px; color: var(--text); }
 .stupne i.on { background: currentColor; }
 .cesta.neoficialne, .riz.T2, .riz.T3 { color: var(--warning); }
 .cesta.nic { color: var(--muted); }
+.cesta.maily { color: var(--text); }
 .riz.T4 { color: var(--error); }
 .obr { flex: none; width: 16px; height: 16px; border-radius: 4px; }
 /* X's mark is drawn in black alone: on the dark theme it is turned to white. */
@@ -172,6 +173,8 @@ h4 { margin: 12px 0 4px; color: var(--text); }
 .cip { padding: 3px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: none; color: var(--muted); white-space: nowrap; cursor: pointer; }
 .cip:hover { background: var(--hover); color: var(--text); }
 .cip.on { border-color: var(--link); color: var(--link); }
+.hladaj { width: 16ch; padding: 3px 8px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; }
+.hladaj:focus { outline: none; border-color: var(--link); }
 
 .plocha { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 8px; align-items: start; }
 .tkan { border-collapse: separate; border-spacing: 0; }

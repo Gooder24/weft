@@ -13,14 +13,16 @@ export type Hodnota = "ano" | "ciastocne" | "nie" | "neda-sa" | "nevieme";
 
 export type Odpoved = { h: Hodnota; pozn?: string };
 
-/** How a network reaches Weft, from the safest: oficialne (its own API), zakon (opened by law, the EU's DMA),
- *  zariadenie (the person's own phone or computer: notifications, an export), neoficialne (a bridge acting as one
- *  more client of the person's account, against the network's terms), nic (no way yet). */
-export type Cesta = "oficialne" | "zakon" | "zariadenie" | "neoficialne" | "nic";
+/** How a network reaches Weft, from the safest: maily (the mails it already sends the person, read from the
+ *  archive: the platform is never asked), oficialne (its own API), zakon (opened by law, the EU's DMA), zariadenie
+ *  (the person's own phone or computer: notifications, an export), neoficialne (a bridge acting as one more client of
+ *  the person's account, against the network's terms), nic (no way yet). */
+export type Cesta = "maily" | "oficialne" | "zakon" | "zariadenie" | "neoficialne" | "nic";
 
-/** Where it is in Weft: vo-wefte (runs for Karchi), cez-telefon (only through Weft Telefón's notifications),
- *  pripravene (built or downloaded, switched off), mozne (a bridge exists, never tried here), nie (no way today). */
-export type StavVoWefte = "vo-wefte" | "cez-telefon" | "pripravene" | "mozne" | "nie";
+/** Where it is in Weft: vo-wefte (runs for Karchi), vo-feede (its posts are read in Feed, no messages),
+ *  cez-telefon (only through Weft Telefón's notifications), pripravene (built or downloaded, switched off), mozne (a
+ *  way exists: a bridge, its mails or an API, never tried here), nie (no way today). */
+export type StavVoWefte = "vo-wefte" | "vo-feede" | "cez-telefon" | "pripravene" | "mozne" | "nie";
 
 /** Ban risk as in docs/navrhy/2026-11-konektory: T0 nothing asks the network … T4 the network locks accounts for it. */
 export type Riziko = "T0" | "T1" | "T2" | "T3" | "T4";
@@ -35,7 +37,9 @@ export type Problem = {
 export type Siet = {
   id: string;
   meno: string;
-  skupina: "chat" | "praca" | "mail" | "skola" | "zabavne" | "otvorene" | "telefon";
+  /** chat: messaging apps; socialne: networks of posts; zabavne: the circle's photo and location apps; nakupy:
+   *  shops, couriers, food and travel, mostly information; matching: co-founders, jobs, dating; hry: games' chats. */
+  skupina: "chat" | "socialne" | "praca" | "mail" | "skola" | "zabavne" | "nakupy" | "matching" | "hry" | "otvorene" | "telefon";
   stav: StavVoWefte;
   cesta: Cesta;
   /** How it is connected today (or would be), in one sentence. */
@@ -84,7 +88,19 @@ export type Hrac = {
   odkaz: string;
 };
 
-export type Katalog = { aktualne: string; body: Bod[]; protokol: Protokol; siete: Siet[]; trh: Hrac[] };
+/** One step before Weft needs other people to go on (Karchi: „kedy už budem musieť hľadať userov“). */
+export type Ciel = {
+  meno: string;
+  stav: "hotove" | "rozpracovane" | "nezacate" | "na-rozhodnutie";
+  /** Where it stands today, with numbers. */
+  teraz: string;
+  /** What comes next and what it waits for. */
+  dalej: string;
+};
+
+export type Ciele = { veta: string; body: Ciel[]; /** Why people will want one place for their messages. */ preco: { meno: string; popis: string }[] };
+
+export type Katalog = { aktualne: string; body: Bod[]; protokol: Protokol; siete: Siet[]; trh: Hrac[]; ciel?: Ciele };
 
 // ——— stav.json, written by tools/prehlad/zber.ts on asus ———
 

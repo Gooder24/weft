@@ -1,16 +1,21 @@
 // The page of weft.dvoriste.xyz („Prehľad sietí“): Weft's own protocol on top, every network against one checklist
 // (a table of networks × lines with the network's detail beside it), what is broken now, and the market. It reads
 // two files from its own origin, siete.json (the catalog, ../siete.ts) and stav.json (measured on asus, ../zber.ts),
-// and nothing else; ../typy.ts is the contract. `bun tools/prehlad/build.ts` bundles it.
+// and nothing else; ../typy.ts is the contract. `bun tools/prehlad/build.ts` bundles it. The copy on x270 (build.ts
+// --jeden) carries both inside the page (<script id="vlozene-…">) and asks nothing: r reloads the file asus rewrites.
 //
-// Keys: 1–4 jump to the parts, arrows (or hjkl) walk the table, Enter goes into the network's detail, Esc back,
-// g regroups, f filters, r reads the state again. Every text comes in through textContent; a link is followed only
+// Keys: 1–5 jump to the parts, arrows (or hjkl) walk the table, Enter goes into the network's detail, Esc back,
+// g regroups, f filters, / searches by name, r reads the state again. Every text comes in through textContent; a link is followed only
 // when it is http(s), because the market's items come from other people's feeds.
 import { icon, type IconName } from '../../../app/src/icons.ts';
-import type { Bod, Cesta, Hodnota, Hrac, Katalog, Odpoved, Polozka, Riziko, Siet, Sluzba, Stav, StavVoWefte, Ucet } from '../typy.ts';
+import type { Bod, Cesta, Ciel, Hodnota, Hrac, Katalog, Odpoved, Polozka, Riziko, Siet, Sluzba, Stav, StavVoWefte, Ucet } from '../typy.ts';
 
 /** Network pictures the build found in app/ (Siet.id → path under the page); build.ts fills it in. */
 declare const OBRAZKY: Record<string, string>;
+/** Weft's logo: icon.svg beside the page, or the picture itself in the single file. */
+declare const ZNACKA: string;
+/** The single file: the catalog and the state are in the page, nothing is fetched. */
+const LOKALNA = !!document.getElementById('vlozene-siete');
 
 // ——— words ———
 
@@ -18,13 +23,18 @@ const HODNOTA: Record<Hodnota, string> = { ano: 'áno', ciastocne: 'čiastočne'
 const HODNOTA_VETA: Record<Hodnota, string> = {
   ano: 'funguje', ciastocne: 'sčasti, poznámka povie čo', nie: 'ešte nie je spravené', 'neda-sa': 'sieť to nemá alebo odmieta', nevieme: 'nikto to tu neskúsil',
 };
-const STAV: Record<StavVoWefte, string> = { 'vo-wefte': 'Vo Wefte', 'cez-telefon': 'Cez telefón', pripravene: 'Pripravené', mozne: 'Možné', nie: 'Bez cesty' };
+const STAV: Record<StavVoWefte, string> = { 'vo-wefte': 'Vo Wefte', 'vo-feede': 'Vo Feede', 'cez-telefon': 'Cez telefón', pripravene: 'Pripravené', mozne: 'Možné', nie: 'Bez cesty' };
 const STAV_VETA: Record<StavVoWefte, string> = {
-  'vo-wefte': 'beží vo Wefte', 'cez-telefon': 'len cez notifikácie Weft Telefónu', pripravene: 'postavené, vypnuté', mozne: 'most existuje, tu ho nikto neskúsil', nie: 'dnes sa nedá',
+  'vo-wefte': 'beží vo Wefte', 'vo-feede': 'príspevky vo Feede, bez správ', 'cez-telefon': 'len cez notifikácie Weft Telefónu', pripravene: 'postavené, vypnuté',
+  mozne: 'cesta existuje (most, maily alebo API), tu ju nikto neskúsil', nie: 'dnes sa nedá',
 };
-const DRUH: Record<Siet['skupina'], string> = { chat: 'Chat', praca: 'Práca', mail: 'Mail', skola: 'Škola', zabavne: 'Zábavné', otvorene: 'Otvorené', telefon: 'Telefón' };
-const CESTA: Record<Cesta, string> = { oficialne: 'Oficiálne', zakon: 'Zákon', zariadenie: 'Zariadenie', neoficialne: 'Neoficiálne', nic: 'Žiadna' };
+const DRUH: Record<Siet['skupina'], string> = {
+  chat: 'Chat', socialne: 'Sociálne', praca: 'Práca', mail: 'Mail', skola: 'Škola', zabavne: 'Zábavné', nakupy: 'Nákupy a doručenie',
+  matching: 'Matching a zoznamky', hry: 'Hry', otvorene: 'Otvorené', telefon: 'Telefón',
+};
+const CESTA: Record<Cesta, string> = { maily: 'Z mailov', oficialne: 'Oficiálne', zakon: 'Zákon', zariadenie: 'Zariadenie', neoficialne: 'Neoficiálne', nic: 'Žiadna' };
 const CESTA_VETA: Record<Cesta, string> = {
+  maily: 'z mailov, ktoré ti platforma už posiela, platforma nič nevidí',
   oficialne: 'vlastné API siete', zakon: 'otvorené zákonom (DMA)', zariadenie: 'cez tvoj telefón či počítač',
   neoficialne: 'most ako ďalší klient účtu, proti podmienkam siete', nic: 'zatiaľ žiadna',
 };
@@ -54,13 +64,17 @@ const BEEPER: Record<string, [slovo: string, vaha: Vaha]> = {
 const ucetStav = (u: Ucet) => UCET[u.stav.toUpperCase()] ?? ([u.stav.toLowerCase().replaceAll('_', ' '), 'pozor'] as [string, Vaha]);
 const beeperStav = (s: string) => BEEPER[s.toUpperCase()] ?? ([s.toLowerCase(), 'pozor'] as [string, Vaha]);
 
-const SEKCIE = ['protokol', 'siete', 'zdravie', 'trh'] as const;
+const SEKCIE = ['protokol', 'siete', 'zdravie', 'trh', 'ciel'] as const;
 type Sekcia = (typeof SEKCIE)[number];
 const SEKCIA: Record<Sekcia, { meno: string; ikona: IconName }> = {
   protokol: { meno: 'Protokol', ikona: 'book-open' },
   siete: { meno: 'Siete', ikona: 'link' },
   zdravie: { meno: 'Zdravie', ikona: 'bell' },
   trh: { meno: 'Trh', ikona: 'coins' },
+  ciel: { meno: 'Cieľ', ikona: 'flag' },
+};
+const CIEL: Record<Ciel['stav'], [slovo: string, vaha: Vaha]> = {
+  hotove: ['hotové', 'ok'], rozpracovane: ['rozpracované', 'pozor'], 'na-rozhodnutie': ['čaká na rozhodnutie', 'pozor'], nezacate: ['nezačaté', 'zle'],
 };
 
 /** After this long without a new stav.json the server itself is taken as down. */
@@ -149,6 +163,11 @@ let stav: Stav | null = null;
 let stavChyba: string | null = null;
 
 async function citaj<T>(subor: string): Promise<T> {
+  if (LOKALNA) {
+    const t = document.getElementById(`vlozene-${subor.replace('.json', '')}`)?.textContent?.trim() ?? '';
+    if (!t.startsWith('{')) throw new Error('kópia ešte nemá stav, asus ho dopíše pri ďalšom zbere');
+    return JSON.parse(t) as T;
+  }
   const r = await fetch(subor, { cache: 'no-store' });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return (await r.json()) as T;
@@ -185,7 +204,12 @@ function nalezy(teraz = Date.now()): Nalez[] {
     return out;
   }
   const vek = teraz - stav.cas;
-  if (vek > STARE) {
+  if (vek > STARE && LOKALNA) {
+    out.push({
+      vaha: 'zle', co: `Kópia v tomto počítači je stará ${trva(vek)}`, siete: [],
+      detail: `stav z ${kedy(stav.cas)}; asus ju prepisuje každých 10 minút, keď je tento počítač zapnutý a v tailnete (živý prehľad je na weft.dvoriste.xyz), všetko nižšie je z toho času`,
+    });
+  } else if (vek > STARE) {
     out.push({
       vaha: 'zle', co: `Weft server sa neozval ${trva(vek)}`, siete: [],
       detail: `naposledy ${kedy(stav.cas)}; zber na asuse nebeží alebo asus nie je dostupný, všetko nižšie je z toho času`,
@@ -234,6 +258,8 @@ const ui = {
   aktivna: 'protokol' as Sekcia,
   /** The detail lies over the page (narrow screens only). */
   list: false,
+  /** Part of a network's name: only those rows are drawn. */
+  hladaj: '',
   /** Market groups whose whole list of news is open. */
   vsetky: new Set<string>(),
 };
@@ -263,6 +289,7 @@ function kresli() {
   kresliSiete(kat);
   kresliZdravie(kat);
   kresliTrh(kat);
+  kresliCiel(kat);
   const zlych = zistene.filter((n) => n.vaha === 'zle').length;
   document.title = `${zistene.length ? `(${zlych || zistene.length}) ` : ''}Prehľad sietí`;
   vyskaHlavy();
@@ -277,7 +304,7 @@ function kresliHlavu() {
   const stare = zistene.find((n) => n.vaha === 'zle' && n.siete.length === 0 && (!stav || Date.now() - stav.cas > STARE));
   napln(hlava,
     h('div.lista', null,
-      h('a.znacka', { href: '#protokol', onclick: (e) => { e.preventDefault(); skoc('protokol'); } }, h('img', { src: 'icon.svg', alt: '', width: 24, height: 24 }), 'Prehľad sietí'),
+      h('a.znacka', { href: '#protokol', onclick: (e) => { e.preventDefault(); skoc('protokol'); } }, h('img', { src: ZNACKA, alt: '', width: 24, height: 24 }), 'Prehľad sietí'),
       h('nav', { 'aria-label': 'Časti' }, SEKCIE.map((s, i) =>
         h(`button.karta${ui.aktivna === s ? '.on' : ''}`, { 'data-s': s, title: `${SEKCIA[s].meno} (${i + 1})`, onclick: () => skoc(s) },
           h('kbd', null, i + 1), icon(s === 'zdravie' && zistene.length ? 'square-alert' : SEKCIA[s].ikona), h('span', null, SEKCIA[s].meno),
@@ -288,7 +315,7 @@ function kresliHlavu() {
   kresliVek();
 }
 function kresliVek() {
-  napln(vekEl, stav ? `stav ${pred(stav.cas)}` : 'stav chýba', kat ? h('span.kat', null, `katalóg ${katalogDen(kat.aktualne)}`) : null);
+  napln(vekEl, LOKALNA ? 'kópia · ' : '', stav ? `stav ${pred(stav.cas)}` : 'stav chýba', kat ? h('span.kat', null, `katalóg ${katalogDen(kat.aktualne)}`) : null);
   vekEl.title = stav ? `Weft server naposledy meral ${kedy(stav.cas)}` : '';
   vekEl.classList.toggle('zle', !stav || Date.now() - stav.cas > STARE);
 }
@@ -335,7 +362,8 @@ const ine = () => (ui.zoskupit === 'stav' ? 'druh' : 'stav');
 function kresliSiete(k: Katalog) {
   const skupiny = skupinyBodov(k);
   stlpce = skupiny.flatMap(([, b]) => b);
-  const vidno = k.siete.filter((s) => !ui.filter || kluc(s, ine()) === ui.filter);
+  const hlada = bezDiakritiky(ui.hladaj.trim());
+  const vidno = k.siete.filter((s) => (!ui.filter || kluc(s, ine()) === ui.filter) && (!hlada || bezDiakritiky(`${s.meno} ${s.id}`).includes(hlada)));
   const casti = druhy(ui.zoskupit).map((d) => [d, vidno.filter((s) => kluc(s, ui.zoskupit) === d)] as const).filter(([, s]) => s.length);
   riadky = casti.flatMap(([, s]) => s);
   if (!riadky.some((s) => s.id === ui.riadok)) ui.riadok = riadky[0]?.id ?? null;
@@ -377,7 +405,7 @@ function kresliSiete(k: Katalog) {
     h('thead', null,
       h('tr.schody', null, h('td.roh', { colspan: 3 }, legenda()), hlavicky, h('th.presah', { 'aria-hidden': 'true', style: `width:${presah}px;min-width:${presah}px` })),
       h('tr.weft', { title: 'Weft protokol: s ním sa porovnáva každá sieť' },
-        h('th.meno', { scope: 'row' }, h('span.m', null, h('img.obr', { src: 'icon.svg', alt: '', width: 16, height: 16 }), 'Weft')),
+        h('th.meno', { scope: 'row' }, h('span.m', null, h('img.obr', { src: ZNACKA, alt: '', width: 16, height: 16 }), 'Weft')),
         h('td.cesta', null, 'Vlastný'), h('td.riz'), bunky((b) => k.protokol.body[b.id], 'Weft'), h('td.presah'))),
     casti.map(([d, siete]) => h('tbody', null,
       h('tr.skup', null, h('th', { colspan: 3, scope: 'rowgroup' }, slovo(ui.zoskupit, d), h('span.n', null, siete.length)), h('td', { colspan: stlpce.length + skupiny.length })),
@@ -407,11 +435,27 @@ function kresliSiete(k: Katalog) {
         h(`button${ui.zoskupit === z ? '.on' : ''}`, { role: 'radio', 'aria-checked': String(ui.zoskupit === z), onclick: () => zoskup(z) }, ZOSKUPIT[z]))),
       h('span.popis', null, h('kbd', null, 'f'), ' Ukázať'),
       h('div.cipy', null, filtre.map((f) => h(`button.cip${ui.filter === f ? '.on' : ''}`, { 'aria-pressed': String(ui.filter === f), onclick: () => filtruj(f) }, f ? slovo(ine(), f) : 'Všetko'))),
+      h('label.popis', { for: 'hladaj' }, h('kbd', null, '/'), ' Hľadať'), hladajEl,
       // The arrows are the names of keys, not decoration. avoid-ai-design-ignore: CP3
       h('span.popis.klavesy', null, h('kbd', null, '↑↓'), ' sieť ', h('kbd', null, '←→'), ' bod ', h('kbd', null, 'Enter'), ' detail')),
+    vidno.length ? null : h('p.ticho', null, `Žiadna sieť nesedí na „${ui.hladaj.trim()}“.`),
     h('div.plocha', null, h('div.tkan-okno', null, tabulka), detail));
+  if (hladajMal) { hladajEl.focus(); hladajMal = false; }
   kresliKurzor(true);
 }
+const bezDiakritiky = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** One input for the whole life of the page, so typing in it survives each redraw of the table. */
+const hladajEl = h('input.hladaj', { id: 'hladaj', type: 'search', placeholder: 'meno siete', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+let hladajMal = false;
+hladajEl.addEventListener('input', () => {
+  ui.hladaj = hladajEl.value;
+  hladajMal = true; // the redraw moves the input, which takes its focus
+  if (kat) kresliSiete(kat);
+});
+hladajEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { hladajEl.value = ui.hladaj = ''; hladajEl.blur(); if (kat) kresliSiete(kat); e.preventDefault(); }
+  if (e.key === 'Enter' || e.key === 'ArrowDown') { hladajEl.blur(); e.preventDefault(); if (e.key === 'Enter') otvorDetail(true); }
+});
 /** The width of one character and of one checklist column in px: the font is monospaced, so a name's length is known. */
 function miery() {
   const sonda = h('span', { style: 'position:absolute;visibility:hidden;white-space:pre' }, '0'.repeat(20));
@@ -506,7 +550,7 @@ function kresliDetail(odVrchu: boolean) {
     cast('Stiahnutie histórie', veta(s.historia)),
     cast('Prečo funguje inak', veta(s.preco)),
     cast('Čo má len ona', veta(s.svoje)),
-    cast('Problémy a kto ich rieši', s.problemy.map((p) => h('div.problem', null, h('p', null, p.co), h('p.ries', null, h(`span.stitok.${p.kto}`, null, KTO[p.kto]), p.riesenie)))),
+    cast('Problémy a kto ich rieši', s.problemy.length ? null : h('p', null, 'Žiadny známy problém.'), s.problemy.map((p) => h('div.problem', null, h('p', null, p.co), h('p.ries', null, h(`span.stitok.${p.kto}`, null, KTO[p.kto]), p.riesenie)))),
     cast('Zoznam bod po bode', h('table.body', null, h('tbody', null, stlpce.map((b, i) => {
       const o = s.body[b.id] ?? { h: 'nevieme' as const };
       return h(`tr${i === ui.stlpec ? '.k' : ''}`, null, h('td.zn', { title: HODNOTA[o.h] }, znak(o.h)), h('th', { scope: 'row' }, b.meno), h('td.pozn', null, o.pozn ?? (o.h === 'ano' ? null : HODNOTA[o.h])));
@@ -559,7 +603,7 @@ function kresliZdravie(k: Katalog) {
   const beeper = Object.entries(s?.beeper ?? {}).sort((a, b) => Number(beeperStav(a[1])[1] === 'ok') - Number(beeperStav(b[1])[1] === 'ok'));
   napln(sekcia.zdravie,
     h('div.nadpis', null, h('h2.titul', null, 'Zdravie'),
-      h('p', null, s ? `Merané na Weft serveri ${pred(s.cas)} (${kedy(s.cas)}); stránka si stav berie znova každú minútu.` : 'Stav zo servera nemám.')),
+      h('p', null, s ? `Merané na Weft serveri ${pred(s.cas)} (${kedy(s.cas)}); ${LOKALNA ? 'toto je kópia v tomto počítači, asus ju prepisuje každých 10 minút; r ju načíta znova.' : 'stránka si stav berie znova každú minútu.'}` : 'Stav zo servera nemám.')),
     zistene.length
       ? h('ul.nalezy.velke', null, zistene.map(nalezEl))
       : h('p.dobre', null, icon('check-circle'), h('span', null, `Nič nie je pokazené: ${mnozne(s?.sluzby.length ?? 0, ['služba beží', 'služby bežia', 'služieb beží'])}, ${mnozne(s?.ucty.length ?? 0, ['prihlásenie drží', 'prihlásenia držia', 'prihlásení drží'])}, Beeper bez výpadku.`)),
@@ -614,6 +658,23 @@ function kresliTrh(k: Katalog) {
     skupiny);
 }
 
+// ——— 5 Cieľ ———
+
+function kresliCiel(k: Katalog) {
+  const c = k.ciel;
+  if (!c) { napln(sekcia.ciel, h('div.nadpis', null, h('h2.titul', null, 'Cieľ'), h('p', null, 'Katalóg ciele nemá.'))); return; }
+  const hotovych = c.body.filter((b) => b.stav === 'hotove').length;
+  napln(sekcia.ciel,
+    h('div.nadpis', null, h('h2.titul', null, 'Cieľ: kedy hľadať ľudí'), h('p', null, `${hotovych} z ${c.body.length} hotové`)),
+    h('p.veta', null, c.veta),
+    h('div.trh', null, c.body.map((b) => h('div.hrac', null,
+      h('p.kto', null, h('b', null, b.meno), h('br'), h(`span.st.${CIEL[b.stav][1]}`, null, CIEL[b.stav][0])),
+      h('p', null, b.teraz),
+      h('p.sled', null, h('span.ticho', null, 'Ďalej: '), b.dalej)))),
+    c.preco.length ? h('div.trh', null, h('h3', null, 'Prečo to ľudia budú chcieť'),
+      h('dl.zoznam', null, c.preco.map((x) => [h('dt', null, x.meno), h('dd', null, x.popis)]))) : null);
+}
+
 // ——— moving around ———
 
 function skoc(s: Sekcia) {
@@ -652,6 +713,7 @@ document.addEventListener('keydown', (e) => {
   const cislo = SEKCIE[Number(e.key) - 1];
   if (cislo) { skoc(cislo); e.preventDefault(); return; }
   if (e.key === 'r') { void obnov(); return; }
+  if (e.key === '/') { if (ui.aktivna !== 'siete') skoc('siete'); hladajEl.focus(); e.preventDefault(); return; }
   if (vDetaile) return; // inside the detail the arrows scroll it
   if (e.key === 'g') { zoskup(ine()); return; }
   if (e.key === 'f') { dalsiFilter(); return; }
@@ -667,6 +729,7 @@ document.addEventListener('keydown', (e) => {
 // ——— start and refresh ———
 
 async function obnov() {
+  if (LOKALNA) { location.reload(); return; } // the file on the disk is newer once asus rewrote it
   if (await nacitajStav()) kresli();
   else kresliVek();
 }
@@ -680,7 +743,7 @@ async function start() {
   aktivna();
 }
 void start();
-setInterval(() => void obnov(), 60_000);
+if (!LOKALNA) setInterval(() => void obnov(), 60_000);
 // The age in the bar moves on its own; crossing 30 minutes redraws the page with the alarm.
 let boloStare = false;
 setInterval(() => {
