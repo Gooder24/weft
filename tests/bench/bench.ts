@@ -263,6 +263,9 @@ async function measure(o: { window: string; label: string; cpu: number; origin: 
     await c.send('Runtime.enable');
     await c.send('Performance.enable');
     await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${instrument.toString()})()` });
+    // Every window lays out a page of one size. On the CI runner's small screen Electron's page was 1008x681 and
+    // WebView2's 1028x749, so WebView2 drew more at each chat switch: 9-19 % slower, 0-2 % at one size.
+    await c.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 680, deviceScaleFactor: 1, mobile: false });
     await c.send('Emulation.setCPUThrottlingRate', { rate: o.cpu });
     await c.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
     // nothing outside the local origin (no CDNs, no GIF service): blocked in the browser itself, so no request waits
@@ -300,8 +303,7 @@ async function measure(o: { window: string; label: string; cpu: number; origin: 
       const pt = await js<{ x: number; y: number; hash: string }>(c, `(() => { const e = document.querySelectorAll(${JSON.stringify(SEL.item)})[${i}]; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, hash: location.hash }; })()`);
       // ready = from letting the button go, which is what opens a chat, until another chat is open (the address changed)
       // with its messages on screen, then two frames. The page watches for it before the click and by its own clock:
-      // counted from the press, or watched for only after the click, the DevTools connection's round trips were in it,
-      // and WebView2's are slower by about a frame (it failed every third CI run on nothing).
+      // counted from the press, or watched for only after the click, it would hold the DevTools connection's round trips.
       await js(c, `{ const P = window.__perf; P.up = 0; const t0 = performance.now();
         P.ready = new Promise((done) => { const f = () => {
           if (P.up && location.hash !== ${JSON.stringify(pt.hash)} && (document.querySelectorAll(${JSON.stringify(SEL.event)}).length || document.querySelector('.detail .paper, .chat .empty')))

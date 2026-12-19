@@ -70,12 +70,15 @@ export default async function (w: Weft) {
   await page.waitForSelector('.side .item', { timeout: 60000 });
   await Bun.sleep(w.naozaj ? 8000 : 2500); // the first sync and the archive's list (its imports stamp) are in
   const asked: string[] = [];
+  let receiptPages = 0;
   const room = encodeURIComponent(chat![0]);
   page.on('request', (r) => {
     const u = r.url();
-    // Before „videné“ goes out while messages wait, Weft reads the timeline back to his last receipt (receiptSafe, 100
-    // at a time): not the chat's history, which comes by 50. The last step below fails if paging ever takes 100 too.
-    if (new URL(u).searchParams.get('limit') === '100') return;
+    // Before „videné“ goes out while messages wait, Weft reads the timeline back to his last receipt (receiptSafe): it
+    // asks for the event's place (context, limit 0) and then at most 10 pages of 100. Only those are not his history.
+    const limit = new URL(u).searchParams.get('limit');
+    if (limit === '0' && (u.includes(`/rooms/${room}/context/`) || u.includes(`/rooms/${chat![0]}/context/`))) { receiptPages = 10; return; }
+    if (limit === '100' && receiptPages > 0) { receiptPages--; return; }
     if ((u.includes(`/rooms/${room}/messages`) || u.includes(`/rooms/${chat![0]}/messages`)) && !u.includes('stored=1')) asked.push(u.includes('/_archive/') ? 'archív' : 'homeserver');
   });
   await openChat(chat![1]);
