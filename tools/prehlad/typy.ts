@@ -27,6 +27,60 @@ export type StavVoWefte = "vo-wefte" | "vo-feede" | "cez-telefon" | "pripravene"
 /** Ban risk as in docs/navrhy/2026-11-konektory: T0 nothing asks the network … T4 the network locks accounts for it. */
 export type Riziko = "T0" | "T1" | "T2" | "T3" | "T4";
 
+/** Release track for a network:
+ *  - stable: Weft Stable (100% legal: T0 zero-contact, T1 official API, open protocol, or signed DMA agreement)
+ *  - fringe: Weft Fringe (everything in Stable + unofficial bridges / ToS grey-zone used daily without mass bans)
+ *  - zatial-nie: no usable path today */
+export type Kanal = "stable" | "fringe" | "zatial-nie";
+
+/** Terms of Service posture for how Weft reaches the platform today. */
+export type TosVerdikt = "bez-kontaktu" | "legalne" | "siva-zona" | "porusuje-tolerovane" | "porusuje-prisne";
+
+export type TosInfo = {
+  kanal: Kanal;
+  verdikt: TosVerdikt;
+  /** Shadowban / reach or DM throttling risk. */
+  shadowban: string;
+  /** Temporary lock, checkpoint, CAPTCHA, or forced re-verification risk. */
+  docasnyBan: string;
+  /** Permanent ban / account disablement risk. */
+  trvalyBan: string;
+  /** Which Terms of Service rule applies (or why none is touched). */
+  pravidlo: string;
+  /** How (or whether) this network can move into Weft Stable legally. */
+  dohoda: string;
+  /** Rules people follow to avoid triggering anti-abuse filters. */
+  ochrana?: string;
+  /** Official Terms of Service or OpenTermsArchive page. */
+  tosUrl?: string;
+  /** OpenTermsArchive service name(s) matched by zber.ts for live ToS change tracking. */
+  otaMena?: string[];
+};
+
+export type BanZasah = "ban" | "docasny" | "shadowban" | "odpojenie";
+export type BanStavPriciny = "znama" | "neista" | "neznama";
+export type OslovenieStav = "na-oslovenie" | "oslovene" | "odpovedal" | "netreba";
+
+/** One publicly reported account ban, lock, shadowban, or forced logout tied to a bridge or unofficial client. */
+export type BanPripad = {
+  id: string;
+  siet: string;
+  zasah: BanZasah;
+  nastroj: string;
+  datum: string;
+  autor: string;
+  zdrojMeno: string;
+  odkaz: string;
+  kontaktUrl?: string;
+  coSaStalo: string;
+  pricina: string;
+  stavPriciny: BanStavPriciny;
+  zmenaMosta?: { popis: string; odkaz: string };
+  oslovenie: OslovenieStav;
+  otazky?: string[];
+  odpoved?: string;
+};
+
 export type Problem = {
   co: string;
   /** Who can solve it: the Matrix protocol (an MSC), the network itself, or us. */
@@ -67,6 +121,8 @@ export type Siet = {
   web?: string;
   /** How it describes itself on that site, word for word (znacky/o-sebe.json, read by znacky.ts). */
   oSebe?: { text: string; kde: string; zdroj: string; jazyk?: string; cas: string };
+  /** Terms of Service posture and Weft Stable / Weft Fringe track (tos.ts). */
+  tos?: TosInfo;
 };
 
 export type Bod = { id: BodId; meno: string; skupina: "spravy" | "ludia" | "spojenie" };
@@ -104,7 +160,15 @@ export type Ciel = {
 
 export type Ciele = { veta: string; body: Ciel[]; /** Why people will want one place for their messages. */ preco: { meno: string; popis: string }[] };
 
-export type Katalog = { aktualne: string; body: Bod[]; protokol: Protokol; siete: Siet[]; trh: Hrac[]; ciel?: Ciele };
+export type Katalog = {
+  aktualne: string;
+  body: Bod[];
+  protokol: Protokol;
+  siete: Siet[];
+  trh: Hrac[];
+  ciel?: Ciele;
+  bany?: BanPripad[];
+};
 
 // ——— stav.json, written by tools/prehlad/zber.ts on asus ———
 
@@ -113,12 +177,39 @@ export type Polozka = { nazov: string; odkaz: string; cas: number };
 /** od: when it last started (ms); restarty: how many times it restarted in the last 24 hours. */
 export type Sluzba = { unit: string; aktivna: boolean; od?: number; pamatMB?: number; restarty?: number };
 
-/** One login of one person in one bridge, as the bridge itself reports it. Guests are named by their localpart. */
+/** One login of one person in one bridge, as the bridge itself reports it. Guests are anonymised on the public page. */
 export type Ucet = { siet: string; kto: string; vlastnik: boolean; stav: string; chyba?: string; meno?: string };
 
 export type Roadmapa = { repo: string; hotove: number; chyba: number; chybajuce: string[]; zmena?: number; push?: number };
 
 export type Zdroj = { id: string; meno: string; skupina: Hrac["skupina"]; odkaz: string; polozky: Polozka[]; chyba?: string };
+
+/** One live ban/lock/checkpoint issue found on GitHub by zber.ts (continuously refreshed every few hours). */
+export type ZivyBan = {
+  id: string;
+  siet: string;
+  repo: string;
+  cislo: number;
+  nazov: string;
+  autor: string;
+  odkaz: string;
+  vytvorene: number;
+  upravene: number;
+  stav: string;
+  komentare: number;
+  uryvok?: string;
+  vZbierke?: boolean;
+};
+
+/** One live Terms of Service / Developer Terms / Policy commit from OpenTermsArchive matched to a catalog network. */
+export type TosZmena = {
+  siet: string;
+  sluzba: string;
+  dokument: string;
+  odkaz: string;
+  cas: number;
+  repo: string;
+};
 
 export type Stav = {
   /** When the collector finished, ms since 1970. The page calls the data stale after 30 minutes. */
@@ -131,4 +222,7 @@ export type Stav = {
   mosty: Roadmapa[];
   trh: Zdroj[];
   chyby: string[];
+  noveBany?: ZivyBan[];
+  tosZmeny?: TosZmena[];
+  banyZberCas?: number;
 };

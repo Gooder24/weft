@@ -28,11 +28,10 @@
   --error: #e5786d;
   --warning: #e2c08d;
   --info: #abe7e6;
-  /* The table's own measures: a column of the checklist, a row, one step of the head's staircase. */
   --stlpec: 26px;
   --riadok: 24px;
   --krok: 14px;
-  --hore: 42px; /* the bar's height; app.ts keeps it true */
+  --hore: 42px;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
@@ -55,7 +54,6 @@
     color-scheme: light;
   }
 }
-/* Phones draw the font smoothly at any size; 11 px is too small to read there. */
 @media (max-width: 700px) and (hover: none) {
   :root { --fs: 14px; --lh: 19px; --krok: 18px; --stlpec: 30px; --riadok: 32px; }
 }
@@ -68,38 +66,46 @@ body {
   font: var(--fs)/var(--lh) var(--font);
   color: var(--text);
   background: var(--page);
-  font-synthesis: none; /* one weight and no slant: a synthesised bold smears the bitmap */
+  font-synthesis: none;
   -webkit-text-size-adjust: 100%;
 }
-h2, h3, h4, p, ul, dl, dd, table { margin: 0; padding: 0; }
+h2, h3, h4, p, ul, dl, dd, table, pre { margin: 0; padding: 0; }
 h2, h3, h4, th, b, em, small, kbd { font: inherit; }
 ul { list-style: none; }
-button { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--link); text-underline-offset: 3px; }
 a:hover { color: var(--text); }
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 ::selection { background: var(--accent); color: var(--accent-text); }
 :focus-visible { outline: var(--bw) solid var(--text); outline-offset: 0; }
 svg.px { flex: none; }
-/* A key: the letter in a small frame, so it reads as something to press and not as a count. */
 kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: var(--bw) solid var(--line); border-radius: var(--radius-s); color: var(--muted); text-align: center; }
 .klavesy kbd { margin-left: 10px; }
 .ticho { color: var(--muted); }
 .cakam { padding: 24px 16px; color: var(--muted); }
 
-/* ——— the bar ——— */
+/* ——— the bar and global search ——— */
 .hlava { position: sticky; top: 0; z-index: 5; background: var(--page); border-bottom: var(--bw) solid var(--line); }
-.lista { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 0 16px; }
-.znacka { display: flex; align-items: center; gap: 8px; margin-right: 14px; color: var(--text); text-decoration: none; white-space: nowrap; }
+.lista { display: flex; align-items: center; gap: 4px; min-height: 42px; padding: 4px 16px; }
+.znacka { display: flex; align-items: center; gap: 8px; margin-right: 10px; color: var(--text); text-decoration: none; white-space: nowrap; }
 .lista nav { display: flex; gap: 2px; }
-.karta { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 5px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.karta { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 8px 0 5px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); white-space: nowrap; cursor: pointer; }
 .karta:hover { background: var(--hover); color: var(--text); }
 .karta.on { color: var(--link); }
 .pocet { min-width: 18px; padding: 1px 5px; border-radius: var(--radius-s); background: var(--error); color: var(--accent-text); text-align: center; }
 .pocet.pozor { background: var(--warning); }
-.vek { margin-left: auto; padding-right: 8px; color: var(--muted); white-space: nowrap; }
+.hladaj-box { display: flex; align-items: center; gap: 6px; margin-left: auto; padding: 0 6px 0 8px; height: 30px; min-width: 210px; max-width: 310px; flex: 0 1 260px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--muted); }
+.hladaj-box:focus-within { border-color: var(--link); color: var(--text); }
+.hladaj-vstup { width: 100%; min-width: 0; border: 0; background: none; color: var(--text); outline: none; }
+.hladaj-vstup::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.hladaj-vstup::placeholder { color: var(--muted); }
+.vymaz { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); cursor: pointer; }
+.vymaz:hover { background: var(--hover); color: var(--text); }
+.hladaj-pruh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 16px 8px; border-top: var(--bw) solid var(--line); }
+.vek { padding-left: 8px; padding-right: 6px; color: var(--muted); white-space: nowrap; }
 .vek.zle { color: var(--error); }
-.vek .kat { margin-left: 16px; }
+.vek .kat { margin-left: 12px; }
+@media (max-width: 1480px) { .vek .kat { display: none; } }
 .poplach { display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; padding: 4px 12px 4px 8px; border: var(--bw) solid var(--error); border-radius: var(--radius); color: var(--error); }
 .poplach span { color: var(--text); }
 .poplach b { color: var(--error); }
@@ -113,10 +119,14 @@ section + section { margin-top: 28px; border-top: var(--bw) solid var(--line); }
 .nadpis p { color: var(--muted); }
 h3 { display: flex; align-items: center; gap: 6px; margin: 16px 0 6px; color: var(--link); }
 h4 { margin: 12px 0 4px; color: var(--text); }
-.tlacidlo, .viac, .spat { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 6px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--soft); cursor: pointer; }
+.tlacidlo, .viac, .spat { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 8px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--soft); color: var(--text); text-decoration: none; cursor: pointer; white-space: nowrap; }
 .tlacidlo:hover, .viac:hover, .spat:hover { background: var(--hover); border-color: var(--accent); }
+.odkaz-btn { padding: 0; border: 0; background: none; color: var(--link); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.odkaz-btn:hover { color: var(--text); }
+.m-odkaz { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; text-align: left; }
+.m-odkaz:hover { color: var(--link); }
 
-/* The mark of one answer: a pixel square, told apart by shape first and colour second. */
+/* The mark of one answer */
 .z { position: relative; display: inline-block; flex: none; width: 10px; height: 10px; vertical-align: -1px; font-style: normal; }
 .z.ano { background: var(--text); }
 .z.ciastocne { border: var(--bw) solid var(--warning); background: var(--dno, var(--page)); }
@@ -126,12 +136,21 @@ h4 { margin: 12px 0 4px; color: var(--text); }
 .z.neda-sa::after { content: ''; position: absolute; left: 1px; top: 4px; width: 8px; height: 2px; background: var(--line-strong); }
 .z.nevieme { width: auto; min-width: 10px; height: auto; background: var(--dno, var(--page)); color: var(--muted); text-align: center; line-height: 10px; }
 
-/* A word of state: plain while fine, coloured when it is not. */
+/* State words, tags, release tracks, ToS and ban pills */
 .st.ok { color: var(--text); }
 .st.pozor { color: var(--warning); }
 .st.zle { color: var(--error); }
 .stitok { display: inline-flex; align-items: center; gap: 6px; padding: 1px 7px; border-radius: var(--radius-s); background: var(--soft); white-space: nowrap; }
 .stitok.my { background: var(--accent); color: var(--accent-text); }
+.verzia.stable, .stitok.verzia.stable, .stitok.tos-bez-kontaktu, .stitok.tos-legalne { color: var(--notice); }
+.verzia.fringe, .stitok.verzia.fringe, .stitok.tos-siva-zona, .stitok.tos-porusuje-tolerovane { color: var(--warning); }
+.verzia.zatial-nie, .stitok.verzia.zatial-nie { color: var(--muted); }
+.stitok.tos-porusuje-prisne, .stitok.ban-ban, .stitok.pricina-neznama { color: var(--error); }
+.stitok.ban-docasny, .stitok.ban-shadowban, .stitok.pricina-neista { color: var(--warning); }
+.stitok.ban-odpojenie { color: var(--info); }
+.stitok.pricina-znama, .stitok.osl-odpovedal { color: var(--notice); }
+.stitok.osl-na-oslovenie { background: var(--accent); color: var(--accent-text); }
+.stitok.osl-oslovene { color: var(--info); }
 .stupne { display: inline-flex; gap: 2px; }
 .stupne i { width: 4px; height: 8px; background: var(--line); }
 .stupne i.on { background: currentColor; }
@@ -140,8 +159,6 @@ h4 { margin: 12px 0 4px; color: var(--text); }
 .cesta.maily { color: var(--text); }
 .riz.T4 { color: var(--error); }
 .obr { flex: none; width: 16px; height: 16px; border-radius: 4px; }
-/* X's mark is drawn in black alone: on the dark theme it is turned to white. */
-/* Logos are drawn for light pages: on the dark one each sits on a light tile, so a black one (X, GitHub) shows. */
 img.obr { background: var(--text); padding: 1px; box-sizing: border-box; }
 @media (prefers-color-scheme: light) { img.obr { background: none; padding: 0; } }
 .obr.mono { display: inline-block; background: var(--soft); color: var(--muted); text-align: center; line-height: 16px; }
@@ -161,27 +178,30 @@ img.obr { background: var(--text); padding: 1px; box-sizing: border-box; }
 .zoznam dt { color: var(--text); }
 .zoznam dd { margin-bottom: 9px; color: var(--muted); }
 
-/* ——— 2 Siete: the table ——— */
+/* ——— 2 Siete: tools, filters and matrix ——— */
 .nastroje { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 4px; }
 .popis { color: var(--muted); white-space: nowrap; }
-.nastroje .seg + .popis { margin-left: 12px; }
+.nastroje .seg + .popis { margin-left: 10px; }
 .klavesy { margin-left: auto; }
 .seg { display: inline-flex; gap: 2px; padding: 2px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--soft); }
-.seg button { padding: 3px 10px; border: 0; border-radius: var(--radius-s); background: none; cursor: pointer; }
+.seg button { padding: 3px 9px; border: 0; border-radius: var(--radius-s); background: none; cursor: pointer; }
 .seg button:hover { background: var(--hover); }
 .seg button.on { background: var(--accent); color: var(--accent-text); }
-.cipy { display: flex; flex-wrap: wrap; gap: 4px; }
-.cip { padding: 3px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: none; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.cipy { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: none; color: var(--muted); white-space: nowrap; cursor: pointer; }
 .cip:hover { background: var(--hover); color: var(--text); }
 .cip.on { border-color: var(--link); color: var(--link); }
-.hladaj { width: 16ch; padding: 3px 8px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; }
-.hladaj:focus { outline: none; border-color: var(--link); }
+.cip.stable.on { border-color: var(--notice); color: var(--notice); }
+.cip.fringe.on { border-color: var(--warning); color: var(--warning); }
+.mobil-filtre { display: none; }
+.filtre-riadok { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; }
+.vyber { padding: 4px 8px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); cursor: pointer; max-width: 100%; }
+.vyber:focus { outline: none; border-color: var(--link); }
 
 .plocha { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 8px; align-items: start; }
 .tkan { border-collapse: separate; border-spacing: 0; }
 .tkan th, .tkan td { padding: 0; text-align: left; white-space: nowrap; }
 .tkan thead { position: sticky; top: var(--hore); z-index: 2; background: var(--page); }
-/* The staircase: a name stands at the top of its pole, the pole runs down into its column. */
 .schody .bod { position: relative; width: var(--stlpec); min-width: var(--stlpec); height: calc(var(--stupnov) * var(--krok) + 12px); }
 .vlajka { position: absolute; left: calc(var(--stlpec) / 2 - 1px); top: calc(var(--y) * var(--krok) + 8px); bottom: 0; padding-left: 5px; border-left: var(--bw) solid var(--line-strong); color: var(--muted); line-height: var(--krok); pointer-events: none; }
 .skm { position: absolute; left: calc(var(--stlpec) / 2 - 1px); top: calc((var(--y) - 1) * var(--krok) + 6px); color: var(--link); line-height: var(--krok); }
@@ -191,15 +211,17 @@ img.obr { background: var(--text); padding: 1px; box-sizing: border-box; }
 .legenda li { display: flex; align-items: center; gap: 8px; }
 .legenda .z { vertical-align: 0; }
 
-.tkan .meno { min-width: 196px; }
-.tkan .m { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--riadok); padding: 0 12px 0 6px; border: 0; background: none; text-align: left; }
+.tkan .meno { min-width: 186px; }
+.tkan .m { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--riadok); padding: 0 10px 0 6px; border: 0; background: none; text-align: left; }
 .tkan button.m { cursor: pointer; border-radius: var(--radius-s) 0 0 var(--radius-s); }
-.tkan .m em { margin-left: auto; padding-left: 8px; }
+.tkan .m em { margin-left: auto; padding-left: 6px; }
+.tkan .m em.bany-n { color: var(--error); }
 em.zle { color: var(--error); }
 em.pozor { color: var(--warning); }
-.tkan td.cesta { padding-right: 14px; }
-.tkan td.riz { padding-right: 16px; }
-.tkan td.riz .stupne { margin-right: 6px; }
+.tkan td.verzia { padding-right: 12px; }
+.tkan td.cesta { padding-right: 12px; }
+.tkan td.riz { padding-right: 14px; }
+.tkan td.riz .stupne { margin-right: 5px; }
 .tkan .b { position: relative; width: var(--stlpec); height: var(--riadok); text-align: center; cursor: default; }
 .tkan .b::before { content: ''; position: absolute; left: calc(var(--stlpec) / 2 - 1px); top: 0; bottom: 0; width: var(--bw); background: var(--line); }
 .tkan .b .z { z-index: 1; }
@@ -217,13 +239,12 @@ tr.s > td:nth-last-child(2) { border-radius: 0 var(--radius-s) var(--radius-s) 0
 .tkan td.b.k::before { display: none; }
 tr.s .medzera { position: relative; }
 
-/* ——— the network's detail, standing beside the table while it scrolls ——— */
+/* ——— network detail ——— */
 .detail { position: sticky; top: calc(var(--hore) + 12px); max-width: 76ch; max-height: calc(100vh - var(--hore) - 28px); overflow-y: auto; padding: 14px 16px 24px; border: var(--bw) solid var(--line); border-radius: var(--radius-l); background: var(--panel); overflow-wrap: anywhere; container-type: inline-size; --dno: var(--panel); }
 .detail:focus-visible { border-color: var(--text); outline: 0; }
 .detail .titul .obr { width: 24px; height: 24px; border-radius: var(--radius-s); line-height: 24px; font-size: var(--fs); }
 .stitky { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 6px; }
 .spat { display: none; margin-bottom: 10px; }
-/* In a narrow detail a note stands under its line's name instead of in a sliver beside it. */
 @container (max-width: 420px) {
   .detail .body tr:not(.skn) { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
   .detail .body th[scope=row] { width: auto; white-space: normal; }
@@ -235,6 +256,10 @@ tr.s .medzera { position: relative; }
 .bodk p + p { margin-top: 4px; }
 .bodk .z { margin-right: 8px; }
 .bodk b { color: var(--text); }
+.tos-detail dd { margin-bottom: 6px; }
+.mini-bany li { padding: 6px 0; border-top: var(--bw) solid var(--line); }
+.mini-bany li:first-child { border-top: 0; padding-top: 0; }
+.mini-bany p { margin-top: 3px; }
 .problem + .problem { margin-top: 8px; padding-top: 8px; border-top: var(--bw) solid var(--line); }
 .ries { margin-top: 3px; color: var(--muted); }
 .ries .stitok { margin-right: 8px; }
@@ -246,14 +271,66 @@ tr.s .medzera { position: relative; }
 .chyba li::before { content: ''; display: inline-block; width: 6px; height: 2px; margin: 0 6px 3px -12px; background: var(--line-strong); }
 .overene li { display: flex; align-items: center; gap: 6px; }
 
+/* ——— 3 ToS a bany ——— */
+.verzie { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 10px; }
+.verzia-karta { padding: 12px 14px; border: var(--bw) solid var(--line); border-radius: var(--radius-l); background: var(--panel); display: flex; flex-direction: column; gap: 8px; }
+.verzia-karta.stable { border-color: var(--line-strong); }
+.verzia-karta.fringe { border-color: var(--warning); }
+.verzia-hlava { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.verzia-hlava h3 { margin: 0; }
+.verzia-karta.stable .verzia-hlava h3 { color: var(--notice); }
+.verzia-karta.fringe .verzia-hlava h3 { color: var(--warning); }
+.verzia-body { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.verzia-body li { padding-left: 12px; }
+.verzia-body li::before { content: ''; display: inline-block; width: 5px; height: 2px; margin: 0 7px 3px -12px; background: var(--line-strong); }
+.verzia-karta .viac { align-self: flex-start; margin-top: auto; }
+
+.tos-okno { overflow-x: auto; margin-top: 6px; }
+.tos-tab { border-collapse: separate; border-spacing: 0; width: 100%; }
+.tos-tab th, .tos-tab td { padding: 6px 10px 6px 0; text-align: left; vertical-align: top; border-bottom: var(--bw) solid var(--line); }
+.tos-tab thead th { color: var(--muted); white-space: nowrap; }
+.tos-tab tbody th { white-space: nowrap; }
+.tos-tab td { max-width: 34ch; color: var(--muted); }
+.tos-tab td:nth-child(2), .tos-tab td:nth-child(3), .tos-tab td:nth-child(7) { white-space: nowrap; }
+
+.ban-hlava { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; }
+.ban-hlava h3 { margin: 0; }
+.ban-nastroje { margin-top: 8px; margin-bottom: 10px; }
+.ban-form { display: flex; flex-direction: column; gap: 8px; max-width: 92ch; margin: 8px 0 12px; padding: 12px 14px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius-l); background: var(--panel); }
+.form-mriezka { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.vstup { width: 100%; padding: 6px 8px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--page); color: var(--text); resize: vertical; }
+.vstup:focus { outline: none; border-color: var(--link); }
+.form-akcie { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+
+.ban-zoznam { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ban-karta { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-wrap: anywhere; }
+.ban-vrch { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.ban-datum { margin-left: auto; white-space: nowrap; }
+.ban-co { color: var(--text); }
+.ban-pric, .ban-zmena, .ban-odpoved, .ban-zdroj { color: var(--muted); }
+.oslovenie-box { margin-top: 2px; padding-top: 6px; border-top: var(--bw) solid var(--line); }
+.osl-otazky { color: var(--muted); margin-bottom: 6px; }
+.osl-otazky li { padding-left: 12px; }
+.osl-otazky li::before { content: ''; display: inline-block; width: 4px; height: 2px; margin: 0 6px 3px -10px; background: var(--accent); }
+
+.zivy-dvoj { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; margin-top: 12px; }
+.zivy-dvoj .novinky td:nth-child(2) { max-width: 24ch; }
+.zive-bany { margin-top: 8px; }
+.zive-bany li { padding: 7px 0; border-top: var(--bw) solid var(--line); overflow-wrap: anywhere; }
+.zive-bany li:first-child { border-top: 0; }
+.zivy-vrch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 2px; }
+
+.navod { margin-top: 16px; padding: 8px 12px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); max-width: 100ch; }
+.navod summary { cursor: pointer; color: var(--link); }
+.navod p { margin-top: 6px; }
+.kod { margin-top: 8px; padding: 8px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius-s); background: var(--page); overflow-x: auto; white-space: pre; color: var(--text); }
+
+/* ——— 4 Zdravie & 5 Trh ——— */
 .riadky { border-collapse: separate; border-spacing: 0; }
-.riadky th, .riadky td { padding: 3px 16px 3px 0; text-align: left; vertical-align: top; }
-.riadky th, .riadky td { white-space: nowrap; }
+.riadky th, .riadky td { padding: 3px 16px 3px 0; text-align: left; vertical-align: top; white-space: nowrap; }
 .riadky td.ticho { white-space: normal; max-width: 34ch; }
 .riadky .m { display: inline-flex; align-items: center; gap: 8px; }
 .riadky td.cislo, .novinky td.cislo { text-align: right; white-space: nowrap; color: var(--muted); }
-
-/* ——— what is broken ——— */
 .nalezy li { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; }
 .nalezy li.zle { color: var(--error); }
 .nalezy li.pozor { color: var(--warning); }
@@ -264,13 +341,12 @@ tr.s .medzera { position: relative; }
 .dobre { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); }
 .zdravie { display: grid; grid-template-columns: repeat(3, minmax(0, max-content)); gap: 0 56px; }
 
-/* ——— 4 Trh ——— */
 .hrac { display: grid; grid-template-columns: 26ch minmax(0, 64ch) minmax(0, 56ch); gap: 0 24px; padding: 6px 0; }
 .hrac + .hrac { border-top: var(--bw) solid var(--line); }
 .hrac .sled { color: var(--text); }
 .trh h4 { color: var(--muted); }
 .novinky { border-collapse: separate; border-spacing: 0; }
-.novinky td { padding: 2px 16px 2px 0; vertical-align: top; }
+.novinky td { padding: 3px 14px 3px 0; vertical-align: top; }
 .novinky td:first-child { width: 9ch; }
 .novinky a, .kto a, .zdroje a, .overene a { text-decoration: none; }
 .novinky a:hover, .kto a:hover, .zdroje a:hover, .overene a:hover { text-decoration: underline; }
@@ -278,12 +354,10 @@ tr.s .medzera { position: relative; }
 .viac { margin-top: 6px; }
 .zdroje { margin-top: 6px; max-width: 110ch; color: var(--muted); }
 
-/* Beside the detail the longest names are cut, so it keeps a readable width; the detail's title has the whole name. */
-@media (min-width: 1340px) and (max-width: 1599px) {
-  .tkan .m > span { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 1340px) and (max-width: 1620px) {
+  .tkan .m > span { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
 }
 
-/* ——— narrower than the table and its detail side by side: the detail lies over the page when asked ——— */
 @media (max-width: 1339px) {
   .plocha { display: block; }
   .tkan-okno { overflow-x: auto; margin: 0 -16px; padding: 0 16px; }
@@ -295,31 +369,37 @@ tr.s .medzera { position: relative; }
   .spat { display: inline-flex; }
   .klavesy { display: none; }
 }
+
 @media (max-width: 1179px) {
-  .protokol { grid-template-columns: minmax(0, 1fr); }
-  .zdravie { grid-template-columns: minmax(0, 1fr); }
+  .protokol, .zdravie, .verzie, .ban-zoznam, .zivy-dvoj { grid-template-columns: minmax(0, 1fr); }
   .hrac { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .lista { flex-wrap: wrap; }
+  .hladaj-box { order: 4; flex: 1 1 100%; max-width: none; margin-left: 0; }
 }
-/* A phone has no room for nineteen columns: each network is a row of its name, way in and risk, with its answers
-   as one strip of marks under it; the names of the lines are in the detail a tap opens. */
+
 @media (max-width: 700px) {
-  .lista { flex-wrap: wrap; padding: 4px 8px; }
-  .lista nav { order: 3; width: 100%; justify-content: space-between; }
+  .lista { flex-wrap: wrap; padding: 6px 10px; gap: 6px; }
+  .lista nav { order: 3; width: 100%; overflow-x: auto; justify-content: flex-start; gap: 4px; padding-bottom: 2px; }
+  .hladaj-box { order: 2; flex: 1 1 100%; height: 36px; }
+  .hladaj-box kbd { display: none; }
   .karta { padding: 0 8px; }
   .karta kbd, .karta svg, .obnov, .nastroje kbd, .vek .kat { display: none; }
   .znacka { margin-right: auto; }
-  .vek { margin-left: 0; }
+  .vek { margin-left: 0; padding: 0; }
+  .hladaj-pruh { padding: 6px 10px; }
   main { padding: 0 12px 48px; }
+  .mobil-filtre { display: inline-flex; }
+  .filtre-riadok { display: none; }
+  .filtre-riadok.otvorene { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .form-mriezka { grid-template-columns: minmax(0, 1fr); }
   .riadky th, .riadky td, .novinky td { padding-right: 10px; }
   .riadky th { white-space: normal; }
-  /* Units lose their common prefix, so a name and its state share one line. */
   .sluzby, .sluzby tbody { display: block; }
   .sluzby tr { display: grid; grid-template-columns: minmax(0, 1fr) 11ch 7ch; column-gap: 10px; }
   .sluzby th, .sluzby td { padding-right: 0; }
   .sluzby th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sluzby th .ticho, .sluzby td:empty { display: none; }
-  .sluzby td.cislo:last-child { grid-column: 2 / -1; text-align: left; }
-  .sluzby td.ticho:last-child { grid-column: 2 / -1; }
+  .sluzby td.cislo:last-child, .sluzby td.ticho:last-child { grid-column: 2 / -1; text-align: left; }
   .sluzby td:nth-child(3) { grid-column: 3; }
   .riadky td.ticho { max-width: none; overflow-wrap: anywhere; }
   .novinky, .novinky tbody { display: block; }
@@ -331,18 +411,27 @@ tr.s .medzera { position: relative; }
   .body th[scope=row] { width: auto; white-space: normal; }
   .zdravie, .protokol { gap: 0; }
 
+  /* Key bridges ToS table becomes stacked cards on a phone. */
+  .tos-tab, .tos-tab tbody { display: block; }
+  .tos-tab thead { display: none; }
+  .tos-tab tr { display: block; padding: 10px 12px; margin-bottom: 8px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); }
+  .tos-tab th, .tos-tab td { display: block; padding: 2px 0; border: 0; max-width: none; white-space: normal; }
+  .tos-tab td::before { content: attr(data-lbl) ': '; color: var(--text); }
+
   .tkan-okno { overflow: visible; margin: 0; padding: 0; }
   .tkan, .tkan thead, .tkan tbody { display: block; }
   .tkan tr { display: flex; flex-wrap: wrap; align-items: center; }
   .schody .bod, .schody .medzera, .tkan .presah, .skup td { display: none; }
   .roh { padding: 8px 0 !important; }
-  .tkan .meno { position: static; flex: 1 1 0; min-width: 0; background: none; }
-  .tkan .m { padding-left: 0; }
+  .tkan .meno { position: static; flex: 1 1 0; min-width: 0; max-width: 100%; overflow: hidden; background: none; }
+  .tkan .m { padding-left: 0; max-width: 100%; overflow: hidden; }
+  .tkan .m > span { overflow: hidden; text-overflow: ellipsis; }
   .tkan tr.s, .tkan tr.weft { padding: 2px 0 8px; }
   .tkan tr.s::after, .tkan tr.weft::after { content: ''; flex-basis: 100%; order: 1; }
   .tkan .b { order: 2; width: 14px; height: 12px; }
   .tkan .b::before { display: none; }
   .tkan td.medzera { order: 2; width: 8px; min-width: 8px; }
+  .tkan td.verzia { padding-right: 8px; }
   .tkan td.riz { padding-right: 0; }
   .tkan td.riz + td.b { margin-left: 22px; }
   .weft > * { border-bottom: 0; }
@@ -352,7 +441,6 @@ tr.s .medzera { position: relative; }
   .tkan td.b.k { outline: 0; }
 }
 
-/* How a network describes itself on its own site, quoted, and the link there. */
 .osebe { margin: 12px 0; }
 .osebe blockquote { margin: 0; padding: 6px 0 6px 10px; border-left: 2px solid var(--line); }
 .osebe .zdroj { margin-top: 4px; }

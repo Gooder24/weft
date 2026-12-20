@@ -1,7 +1,9 @@
 // The hand-written half of weft.dvoriste.xyz: every network against one checklist, Weft's own protocol on top and the
 // market around it. Change it here, then `tools/prehlad/deploy.sh`. The live half (logins, services, Beeper's status,
 // bridge roadmaps, market news) comes from zber.ts. A cell left out means „nevieme“: nobody has tried it here.
+import { BANY } from "./bany.ts";
 import { PLATFORMY } from "./platformy.ts";
+import { tosPreSiet } from "./tos.ts";
 import type { Bod, BodId, Ciele, Hrac, Katalog, Odpoved, Protokol, Siet } from "./typy.ts";
 import { WEBY } from "./weby.ts";
 import O_SEBE from "./znacky/o-sebe.json";
@@ -580,6 +582,11 @@ export const CIEL: Ciele = {
       dalej: "Karchi povie, či má byť stránka verejná (dvoriste.xyz/_calendar/book/…). Správca Microsoftu 365 povolí kalendár a stretnutia, aby Teams stretnutie vzniklo naozaj. Potom most matrix-microsoft prečíta obsadené časy z Outlooku a Teams. Každá ďalšia sieť s vlastnými hovormi či stretnutiami sa pripojí na ten istý Spôsob a „Pripojiť sa“.",
     },
     {
+      meno: "Dve verzie: Weft Stable (legálne) a Weft Fringe (mosty)", stav: "rozpracovane",
+      teraz: "Každá zo 157 platforiem je rozdelená do Weft Stable (T0 maily a telefón, T1 oficiálne API, otvorené protokoly, DMA) alebo Weft Fringe (mautrix mosty a sivá zóna). Stránka drží zbierku skutočných banov s príčinami aj zoznam prípadov na oslovenie a každých 6 h skenuje nové GitHub issues a zmeny ToS.",
+      dalej: "Osloviť autorov prípadov s neznámou príčinou (Meta, WhatsApp, Discord, X), zapísať odpovede cez `bun tools/prehlad/bany-pridaj.ts odpoved` a oddeliť inštaláciu Stable od Fringe v samotnom Wefte.",
+    },
+    {
       meno: "Stroj na hosting a ako ho ponúknem", stav: "nezacate",
       teraz: "Weft beží na asuse; hp ho neutiahne (bez SSE4.2, 1,9 GB). Hostia už majú každý vlastné dáta a vlastné mosty. Plány sú rozmyslené (Cloud: Individual, Duo, Family, Company; Managed selfhost; Selfhost), cena podľa toho, koľko kto zaplatí.",
       dalej: "Vybrať stroj (mini PC so 16 GB), spraviť z neho inštaláciu na jeden príkaz a jednu stránku s ponukou; prvého človeka pripojiť ako hosťa na asuse.",
@@ -601,10 +608,10 @@ const sKrokom = (s: Siet): Siet =>
       : { co: "Nikto to tu ešte neskúsil.", kto: "my", riesenie: "skúsiť cestu z „Ako je pripojená“ na vlastnom účte a „nevieme“ prepísať na skutočné odpovede" }],
   };
 
-/** Its site and what it says of itself there, when znacky.ts found words (a logo alone gives no oSebe). */
+/** Its site, self-description and Terms of Service / Stable-vs-Fringe classification. */
 const sWebom = (s: Siet): Siet => {
   const o = (O_SEBE as Record<string, { text: string; kde: string; zdroj: string; jazyk?: string; cas: string }>)[s.id];
-  return { ...s, web: WEBY[s.id], oSebe: o?.text ? { text: o.text, kde: o.kde, zdroj: o.zdroj, jazyk: o.jazyk, cas: o.cas } : undefined };
+  return { ...s, web: WEBY[s.id], oSebe: o?.text ? { text: o.text, kde: o.kde, zdroj: o.zdroj, jazyk: o.jazyk, cas: o.cas } : undefined, tos: tosPreSiet(s) };
 };
 
-export const KATALOG: Katalog = { aktualne: "2026-12-20", body: BODY, protokol: PROTOKOL, siete: [...SIETE, ...PLATFORMY].map(sKrokom).map(sWebom), trh: TRH, ciel: CIEL };
+export const KATALOG: Katalog = { aktualne: "2026-12-20", body: BODY, protokol: PROTOKOL, siete: [...SIETE, ...PLATFORMY].map(sKrokom).map(sWebom), trh: TRH, ciel: CIEL, bany: BANY };

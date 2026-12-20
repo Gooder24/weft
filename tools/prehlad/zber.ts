@@ -9,8 +9,9 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { BANY } from "./bany.ts";
 import { KATALOG } from "./siete.ts";
-import type { Polozka, Roadmapa, Sluzba, Stav, Ucet, Zdroj } from "./typy.ts";
+import type { Polozka, Roadmapa, Sluzba, Stav, TosZmena, Ucet, Zdroj, ZivyBan } from "./typy.ts";
 
 const argv = process.argv.slice(2);
 const OUT = argv.includes("--out") ? argv[argv.indexOf("--out") + 1]! : join(homedir(), ".cache/weft-prehlad");
@@ -31,6 +32,26 @@ const get = async (url: string, headers: Record<string, string> = {}): Promise<R
   if (!r.ok) throw new Error(`${url.replace(/\?.*/, "")}: HTTP ${r.status}`);
   return r;
 };
+
+/** Optional GitHub token from `gh` on asus so continuous ban/ToS/roadmap scans never hit the 60 req/h IP ceiling. */
+const GH_TOKEN = (() => {
+  try {
+    const r = Bun.spawnSync(["gh", "auth", "token"], { stdout: "pipe", stderr: "ignore" });
+    return r.exitCode === 0 ? r.stdout.toString().trim() : "";
+  } catch { return ""; }
+})();
+const ghHeaders = (): Record<string, string> => (GH_TOKEN ? { authorization: `Bearer ${GH_TOKEN}` } : {});
+
+/** Strips emails, phone-like digits, private IPs and bearer/session strings before writing public stav.json. */
+export function ocistiVerejne(text?: string): string | undefined {
+  if (!text) return undefined;
+  return text
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "<email>")
+    .replace(/\+?\d[\d\s-]{7,15}\d/g, "<číslo>")
+    .replace(/\b(?:100\.\d{1,3}|10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/g, "<ip>")
+    .replace(/(bearer|token|cookie|secret)[=:\s]+\S+/gi, "$1=<skryté>")
+    .slice(0, 260);
+}
 
 // ——— services ———
 function sluzby(): Sluzba[] {
@@ -131,7 +152,15 @@ async function ucty(): Promise<Ucet[]> {
     for (const [k, v] of Object.entries(m))
       for (const _ of Object.keys(v)) out.push({ siet: k === "teams" ? "teams" : "outlook", kto: vlastnik, vlastnik: true, stav: "CONNECTED" });
   } catch (e) { chyby.push(`microsoft: ${(e as Error).message}`); }
-  return out;
+  // Public stav.json never leaks real guest usernames or private error tokens/numbers.
+  const hostia = new Map<string, string>();
+  const verejnyKto = (u: Ucet) => {
+    if (u.vlastnik) return u.kto;
+    let alias = hostia.get(u.kto);
+    if (!alias) { alias = `hosť ${hostia.size + 1}`; hostia.set(u.kto, alias); }
+    return alias;
+  };
+  return out.map((u) => ({ siet: u.siet, kto: verejnyKto(u), vlastnik: u.vlastnik, stav: u.stav, chyba: ocistiVerejne(u.chyba) }));
 }
 
 // ——— Beeper ———
@@ -218,22 +247,143 @@ export function citajRoadmapu(md: string): Pick<Roadmapa, "hotove" | "chyba" | "
 async function mosty(): Promise<Roadmapa[]> {
   const repos = [...new Set(KATALOG.siete.flatMap((s) => (s.most ? [s.most] : [])))];
   return (await cache("mosty", 6 * 3600_000, async () => Promise.all(repos.map(async (repo): Promise<Roadmapa> => {
-    const info = (await (await get(`https://api.github.com/repos/${repo}`)).json()) as { default_branch: string; pushed_at: string };
+    const info = (await (await get(`https://api.github.com/repos/${repo}`, ghHeaders())).json()) as { default_branch: string; pushed_at: string };
     const r = await fetch(`https://raw.githubusercontent.com/${repo}/${info.default_branch}/ROADMAP.md`, { signal: AbortSignal.timeout(15_000) });
     const rm = r.ok ? citajRoadmapu(await r.text()) : { hotove: 0, chyba: 0, chybajuce: [] };
     return { repo, ...rm, push: Date.parse(info.pushed_at) };
   })))) ?? [];
 }
 
+// ——— live ban / suspension discovery (GitHub issues) and live ToS change tracking (OpenTermsArchive) ———
+
+const REPO_SIET: Record<string, string> = {
+  "mautrix/whatsapp": "whatsapp", "tulir/whatsmeow": "whatsapp", "WhiskeySockets/Baileys": "whatsapp",
+  "mautrix/facebook": "messenger", "mautrix/instagram": "instagram",
+  "mautrix/discord": "discord", "mautrix/telegram": "telegram",
+  "mautrix/signal": "signal", "AsamK/signal-cli": "signal",
+  "mautrix/linkedin": "linkedin", "mautrix/twitter": "x",
+  "mautrix/gmessages": "gmessages", "mautrix/slack": "slack",
+  "mautrix/googlechat": "googlechat", "mautrix/gvoice": "gvoice",
+  "mautrix/imessage": "imessage", "mautrix/bluesky": "bluesky",
+};
+
+function sietZIssue(repo: string, text: string): string {
+  if (repo === "mautrix/meta") return /\binstagram\b/i.test(text) ? "instagram" : "messenger";
+  return REPO_SIET[repo] ?? repo.split("/")[1] ?? "iny";
+}
+
+/** Keeps real account-restriction reports and drops routine bridge bugs (e.g. "database is locked", "queue disabled"). */
+export function jeBanIssue(nazov: string, body = ""): boolean {
+  const t = nazov.toLowerCase();
+  const v = `${nazov}\n${body.slice(0, 600)}`.toLowerCase();
+  if (/database is locked|sqlite|queue disabled|direct_media is disabled|power level|eviction|matrix.*ban|user banned in matrix|block and report spam|secret-scanning|backfill.*disables|reset chat encryption/i.test(t)) return false;
+  if (/\b(ban|banned|banning|bans|shadowban|suspended|suspension|unofficial app|account may be at risk|automated behaviou?r|account disabled|account is disabled|restricted my account|restricted soon|number banned|blocking.*checkpoint|challenge required|captcha|rate.?limit|429|login-cookie does not work|in-app approval push)\b/i.test(t)) return true;
+  return /\b(account.{0,20}(banned|disabled|suspended|locked|restricted)|we suspect automated|unofficial app|your account may be at risk|shadowban)\b/i.test(v);
+}
+
+const BAN_DOTAZY = [
+  'org:mautrix is:issue (banned OR suspended OR shadowban OR "automated behavior" OR "automated behaviour" OR checkpoint)',
+  'org:mautrix is:issue ("account disabled" OR "account is disabled" OR captcha OR "login-cookie")',
+  'repo:tulir/whatsmeow is:issue (banned OR "unofficial app" OR "account may be at risk" OR "restricted soon")',
+  'repo:WhiskeySockets/Baileys is:issue (banned OR "account may be at risk" OR "restricted my account")',
+  'repo:AsamK/signal-cli is:issue ("rate limit" OR captcha OR banned)',
+];
+
+async function noveBany(): Promise<ZivyBan[]> {
+  type GhIssue = { repository_url: string; number: number; title: string; body?: string; html_url: string; created_at: string; updated_at: string; state: string; comments: number; user?: { login?: string } };
+  const raw = (await cache("nove-bany", 6 * 3600_000, async () => {
+    const mapa = new Map<string, ZivyBan>();
+    for (const q of BAN_DOTAZY) {
+      const r = await get(`https://api.github.com/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=15`, ghHeaders());
+      const j = (await r.json()) as { items?: GhIssue[] };
+      for (const i of j.items ?? []) {
+        const repo = i.repository_url.split("/").slice(-2).join("/");
+        if (!jeBanIssue(i.title, i.body ?? "")) continue;
+        const uryvok = (i.body ?? "").replace(/!\[[^\]]*\]\([^)]*\)|<[^>]+>|```[\s\S]*?```/g, " ").replace(/\s+/g, " ").trim().slice(0, 210);
+        const key = `${repo}#${i.number}`;
+        mapa.set(key, {
+          id: key,
+          siet: sietZIssue(repo, `${i.title}\n${uryvok}`),
+          repo,
+          cislo: i.number,
+          nazov: i.title.trim(),
+          autor: i.user?.login ? `@${i.user.login}` : "neznámy",
+          odkaz: i.html_url,
+          vytvorene: Date.parse(i.created_at) || 0,
+          upravene: Date.parse(i.updated_at) || 0,
+          stav: i.state,
+          komentare: i.comments ?? 0,
+          uryvok: ocistiVerejne(uryvok) || undefined,
+        });
+      }
+    }
+    return [...mapa.values()].sort((a, b) => b.upravene - a.upravene).slice(0, 40);
+  })) ?? [];
+  const zname = new Set(BANY.map((b) => b.odkaz.replace(/#.*$/, "")));
+  return raw.map((x) => ({ ...x, vZbierke: zname.has(x.odkaz.replace(/#.*$/, "")) }));
+}
+
+const OTA_REPOS = ["OpenTermsArchive/vlopses-us-versions", "OpenTermsArchive/contrib-versions"];
+
+async function tosZmeny(): Promise<TosZmena[]> {
+  type GhCommit = { html_url: string; commit: { message: string; author?: { date?: string } } };
+  const sluzbaNaSiet = new Map<string, string>();
+  for (const s of KATALOG.siete) {
+    for (const alias of s.tos?.otaMena ?? []) sluzbaNaSiet.set(alias.toLowerCase(), s.id);
+  }
+  const zoradene = [...sluzbaNaSiet.entries()].sort((a, b) => b[0].length - a[0].length);
+  return (await cache("tos-zmeny", 6 * 3600_000, async () => {
+    const out: TosZmena[] = [];
+    const videne = new Set<string>();
+    for (const repo of OTA_REPOS) {
+      const r = await get(`https://api.github.com/repos/${repo}/commits?per_page=50`, ghHeaders());
+      const commits = (await r.json()) as GhCommit[];
+      for (const c of commits) {
+        const line = c.commit.message.split("\n")[0] ?? "";
+        const m = /^Record new changes of (.+)$/i.exec(line);
+        if (!m) continue;
+        const predmet = m[1]!.trim();
+        const nizke = predmet.toLowerCase();
+        const zhoda = zoradene.find(([alias]) => nizke.startsWith(`${alias} `));
+        if (!zhoda) continue;
+        const [alias, siet] = zhoda;
+        const sluzba = predmet.slice(0, alias.length);
+        const dokument = predmet.slice(alias.length).trim();
+        if (!/(terms|policy|agreement|guidelines|conditions|developer|acceptable|privacy)/i.test(dokument)) continue;
+        const kluc = `${siet}:${dokument.toLowerCase()}`;
+        if (videne.has(kluc)) continue;
+        videne.add(kluc);
+        out.push({ siet, sluzba, dokument, odkaz: c.html_url, cas: Date.parse(c.commit.author?.date ?? "") || 0, repo });
+      }
+    }
+    return out.sort((a, b) => b.cas - a.cas).slice(0, 30);
+  })) ?? [];
+}
+
 if (import.meta.main) {
-  const [u, b, inc, m, t] = await Promise.all([
+  const [u, b, inc, m, t, nb, tz] = await Promise.all([
     ucty(),
     cache("beeper", 5 * 60_000, beeper),
     cache("beeper-incidenty", 30 * 60_000, async () => citajFeed(await (await get("https://api.instatus.com/status/beeperstatus.com/history.atom")).text()).slice(0, 8)),
     mosty(),
     trh(),
+    noveBany(),
+    tosZmeny(),
   ]);
-  const stav: Stav = { cas: Date.now(), sluzby: sluzby(), ucty: u, beeper: b ?? {}, beeperIncidenty: inc ?? [], mosty: m, trh: t, chyby };
+  const teraz = Date.now();
+  const stav: Stav = {
+    cas: teraz,
+    sluzby: sluzby(),
+    ucty: u,
+    beeper: b ?? {},
+    beeperIncidenty: inc ?? [],
+    mosty: m,
+    trh: t,
+    chyby: chyby.map((c) => ocistiVerejne(c) ?? c),
+    noveBany: nb,
+    tosZmeny: tz,
+    banyZberCas: teraz,
+  };
   const file = join(OUT, "stav.json");
   writeFileSync(file, JSON.stringify(stav));
   if (!argv.includes("--no-copy")) {
@@ -248,5 +398,5 @@ if (import.meta.main) {
       if (r.exitCode) console.error(`x270 nedostupný, kópia počká: ${r.stderr.toString().trim().split("\n").pop()}`);
     }
   }
-  console.log(`stav: ${stav.sluzby.length} služieb, ${u.length} účtov, ${Object.keys(stav.beeper).length} sietí Beeperu, ${m.length} máp, chyby ${chyby.length}`);
+  console.log(`stav: ${stav.sluzby.length} služieb, ${u.length} účtov, ${Object.keys(stav.beeper).length} sietí Beeperu, ${m.length} máp, ${nb.length} banov, ${tz.length} zmien ToS, chyby ${chyby.length}`);
 }
