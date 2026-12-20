@@ -41,6 +41,19 @@ export const LINKS: LinkApp[] = [
       code: T('Na mobile vo WhatsAppe: Settings → Linked devices → Link a device → Link with phone number instead, a zadaj tento kód.'),
     },
   },
+  // Telegram pairs as a linked device (mautrix-telegram, QR code or phone number + code + optional 2FA password).
+  // No login window is needed, so it works outside the desktop app too.
+  {
+    id: 'telegram', name: 'Telegram', icon: '/telegram.svg', base: '/_bridges/telegram/_matrix/provision/v3', flow: 'qr', anywhere: true, multi: true,
+    otherFlow: { qr: ['phone', T('Pripojiť kódom cez telefónne číslo')], phone: ['qr', T('Pripojiť QR kódom')] },
+    hints: {
+      qr: T('Na mobile v Telegrame: Settings → Devices → Link Desktop Device, a naskenuj tento kód.'),
+    },
+    fields: {
+      'fi.mau.telegram.login.code': { name: T('Prihlasovací kód'), description: T('Kód, ktorý Telegram poslal do tvojej appky alebo cez SMS.') },
+      'fi.mau.telegram.login.password': { name: T('Heslo (2FA)'), description: T('Ak máš v Telegrame zapnuté dvojstupňové overenie.') },
+    },
+  },
   // Any number of Gmail addresses, each its own login (multi): the bridge has no people to search.
   {
     id: 'gmail', name: 'Gmail', icon: '/gmail.ico', base: '/_bridges/gmail/_matrix/provision/v3', flow: 'google',
@@ -107,7 +120,10 @@ export async function refreshLinks() {
           ? [{ id: ping.Discord.id, name: 'Discord', state: { state_event: ping.Discord.connected ? 'CONNECTED' : 'CONNECTING' } }]
           : [];
       } else {
-        fresh[app.id] = (await prov<{ logins?: Login[] }>(app, 'GET', '/whoami')).logins || [];
+        const who = await prov<{ logins?: Login[]; network?: unknown }>(app, 'GET', '/whoami');
+        // An SPA fallback (HTML 200 parsed as {}) has neither logins nor network: treat as unoffered (404).
+        if (!('logins' in who) && !('network' in who)) throw Object.assign(new Error('not offered'), { status: 404 });
+        fresh[app.id] = who.logins || [];
       }
       S.linksAbsent.delete(app.id);
     } catch (err) {

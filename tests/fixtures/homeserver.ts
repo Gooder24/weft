@@ -44,6 +44,7 @@ const PEOPLE: Record<string, [string, string]> = {
   vargova: [`@teams_6f1c2a4e-0000-4000-8000-000000000001:${HS}`, 'Ing. Jana Vargová'],
   ema: [`@matrix_ema=3aexample.org:${HS}`, 'Ema Rybárová'],
   kuba_x: [`@twitter_1500000001:${HS}`, 'Jakub Dev'],
+  miro_tg: [`@telegram_77000001:${HS}`, 'Miro Kráľ'],
   hermes: [`@hermes:${HS}`, 'Hermes'],
   teacher: [`@edupage_ucitel_1001:${HS}`, 'Mgr. Eva Šimková'],
   teacher2: [`@edupage_ucitel_1002:${HS}`, 'Mgr. Juraj Kollár'],
@@ -59,7 +60,7 @@ const STRANGER: [string, string] = [`@discord_${STRANGER_ID}:${HS}`, 'riko_kocky
 const STRANGER_ROOM = `!riko:${HS}`;
 const BRIDGES: Record<string, [string, string]> = {
   messenger: ['facebookgo', 'Messenger'], instagram: ['instagramgo', 'Instagram'], whatsapp: ['whatsapp', 'WhatsApp'],
-  discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'], twitter: ['twitter', 'X'],
+  discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'], twitter: ['twitter', 'X'], telegram: ['telegram', 'Telegram'],
   cofounder: ['cofounder', 'Co-Founder Matching'], // a connector's chat (server/connect): read-only, made from mails
   orders: ['orders', 'Objednávky'], packeta: ['packeta', 'Packeta'],
   snapchat: ['snapchat', 'Snapchat'], // from the phone's notifications (server/connect/connectors/phone.ts SOCIAL)
@@ -107,6 +108,9 @@ const CHATS: Chat[] = [
   // X direct messages (mautrix-twitter, its m.bridge protocol „twitter“).
   { id: 'kuba-x', net: 'twitter', people: ['kuba_x'], messages: [
     [2 * DAY / MIN, 'kuba_x', 'videl som tvoj post o Wefte, dá sa to niekde skúsiť?'], [2 * DAY / MIN - 15, null, 'jasné, pošlem ti odkaz']] },
+  // Telegram messages (mautrix-telegram, its m.bridge protocol „telegram“).
+  { id: 'miro-tg', net: 'telegram', people: ['miro_tg'], messages: [
+    [2 * DAY / MIN + 5, 'miro_tg', 'pošleš mi na Telegrame tú adresu na sobotu?'], [2 * DAY / MIN - 10, null, 'jasné, píšem ju sem']] },
   // One person on Instagram and on Snapchat (the phone's notifications): the same full name merges them into one row.
   { id: 'zora-i', net: 'instagram', people: ['zora_i'], messages: [
     [3 * DAY / MIN, 'zora_i', 'pozri si môj príbeh'], [3 * DAY / MIN - 30, null, 'pozriem večer']] },
@@ -283,6 +287,7 @@ const LOGINS: Record<string, Json[]> = {
   outlook: [{ id: 'demo-outlook', name: 'ty@skola.example.org', state: { state_event: 'CONNECTED' } }],
   matrix: [{ id: 'ty_example_org', name: '@ty:example.org', state: { state_event: 'CONNECTED' } }],
   twitter: [{ id: '1500000000', name: '@ty_demo', state: { state_event: 'CONNECTED' } }],
+  telegram: [{ id: '77000000', name: '+421 900 111 222', state: { state_event: 'CONNECTED' } }],
 };
 
 // The files of the made-up messages: a 1×1 PNG for every picture, a few bytes for the rest.
@@ -973,6 +978,27 @@ location.replace('/');
     const net = path.split('/')[2] ?? '';
     if (net === 'discord' && path.endsWith('/ping')) return json({ Discord: { logged_in: true, connected: true, id: '900000000000000000' } });
     if (path.endsWith('/whoami')) return json({ logins: LOGINS[net] ?? [] });
+    if (net === 'telegram' && path.endsWith('/login/start/qr')) {
+      return json({
+        login_id: 'tg-qr-1',
+        type: 'display_and_wait',
+        step_id: 'fi.mau.telegram.login.show_qr',
+        display_and_wait: { type: 'qr', data: 'tg://login?token=demo-token' },
+      });
+    }
+    if (net === 'telegram' && path.endsWith('/login/start/phone')) {
+      return json({
+        login_id: 'tg-phone-1',
+        type: 'user_input',
+        step_id: 'fi.mau.telegram.login.phone_number',
+        user_input: { fields: [{ type: 'phone_number', id: 'fi.mau.telegram.login.phone_number', name: 'Phone number' }] },
+      });
+    }
+    if (net === 'telegram' && path.includes('/display_and_wait')) {
+      await Bun.sleep(5000);
+      return json({ errcode: 'M_UNKNOWN', error: 'timeout' }, 504);
+    }
+    if (net === 'telegram' && path.includes('/login/cancel/')) return json({});
     if (net === 'gmail' && path.includes('/codes')) {
       await Bun.sleep(5000); // a long poll that never brings a code
       return json({ seq: 0, codes: [], ttl: 600, now: Date.now() });

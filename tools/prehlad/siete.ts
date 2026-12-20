@@ -391,16 +391,17 @@ export const SIETE: Siet[] = [
   // ——— ready on asus, switched off ———
   {
     id: "telegram", meno: "Telegram", skupina: "chat", stav: "pripravene", cesta: "oficialne", riziko: "T2",
-    spojenie: "mautrix-telegram (Go, bridgev2) je na asuse nachystaný, chýbajú kľúče api_id a api_hash.",
+    spojenie: "Klient Weftu aj mautrix-telegram v26.12 (Go, bridgev2) na asuse sú pripravené; chýbajú len kľúče api_id a api_hash z my.telegram.org.",
     oficialne: "MTProto s vlastným api_id z my.telegram.org (Telegram ho dáva oficiálne)", most: "mautrix/telegram", beeper: "Telegram",
     body: {
       text: ano(), formatovanie: ano(), subory: ano(), hlasovky: ano(), odpovede: ano(), upravy: ano(), mazanie: ano(), reakcie: ano(),
       precitane: ano(), pise: ano(), skupiny: ano(), "nove-chaty": ano(), ankety: nie("podľa roadmapy mostu"),
       historia: ano("Telegram drží všetko na serveri"), hovory: nie(), sifrovanie: cast("bežné chaty šifruje len k serveru; tajné chaty most nevie"),
     },
-    historia: "Cloud: všetko je na serveri Telegramu, most ju vie stiahnuť (backfill nezapneme bez Karchiho áno).",
+    historia: "Cloud: všetko je na serveri Telegramu, most ju vie stiahnuť (backfill je vypnutý bez Karchiho áno).",
     preco: "Jediná veľká sieť, ktorá cudzích klientov oficiálne dovoľuje: vlastný api_id je legálny.",
-    problemy: [{ co: "Chýbajú kľúče.", kto: "my", riesenie: "Karchi si vytvorí api_id a api_hash na my.telegram.org/apps, keď Telegram začne používať" }],
+    problemy: [{ co: "Chýbajú kľúče api_id a api_hash.", kto: "my", riesenie: "Karchi ich vytvorí na my.telegram.org/apps a vloží do karty; potom sa zapne matrix-spike-telegram" }],
+    overene: ["telegram-spravy"],
   },
 
   // ——— a maintained bridge exists, never tried here ———
@@ -453,11 +454,12 @@ export const SIETE: Siet[] = [
     problemy: [{ co: "Odpovede a hlasovky most nevie.", kto: "siet", riesenie: "sledovať roadmapu" }],
   },
   {
-    id: "x", meno: "X (Twitter)", skupina: "socialne", stav: "mozne", cesta: "neoficialne", riziko: "T4",
-    spojenie: "Príspevky profilov sú už vo Feede (verejné API FxTwitter, bez prihlásenia); správy by šli cez mautrix-twitter s cookies.", oficialne: "platené API, DM len vo vyšších plánoch", most: "mautrix/twitter", beeper: "X (Twitter)",
+    id: "x", meno: "X (Twitter)", skupina: "socialne", stav: "vo-wefte", cesta: "neoficialne", riziko: "T4",
+    spojenie: "Príspevky profilov sú vo Feede (verejné API FxTwitter, bez prihlásenia); správy idú cez mautrix-twitter s cookies v prihlasovacom okne desktopu cez asus (beta).", oficialne: "platené API, DM len vo vyšších plánoch", most: "mautrix/twitter", beeper: "X (Twitter)", sluzby: ["matrix-spike-twitter"],
     body: { text: ano(), formatovanie: neda(), subory: ano(), reakcie: ano(), pise: nie(), precitane: nie(), historia: nie("ani pri vytvorení chatu") },
     historia: "Most nevie stiahnuť starú históriu.", preco: "Sieť príspevkov; správy sú vedľajšie a API je platené.",
     problemy: [{ co: "Bez histórie a prečítaných.", kto: "siet", riesenie: "sledovať roadmapu" }],
+    overene: ["x-spravy"],
   },
   {
     id: "bluesky", meno: "Bluesky", skupina: "socialne", stav: "mozne", cesta: "oficialne", riziko: "T1",

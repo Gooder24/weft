@@ -251,6 +251,13 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   by the bridge's cookie step (ct0, auth_token) in the desktop shell's login window, out through asus as x270 blocks x.com.
   No contact list or search: a chat starts by @username (provisioning `create_dm`, which only checks that X lets him write).
   Check: `features/x-spravy`.
+- Telegram (Karchi's account only; 2026-12-20) is mautrix-telegram (github.com/mautrix/telegram, v0.2612.0 prebuilt
+  amd64 binary in asus `~/matrix-spike/bin/mautrix-telegram`), config and `mautrix-telegram.db` in
+  `~/matrix-spike/telegram/`, unit `matrix-spike-telegram` (MemoryMax 256M), appservice `appservices/telegram.yaml`
+  (bot `telegrambot`, ghosts `@telegram_<id>`), 127.0.0.1:29317 behind Caddy's `/_bridges/telegram/`, backfill off,
+  `message_status_events: true`. Settings → Účty → Telegram signs in by QR code (`qr`, anywhere) or phone number + code
+  + optional 2FA password (`phone`), using Karchi's own `api_id` and `api_hash` from my.telegram.org/apps.
+  Check: `features/telegram-spravy`.
 - The cleanup (`matrix-gmail cleanup`, `matrix-spike-gmail-cleanup.timer`) moves explicitly enabled accounts'
   Gmail Promotions and Social categories to Trash every five minutes on asus, including old mail.
   Policy: `gmail/state/cleanup-policy.json`; private audit/status alongside it. Never empty Trash or

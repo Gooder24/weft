@@ -50,6 +50,7 @@ export const APPS = [
   { id: 'instagram', name: 'Instagram', icon: '/instagram.png' },
   { id: 'discord', name: 'Discord', icon: '/discord.png' },
   { id: 'whatsapp', name: 'WhatsApp', icon: '/whatsapp.webp' },
+  { id: 'telegram', name: 'Telegram', icon: '/telegram.svg' },
   { id: 'teams', name: 'Teams', icon: '/teams.png' },
   { id: 'gmail', name: 'Gmail', icon: '/gmail.ico' },
   { id: 'outlook', name: 'Outlook', icon: '/outlook.png' },
