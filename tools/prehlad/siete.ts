@@ -30,6 +30,7 @@ export const BODY: Bod[] = [
   { id: "nove-chaty", meno: "Nový chat z Weftu", skupina: "spojenie" },
   { id: "historia", meno: "Stará história", skupina: "spojenie" },
   { id: "hovory", meno: "Hovory", skupina: "spojenie" },
+  { id: "terminy", meno: "Kalendár", skupina: "spojenie" },
   { id: "sifrovanie", meno: "Šifrovanie", skupina: "spojenie" },
 ];
 
@@ -52,12 +53,14 @@ export const PROTOKOL: Protokol = {
     "nove-chaty": ano("Ctrl+N: siete hore, ľudia zo všetkých sietí, hľadanie mimo kontaktov"),
     historia: ano("archív (exporty, staré maily, celé chaty) v zariadení aj offline; patrí človeku, nie sieti"),
     hovory: cast("dnes okno siete (Messenger, Instagram, Teams); vlastné hovory v HOVORY-PLAN.md"),
+    terminy: ano("termín v správe ponúkne „Pridať do kalendára“ a rozozná videohovor, hovor a osobne; kalendár spája rozvrh, udalosti, odbery .ics a rezervácie"),
     sifrovanie: ano("Matrix šifruje (Megolm); Priamo je šifrované od konca po koniec. Most správu musí prečítať, preto beží u človeka, nie u nás"),
   },
   navyse: [
     { meno: "Okná na čítanie", popis: "správy neprídu kedykoľvek, ale v 1 až 8 oknách denne; Práca a „Na chvíľu“ sú jediné výnimky. Pozornosť riadi človek, nie sieť." },
     { meno: "Jeden človek, nie päť chatov", popis: "zlúčené chaty, spoločná farba a profil, mapa ľudí; odpoveď ide tou sieťou, ktorú si vybral, inak tou, ktorou písal on." },
     { meno: "História patrí tebe", popis: "archív, exporty, kópia v zariadení; keď most padne alebo sieť zanikne, správy ostanú." },
+    { meno: "Kalendár a rezervácie (ako cal.com)", popis: "odkaz ukáže len časy, keď máš v celom kalendári voľno; kto si čas vyberie, čaká na tvoje Potvrdiť, kým to pri odkaze nevypneš (potom sa zapíše hneď). Pri videohovore vie Weft vytvoriť Teams stretnutie a dať jeho odkaz do udalosti. Čo ešte chýba, je v Cieli." },
     { meno: "Inbox zero", popis: "Odložiť s konceptom, Maily po odosielateľoch, Nechcem (odhlási), zásielky ako stav, nie ako správy." },
     { meno: "Agenti ako ľudia v tíme", popis: "`weft` dáva agentom čítanie, hľadanie a koncepty; koncept od agenta čaká na teba, nikdy neodíde sám." },
     { meno: "Skupina pre človeka bez účtu", popis: "kópia skupiny na sieť, ktorú ten človek má, s menami autorov a jeho odpoveďami späť." },
@@ -120,7 +123,7 @@ export const SIETE: Siet[] = [
       precitane: ano(), dorucene: ano("len chaty jeden na jedného"), pise: ano(), profil: ano("„about“ a statusy z posledného dňa (vlastná záplata)"),
       skupiny: ano("aj nová skupina z Weftu"), "nove-chaty": ano("podľa čísla, 0900… ako +421"),
       historia: cast("pri prepojení telefón pošle posledných 50 správ na chat; viac len export chatu"),
-      hovory: nie("most ukáže len oznam o hovore"), sifrovanie: cast("šifrované až po most; most dešifruje na tvojom serveri"),
+      hovory: nie("most ukáže len oznam o hovore"), terminy: ano("termín v správe → „Pridať do kalendára“ aj so spôsobom; v skupine, kde je okrem teba najviac 8 ľudí"), sifrovanie: cast("šifrované až po most; most dešifruje na tvojom serveri"),
     },
     historia: "Telefón je hlavné zariadenie a server WhatsAppu históriu nedrží: pri prepojení ju pošle telefón (história sync), u nás 50 správ na chat. Staršie: v telefóne „Exportovať chat“ (zip s textom a médiami) a import do archívu.",
     preco: "Šifrovanie od konca po koniec a telefón ako zdroj pravdy: Weft je len ďalšie prepojené zariadenie. Keď telefón 14 dní nie je online, WhatsApp prepojené zariadenia odhlási.",
@@ -142,7 +145,7 @@ export const SIETE: Siet[] = [
       upravy: ano(), mazanie: ano(), reakcie: ano(), ankety: cast("ankety z Messengera neprídu celé"), poloha: ano(),
       precitane: ano(), dorucene: cast("len šifrované chaty jeden na jedného"), pise: ano(), profil: ano("riadok z vyhľadávania Facebooku (mesto, škola, spoločný priateľ)"),
       skupiny: ano(), "nove-chaty": ano("hľadanie podľa mena"), historia: ano("most stránkuje pri posúvaní nahor; celé cez export"),
-      hovory: cast("okno siete v desktopovej appke"), sifrovanie: cast("šifrované chaty dešifruje most"),
+      hovory: cast("okno siete v desktopovej appke"), terminy: ano("termín v správe → „Pridať do kalendára“ aj so spôsobom; v skupine, kde je okrem teba najviac 8 ľudí"), sifrovanie: cast("šifrované chaty dešifruje most"),
     },
     historia: "Server Mety históriu drží (aj šifrovanú cez zálohu chatov), most ju stránkuje, keď posúvaš nahor (bez hromadného sťahovania). Celú naraz: „Stiahnuť tvoje informácie“ v Accounts Center → import do archívu.",
     preco: "Účet Facebooku, nie telefón: most sa správa ako webový prehliadač s tvojimi cookies. Meta pozná podpis klienta, preto je riziko skutočné a nedá sa odstrániť.",
@@ -162,7 +165,7 @@ export const SIETE: Siet[] = [
       upravy: ano(), mazanie: ano(), reakcie: ano(), poloha: ano(), precitane: ano(), pise: ano(),
       profil: ano("@meno a koho z tvojich sledovaných sleduje"), skupiny: ano(), "nove-chaty": ano("hľadanie podľa mena, staré vlákno z exportu rovno"),
       historia: cast("len prvá strana inboxu a 50 správ na chat; staršie cez export"), hovory: cast("okno siete"),
-      dorucene: neda(), sifrovanie: neda("Instagram správy nešifruje od konca po koniec"),
+      dorucene: neda(), terminy: ano("termín v správe → „Pridať do kalendára“ aj so spôsobom; v skupine, kde je okrem teba najviac 8 ľudí"), sifrovanie: neda("Instagram správy nešifruje od konca po koniec"),
     },
     historia: "Most synchronizuje len prvú stranu inboxu; starý chat príde, až keď v ňom niekto napíše. Celé: export z Accounts Center → import; číslo priečinka v exporte je id vlákna, takže Weft ho otvorí rovno.",
     preco: "Ako Messenger (ten istý most, účet Mety), ale inbox je stránkovaný a príspevky prichádzajú len ako odkaz, ktorý treba doplniť.",
@@ -183,7 +186,7 @@ export const SIETE: Siet[] = [
       odpovede: ano(), upravy: ano(), mazanie: ano(), reakcie: cast("vlastné emoji len čiastočne"), ankety: ano("vlastná záplata"),
       precitane: cast("len v DM"), pise: cast("v DM, až keď v ňom píšeš"), profil: ano("bio, zámená, banner, spoloční servery"),
       skupiny: ano("servery zapínaš po jednom"), "nove-chaty": ano("priatelia"), historia: cast("50 v DM, v kanáloch nič; archív cez zber (len čítanie)"),
-      hovory: nie(), poloha: neda(), dorucene: neda(), sifrovanie: neda("Discord správy nešifruje"),
+      hovory: nie(), poloha: neda(), dorucene: neda(), terminy: cast("v súkromných chatoch a malých skupinách; v kanáloch serverov nie"), sifrovanie: neda("Discord správy nešifruje"),
     },
     historia: "Server Discordu drží všetko, ale kanály sú obrovské: most berie 50 správ v DM a v kanáloch nič. Archív si starú históriu zberie len čítaním (GET), prílohy až keď ich otvoríš.",
     preco: "Discord je hlavne servery a kanály, nie chaty ľudí; súkromné správy oficiálne API nepustí, preto používateľský token, čo podmienky zakazujú.",
@@ -201,13 +204,17 @@ export const SIETE: Siet[] = [
       text: ano(), formatovanie: ano(), subory: ano(), odpovede: ano(), upravy: ano(), mazanie: ano(), reakcie: ano(),
       precitane: ano("„videné“, až keď si dočítal"), skupiny: ano("skupinové chaty a schôdzky, bez kanálov tímov"), "nove-chaty": ano("adresár školy či práce"),
       historia: ano("posledných 20 hneď, staršie stránkuje archív"), hovory: cast("hovor príde ako riadok s dĺžkou; schôdzku vie Weft vytvoriť"),
-      pise: nie("Graph posiela zmeny každých 20 s"), poloha: neda(), sifrovanie: neda("dáta sú v Microsoft 365"),
+      pise: nie("Graph posiela zmeny každých 20 s"), poloha: neda(), terminy: cast("termín v správe áno; Teams stretnutie k videohovoru čaká na súhlas správcu, obsadené časy Weft nevidí"), sifrovanie: neda("dáta sú v Microsoft 365"),
     },
     historia: "Všetko drží Microsoft 365: most zoberie posledných 20 správ na chat, archív zvyšok stránkuje cez Graph.",
     preco: "Firemný systém s oficiálnym API: čo smie, rozhoduje admin organizácie, nie sieť.",
+    svoje: "Stretnutia s odkazom: Weft ho vie vytvoriť pri novom videohovore aj pri potvrdení rezervácie a „Pripojiť sa“ je v detaile udalosti.",
     problemy: [
+      { co: "Teams stretnutie sa naživo nevytvorí: účet nemá povolený kalendár a stretnutia.", kto: "my", riesenie: "správca Microsoftu 365 otvorí odkaz z `weft ms-consent`; dovtedy Weft ponúkne potvrdiť rezerváciu bez Teams" },
+      { co: "Rezervácie nevidia, kedy si obsadený v Teams.", kto: "my", riesenie: "čítanie obsadenosti cez Graph v matrix-microsoft (to isté povolenie); dovtedy odber kalendára ako .ics" },
       { co: "Kanály tímov chýbajú.", kto: "my", riesenie: "Graph ich vie s ďalším povolením; pridať, keď ich bude niekto potrebovať" },
     ],
+    overene: ["kalendar-sposob", "rezervacie"],
   },
   {
     id: "outlook", meno: "Outlook", skupina: "mail", stav: "vo-wefte", cesta: "oficialne", riziko: "T1",
@@ -216,11 +223,13 @@ export const SIETE: Siet[] = [
     body: {
       text: ano(), formatovanie: ano(), subory: ano("do 20 MB"), odpovede: ano("Odpovedať mailom"), mazanie: cast("zmazané v Outlooku zmizne z inboxu, v archíve ostane"),
       "nove-chaty": ano("Nový mail"), historia: ano("celá schránka"), upravy: neda(), reakcie: neda(), pise: neda(), hovory: neda(), poloha: neda(),
-      skupiny: neda(), sifrovanie: neda(),
+      skupiny: neda(), terminy: cast("kalendár Outlooku len ako odber .ics; sám obsadené časy nečíta"), sifrovanie: neda(),
     },
     historia: "Celá schránka do archívu (len čítanie), nová pošta každých 30 s.",
     preco: "Mail nemá chat ani prečítané pre druhú stranu; Weft ho triedi po odosielateľoch a pustí do inboxu len to, čo chceš.",
-    problemy: [],
+    problemy: [
+      { co: "Rezervácie nevidia obsadené časy z kalendára Outlooku.", kto: "my", riesenie: "čítanie obsadenosti cez Graph v matrix-microsoft, keď správca povolí kalendár; dovtedy odber .ics" },
+    ],
     overene: ["maily-po-odosielateloch", "maily-v-okne", "maily-zrusit-odber"],
   },
   {
@@ -231,7 +240,7 @@ export const SIETE: Siet[] = [
     body: {
       text: ano(), formatovanie: ano(), subory: ano("do 25 MB"), odpovede: ano(), mazanie: cast("Kôš a Spam zmiznú z inboxu"),
       "nove-chaty": ano("Nový mail"), historia: ano("celá All Mail"), upravy: neda(), reakcie: neda(), pise: neda(), hovory: neda(),
-      poloha: neda(), skupiny: neda(), sifrovanie: neda(),
+      poloha: neda(), skupiny: neda(), terminy: cast("kalendár Googlu len ako odber .ics"), sifrovanie: neda(),
     },
     historia: "All Mail celý do archívu po dávkach od najnovšej, potom každých 5 minút.",
     preco: "Ako Outlook; navyše jednorazové kódy a prihlasovacie odkazy do rohového okna do pár sekúnd (IMAP IDLE).",
@@ -248,7 +257,7 @@ export const SIETE: Siet[] = [
       text: ano(), subory: ano("do 25 MB, prílohy úloh aj správ"), odpovede: ano("„Len autor / Všetkým“"),
       precitane: cast("dôležitá správa sa potvrdí, keď vlákno otvoríš"), skupiny: ano("triedy, skupiny, s rodičmi či bez"),
       "nove-chaty": ano("zoznam Komu podľa tvojej roly"), historia: ano("celý školský rok"),
-      upravy: neda(), reakcie: neda(), pise: neda(), hovory: neda(), poloha: neda(), sifrovanie: neda(), ankety: cast("prihlasovanie ukáže, podpis ostáva na EduPage"),
+      upravy: neda(), reakcie: neda(), pise: neda(), hovory: neda(), poloha: neda(), sifrovanie: neda(), terminy: ano("rozvrh, suplovanie a testy sú v kalendári samy; hodiny blokujú rezervácie, odpadnuté a celodenné udalosti nie"), ankety: cast("prihlasovanie ukáže, podpis ostáva na EduPage"),
     },
     historia: "Most číta celý školský rok: správy, oznamy, úlohy, známky (známky ostávajú v dátach účtu, nie ako správy).",
     preco: "Školský portál, nie chat: oznamy, známky, úlohy a suplovanie; Weft ich skladá do jednej miestnosti a testy dáva do kalendára.",
@@ -564,6 +573,11 @@ export const CIEL: Ciele = {
       dalej: "Stiahnuť aj ostatné servery a pripraviť ukážku: agent nájde a zhrnie, čo v Discorde čaká na odpoveď. To je Theov problém s inboxom Discordu.",
     },
     {
+      meno: "Kalendár a rezervácie hrajú so všetkými sieťami", stav: "na-rozhodnutie",
+      teraz: "Rezervačný odkaz, potvrdenie a spôsob (videohovor, hovor, osobne) sú vo Wefte od 15. 12. 2026; časy blokuje rozvrh z EduPage (bez odpadnutých hodín), vlastné udalosti aj odbery .ics, celodenné nie. Odkaz sa dnes otvorí len cez Tailscale.",
+      dalej: "Karchi povie, či má byť stránka verejná (dvoriste.xyz/_calendar/book/…). Správca Microsoftu 365 povolí kalendár a stretnutia, aby Teams stretnutie vzniklo naozaj. Potom most matrix-microsoft prečíta obsadené časy z Outlooku a Teams. Každá ďalšia sieť s vlastnými hovormi či stretnutiami sa pripojí na ten istý Spôsob a „Pripojiť sa“.",
+    },
+    {
       meno: "Stroj na hosting a ako ho ponúknem", stav: "nezacate",
       teraz: "Weft beží na asuse; hp ho neutiahne (bez SSE4.2, 1,9 GB). Hostia už majú každý vlastné dáta a vlastné mosty. Plány sú rozmyslené (Cloud: Individual, Duo, Family, Company; Managed selfhost; Selfhost), cena podľa toho, koľko kto zaplatí.",
       dalej: "Vybrať stroj (mini PC so 16 GB), spraviť z neho inštaláciu na jeden príkaz a jednu stránku s ponukou; prvého človeka pripojiť ako hosťa na asuse.",
@@ -591,4 +605,4 @@ const sWebom = (s: Siet): Siet => {
   return { ...s, web: WEBY[s.id], oSebe: o?.text ? { text: o.text, kde: o.kde, zdroj: o.zdroj, jazyk: o.jazyk, cas: o.cas } : undefined };
 };
 
-export const KATALOG: Katalog = { aktualne: "2026-12-18", body: BODY, protokol: PROTOKOL, siete: [...SIETE, ...PLATFORMY].map(sKrokom).map(sWebom), trh: TRH, ciel: CIEL };
+export const KATALOG: Katalog = { aktualne: "2026-12-20", body: BODY, protokol: PROTOKOL, siete: [...SIETE, ...PLATFORMY].map(sKrokom).map(sWebom), trh: TRH, ciel: CIEL };

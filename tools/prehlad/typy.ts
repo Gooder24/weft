@@ -5,7 +5,7 @@
 export type BodId =
   | "text" | "formatovanie" | "subory" | "hlasovky" | "odpovede" | "upravy" | "mazanie" | "reakcie"
   | "precitane" | "dorucene" | "pise" | "skupiny" | "nove-chaty" | "historia" | "hovory" | "poloha"
-  | "ankety" | "sifrovanie" | "profil";
+  | "ankety" | "sifrovanie" | "profil" | "terminy";
 
 /** ano = works, ciastocne = partly (the note says what), nie = not built yet, neda-sa = the network has no such
  *  thing or refuses it, nevieme = nobody has tried it here. */

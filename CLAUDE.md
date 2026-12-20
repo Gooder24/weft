@@ -268,9 +268,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (like cal.com; Karchi, 2026-12-15; `server/calendar/booking.ts`, each person of the server their own in `booking.json`
   beside their calendar): Settings → Kalendár → Rezervácie makes a link (length, video/call/in person, days and hours,
   notice, horizon, buffer, its calendar, whether he confirms, Teams for a video one); its public page
-  `/_calendar/book/<slug>` (`book-page.ts`, no login, every file of it under `/_calendar/book`) is public as
-  `https://dvoriste.xyz/_calendar/book/<slug>`: hp's tunnel sends only those paths to Caddy's guests' site, which lets
-  hp in only for them (`BOOKING_URL` in weft.env is the address Weft copies) offers only times free in his whole calendar (cancelled lessons, all-day and
+  `/_calendar/book/<slug>` (`book-page.ts`, no login, every file of it under `/_calendar/book`; reached
+  only over Tailscale until Karchi says yes to `https://dvoriste.xyz/_calendar/book/<slug>`: a rule for those paths in
+  hp's tunnel, hp let in for them in Caddy's guests' site and that address as `BOOKING_URL` in weft.env) offers only times free in his whole calendar (cancelled lessons, all-day and
   `busy: false` events do not block) and takes a name and an e-mail or phone, with a honeypot and limits per link,
   contact and IP. A pending booking is drawn dashed in the calendar (`rezervacie-cakaju`, read-only) and listed in
   Settings with a notification while Weft is open; Potvrdiť writes the event (`book-<id>`), for a Teams link after

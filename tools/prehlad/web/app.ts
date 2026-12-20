@@ -279,7 +279,7 @@ const app = document.getElementById('app') as HTMLElement;
 const hlava = h('header.hlava');
 const sekcia = Object.fromEntries(SEKCIE.map((s) => [s, h('section', { id: s, 'aria-label': SEKCIA[s].meno })])) as Record<Sekcia, HTMLElement>;
 const detail = h('aside.detail', { tabindex: -1, 'aria-label': 'Detail siete' });
-const uzke = matchMedia('(max-width: 1179px)');
+const uzke = matchMedia('(max-width: 1339px)');
 
 function kresli() {
   const y = scrollY;
@@ -378,7 +378,7 @@ function kresliSiete(k: Katalog) {
   for (const n of zistene) for (const id of n.siete) if (zle.get(id) !== 'zle') zle.set(id, n.vaha);
 
   // The head is a staircase: each line's name hangs on a pole over its column, one step lower than the one before,
-  // so nineteen names stay level and readable over columns narrower than a word. Groups end on the same bottom step.
+  // so all the names stay level and readable over columns narrower than a word. Groups end on the same bottom step.
   const stupnov = Math.max(...skupiny.map(([, b]) => b.length)) + 1;
   const hlavicky: HTMLElement[] = [];
   const bunky = (odpoved: (b: Bod) => Odpoved, kto: string) => skupiny.flatMap(([, body], g) => [
