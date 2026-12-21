@@ -376,7 +376,8 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 
 /* Table view: edupage.org's /znamky/ page. */
 .gtable { width: 100%; border-collapse: collapse; font-size: var(--fs); }
-.gtable th { position: sticky; top: 45px; z-index: 1; background: var(--accent); color: var(--accent-text); font-weight: 400; text-align: left; padding: 6px 10px; }
+.phead.gtabs { box-sizing: border-box; height: 46px; } /* the table's header sticks right under it */
+.gtable th { position: sticky; top: 46px; z-index: 1; background: var(--accent); color: var(--accent-text); font-weight: 400; text-align: left; padding: 6px 10px; }
 .gtable td { border-bottom: 1px solid var(--line); padding: 6px 10px; vertical-align: middle; }
 .gtable .subj { width: 34%; }
 .gtable .subj b { display: block; font-size: var(--fs); }

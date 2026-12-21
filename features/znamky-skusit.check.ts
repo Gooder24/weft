@@ -30,6 +30,17 @@ export default async function (w: Weft) {
     return !!hit?.closest('thead');
   });
   if (!over || row!.z === 'auto') fail('pri posúvaní sa známky kreslia cez hlavičku tabuľky');
+  // No strip of cells between the tabs and the table's header, whatever the scroll.
+  for (const top of [20, 45, 60]) {
+    const gap = await page.evaluate((top) => {
+      document.querySelector('.panel')!.scrollTop = top;
+      const tabs = document.querySelector('.panel .phead')!.getBoundingClientRect();
+      const th = document.querySelector('.gtable th')!.getBoundingClientRect();
+      const hit = document.elementFromPoint(th.left + 260, tabs.bottom + 0.5);
+      return th.top > tabs.bottom + 0.5 || !!hit?.closest('.cell') ? `${tabs.bottom}–${th.top}` : '';
+    }, top);
+    if (gap) fail(`pri posunutí o ${top} px vidno známky medzi záložkami a hlavičkou tabuľky (${gap})`);
+  }
   await page.evaluate(() => { document.querySelector('.panel')!.scrollTop = 0; });
   await shot(w, '1-tabulka');
 
@@ -55,6 +66,19 @@ export default async function (w: Weft) {
   // 75 of 120 points: 62,5 %, still a 3.
   if (!then.includes('So skúšanými 62,5 % → 3')) fail(`priemer so skúšanou je zle: ${then}`);
   await shot(w, '3-body');
+  // What „koľko treba“ promises is what Weft then shows, also right at the scale's edge (a test of 2500 points).
+  const max = await page.$('.gtry input[name=max]');
+  await max!.click({ count: 3 });
+  await page.keyboard.type('2500');
+  await key('Tab');
+  await until(page, () => !!(document.querySelector('.gneed') as HTMLElement)?.innerText.includes('za 2500 b'), 'zmena najviac bodov neprepočítala koľko treba');
+  const forTwo = Number((await text(w, '.gneed')).match(/2: (\d+) b/)?.[1]);
+  if (!forTwo) fail(`pri teste za 2500 b nie je, koľko treba na 2: ${await text(w, '.gneed')}`);
+  await page.focus('.gtry input[name=points]');
+  await page.keyboard.type(String(forTwo));
+  await key('Enter');
+  await until(page, () => document.querySelectorAll('.gtry .cell.tried').length === 2, 'Enter nepridal druhú skúšanú známku');
+  if (!(await text(w, '.gtry-now')).match(/So skúšanými [\d,]+ % → 2/)) fail(`${forTwo} b z 2500, čo malo dať 2, ukáže: ${await text(w, '.gtry-now')}`);
 
   await page.select('.gtry select', '11');
   await until(page, () => !!document.querySelector('.gmarks button'), 'predmet so známkami neukazuje známky na pridanie');

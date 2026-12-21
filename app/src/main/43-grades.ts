@@ -32,7 +32,8 @@ export function setGradeMode(mode: GradeMode) {
   render();
 }
 
-/** The mark a percent gives by a scale, as EduPage counts it (up to each step's percent, inclusive). */
+/** The mark a percent gives by a scale, as EduPage counts it (up to each step's percent, inclusive). Always the exact
+ *  percent, as the bridge marks each grade: one rounded for show could give a mark below what „koľko treba“ promised. */
 export const scaleMark = (percent: number, scale: ScaleStep[]) => scale.find((s) => percent <= s.upTo)?.mark ?? '';
 
 /** A scale in words, best mark first: „1 nad 90 % · 2 nad 75 % · … · 5 do 40 %“. */
@@ -68,7 +69,7 @@ export function average(grades: GradeItem[]) {
   if (!a) return '';
   if ('mean' in a) return num(a.mean.toFixed(2));
   const scale = scaleOf(grades);
-  const mark = scale ? scaleMark(Number(a.percent.toFixed(1)), scale) : '';
+  const mark = scale ? scaleMark(a.percent, scale) : '';
   return `${num(a.percent.toFixed(1))} %${mark ? ` → ${mark}` : ''}`;
 }
 
@@ -195,7 +196,7 @@ function tryView(book: GradeBook) {
     if (!(top > 0) || !(got >= 0) || got > top) return;
     const percent = got / top * 100;
     trial.points = '';
-    addTrial({ value: got, max: top, percent: Number(percent.toFixed(1)), mark: scale ? scaleMark(Number(percent.toFixed(1)), scale) : '', weight: 1, title: T('Skúšaná'), scale: scale || undefined });
+    addTrial({ value: got, max: top, percent: Number(percent.toFixed(1)), mark: scale ? scaleMark(percent, scale) : '', weight: 1, title: T('Skúšaná'), scale: scale || undefined });
   };
   return h('div', { class: 'gtry' },
     h('label', { class: 'gtry-row' }, h('span', {}, T('Predmet')),
@@ -246,7 +247,7 @@ export function gradesView() {
   const ready = Array.isArray(book?.subjects) && Array.isArray(book?.grades);
   const tabs: [GradeMode, string][] = [['table', T('Predmety')], ['recent', T('Najnovšie')], ['try', T('Skúsiť')]];
   return [
-    h('div', { class: 'phead', role: 'tablist' }, tabs.map(([mode, label]) =>
+    h('div', { class: 'phead gtabs', role: 'tablist' }, tabs.map(([mode, label]) =>
       h('button', { role: 'tab', 'aria-selected': String(S.gradeMode === mode), class: S.gradeMode === mode ? 'on' : '', onclick: () => setGradeMode(mode) }, label))),
     !ready ? h('div', { class: 'empty' }, T('Známky ešte neprišli z EduPage.'))
       : S.gradeMode === 'table' ? gradesTable(book!) : S.gradeMode === 'recent' ? gradesRecent(book!) : tryView(book!),
