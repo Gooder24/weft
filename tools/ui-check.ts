@@ -80,8 +80,9 @@ const USES: Record<string, Record<string, number>> = {
   'sendMark(': { 'main/30-gallery.ts': 2 },
   'eduMark': { 'main/22-view.ts': 3 },
   // What the state is made of: the bridges' word (Room.sent), the network's own marks and which networks tell.
+  // Labs reads the exact event and time for follow-ups. Its two filters skip local sends.
   // Other people's receipts (what read faces are made of), the clocks and ticks a view could set beside a message.
-  'receipts': { 'i18n-en.ts': 1, 'types.ts': 1, 'main/03-offline.ts': 7, 'main/05-sync.ts': 1, 'main/06-bridged-chats.ts': 3, 'main/07-batches.ts': 3, 'main/16-forward.ts': 2, 'main/23-inbox-panels-shortcuts.ts': 1, 'main/30-gallery.ts': 13 },
+  'receipts': { 'i18n-en.ts': 1, 'types.ts': 1, 'main/03-offline.ts': 7, 'main/05-sync.ts': 1, 'main/06-bridged-chats.ts': 3, 'main/07-batches.ts': 3, 'main/16-forward.ts': 2, 'main/23-inbox-panels-shortcuts.ts': 1, 'main/30-gallery.ts': 13, 'main/61-labs.ts': 1 },
   "icon('alarm-clock'": { 'main/38-new-mail.ts': 1, 'main/60-new-drafts.ts': 1, 'main/22-view.ts': 1 },
   "icon('clock'": {},
   '✓': { 'main/55-connector-profile.ts': 1, 'main/30-gallery.ts': 1 },
@@ -108,7 +109,7 @@ const USES: Record<string, Record<string, number>> = {
   'seenOf(': { 'main/30-gallery.ts': 2 },
   'seenView(': { 'main/30-gallery.ts': 2 },
   'seenText(': { 'mirror-text.ts': 1, 'main/30-gallery.ts': 4 },
-  'receiptAt': { 'types.ts': 1, 'main/03-offline.ts': 8, 'main/06-bridged-chats.ts': 3, 'main/30-gallery.ts': 2 },
+  'receiptAt': { 'types.ts': 1, 'main/03-offline.ts': 8, 'main/06-bridged-chats.ts': 3, 'main/30-gallery.ts': 2, 'main/61-labs.ts': 1 },
   'receiptLog': { 'types.ts': 1, 'main/30-gallery.ts': 3 },
   'read?.at': { 'main/30-gallery.ts': 2 },
   'read?.pos': { 'main/30-gallery.ts': 1 },
@@ -169,7 +170,7 @@ const SENT_READS: Record<string, number> = { 'main/03-offline.ts': 4, 'main/06-b
 // Where code reads whether a message is still on its way (`.pending`, `.waiting`), as today: a new read is likely a
 // new look of a sending message, so it comes with Karchi's yes (and a count here).
 const PENDING_IF = /\.(pending|waiting)\b/gu;
-const PENDING_IFS: Record<string, number> = { 'feed.ts': 4, 'main/02-boot.ts': 2, 'main/03-offline.ts': 14, 'main/06-bridged-chats.ts': 1, 'main/07-batches.ts': 13, 'main/09-ringing.ts': 17, 'main/10-gifs.ts': 1, 'main/16-forward.ts': 5, 'main/17-authenticated-media.ts': 1, 'main/18-model.ts': 2, 'main/20-merged-chats.ts': 2, 'main/21-actions.ts': 9, 'main/22-view.ts': 8, 'main/23-inbox-panels-shortcuts.ts': 2, 'main/24-open-chat.ts': 4, 'main/25-shared-links.ts': 1, 'main/26-shared-reels-and-stories.ts': 1, 'main/27-voice-messages.ts': 1, 'main/28-recording-voice-messages.ts': 1, 'main/29-photo-viewer.ts': 2, 'main/30-gallery.ts': 15, 'main/31-editing-and-deleting-own.ts': 3, 'main/32-blocks-the-rail-beside.ts': 1, 'main/35-search-new-chat-menus.ts': 2, 'main/42-calendar.ts': 1, 'main/46-moving-over-from-beeper.ts': 9, 'main/47-one-time-codes.ts': 3, 'main/49-chat-find.ts': 1, 'main/51-files-in-the-device.ts': 1, 'main/56-location.ts': 1, 'main/58-mirror.ts': 3, 'main/59-update-keeps.ts': 1 };
+const PENDING_IFS: Record<string, number> = { 'feed.ts': 4, 'main/02-boot.ts': 2, 'main/03-offline.ts': 14, 'main/06-bridged-chats.ts': 1, 'main/07-batches.ts': 13, 'main/09-ringing.ts': 17, 'main/10-gifs.ts': 1, 'main/16-forward.ts': 5, 'main/17-authenticated-media.ts': 1, 'main/18-model.ts': 2, 'main/20-merged-chats.ts': 2, 'main/21-actions.ts': 9, 'main/22-view.ts': 8, 'main/23-inbox-panels-shortcuts.ts': 2, 'main/24-open-chat.ts': 4, 'main/25-shared-links.ts': 1, 'main/26-shared-reels-and-stories.ts': 1, 'main/27-voice-messages.ts': 1, 'main/28-recording-voice-messages.ts': 1, 'main/29-photo-viewer.ts': 2, 'main/30-gallery.ts': 15, 'main/31-editing-and-deleting-own.ts': 3, 'main/32-blocks-the-rail-beside.ts': 1, 'main/35-search-new-chat-menus.ts': 2, 'main/42-calendar.ts': 1, 'main/46-moving-over-from-beeper.ts': 9, 'main/47-one-time-codes.ts': 3, 'main/49-chat-find.ts': 1, 'main/51-files-in-the-device.ts': 1, 'main/56-location.ts': 1, 'main/58-mirror.ts': 3, 'main/59-update-keeps.ts': 1, 'main/61-labs.ts': 4 };
 const IMPORTS_OK: Record<string, string[]> = {
   'main/06-bridged-chats.ts': ['SEND_STATUS'],
   'main/32-blocks-the-rail-beside.ts': ['readMarks', 'receiptLogFor'],

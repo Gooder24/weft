@@ -1,3 +1,4 @@
+import { canRate, editImportance } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeGroup, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
 export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
@@ -159,7 +160,8 @@ export function msgMenuView(o: Overlay) {
     [marked ? item(icon('copy'), T('Kopírovať označené'), 'Ctrl+C', () => { void copyPlain(marked); }) : null,
       kind ? item(icon('copy'), kind === 'image' ? T('Kopírovať fotku') : kind === 'file' ? T('Kopírovať súbor') : T('Kopírovať text'), !marked && picked ? 'Ctrl+C' : null, () => copyMessage(r, ev)) : null,
       c.msgtype === 'm.audio' && c.url ? item(icon('download'), T('Stiahnuť hlasovku'), 'Ctrl+S', () => downloadVoice(r, ev, c)) : null],
-    [canEdit(r, m, ev) ? item(icon('pencil'), T('Upraviť'), S.pick?.event === ev.event_id ? 'E' : null, () => startEdit(r, ev)) : null,
+    [canRate(m, ev) ? item(icon('label'), T('Dôležitosť správy'), null, () => editImportance(r, ev)) : null,
+      canEdit(r, m, ev) ? item(icon('pencil'), T('Upraviť'), S.pick?.event === ev.event_id ? 'E' : null, () => startEdit(r, ev)) : null,
       !r.archiveOnly && !shareLink(c) && forwardContent(m, ev) ? item(icon('forward'), T('Preposlať…'), null, () => forwardMessage(r, ev)) : null,
       ev.sender === S.userId && !r.archiveOnly && !ev.archived ? item(icon('eye'), T('Keď odpíše, ukázať kamošovi…'), null, () => openRelay(r, ev)) : null,
       ev.sender !== S.userId && !ev.archived && !r.archiveOnly && !isConnector(r) && !isBot(ev.sender) && !dmPartner(r) ? item(icon('label'), T`Prezývka pre ${memberName(r, ev.sender)}…`, null, () => openNickFor([ev.sender], networkName(r, ev.sender))) : null],

@@ -1,6 +1,7 @@
+import { attentionSettings, saveLab } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { Room } from '../types.ts';
-import { sk, S, dayLabel, h, putAccount, render, roomTitle, select, timeLabel } from './all.ts';
+import { sk, S, dayLabel, h, roomTitle, select, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ shipments: where a parcel is, not its mails
 
 /* A connector's chat about a parcel or an order (Objednávky, Packeta, Vinted) carries the shipment's state in the room
@@ -130,19 +131,9 @@ export function shipmentsFeedView() {
 /** Settings → Labs: features being tried, each with its way back. */
 export function labsSettings() {
   const inFeed = shipmentsInFeed(); // a server without Feed for this account keeps them in Messages
-  const pick = (feed: boolean) => {
-    const next = { ...S.account[LABS], shipments: feed ? 'feed' : 'messages' };
-    S.account[LABS] = next;
-    render();
-    putAccount(LABS, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
-  };
-  const codes = (on: boolean) => {
-    const next = { ...S.account[LABS], codes: on || undefined };
-    S.account[LABS] = next;
-    render();
-    putAccount(LABS, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
-  };
-  return [sk.section(T('Kódy z mailov'),
+  const pick = (feed: boolean) => saveLab('shipments', feed ? 'feed' : 'messages');
+  const codes = (on: boolean) => saveLab('codes', on || undefined);
+  return [attentionSettings(), sk.section(T('Kódy z mailov'),
     sk.toggle({ label: T('Ukázať maily s kódom aj v inboxe'), on: codesInInbox(), input: { 'data-root': 'labs:codes' }, change: codes,
       note: T('Vypnuté: mail s kódom (overenie, prihlásenie) nepríde do inboxu ani do Maily. Kód ukáže rohové okno, mail nájde Ctrl+K.') })),
   sk.section(T('Zásielky'),

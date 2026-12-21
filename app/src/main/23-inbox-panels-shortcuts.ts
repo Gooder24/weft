@@ -600,7 +600,7 @@ export function mainView() {
   const home = !message || S.surface === 'feed';
   return [
     h('div', { class: `shell${message ? ' has-sel' : ''}` },
-      h('div', { class: 'side' }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()), S.box === 'inbox' ? sideFoot(sections) : null),
+      h('div', { class: 'side' }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()), S.box === 'inbox' ? sideFoot(sections, mine) : null),
       h('div', { class: `workarea${message && home ? ' has-chat' : ''}` },
         // Keyed by the open chat: another chat starts from a fresh pane (its own scroll), the same one is patched.
         message ? h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${open?.key || S.selected}` }, message) : null,

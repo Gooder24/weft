@@ -1,3 +1,4 @@
+import { canCategorize, editCommunities } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, Child, Entry, LinkApp, Login, MailDraft, Overlay, Room, StashFile, StashItem } from '../types.ts';
 import { icon } from '../icons.ts';
@@ -279,6 +280,7 @@ export function menuView(o: Overlay) {
       // The members list, also where there is no mouse to rest on the group's name.
       room && e.key === selKey() && !dmPartner(room) && joinedPeople(room).length && !connectorProfile(room)
         ? item(icon('users'), T('Členovia'), null, () => openMembers(room, document.querySelector<HTMLElement>('[data-members="head"]')!, false, true)) : null,
+      canCategorize(e) ? item(icon('users'), T('Spoločenstvá'), null, () => editCommunities(e)) : null,
       room && !room.archiveOnly ? item(icon('label'), T('Prezývka…'), null, () => openNick(e)) : null,
       room ? item(icon('fill'), T('Farba chatu…'), null, () => openChatLook(e)) : null,
       personChat(e) ? item(icon('user'), T('Profil'), null, () => openProfile(e)) : null,

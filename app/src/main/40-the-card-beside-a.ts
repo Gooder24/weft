@@ -1,3 +1,4 @@
+import { labTools, labView } from './61-labs.ts';
 import type { Child, Entry, Ev, Overlay, Room, ViewNode } from '../types.ts';
 import type { BcOverlay } from './14-rozoslat.ts';
 import type { EmojiOverlay } from './11-emoji.ts';
@@ -215,6 +216,7 @@ export function toolList(): Tool[] {
     ...(offered.grades() ? [[T('Známky'), 'edupage znamky hodnotenie skola grades', 'Ctrl+G', show('grades')]] : []),
     ...(offered.people() ? [[T('Ľudia: mapa, koho odkiaľ poznáš'), 'people mapa priatelia kamarati kamosi friends vetvy druzina', 'Ctrl+M', show('people')]] : []),
     ...mirrorMenu(e).map((x) => [x.label, 'pridat cloveka bez uctu skupina kopia preposielat ina siet mirror', null, x.run]),
+    ...labTools(),
     [T('Poloha ľudí'), 'poloha kde su ludia mapa location zdielat ziva gps miesto', '', openLocations],
     ...(offered.calendar() ? [[T('Kalendár'), 'kalendar calendar kalendarix udalosti rozvrh tyzden mesiac', 'Ctrl+D', toggleCalendar]] : []),
     ...(board.available ? [[T('Nástenka: súbory a text do mojich zariadení'), 'nastenka board localsend poslat subor fotku mobil telefon zariadenie preniest', 'Ctrl+B', () => { if (S.panel !== 'board') toggleBoard(); }]] : []),
@@ -311,7 +313,7 @@ export function overlayView(): Element | null {
   // chats), its results follow in a quiet moment, so new data never holds up typing.
   const live = (o.kind === 'search' && document.querySelector<HTMLElement & ViewNode>('#app > .veil.search')) as (HTMLElement & ViewNode) | null;
   if (live?._o === o) { if (!o.base || !sameSig((o.base as { sig: unknown[] }).sig, searchSig())) searchRedrawSoon(o); return live; }
-  const body = o.kind === 'search' ? searchView(o) : o.kind === 'new' ? newChatView(o) : o.kind === 'remind' ? remindView(o) : o.kind === 'chatlook' ? chatLookView(o) : o.kind === 'stashask' ? stashAskView(o) : o.kind === 'chvila' ? tempView(o)
+  const body = o.kind === 'labs' ? labView(o) : o.kind === 'search' ? searchView(o) : o.kind === 'new' ? newChatView(o) : o.kind === 'remind' ? remindView(o) : o.kind === 'chatlook' ? chatLookView(o) : o.kind === 'stashask' ? stashAskView(o) : o.kind === 'chvila' ? tempView(o)
     : o.kind === 'gif' ? gifView(o) : o.kind === 'emoji' ? emojiView(o as EmojiOverlay) : o.kind === 'later' ? laterView(o as LaterOverlay) : o.kind === 'tools' ? toolsView(o) : o.kind === 'merge' ? mergePickView(o) : o.kind === 'relay' ? relayPickView(o) : o.kind === 'forward' ? forwardPickView(o) : o.kind === 'nick' ? nickView(o) : o.kind === 'poloha' ? locationsView(o) : o.kind === 'mirror' ? mirrorView(o) : o.kind === 'broadcast' ? bcView(o as BcOverlay)
     : [h('div', { class: 'rsec' }, T('Klávesové skratky')), h('div', { class: 'results keys', ...listScroll(o) }, SHORTCUTS.map(([k, label]) => h('div', { class: 'krow' }, h('kbd', {}, k), label)))];
   // Pickers that send the open chat's message elsewhere stand over that chat, not over the inbox beside it.

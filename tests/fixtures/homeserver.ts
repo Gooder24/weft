@@ -336,6 +336,31 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 /** Rooms, account data and every change in order: a sync after `since` gets the changes after it. */
 export class World {
   readonly now = Date.now();
+  private readTimes = new Map<string, number>();
+  /** Direct chats for the Labs checks only. The reader and the time belong to the exact message. */
+  replyExamples() {
+    const cases = [
+      ['Viera', false, 'Pošli mi prosím noty do zajtra.', 3],
+      ['Samuel', true, 'Prídeš zajtra na skúšku?', 4],
+      ['Lenka', true, 'Prinesieš gitaru?', 0],
+      ['Ivan', false, 'Prosím o potvrdenie účasti.', 1],
+      ['Anna', false, 'Ďakujem!', 3],
+    ] as const;
+    for (const [name, mine, body, hours] of cases) {
+      const peer = `@labs-${name.toLowerCase()}:${HS}`, rid = `!labs-${name.toLowerCase()}:${HS}`;
+      const r = this.room(rid, ME, [[peer, name]], undefined, {
+        bridgebot: `@whatsappbot:${HS}`, protocol: { id: BRIDGES.whatsapp![0] },
+        channel: { id: peer, displayname: name, 'fi.mau.receiver': ME },
+      });
+      const ev = this.event(rid, mine ? ME : peer, this.now - 6 * HOUR, 'm.room.message', { msgtype: 'm.text', body });
+      r.timeline.push(ev);
+      if (hours) {
+        r.receipts.set(mine ? peer : ME, ev.event_id);
+        this.readTimes.set(ev.event_id, this.now - hours * HOUR);
+      }
+      this.change(rid, 'join', null);
+    }
+  }
   seq = 0;
   changes: Change[] = [];
   rooms = new Map<string, Room>();
@@ -493,7 +518,7 @@ export class World {
    *  `answer` words of the message it replies to. */
   say(chat: string, who: string, text: string, answer: string) {
     const r = this.rooms.get(chat.startsWith('!') ? chat : `!${chat}:${HS}`);
-    const sender = PEOPLE[who]?.[0];
+    const sender = PEOPLE[who]?.[0] ?? (r?.members.has(who) ? who : undefined);
     if (!r || !sender) return false;
     const to = answer && r.timeline.findLast((e) => String(e.content.body ?? '').includes(answer));
     const e = this.event(r.id, sender, Date.now(), 'm.room.message', { msgtype: 'm.text', body: text, ...(to ? { 'm.relates_to': { 'm.in_reply_to': { event_id: to.event_id } } } : {}) });
@@ -761,7 +786,7 @@ export class World {
     const events = cut ? all.slice(-this.paged) : all;
     const out = { state: { events: r.state }, timeline: { events, limited: cut, prev_batch: cut ? `p_${all.length - this.paged}` : `p_${r.id}` },
       ephemeral: { events: [] as Json[] }, account_data: { events: [] }, unread_notifications: { notification_count: this.unread(r), highlight_count: 0 } };
-    if (r.receipts.size) out.ephemeral.events.push({ type: 'm.receipt', content: Object.fromEntries([...r.receipts].map(([u, eid]) => [eid, { 'm.read': { [u]: { ts: this.now } } }])) });
+    if (r.receipts.size) out.ephemeral.events.push({ type: 'm.receipt', content: Object.fromEntries([...r.receipts].map(([u, eid]) => [eid, { 'm.read': { [u]: { ts: this.readTimes.get(eid) ?? this.now } } }])) });
     return out;
   }
 
@@ -1139,6 +1164,7 @@ location.replace('/');
       if (path === '/_typing/wait') { await Bun.sleep(200); return json({ state: 'shown', net: 'demo' }); }
       if (path === '/_demo/say') return json({ said: world.say(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('text') || '', u.searchParams.get('answer') || '') });
       if (path === '/_demo/vote') return json({ voted: world.vote(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('answer') || '') });
+      if (path === '/_demo/replies') { world.replyExamples(); return json({}); }
       if (path === '/_demo/read') return json({ read: world.read(u.searchParams.get('chat') || '', u.searchParams.get('who') || '') });
       if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
       if (path === '/_demo/facegroup') return json({ room: world.faceGroup() });
