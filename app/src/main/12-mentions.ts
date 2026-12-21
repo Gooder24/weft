@@ -228,6 +228,6 @@ export function readMentions(html: string): MentionPart[] | null {
 }
 /** The pills of a message's mentions; Karchi's own stands out. */
 export function mentionText(parts: MentionPart[], find: string) {
-  return parts.map((x) => (typeof x === 'string' ? linkified(x, find) : 'room' in x ? roomLink(x.room, x.text)
+  return parts.map((x) => (typeof x === 'string' ? linkified(x, find) : 'room' in x ? roomLink(x.room, x.text, find)
     : h('span', { class: `mention${x.user === S.userId ? ' me' : ''}` }, `@${bareName(x.text.replace(/^@/, ''))}`)));
 }

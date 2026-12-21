@@ -23,6 +23,14 @@ export default async function ({ page, key, openChat, naozaj }: Weft) {
   const first = (await said('pravidlá sú v'))!;
   if (!first.text.includes('#turnaj') || first.links.some(([t]) => t === '#turnaj')) fail(`kanál #turnaj, ktorý Weft nemá, nie je len jeho názov: ${first.text} ${JSON.stringify(first.links)}`);
 
+  // Ctrl+F lights the channel's name too, inside its link.
+  await key('Control+f');
+  await Bun.sleep(400);
+  await page.keyboard.type('general');
+  await until(page, () => [...document.querySelectorAll('[data-scroll=chat] a.roomlink mark')].some((m) => m.textContent!.includes('general')),
+    'Ctrl+F „general“ nezvýrazní názov kanála v odkaze');
+  await key('Escape');
+
   const opened = () => until(page, () => [...document.querySelectorAll('[data-scroll=chat] .mtext')].some((e) => e.textContent!.includes('nová verzia pixel editora')),
     'odkaz „#general“ neotvoril kanál #general (Pixel Club)');
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-scroll=chat] a.roomlink')].find((a) => a.closest('[data-event]')!.textContent!.includes('pravidlá sú v'))!.click());

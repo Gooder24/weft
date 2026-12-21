@@ -96,12 +96,13 @@ export const roomOfLink = (url: string) => {
 };
 /** A chat another message names (a Discord channel the bridge wrote as „#name (matrix.to link)“): its name opens it
  *  here; one Weft does not have is only its name. */
-export function roomLink(id: string, label: string): Child {
+export function roomLink(id: string, label: string, find = ''): Child {
   const r = S.rooms.get(id);
   const name = label || (r ? roomTitle(r) : '');
-  if (!r) return name || id;
+  const shown = find ? highlighted(name || id, find, 'found') : name || id;
+  if (!r) return shown;
   return h('a', { class: 'roomlink', href: workspaceUrl(id, false), title: T`Otvoriť ${roomTitle(r)}`,
-    onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); select(id); } }, name);
+    onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); select(id); } }, shown);
 }
 
 /** Text with http(s) links made clickable; never parsed as HTML. */
@@ -119,12 +120,12 @@ export function linkified(text: string, find: string = ''): Child[] {
     const named = room && text[m.index! + url.length] === ')' ? /(#[^\s()]+) \($/.exec(before) : null;
     if (named) {
       if (named.index) out.push(plain(before.slice(0, named.index)));
-      out.push(roomLink(room!, named[1]!));
+      out.push(roomLink(room!, named[1]!, find));
       at = m.index! + url.length + 1;
       continue;
     }
     if (before) out.push(plain(before));
-    out.push(room && S.rooms.has(room) ? roomLink(room, '')
+    out.push(room && S.rooms.has(room) ? roomLink(room, '', find)
       : h('a', { href: url, target: '_blank', rel: 'noreferrer', onclick: (e: Event) => e.stopPropagation() }, url));
     at = m.index! + url.length;
   }
