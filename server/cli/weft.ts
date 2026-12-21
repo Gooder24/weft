@@ -344,6 +344,14 @@ export class Rooms {
         }
       }
     }
+    // Tuwunel cuts a limited timeline at the room's latest state event (a Discord member's new profile), so a busy
+    // channel can come with no message at all: read its last ones apart (about 20 ms for a hundred rooms).
+    const short = Object.entries(obj(get(get(r, 'rooms') ?? {}, 'join') ?? {}))
+      .filter(([rid, room]) => !this.rooms.get(rid)!.last && get(get(room, 'timeline') ?? {}, 'limited') === true);
+    await Promise.all(short.map(async ([rid]) => {
+      const msgs = obj(await this.mx.call('GET', `/rooms/${q(rid)}/messages?dir=b&limit=5&filter=${q(pyDumps({ types: MESSAGE_TYPES }, null))}`));
+      for (const ev of list(or(msgs.chunk, [])).reverse()) this.apply(this.rooms.get(rid)!, obj(ev));
+    }));
     return this;
   }
 
@@ -411,8 +419,14 @@ export class Rooms {
     } else if (typeof t === 'string' && MESSAGE_TYPES.includes(t) && !Object.hasOwn(ev, 'state_key')) {
       const rel = obj(or(c['m.relates_to'], {}));
       // A bridge's state notice („State update for …“, its management room) is no message, as in Weft.
-      if (rel.rel_type === 'm.replace' || !truthy(c) || truthy(c['fi.mau.bridge_state'])) return;
+      if (!truthy(c) || truthy(c['fi.mau.bridge_state'])) return;
       const ts = ev.origin_server_ts as number;
+      // An edit is no new message: it stands for the one it changes only when the short /sync brought no message
+      // itself (a Discord channel whose last post was edited, as #announcements often is), so the chat still lists.
+      if (rel.rel_type === 'm.replace') {
+        if (!it.last) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(or(c['m.new_content'], c)), 300) };
+        return;
+      }
       if (!it.last || ts >= it.last.ts) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(c), 300) };
     }
   }

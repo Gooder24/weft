@@ -5,7 +5,7 @@
 process.env.TZ = 'Europe/Bratislava';
 import { describe, expect, test } from 'bun:test';
 import { Parser } from '../lib/args.ts';
-import { alarmFrom, Fail, fold, iso, linkClassify, linksIn, occurrences, parseWhen, ruleFrom, sizeOf, summary } from './weft.ts';
+import { alarmFrom, Fail, fold, iso, linkClassify, linksIn, type Matrix, occurrences, parseWhen, Rooms, ruleFrom, sizeOf, summary } from './weft.ts';
 import * as z from './zoned.ts';
 
 const GOLD = {
@@ -90,4 +90,21 @@ test('argparse: abbreviations, errors and help as Python prints them', () => {
   expect(p.parse(['--fr', 'x', '--y', '-n5'])).toMatchObject({ frm: 'x', yes: true, n: 5 });
   expect(() => p.parse(['--f', 'x'])).toThrow('ambiguous option: --f could match --from, --file');
   expect(() => p.parse(['-n', 'x'])).toThrow("argument -n: invalid int value: 'x'");
+});
+
+test('a chat whose short /sync holds only an edit still lists, with the edited text; an edit never outranks a message', () => {
+  const rooms = new Rooms({} as Matrix);
+  const room = () => ({ id: '!a', name: '#announcements', net: 'discord', bridge: '', members: new Map<string, string>(), last: null as { ts: number; sender: string; text: string } | null });
+  const msg = (ts: number, body: string) => ({ type: 'm.room.message', origin_server_ts: ts, sender: '@e', content: { msgtype: 'm.text', body } });
+  const edit = (ts: number, body: string) => ({ type: 'm.room.message', origin_server_ts: ts, sender: '@e',
+    content: { msgtype: 'm.text', body: `* ${body}`, 'm.new_content': { msgtype: 'm.text', body }, 'm.relates_to': { rel_type: 'm.replace', event_id: '$x' } } });
+  const only = room();
+  rooms.apply(only, edit(20, 'Handicaps!'));
+  expect(only.last).toEqual({ ts: 20, sender: '@e', text: 'Handicaps!' });
+  const both = room();
+  for (const ev of [msg(10, 'Handicaps'), edit(20, 'Handicaps!')]) rooms.apply(both, ev);
+  expect(both.last).toEqual({ ts: 10, sender: '@e', text: 'Handicaps' });
+  const later = room();
+  for (const ev of [edit(20, 'staré'), msg(30, 'nové')]) rooms.apply(later, ev);
+  expect(later.last).toEqual({ ts: 30, sender: '@e', text: 'nové' });
 });
