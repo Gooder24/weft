@@ -114,7 +114,11 @@ const CHATS: Chat[] = [
   { id: 'kurz', net: 'whatsapp', name: 'Kurz kreslenia', people: ['jana', 'dano'], messages: [
     [3 * DAY / MIN, 'jana', 'Prinesiete si vlastné uhle?'], [3 * DAY / MIN - 4, null, 'Ja hej, mám dva'], [50, 'dano', 'Ja nie, požičiam si']] },
   { id: 'nova', net: 'discord', people: ['nova'], messages: [
-    [2 * DAY / MIN, 'nova', 'gg, zajtra ďalšie kolo?'], [2 * DAY / MIN - 10, null, 'jasne, o ôsmej']] },
+    [2 * DAY / MIN, 'nova', 'gg, zajtra ďalšie kolo?'],
+    // Discord channels as mautrix-discord names them: one Weft has (Pixel Club's #general), one it does not.
+    [2 * DAY / MIN - 5, 'nova', `pravidlá sú v #general (https://matrix.to/#/!pixel:${HS}) a výsledky v #turnaj (https://matrix.to/#/!turnaj:${HS})`,
+      { format: 'org.matrix.custom.html', formatted_body: `pravidlá sú v <a href="https://matrix.to/#/!pixel:${HS}">#general</a> a výsledky v <a href="https://matrix.to/#/!turnaj:${HS}">#turnaj</a>` }],
+    [2 * DAY / MIN - 7, 'nova', `kto ide? #general (https://matrix.to/#/!pixel:${HS})`], [2 * DAY / MIN - 10, null, 'jasne, o ôsmej']] },
   { id: 'pixel', net: 'discord', name: '#general', server: ['800000000000000001', 'Pixel Club'], people: ['nova', 'kubo'], messages: [
     [70, 'kubo', 'nová verzia pixel editora je vonku'], [68, 'nova', 'konečne vrstvy!'], [20, 'kubo', 'kto robí výzvu na tento týždeň?']] },
   { id: 'vargova', net: 'teams', people: ['vargova'], messages: [

@@ -253,7 +253,8 @@ export function messageSummary(m: RoomModel, ev: Ev): string {
   }
   const fwd = forwardOf(c);
   if (fwd) return T`Preposlané: ${fwd.text.replace(/\s+/g, ' ')}`;
-  return String(c.body || '').replace(/^(> .*\n)+\n/, '').replace(/\s+/g, ' ').trim();
+  // a channel the Discord bridge names as „#name (https://matrix.to/#/!room)“ is only „#name“ (roomLink)
+  return String(c.body || '').replace(/^(> .*\n)+\n/, '').replace(/(#[^\s()]+) \(https:\/\/matrix\.to\/#\/(?:!|%21)[^\s)]+\)/g, '$1').replace(/\s+/g, ' ').trim();
 }
 
 /** Pages back through the room on Matrix, then through the archive on asus once the room's start is reached. While a

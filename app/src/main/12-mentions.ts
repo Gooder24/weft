@@ -1,10 +1,10 @@
 import { T } from '../i18n.ts';
-import { LINKS, S, appOf, archiveGet, bareName, call, dc, h, handleOf, isChat, joinedPeople, linkified, memberName, mentionName, nameScore, networkName, nickOf, norm, persistDrafts, picked, q, render, setDraft, unnamedGhost } from './all.ts';
+import { LINKS, S, appOf, archiveGet, bareName, call, dc, h, handleOf, isChat, joinedPeople, linkified, memberName, mentionName, nameScore, networkName, nickOf, norm, persistDrafts, roomLink, roomOfLink, picked, q, render, setDraft, unnamedGhost } from './all.ts';
 import type { Content, Pick, Room } from '../types.ts';
 // ------------------------------------------------------------------ mentions
 
-/** One part of a message's text: plain text, or a person it mentions (readMentions). */
-export type MentionPart = string | { user: string; text: string };
+/** One part of a message's text: plain text, a person it mentions or a chat it links (readMentions). */
+export type MentionPart = string | { user: string; text: string } | { room: string; text: string };
 /** A person of the "@" list; `server` marks one of the Discord server who never wrote in this channel. */
 export type MentionHit = { id: string; score: number; server?: boolean };
 /** A mention in a text: the span it covers and the person. */
@@ -132,7 +132,7 @@ export function keepPicks(key: string, c: Content, text: string) {
   const picks: Pick[] = [];
   let from = 0;
   for (const x of parts || []) {
-    if (typeof x === 'string') continue;
+    if (typeof x === 'string' || !('user' in x)) continue;
     const at = text.toLowerCase().indexOf(x.text.toLowerCase(), from);
     if (at < 0 || !x.text.startsWith('@')) continue;
     picks.push({ at, key: x.text.toLowerCase(), id: x.user });
@@ -214,6 +214,8 @@ export function readMentions(html: string): MentionPart[] | null {
       if ((n as Element).tagName === 'IMG') { push((n as Element).getAttribute('alt') || (n as Element).getAttribute('title') || ''); continue; } // a custom emoji as its :name:
       const user = (n as Element).tagName === 'A' && /^https:\/\/matrix\.to\/#\/((?:@|%40)[^/?#]+)/.exec((n as Element).getAttribute('href') || '')?.[1];
       if (user) { out.push({ user: decodeURIComponent(user), text: n.textContent! }); continue; }
+      const room = (n as Element).tagName === 'A' && roomOfLink((n as Element).getAttribute('href') || '');
+      if (room) { out.push({ room, text: n.textContent! }); continue; }
       const isBlock = block.test((n as Element).tagName);
       if (isBlock && out.length && !/\n$/.test(typeof out.at(-1) === 'string' ? out.at(-1) as string : '')) push('\n');
       walk(n);
@@ -226,6 +228,6 @@ export function readMentions(html: string): MentionPart[] | null {
 }
 /** The pills of a message's mentions; Karchi's own stands out. */
 export function mentionText(parts: MentionPart[], find: string) {
-  return parts.map((x) => (typeof x === 'string' ? linkified(x, find)
+  return parts.map((x) => (typeof x === 'string' ? linkified(x, find) : 'room' in x ? roomLink(x.room, x.text)
     : h('span', { class: `mention${x.user === S.userId ? ' me' : ''}` }, `@${bareName(x.text.replace(/^@/, ''))}`)));
 }

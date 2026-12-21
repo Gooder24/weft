@@ -31,7 +31,8 @@ export function linkPic(url: string, id: string) {
 
 export function linkCards(r: Room, ev: Ev, c: Content, text: string) {
   if (ev.pending) return null;
-  const links = linksIn(text);
+  // matrix.to shows only its own page ("You're invited to talk on Matrix"): a chat or person it names is no card.
+  const links = linksIn(text).filter((url) => !/^https:\/\/matrix\.to\//.test(url));
   if (!links.length) return null;
   const bridge = fromBridge(c, links);
   return links.map((url) => {

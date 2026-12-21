@@ -4,7 +4,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, RoomModel, Thread, ViewNode, Room } from '../types.ts';
-import { dropLost, filesComing, mirrorMark, snoozeWhen, snoozeNow, APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, isNetGroup, joinedPeople, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer, newAvatar, newText, newPreview, newMark } from './all.ts';
+import { roomTitle, workspaceUrl, dropLost, filesComing, mirrorMark, snoozeWhen, snoozeNow, APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, isNetGroup, joinedPeople, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer, newAvatar, newText, newPreview, newMark } from './all.ts';
 // ------------------------------------------------------------------ view
 
 // Every view function builds a fresh tree with h(); render() then patches the live DOM to match it, so only what
@@ -89,8 +89,24 @@ export function patchChildren(parent: Node, kids: Node[]) {
   for (const n of final) { if (n === cur) cur = cur!.nextSibling; else parent.insertBefore(n, cur); }
 }
 
+/** The room a matrix.to link names (`!id:server`), or null for any other link. */
+export const roomOfLink = (url: string) => {
+  const id = /^https:\/\/matrix\.to\/#\/((?:!|%21)[^/?#\s]+)/.exec(url)?.[1];
+  try { return id ? decodeURIComponent(id) : null; } catch { return null; }
+};
+/** A chat another message names (a Discord channel the bridge wrote as „#name (matrix.to link)“): its name opens it
+ *  here; one Weft does not have is only its name. */
+export function roomLink(id: string, label: string): Child {
+  const r = S.rooms.get(id);
+  const name = label || (r ? roomTitle(r) : '');
+  if (!r) return name || id;
+  return h('a', { class: 'roomlink', href: workspaceUrl(id, false), title: T`Otvoriť ${roomTitle(r)}`,
+    onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); select(id); } }, name);
+}
+
 /** Text with http(s) links made clickable; never parsed as HTML. */
-/** Links made clickable; `find` lights up its words, for the message a search result opened. */
+/** Links made clickable; `find` lights up its words, for the message a search result opened. A link to a chat on
+ *  Weft's server (mautrix-discord's „#name (https://matrix.to/#/!room)“) becomes that chat's name (roomLink). */
 export function linkified(text: string, find: string = ''): Child[] {
   const plain = (part: string): Child => (find ? highlighted(part, find, 'found') : part);
   const out: Child[] = [];
@@ -98,8 +114,18 @@ export function linkified(text: string, find: string = ''): Child[] {
   // The sentence's closing punctuation after a link stays text (links.js: trimLink).
   for (const m of String(text).matchAll(LINK_RE)) {
     const url = trimLink(m[0]);
-    if (m.index! > at) out.push(plain(text.slice(at, m.index)));
-    out.push(h('a', { href: url, target: '_blank', rel: 'noreferrer', onclick: (e: Event) => e.stopPropagation() }, url));
+    const room = roomOfLink(url);
+    const before = text.slice(at, m.index);
+    const named = room && text[m.index! + url.length] === ')' ? /(#[^\s()]+) \($/.exec(before) : null;
+    if (named) {
+      if (named.index) out.push(plain(before.slice(0, named.index)));
+      out.push(roomLink(room!, named[1]!));
+      at = m.index! + url.length + 1;
+      continue;
+    }
+    if (before) out.push(plain(before));
+    out.push(room && S.rooms.has(room) ? roomLink(room, '')
+      : h('a', { href: url, target: '_blank', rel: 'noreferrer', onclick: (e: Event) => e.stopPropagation() }, url));
     at = m.index! + url.length;
   }
   if (at < text.length) out.push(plain(text.slice(at)));
