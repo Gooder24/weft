@@ -34,7 +34,8 @@ export function setGradeMode(mode: GradeMode) {
 
 /** The mark a percent gives by a scale, as EduPage counts it (up to each step's percent, inclusive). Always the exact
  *  percent, as the bridge marks each grade: one rounded for show could give a mark below what „koľko treba“ promised. */
-export const scaleMark = (percent: number, scale: ScaleStep[]) => scale.find((s) => percent <= s.upTo)?.mark ?? '';
+// 1e-9: 11 of 20 points is 55.00000000000001 % in floating point, and EduPage's „do 55 %“ takes it in.
+export const scaleMark = (percent: number, scale: ScaleStep[]) => scale.find((s) => percent <= s.upTo + 1e-9)?.mark ?? '';
 
 /** A scale in words, best mark first: „1 nad 90 % · 2 nad 75 % · … · 5 do 40 %“. */
 export function scaleText(scale: ScaleStep[]) {

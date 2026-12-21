@@ -79,6 +79,18 @@ export default async function (w: Weft) {
   await key('Enter');
   await until(page, () => document.querySelectorAll('.gtry .cell.tried').length === 2, 'Enter nepridal druhú skúšanú známku');
   if (!(await text(w, '.gtry-now')).match(/So skúšanými [\d,]+ % → 2/)) fail(`${forTwo} b z 2500, čo malo dať 2, ukáže: ${await text(w, '.gtry-now')}`);
+  // Exactly on a step counts in it, as EduPage's „do 55 %“: 11 of 37 more over 55 of 83 is 66 of 120 = 55 %, a 4.
+  await page.click('.gtry > .linkbtn');
+  await until(page, () => !document.querySelector('.gtry .cell.tried'), '„Zobrať preč skúšané“ nezobral skúšané známky');
+  await page.waitForSelector('.gtry input[name=max]', { timeout: 3000 }).catch(async () => fail('po zobratí skúšaných: ' + await text(w, '.panel')));
+  await page.click('.gtry input[name=max]', { count: 3 });
+  await page.keyboard.type('37');
+  await page.focus('.gtry input[name=points]');
+  await page.keyboard.type('11');
+  await key('Enter');
+  await until(page, () => !!document.querySelector('.gtry .cell.tried'), 'Enter nepridal skúšanú 11 z 37');
+  if (!(await text(w, '.gtry-now')).includes('So skúšanými 55,0 % → 4')) fail(`presne 55 % nedáva 4: ${await text(w, '.gtry-now')}`);
+  if (!(await text(w, '.gtry .cell.tried')).startsWith('5 30 %')) fail(`skúšaná 11 z 37 (29,7 %) nie je „5 30 %“: ${await text(w, '.gtry .cell.tried')}`);
 
   await page.select('.gtry select', '11');
   await until(page, () => !!document.querySelector('.gmarks button'), 'predmet so známkami neukazuje známky na pridanie');
