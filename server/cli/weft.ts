@@ -296,7 +296,7 @@ export function summary(c: unknown): string {
 const bare = (name: unknown) => str(or(name, '')).replace(new RegExp(`[${PY_SPACE}]+\\(WA\\)$`), '');
 const localOf = (u: string) => u.slice(1).split(':')[0]!;
 
-type Last = { ts: number; sender: string; text: string };
+type Last = { ts: number; sender: string; text: string; edit?: true };
 type Room = { id: string; name: unknown; net: string; bridge: string; members: Map<string, string>; last: Last | null; count?: number;
   timeline?: Map<string, unknown>; receipt?: string; receipt_ts?: number; server?: string; server_id?: unknown };
 type Row = Json & { room: string; title: string; network: string; ts: number };
@@ -349,7 +349,13 @@ export class Rooms {
     const short = Object.entries(obj(get(get(r, 'rooms') ?? {}, 'join') ?? {}))
       .filter(([rid, room]) => !this.rooms.get(rid)!.last && get(get(room, 'timeline') ?? {}, 'limited') === true);
     await Promise.all(short.map(async ([rid]) => {
-      const msgs = obj(await this.mx.call('GET', `/rooms/${q(rid)}/messages?dir=b&limit=5&filter=${q(pyDumps({ types: MESSAGE_TYPES }, null))}`));
+      let msgs: Json;
+      try {
+        msgs = obj(await this.mx.call('GET', `/rooms/${q(rid)}/messages?dir=b&limit=5&filter=${q(pyDumps({ types: MESSAGE_TYPES }, null))}`));
+      } catch (e) {
+        if (!(e instanceof HttpError || e instanceof NetError)) throw e;
+        return; // a room left since the /sync: it lists as before, without its message
+      }
       for (const ev of list(or(msgs.chunk, [])).reverse()) this.apply(this.rooms.get(rid)!, obj(ev));
     }));
     return this;
@@ -424,10 +430,10 @@ export class Rooms {
       // An edit is no new message: it stands for the one it changes only when the short /sync brought no message
       // itself (a Discord channel whose last post was edited, as #announcements often is), so the chat still lists.
       if (rel.rel_type === 'm.replace') {
-        if (!it.last) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(or(c['m.new_content'], c)), 300) };
+        if (!it.last) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(or(c['m.new_content'], c)), 300), edit: true };
         return;
       }
-      if (!it.last || ts >= it.last.ts) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(c), 300) };
+      if (!it.last || it.last.edit || ts >= it.last.ts) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(c), 300) };
     }
   }
 

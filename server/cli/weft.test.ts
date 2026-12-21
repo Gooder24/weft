@@ -5,7 +5,7 @@
 process.env.TZ = 'Europe/Bratislava';
 import { describe, expect, test } from 'bun:test';
 import { Parser } from '../lib/args.ts';
-import { alarmFrom, Fail, fold, iso, linkClassify, linksIn, type Matrix, occurrences, parseWhen, Rooms, ruleFrom, sizeOf, summary } from './weft.ts';
+import { alarmFrom, Fail, fold, HttpError, iso, linkClassify, linksIn, type Matrix, occurrences, parseWhen, Rooms, ruleFrom, sizeOf, summary } from './weft.ts';
 import * as z from './zoned.ts';
 
 const GOLD = {
@@ -94,17 +94,39 @@ test('argparse: abbreviations, errors and help as Python prints them', () => {
 
 test('a chat whose short /sync holds only an edit still lists, with the edited text; an edit never outranks a message', () => {
   const rooms = new Rooms({} as Matrix);
-  const room = () => ({ id: '!a', name: '#announcements', net: 'discord', bridge: '', members: new Map<string, string>(), last: null as { ts: number; sender: string; text: string } | null });
+  const room = () => ({ id: '!a', name: '#announcements', net: 'discord', bridge: '', members: new Map<string, string>(), last: null as { ts: number; sender: string; text: string; edit?: true } | null });
   const msg = (ts: number, body: string) => ({ type: 'm.room.message', origin_server_ts: ts, sender: '@e', content: { msgtype: 'm.text', body } });
   const edit = (ts: number, body: string) => ({ type: 'm.room.message', origin_server_ts: ts, sender: '@e',
     content: { msgtype: 'm.text', body: `* ${body}`, 'm.new_content': { msgtype: 'm.text', body }, 'm.relates_to': { rel_type: 'm.replace', event_id: '$x' } } });
   const only = room();
   rooms.apply(only, edit(20, 'Handicaps!'));
-  expect(only.last).toEqual({ ts: 20, sender: '@e', text: 'Handicaps!' });
+  expect(only.last).toEqual({ ts: 20, sender: '@e', text: 'Handicaps!', edit: true });
   const both = room();
   for (const ev of [msg(10, 'Handicaps'), edit(20, 'Handicaps!')]) rooms.apply(both, ev);
   expect(both.last).toEqual({ ts: 10, sender: '@e', text: 'Handicaps' });
   const later = room();
   for (const ev of [edit(20, 'staré'), msg(30, 'nové')]) rooms.apply(later, ev);
   expect(later.last).toEqual({ ts: 30, sender: '@e', text: 'nové' });
+  const older = room(); // the edit of a newer post, then an older post
+  for (const ev of [edit(20, 'staré'), msg(10, 'pôvodné')]) rooms.apply(older, ev);
+  expect(older.last).toEqual({ ts: 10, sender: '@e', text: 'pôvodné' });
+});
+
+test('weft chats reads the last messages of a room whose limited /sync held none; a room it cannot read still lists the others', async () => {
+  const member = { type: 'm.room.member', state_key: '@d', origin_server_ts: 5, content: { membership: 'join' } };
+  const post = { type: 'm.room.message', origin_server_ts: 7, sender: '@e', content: { msgtype: 'm.text', body: 'Handicaps' } };
+  const sync = { rooms: { join: { '!a': { timeline: { limited: true, events: [member] } }, '!gone': { timeline: { limited: true, events: [member] } },
+    '!b': { timeline: { limited: true, events: [{ ...post, origin_server_ts: 9, content: { msgtype: 'm.text', body: 'b' } }] } } } } };
+  const asked: string[] = [];
+  const mx = { user: '@karchi:x', account: async () => ({}), call: async (_m: string, path: string) => {
+    if (path.startsWith('/sync')) return sync;
+    asked.push(path.split('?')[0]!);
+    if (path.includes('gone')) throw new HttpError(403, { errcode: 'M_FORBIDDEN' });
+    return { chunk: [post] };
+  } } as unknown as Matrix;
+  const rooms = await new Rooms(mx).load();
+  expect(rooms.rooms.get('!a')!.last).toEqual({ ts: 7, sender: '@e', text: 'Handicaps' });
+  expect(rooms.rooms.get('!b')!.last?.text).toBe('b');
+  expect(rooms.rooms.get('!gone')!.last).toBeNull();
+  expect(asked.sort()).toEqual(['/rooms/%21a/messages', '/rooms/%21gone/messages']);
 });
