@@ -263,7 +263,7 @@ export interface State {
   /** The new messages being written, by their keys (main/60-new-drafts.ts); an EduPage one's text is in `drafts`. */
   eduNews: Record<string, EduNew>; mails: Map<string, MailDraft>;
   historyDone: boolean; showAll: boolean;
-  panel: string | null; menu: boolean | string; gradeMode: 'recent' | 'table'; gradeOpen: string | null;
+  panel: string | null; menu: boolean | string; gradeMode: 'recent' | 'table' | 'try'; gradeOpen: string | null;
   profileOf: { key?: string; room?: string; user?: string } | null;
   links: Record<string, Logins>; linksAbsent: Set<string>; link: LinkFlow | null;
   acctOpen: string | null; eduKindOpen: string | null; setTab: string;

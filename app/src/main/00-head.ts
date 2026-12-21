@@ -152,7 +152,7 @@ export const S: State = {
   showAll: localStorage.getItem('ep_show_all') === '1', // false: only unread threads, like Beeper's Unread inbox
   panel: null, // floating panel over the inbox: 'grades' | 'settings' | 'people'
   menu: false, // the app filter menu is open
-  gradeMode: localStorage.getItem('ep_grade_mode') === 'recent' ? 'recent' : 'table',
+  gradeMode: (['recent', 'try'] as const).find((m) => m === localStorage.getItem('ep_grade_mode')) || 'table',
   gradeOpen: null, // grade id whose details show in the table
   profileOf: null, // whose profile the panel shows: { key } a chat's person, { room, user } one member of a group
   links: {}, // chat app id -> its logins (null: the bridge does not answer)

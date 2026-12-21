@@ -16,6 +16,23 @@ export const ME = `@you:${HS}`;
 export const TOKEN = 'demo-token';
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 
+/** A made-up grade book as the EduPage bridge writes it: a subject tested in points with its school's scale, two in marks. */
+function gradeBook(now: number) {
+  const scale = [{ upTo: 40, mark: '5' }, { upTo: 55, mark: '4' }, { upTo: 75, mark: '3' }, { upTo: 90, mark: '2' }, { upTo: 100, mark: '1' }];
+  const pts = (id: string, days: number, title: string, value: number, max: number) => {
+    const percent = Math.round(value / max * 1000) / 10;
+    return { id, subject: '-7', title, date: now - days * DAY, value: String(value), max, percent, mark: scale.find((s) => percent <= s.upTo)!.mark, weight: 1, teacher: 'Mgr. Juraj Kollár', others: '', scale };
+  };
+  const mark = (id: string, subject: string, days: number, title: string, value: string, weight: number) =>
+    ({ id, subject, title, date: now - days * DAY, value, weight, teacher: 'Mgr. Eva Šimková', others: '' });
+  return {
+    subjects: [{ id: '-7', name: 'Účtovníctvo', short: 'UCT', teacher: 'Mgr. Juraj Kollár' }, { id: '11', name: 'Matematika', short: 'MAT', teacher: 'Mgr. Eva Šimková' },
+      { id: '12', name: 'Slovenský jazyk', short: 'SJL', teacher: 'Mgr. Eva Šimková' }, { id: '13', name: 'Dejepis', short: 'DEJ' }],
+    grades: [pts('g1', 3, 'Test 3', 25, 37), mark('g2', '11', 5, 'Písomka', '2', 2), pts('g3', 9, 'Test 2', 21, 23), mark('g4', '12', 10, 'Diktát', '1', 1),
+      mark('g5', '11', 14, 'Odpoveď', '3', 0.5), pts('g6', 20, 'Test 1', 9, 23), mark('g7', '11', 25, 'Test', '1', 1)],
+  };
+}
+
 type Json = Record<string, unknown>;
 type MEvent = { event_id: string; room_id: string; sender: string; origin_server_ts: number; type: string; content: Json; unsigned: Json; state_key?: string };
 type Room = { id: string; state: MEvent[]; timeline: MEvent[]; members: Map<string, string>; receipts: Map<string, string> };
@@ -371,6 +388,7 @@ export class World {
     const start = this.now - 2 * MIN;
     this.account.set('sk.karchi.window', { day: today(), start, end: start + 8 * HOUR, used: 1, count: 3, minutes: 480 });
     this.account.set('sk.karchi.batches', { mode: 'manual', times: [], edupage: false });
+    this.account.set('sk.karchi.edupage.grades', gradeBook(this.now));
     const gen = generated(extra, perChat);
     this.build({ ...PEOPLE, ...gen.people }, [...CHATS, ...gen.chats]);
     this.account.set(MIRROR_STATE, { items: {} });

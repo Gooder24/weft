@@ -376,22 +376,56 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 
 /* Table view: edupage.org's /znamky/ page. */
 .gtable { width: 100%; border-collapse: collapse; font-size: var(--fs); }
-.gtable th { position: sticky; top: 45px; background: var(--accent); color: var(--accent-text); font-weight: 400; text-align: left; padding: 6px 10px; }
-.gtable td { border-bottom: 1px solid var(--line); padding: 4px 10px; vertical-align: middle; }
+.gtable th { position: sticky; top: 45px; z-index: 1; background: var(--accent); color: var(--accent-text); font-weight: 400; text-align: left; padding: 6px 10px; }
+.gtable td { border-bottom: 1px solid var(--line); padding: 6px 10px; vertical-align: middle; }
+.gtable .subj { width: 34%; }
 .gtable .subj b { display: block; font-size: var(--fs); }
 .gtable .subj small { color: var(--muted); font-size: var(--fs); }
-.gtable .avg { width: 70px; text-align: center; background: var(--tint); font-weight: 600; }
+.gtable .avg { width: 86px; text-align: center; background: var(--tint); font-weight: 600; white-space: nowrap; }
 .gtable th.avg { background: var(--bar); }
-.cells { display: flex; flex-wrap: wrap; gap: 3px; }
+.cells { display: flex; flex-wrap: wrap; gap: 4px; }
+/* A grade: its mark large, a points grade's percent beside it, the weight in the corner. */
 .cell {
-  position: relative; min-width: 46px; height: 40px; padding: 0 12px 6px; border: 0; border-radius: var(--radius-s);
-  background: var(--cell); color: var(--text); font-size: var(--fs-2); font-weight: 600; cursor: pointer;
+  position: relative; display: inline-flex; align-items: baseline; justify-content: center; gap: 6px; min-width: 46px; height: 40px;
+  padding: 6px 12px 0; border: 0; border-radius: var(--radius-s); background: var(--cell); color: var(--text); font: inherit; cursor: pointer;
 }
-.cell.wide { font-size: var(--fs); }
+.cell .gm { font-size: var(--fs-2); line-height: 22px; }
+.cell .gp { font-size: var(--fs); }
+.cell:has(.gp) { padding-right: 26px; }
 .cell:hover, .cell.on { outline: 2px solid var(--link); }
 .cell .w { position: absolute; right: 3px; bottom: 2px; font-size: var(--fs); font-weight: 400; color: var(--muted); }
+span.cell { cursor: default; }
+span.cell:hover { outline: 0; }
 .none { color: var(--muted); padding: 10px 0; }
 .detailrow td { background: var(--tint); font-size: var(--fs); padding: 8px 10px; }
+.gdetail { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; line-height: var(--lh); }
+.gscale { color: var(--muted); font-size: var(--fs); line-height: var(--lh); }
+
+/* Skúsiť: made-up grades over the real ones. */
+.gtry { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 14px 16px 18px; font-size: var(--fs); }
+.gtry .seg, .gtry > .linkbtn { margin-top: 0; align-self: flex-start; }
+.gtry-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gtry select, .gtry .gnum { font: inherit; font-size: var(--fs); padding: 6px 10px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius-s); background: var(--panel); color: var(--text); }
+.gtry select { flex: 1; min-width: 0; }
+.gtry .gnum { width: 9ch; text-align: center; font-variant-numeric: tabular-nums; }
+.gtry-now { display: flex; gap: 28px; }
+.gtry-now > div { display: flex; flex-direction: column; gap: 2px; }
+.gtry-now small { color: var(--muted); font-size: var(--fs); }
+.gtry-now b { font-size: var(--fs-2); line-height: 26px; font-weight: 400; }
+.gtry-now b.then { color: var(--link); }
+.cell.tried { background: none; outline: var(--bw) dashed var(--link); outline-offset: -2px; padding-right: 22px; }
+.cell.tried .x { position: absolute; right: 2px; top: 2px; display: flex; }
+.cell.tried .x svg { width: 12px; height: 12px; }
+.gmarks { display: flex; gap: 6px; flex-wrap: wrap; }
+.gmarks button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 64px; padding: 6px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius-s); background: var(--soft); color: var(--text); font: inherit; cursor: pointer; }
+.gmarks button:hover { background: var(--hover); }
+.gmarks button b { font-size: var(--fs-2); line-height: 22px; font-weight: 400; }
+.gmarks button small { color: var(--muted); font-size: var(--fs); }
+.gneed { display: flex; flex-direction: column; gap: 6px; }
+.gneed small { color: var(--muted); }
+.gneed div { display: flex; gap: 6px; flex-wrap: wrap; }
+.gneed span { padding: 4px 8px; border-radius: var(--radius-s); background: var(--soft); }
+.gneed span.off { color: var(--muted); background: none; }
 
 /* Newest-first view: edupage.org's grade timeline. */
 .gday { padding: 18px 16px 6px; font-size: var(--fs); font-weight: 700; }
