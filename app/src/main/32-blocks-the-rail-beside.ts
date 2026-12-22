@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, inviteNote, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomPic, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
+import { msPresence, msChannelLook, mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, CONNECTORS, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, inviteNote, contentOf, dayLabel, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomPic, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, spotWant, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar } from './all.ts';
 import { botNote } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
@@ -468,6 +468,7 @@ export function chatView(r: Room, e: Entry | null = null) {
   const t = timelineOf(r);
   const merged = !!t.g;
   const m = roomModel(r);
+  msChannelLook(r);
   const partner = dmPartner(r);
   const app = APPS.find((a) => a.id === r.app);
   for (const x of t.parts) {
@@ -572,6 +573,7 @@ export function chatView(r: Room, e: Entry | null = null) {
       }, mailFrom ? avatar(r.members.get(mailFrom.sender)?.avatar!, memberName(r, mailFrom.sender), 36) : roomPic(merged ? t.parts.find(roomAvatar) || r : r, title, 36),
       h('span', { class: 'ctitle' }, h('b', {}, title), apps.map((a) => h('img', { src: a.icon, alt: a.name })),
         mail && r.mailAddress ? h('small', { title: T`Prišlo na účet ${r.mailAddress}` }, r.mailAddress) : null,
+        merged || group ? null : msPresence(r),
         group ? h('small', { title: memberCount(joinedPeople(r).length + 1) }, icon('users'), joinedPeople(r).length + 1) : null,
         isAnnouncements(r) ? h('small', { title: T('Oznamový kanál na Discorde') }, T('oznamy')) : null, '›')),
       copied,

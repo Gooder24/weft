@@ -8,6 +8,7 @@ import { serve } from '../api/main.ts';
 import { bearer, json } from '../lib/http.ts';
 import { answer, bookType, busySpans, freeTimes, request, slots, status, type Booking, type BookingStore } from './booking.ts';
 import { calendarService, read } from './index.ts';
+import { takenBy } from './taken.ts';
 
 // Monday 14 December 2026, 08:00 in Bratislava.
 const NOW = new Date(2026, 11, 14, 8, 0).getTime();
@@ -100,6 +101,48 @@ describe('a request', () => {
     (p.s.doc0!.calendars as { events: unknown[] }[])[0]!.events.push(ev('later', 15, 10, 1));
     expect(() => answer(p.s, { id: p.s.b.requests[0]!.id, accept: true }, NOW)).toThrow('no longer free');
     expect(answer(p.s, { id: p.s.b.requests[0]!.id, accept: true, force: true }, NOW).state).toBe('confirmed');
+  });
+});
+
+describe('Outlook and Teams', () => {
+  test('what they hold is not offered nor taken, and the Teams meeting made for a request is no clash with it', () => {
+    const s = memory({ calendars: [{ id: 'a', name: 'a', events: [] }] });
+    s.b.types = [{ ...bookType({ title: 'Hovor', minutes: 60, days: [1, 2, 3], from: '09:00', to: '12:00', notice: 0, buffer: 0 }), slug: 'hovor00000' }];
+    s.taken = [[at(15, 10).getTime(), at(15, 11).getTime()]];
+    expect(slots(s, 'hovor00000', '2026-12-15', NOW).days[0]!.times).toEqual(['09:00', '11:00']);
+    const ask = (h: number) => request(s, 'hovor00000', { start: iso(15, h), name: 'Eva', contact: 'eva@example.org' }, NOW);
+    expect(() => ask(10)).toThrow('taken');
+    ask(9);
+    const id = s.b.requests[0]!.id;
+    s.taken = [[at(15, 9).getTime(), at(15, 10).getTime()]];
+    expect(() => answer(s, { id, accept: true }, NOW)).toThrow('no longer free');
+    expect(answer(s, { id, accept: true, joinUrl: 'https://teams.example.org/m/1' }, NOW).state).toBe('confirmed');
+  });
+
+  test('the bridge is asked once a minute; a failure keeps the last answer, a missing consent says nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'weft-taken-'));
+    writeFileSync(join(dir, 'token'), 'secret\n');
+    let answerOf: () => Response = () => json({ busy: [['2026-12-15T09:00:00Z', '2026-12-15T10:00:00Z'], ['2026-12-14', '2026-12-15']], failed: [] });
+    let asked = 0;
+    const bridge = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => { asked++; return bearer(req) === 'secret' ? answerOf() : json({}, 401); } });
+    let clock = NOW;
+    const taken = takenBy({ url: `http://127.0.0.1:${bridge.port}`, tokenFile: join(dir, 'token') }, () => clock);
+    const day = (d: number) => taken(at(d, 0).getTime(), at(d + 1, 0).getTime());
+    const nine = [[Date.parse('2026-12-15T09:00:00Z'), Date.parse('2026-12-15T10:00:00Z')]];
+    expect(await Promise.all([day(15), day(15), day(16)])).toEqual([nine, nine, []] as never);
+    expect(await day(14)).toEqual([[at(14, 0).getTime(), at(15, 0).getTime()]]);
+    expect(asked).toBe(1);
+    clock += 61_000;
+    answerOf = () => json({ errcode: 'X' }, 502);
+    expect(await day(15)).toEqual(nine as never);
+    clock += 61_000;
+    answerOf = () => json({ busy: [], failed: ['SK.KARCHI.UNREACHABLE'] });
+    expect(await day(15)).toEqual(nine as never);
+    clock += 61_000;
+    answerOf = () => json({ busy: [], failed: ['SK.KARCHI.NEEDS_CONSENT'] });
+    expect(await day(15)).toEqual([]);
+    bridge.stop(true);
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 

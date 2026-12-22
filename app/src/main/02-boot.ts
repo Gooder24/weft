@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { CallError, Login } from '../types.ts';
 import type { Snapshot } from './03-offline.ts';
-import { msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy } from './all.ts';
+import { msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy } from './all.ts';
 // ------------------------------------------------------------------ boot
 
 export let bootRun = 0;
@@ -96,7 +96,7 @@ export function clearSession() {
   S.forwards = [];
   S.archiveTag = null; S.archiveAt = 0;
   S.fromSnapshot = false;
-  cal.doc = null; cal.loaded = false; msForget();
+  cal.doc = null; cal.loaded = false; msForget(); msTasksForget();
   cal.absent = false; S.feedAbsent = S.feedGone = false; S.automationsAbsent = false; S.edupage = undefined; S.linksAbsent.clear();
   forgetCodes();
   stopRing();

@@ -234,14 +234,24 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   archive (`archive:outlook:…`, „Odpovedať mailom“; new mail every 30 s), Nový mail and `weft mail` send through Graph (20 MB of files).
   Teams one-to-one, group and meeting chats are real rooms through the appservice `appservices/teams.yaml`
   (ghosts `@teams_<Entra id>`, polled every 20 s): text, mentions, photos, files, replies, edits, deletions and
-  reactions both ways, and Karchi's reading as Teams „videné“ (whole chat, only once he reached its newest message); an ended call or meeting comes as a call row („Call (3:12)“ marked `com.beeper.action_message`, `call_log`); Ctrl+N finds people of the school or work directory. Every chat Teams has gets a room once (its newest 20 messages, already read); older history is in the archive like Messenger's: the bridge's `GET /history` (the archive's bridge token) pages it as Weft scrolls, `bun main.ts history teams` (the archive) reads all of it ahead, photos into `archive/media/teams/`, files as their Teams link. No team channels.
+  reactions both ways, and Karchi's reading as Teams „videné“ (whole chat, only once he reached its newest message); an ended call or meeting comes as a call row („Call (3:12)“ marked `com.beeper.action_message`, `call_log`); Ctrl+N finds people of the school or work directory. Every chat Teams has gets a room once (its newest 20 messages, already read); older history is in the archive like Messenger's: the bridge's `GET /history` (the archive's bridge token) pages it as Weft scrolls, `bun main.ts history teams` (the archive) reads all of it ahead, photos into `archive/media/teams/`, files as their Teams link. Channels only those he turns on (below).
   The calendar (Outlook's and Teams' are one; Karchi, 2026-12-22) is read live and never stored by the bridge: `GET /calendar?from=&to=`
   every calendar of each account, colleagues' shared ones too, `POST /calendar` creates, changes, deletes and answers
   invitations (Microsoft itself writes to the invited); without the admin's consent the account answers `SK.KARCHI.NEEDS_CONSENT`
   with the link, asked again every 5 minutes. `app/src/main/64-microsoft-calendar.ts` lays it beside Weft's calendars (ids
   `ms:…`, never in `calendars.json`, the last copy in IndexedDB `ms-calendar`; a meeting already in Weft's calendar by its
-  join link is not drawn twice), an unanswered invitation dashed; Settings → Kalendár → Outlook a Teams hides each. Not in
-  `weft cal-*` nor in the booking links' busy time. Checks: `features/kalendar-teams`, `bun test tests/ms-calendar`. The rest:
+  join link is not drawn twice), an unanswered invitation dashed; Settings → Kalendár → Outlook a Teams hides each. `weft cals` and
+  `cal*` show and write it too (`server/cli/ms-calendar.ts`, uid `ms-<12 hex>`), never an event with invited people, as
+  Microsoft writes to them. Checks: `features/kalendar-teams`, `bun test tests/ms-calendar`.
+  Beside it (Karchi, 2026-12-22; all of it waits for the same consent, no scope was added): inviting offers people of the
+  company and says who has time, only when and never what (`65-microsoft-people.ts`, `GET /people`, `POST /schedule`; a new
+  mail's Komu offers them too); To Do is the calendar's „Úlohy“ and its days' whole-day strip (`66-microsoft-tasks.ts`,
+  `/tasks`, last list in IndexedDB `ms-tasks`); a one-to-one Teams chat's head says who is available, asked a minute at a
+  time while it is open, and Účty → Teams sets his own status, four hours at most without Teams open
+  (`67-microsoft-presence.ts`, `/presence`); a team's channel he turns on in Účty → Teams → Kanály is a chat of posts and
+  replies (`68-microsoft-channels.ts`, `/channels`, `r.postRoom`), read every 5 minutes and when opened, as Microsoft wants
+  channels polled seldom, and what he wrote there is changed only in Teams (that scope is not in the consent).
+  Checks: `features/kalendar-volno-kolegov`, `ulohy-microsoft`, `teams-dostupnost`, `teams-kanaly`. The rest:
   the bridge's own `go test ./...` (its races and edges), `overenie/microsoft/` (`check.py` the bridge against a fake
   Microsoft, `BRIDGE=<binary>` for the Go one, `run.sh` UI, `cli_mail.sh`).
 - Matrix as a network (beta) is the bridge github.com/Gooder24/matrix-matrix (Go, mautrix-go bridgev2, encryption
@@ -301,7 +311,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   contact and IP. A pending booking is drawn dashed in the calendar (`rezervacie-cakaju`, read-only) and listed in
   Settings with a notification while Weft is open; Potvrdiť writes the event (`book-<id>`), for a Teams link after
   making the meeting through the Teams bridge's `POST /meeting/<login>`, Odmietnuť frees the time; the visitor's page
-  shows the answer. Busy times of Outlook/Teams are not read (the bridge cannot). Every event has „Spôsob“ (`mode`:
+  shows the answer. Outlook's and Teams' busy times count too, for the owner only (`server/calendar/taken.ts`, the bridge's `GET /busy` with the archive's token; what was last known stays when it does not answer). Every event has „Spôsob“ (`mode`:
   video, call, inperson; `app/src/meet-mode.ts` reads it from a message's words or a meeting link, corpus
   `tests/meet-mode/`), a video one can get a Teams meeting when saved, and its detail shows „Pripojiť sa“ (`joinUrl`
   or a meeting link in the place). Checks: `bun test server/calendar tests/meet-mode`, `features/rezervacie`,

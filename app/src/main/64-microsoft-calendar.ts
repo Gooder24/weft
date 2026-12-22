@@ -1,6 +1,5 @@
 import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
-import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import { msRecurrence, msTime, msZone } from '../ms-calendar.ts';
 import type { CallError, Child } from '../types.ts';
@@ -43,6 +42,9 @@ const invited = (e: MsEvent | null) => !!e?.isOrganizer && e.attendees.length > 
 /** An invitation in his own calendar he has not answered: drawn dashed like a booking request. */
 export const msWaits = (calId: string, ev: Cal.CalEvent) => { const e = msEventOf(ev); return !!e && !e.isOrganizer && !e.cancelled && ['', 'none', 'notResponded'].includes(e.answer) && !!placeOf(calId)?.c.mine; };
 
+/** Whose calendar this is: the account it is read with, and whether it is Karchi's own. */
+export const msAccountOf = (calId: string) => { const p = placeOf(calId); return p ? { product: p.a.product, login: p.a.login, mine: p.c.mine } : null; };
+
 const nameOf = ({ a, c }: MsPlace) => {
   if (!c.mine) return c.owner && !c.name.includes(c.owner) ? `${c.name} (${c.owner})` : c.name;
   if (!c.isDefault) return c.name;
@@ -73,7 +75,7 @@ export const msWritable = () => { const ids = new Set(places().filter(({ c }) =>
 
 /** Either product answers for both. Which accounts are connected is asked only a while after the start (`S.links`), so
  *  until then the bridge says it itself; once it is known that there are none, nobody asks. */
-const msApp = () => LINKS.find((a) => (a.id === 'teams' || a.id === 'outlook') && !S.linksAbsent.has(a.id) && S.links[a.id]?.length !== 0);
+export const msApp = () => LINKS.find((a) => (a.id === 'teams' || a.id === 'outlook') && !S.linksAbsent.has(a.id) && S.links[a.id]?.length !== 0);
 /** The days to have: a month back and a hundred days ahead (reminders, search), and the ones on screen. */
 function msWanted() {
   const now = Date.now(), at = cal.cursor, year = cal.view === 'year';
@@ -279,7 +281,3 @@ export function msCalendarSettings(): Child {
         input: { 'data-focus': `shown:${c.id}`, onchange: calKeepFocus((e) => calSetShown(c.id, (e.currentTarget as HTMLInputElement).checked)) } });
     })));
 }
-/** The invited people's field of the editor. */
-export const msPeopleField = (ed: MsDraft, changed: () => void) => h('div', { class: 'mspeople' }, icon('users'),
-  h('input', { value: ed.people || '', placeholder: T('Pozvať: e-maily oddelené čiarkou'), 'aria-label': T('Pozvaní'), 'data-root': '__calPeople',
-    oninput: (e: Event) => { ed.people = (e.currentTarget as HTMLInputElement).value; changed(); } }));

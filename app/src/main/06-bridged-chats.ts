@@ -59,6 +59,8 @@ export function roomState(r: Room, ev: Ev) {
     // Its server's logo stands for a channel, which has no picture of its own.
     r.serverAvatar = guild && typeof net!.avatar_url === 'string' ? net!.avatar_url : '';
     // WhatsApp's statuses come into one room; they show in each person's profile, never as a chat (profileView).
+    // A team's channel in Teams: posts with replies, several people even when only one has written (68-microsoft-channels.ts).
+    r.postRoom = r.app === 'teams' && String(ev.content.channel?.id || '').startsWith('channel:');
     r.statusRoom = r.app === 'whatsapp' && ev.content.channel?.id === 'status@broadcast';
   } else if (ev.type === 'm.room.create') {
     r.space = ev.content?.type === 'm.space';

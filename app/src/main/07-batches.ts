@@ -668,7 +668,7 @@ export const joinedPeople = (r: Room) => [...r.members].filter(([id, mem]) => me
 /** The other person of a one-to-one chat, or null for a group. */
 export function dmPartner(r: Room | null | undefined): [string, Member] | null {
   // A Discord server's channel is never someone's DM, however few of its people the bridge has in it.
-  if (r?.serverId || (r?.app === 'discord' && (dc.channels as Record<string, { type?: number } | undefined> | null)?.[r.id] && (dc.channels as Record<string, { type?: number } | undefined> | null)![r.id]!.type !== DC_DM)) return null;
+  if (r?.serverId || r?.postRoom || (r?.app === 'discord' && (dc.channels as Record<string, { type?: number } | undefined> | null)?.[r.id] && (dc.channels as Record<string, { type?: number } | undefined> | null)![r.id]!.type !== DC_DM)) return null;
   const people = joinedPeople(r!);
   return people.length === 1 ? people[0]! : null;
 }

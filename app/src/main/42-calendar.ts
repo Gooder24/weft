@@ -6,7 +6,7 @@ import type { IconName } from '../icons.ts';
 import { findWhen } from '../when.ts';
 import { meetLink, meetMode, type MeetMode } from '../meet-mode.ts';
 import type { CallError, Child, Ev, Room } from '../types.ts';
-import { isMsCal, msCalendarSettings, msCalendars, msDelete, msDeleteNote, msEditable, msEnsure, msEventOf, msFoot, msLoadKept, msMove, msMoves, msPeople, msPeopleField, msRows, msSave, msWaits, msWritable, sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
+import { msTaskChips, msTasksBox, msTasksEnsure, msTasksLoadKept, msTasksOn, msTasksOpen, msTasksShut, isMsCal, msCalendarSettings, msCalendars, msDelete, msDeleteNote, msEditable, msEnsure, msEventOf, msFoot, msLoadKept, msMove, msMoves, msPeople, msPeopleField, msRows, msSave, msWaits, msWritable, sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ calendar
 // Weft's own calendars, kept on asus (server/calendar/ in weft-api) in Kalendarix's calendars.json layout, with all
 // Kalendarix does, no Kalendarix needed: Settings → Kalendár adds, edits and deletes calendars and categories, imports,
@@ -65,7 +65,7 @@ type CalDrag = { i: Occ; ms: number; days: number };
 type Grip = { ms?: number; days?: number };
 type CalState = {
   today: number; doc: CalFile | null; version: string; seq: number; loaded: boolean; error: string; absent: boolean; view: CalView;
-  cursor: Date; edit: CalEdit | null; editFrom?: string; lastCal: string | null; detail: CalDetail | null; search: CalSearch | null; scrolled?: boolean;
+  cursor: Date; edit: CalEdit | null; editFrom?: string; lastCal: string | null; detail: CalDetail | null; search: CalSearch | null; tasks?: boolean; scrolled?: boolean;
 };
 /** A handler's event, with the element it is on (currentTarget) and the element it came from (target). */
 type On<E extends Event = Event, T extends HTMLElement = HTMLElement> = E & { currentTarget: T; target: T };
@@ -159,6 +159,7 @@ export async function loadCalendar() {
   refresh();
   void loadBooking();
   void msLoadKept().then(() => msEnsure());
+  void msTasksLoadKept().then(() => msTasksEnsure());
   if (!cal.scrolled) calScroll();
   calRefreshFeeds();
   if (calAsked && cal.doc) { const key = calAsked; calAsked = null; history.replaceState(null, '', location.pathname); calShowAlarm(key); }
@@ -416,7 +417,7 @@ export function calTitle() {
 
 /** Keys while the calendar is open and nothing is being typed. */
 export function calendarKey(e: KeyboardEvent) {
-  if (cal.edit || cal.detail || cal.search) return false;
+  if (cal.edit || cal.detail || cal.search || cal.tasks) return false;
   const k = e.key.toLowerCase();
   if (e.key === '/' && cal.doc) { calOpenSearch(); return true; }
   const view = CAL_VIEWS.find(([, , key]) => key.toLowerCase() === k);
@@ -442,6 +443,7 @@ export const calWhen = (i: Cal.Item) => (i.allDay ? T('celý deň') : `${calHm(i
 
 export function calendarView() {
   void msEnsure();
+  void msTasksEnsure();
   const today = Cal.dayNumber(Date.now());
   if (cal.today !== today && !cal.edit) {
     if (Cal.dayNumber(cal.cursor) === cal.today) cal.cursor = Cal.startOfDay(Date.now());
@@ -454,6 +456,7 @@ export function calendarView() {
     h('b', { class: 'caltitle' }, calTitle()),
     CAL_VIEWS.map(([id, label, key]) => h('button', { class: cal.view === id ? 'on' : '', title: `${label} (${key})`, onclick: () => calSetView(id) }, label)),
     h('button', { class: cal.search ? 'on' : '', disabled: !cal.doc, title: T('Hľadať (/)'), 'aria-expanded': String(!!cal.search), onclick: () => (cal.search ? calCloseBox() : calOpenSearch()) }, T('Hľadať')),
+    msTasksOn() ? h('button', { class: cal.tasks ? 'on' : '', title: T('Úlohy z Microsoft To Do'), 'aria-expanded': String(!!cal.tasks), onclick: () => (cal.tasks ? calCloseBox() : msTasksOpen()) }, T('Úlohy')) : null,
     h('button', { class: 'calnew', disabled: !calTargets().length, title: T('Nová udalosť (N)'), onclick: () => calNew() }, T('+ Nová')));
   let body: Child;
   if (!cal.doc || (!calDocShown().calendars.length && cal.loaded)) {
@@ -470,7 +473,7 @@ export function calendarView() {
   const files = (e: On<DragEvent>) => !calDrag && [...(e.dataTransfer?.types || [])].includes('Files');
   return h('div', { class: `calendar cal-${cal.view}`, ondragover: (e: On<DragEvent>) => { if (files(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; } },
     ondrop: (e: On<DragEvent>) => { if (files(e)) { e.preventDefault(); calImportFiles([...e.dataTransfer!.files]); } } },
-  head, body, cal.edit ? calEditor() : cal.detail ? calDetail() : cal.search ? calSearchBox() : null);
+  head, body, cal.edit ? calEditor() : cal.detail ? calDetail() : cal.search ? calSearchBox() : cal.tasks ? msTasksBox() : null);
 }
 
 /** Day and week: whole-day events in a strip, the rest at their hours. */
@@ -485,7 +488,7 @@ export function calGrid(days: Date[]) {
       `${DAYS_SHORT[d.getDay()]} `, h('b', {}, String(d.getDate())))));
   const bars = all.filter(Cal.isBar);
   const strip = h('div', { class: 'calrow calbars', style: { gridTemplateColumns: cols } }, h('span', { class: 'calgut' }, T('celý deň')),
-    days.map((d) => { const n = Cal.dayNumber(d); return h('div', { class: 'calbarday', ...calDropTarget(calOnDay(d)) }, bars.filter((i) => i.firstDay <= n && i.lastDay >= n).map((i) => calChip(i, i.event.title, n))); }));
+    days.map((d) => { const n = Cal.dayNumber(d); return h('div', { class: 'calbarday', ...calDropTarget(calOnDay(d)) }, bars.filter((i) => i.firstDay <= n && i.lastDay >= n).map((i) => calChip(i, i.event.title, n)), msTaskChips(n)); }));
   const hours = h('div', { class: 'calhours' }, Array.from({ length: CAL_HOURS + 1 }, (_, i) => h('span', { style: { top: `${i / CAL_HOURS * 100}%` } }, `${pad(CAL_START_HOUR + i)}:00`)));
   const cols2 = days.map((d) => {
     const atHour = (hour: number) => { const at = new Date(d); at.setHours(hour, 0, 0, 0); return at.getTime(); };
@@ -628,6 +631,7 @@ export function calShow(i: Occ) {
   if (calKept()) return;
   cal.edit = null;
   cal.search = null;
+  msTasksShut();
   cal.detail = { key: i.key, start: i.start, coloring: false, asking: false };
   render();
   const box = calDetailBox();
@@ -638,6 +642,7 @@ export const calDetailBox = () => [...document.querySelectorAll<HTMLElement>('.c
 export function calCloseBox() {
   cal.detail = null;
   cal.search = null;
+  msTasksShut();
   render();
   calKeysBack();
 }
@@ -789,6 +794,7 @@ export function calOpenSearch() {
   if (calKept()) return;
   cal.edit = null;
   cal.detail = null;
+  msTasksShut();
   cal.search = { query: '', picked: 0, seq: -1, pool: [] };
   render();
   cal.search.box?.()?.querySelector<HTMLElement>('input')?.focus();

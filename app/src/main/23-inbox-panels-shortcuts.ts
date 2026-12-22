@@ -372,7 +372,7 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'escape' && S.overlay) run(() => closeOverlay(true));
   else if (key === 'escape' && chatFindOpen()) run(closeChatFind);
   // Esc in the calendar's editor, detail or search closes that, not the feed beside it.
-  else if (key === 'escape' && !S.panel && (cal.edit || cal.detail || cal.search) && document.activeElement?.closest('.home-calendar')) run(() => (cal.edit ? (cal.edit = null, render()) : calCloseBox()));
+  else if (key === 'escape' && !S.panel && (cal.edit || cal.detail || cal.search || cal.tasks) && document.activeElement?.closest('.home-calendar')) run(() => (cal.edit ? (cal.edit = null, render()) : calCloseBox()));
   // Feed's own keys (categories, tiles, its reader) come before Esc closes it.
   else if (S.surface === 'feed' && !S.panel && !S.overlay && !typing && feed.key(e)) e.preventDefault();
   else if (key === 'escape' && S.surface === 'feed' && !S.panel) run(closeFeed);
@@ -380,7 +380,7 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'escape' && S.panel === 'people' && (pm as typeof pm & { naming?: boolean }).naming) run(() => setNaming(false));
   else if (key === 'escape' && S.panel === 'people' && (pm.sel || pm.query)) run(clearPeople);
   else if (key === 'escape' && (!S.panel || S.panel === 'calendar') && cal.edit) run(() => { cal.edit = null; render(); });
-  else if (key === 'escape' && (!S.panel || S.panel === 'calendar') && (cal.detail || cal.search)) run(calCloseBox);
+  else if (key === 'escape' && (!S.panel || S.panel === 'calendar') && (cal.detail || cal.search || cal.tasks)) run(calCloseBox);
   else if (key === 'escape' && S.panel === 'settings' && calNewCal.editing) run(() => calStopEditing((calNewCal.editing as { id: string } | null)!.id));
   else if (key === 'escape' && S.panel === 'settings' && calNewCal.asking) run(() => calKeepCalendar(calNewCal.asking!));
   else if (key === 'escape' && S.panel === 'board' && board.popShown()) board.popKey(e);

@@ -562,7 +562,7 @@ export function render() {
     }
   }
   focusLate();
-  if (calendarFocus && !S.panel && !S.overlay && !cal.edit && !cal.detail && !cal.search) root.querySelector<HTMLElement>('.home-calendar')?.focus({ preventScroll: true });
+  if (calendarFocus && !S.panel && !S.overlay && !cal.edit && !cal.detail && !cal.search && !cal.tasks) root.querySelector<HTMLElement>('.home-calendar')?.focus({ preventScroll: true });
   else if (inCalendar && !S.panel && !S.overlay && (!document.activeElement || document.activeElement === document.body)) root.querySelector<HTMLElement>('.home-calendar')?.focus({ preventScroll: true });
   // The box Karchi typed in is gone, no longer has the keys (another chat, the network switch) or is under a panel or
   // overlay (Ctrl+, keeps its focus behind the veil): he stopped typing there.

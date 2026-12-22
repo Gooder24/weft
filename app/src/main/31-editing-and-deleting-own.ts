@@ -22,6 +22,7 @@ type RoomFeatures = { edit?: number; edit_max_age?: number; edit_max_count?: num
 export function msgRules(r: Room): MsgRules {
   if (phoneChat(r)) return { editOk: false, deleteOk: false }; // what the phone sent stays as it went
   const bridgeKey = [...r.state.keys()].find((k) => k.startsWith('m.bridge|'))?.slice('m.bridge|'.length);
+  if (r.postRoom) return { editOk: false, deleteOk: false }; // a channel of Teams: only there
   const found = [...r.state].filter(([k, c]) => k.startsWith(`${ROOM_FEATURES}|`) && c && Object.keys(c).length)
     .map(([k, c]): [string, Content] => [k.slice(ROOM_FEATURES.length + 1), c]).sort(([a], [b]) => (a === bridgeKey ? -1 : b === bridgeKey ? 1 : a < b ? -1 : a > b ? 1 : 0));
   const f = found[0]?.[1] as RoomFeatures | undefined;

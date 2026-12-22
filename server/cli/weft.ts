@@ -17,6 +17,7 @@ import { MINT, mintCommand } from '../lib/hs.ts';
 import * as z from './zoned.ts';
 import { asks, closest, isBot, waiting, type Said, type Wait } from './waiting.ts';
 import { serve } from './mcp.ts';
+import * as ms from './ms-calendar.ts';
 
 type Json = Record<string, unknown>;
 type Zoned = z.Zoned;
@@ -56,8 +57,8 @@ const EPILOG = `    weft waiting [--net NETWORK] [--days 14] [-n 20] [--all]
                                                             for consent, what is turned off, and the admin's link
     weft mcp                                                the same as an MCP server on standard input and output, for
                                                             clients without a shell; it reads and drafts, it cannot send
-    weft cals                                               calendars
-    weft cal [--from YYYY-MM-DD] [--days 7]                 events, repeating ones expanded as Weft draws them
+    weft cals                                               calendars, Weft's own and those of Outlook and Teams
+    weft cal [--from YYYY-MM-DD] [--days 7] [--cal NAME]    events, repeating ones expanded as Weft draws them
     weft cal-add TITLE --start "YYYY-MM-DD[ HH:MM]" [--end ...|--minutes 60] [--cal NAME] [--location] [--notes]
                  [REPEAT] [--alarm MINUTES]
     weft cal-edit UID [--title] [--start] [--end] [--location] [--notes] [--cal NAME] [REPEAT] [--alarm MINUTES|nie]
@@ -65,6 +66,8 @@ const EPILOG = `    weft waiting [--net NETWORK] [--days 14] [-n 20] [--all]
     weft cal-del UID [--on YYYY-MM-DD]                      --on: only that day's occurrence of a series
         REPEAT: --repeat nie|denne|pracovne|tyzdenne|mesacne|rocne [--every N] [--days po,st | 2ut | -1pi]
                 [--count N | --until YYYY-MM-DD]
+        Outlook and Teams (uid ms-..., --cal Teams): add, edit and delete too, one day of a series at a time; an event
+        with invited people is refused, as Microsoft would write to them (a meeting with people: weft meet)
 
 ID is a message id from \`weft --json read\`. Files go up to 25 MB each (a mail's files together 18 MB on Gmail, 20 MB on Outlook); on
 another machine the \`weft\` wrapper copies them to asus first. CHAT is a room id as printed (!... or its first letters, or archive:... for an old
@@ -1682,18 +1685,55 @@ export async function main(argv: string[], print: (text: string) => void = (text
   const n = (k: string) => a[k] as number;
 
   if (cmd.startsWith('cal')) {
+    // The Outlook and Teams calendars lie beside Weft's own (ms-calendar.ts); one that cannot be read is said, never fatal.
+    const microsoft: ms.Bridge = async (method, path, body) => {
+      try {
+        return await mx.bridge('teams', method, path, body);
+      } catch (e) {
+        if (e instanceof HttpError && method === 'POST') throw new Fail(str(or(e.body.error, e.message)));
+        throw e;
+      }
+    };
+    const msRead = async (lo: Zoned, hi: Zoned) => {
+      const got = await ms.msCalendars(microsoft, lo, hi);
+      for (const m of got.missing) mx.note(`weft: ${m}\n`);
+      return got.calendars;
+    };
     const doc = await calDoc(mx);
     const cals = list(doc.calendars).map(obj);
+    /** The Outlook or Teams calendar `--cal` names, when it is none of Weft's own. */
+    const msNamed = (calendars: ms.MsCalendar[], name: string | null) => {
+      if (!name || cals.some((c) => c.id === name || fold(c.name ?? '').includes(fold(name)))) return null;
+      const exact = calendars.filter((c) => c.id === name || fold(c.name) === fold(name));
+      const hits = exact.length ? exact : calendars.filter((c) => fold(c.name).includes(fold(name)));
+      if (hits.length > 1) throw new Fail(`kalendár „${name}“: viac. Sú: ${hits.map((c) => c.name).join(', ')}`);
+      return hits[0] ?? null;
+    };
     if (cmd === 'cals') {
-      return out(cals.map((c) => ({ id: c.id, name: c.name ?? null, events: list(c.events ?? []).length })),
-        cals.map((c) => `${str(c.id)}  ${str(c.name ?? null)}  (${list(c.events ?? []).length})`));
+      const others = (await msRead(z.midnight(z.now()), z.addMs(z.midnight(z.now()), 31 * DAY)));
+      return out([...cals.map((c) => ({ id: c.id, name: c.name ?? null, events: list(c.events ?? []).length })),
+        ...others.map((c) => ({ id: c.id, name: c.name, events: c.events.length, live: 'microsoft', writable: c.mine && c.canEdit }))],
+      [...cals.map((c) => `${str(c.id)}  ${str(c.name ?? null)}  (${list(c.events ?? []).length})`),
+        ...others.map((c) => `Outlook/Teams  ${c.name}  (${c.events.length} za mesiac)${c.mine && c.canEdit ? '' : '  len na čítanie'}`)]);
     }
     if (cmd === 'cal') {
       const lo = s('frm') ? parseWhen(s('frm')!)[0] : z.midnight(z.now());
       const hi = z.addMs(lo, n('days') * DAY);
-      type CalRow = { start: string; end: string; allDay: boolean; title: unknown; calendar: unknown; uid: unknown; location: unknown; repeats: boolean; rrule: unknown };
+      const others = await msRead(lo, hi);
+      const only = msNamed(others, s('cal'));
+      type CalRow = { start: string; end: string; allDay: boolean; title: unknown; calendar: unknown; uid: unknown; location: unknown; repeats: boolean; rrule: unknown;
+        organizer?: string; people?: string[]; joinUrl?: string; waits?: boolean };
       const rows: CalRow[] = [];
-      for (const c of s('cal') ? [findCal(doc, s('cal'))] : cals) {
+      // A Teams meeting Weft made for an event of its own calendar is one event, as Weft draws it.
+      const joined = new Set(cals.flatMap((c) => list(c.events ?? []).map(obj).flatMap((e) => [e.joinUrl, e.location])).filter(truthy));
+      for (const c of only ? [only] : s('cal') ? [] : others) {
+        for (const e of c.events) {
+          if (e.cancelled || (e.joinUrl && joined.has(e.joinUrl)) || z.cmp(e.end, lo) <= 0 || z.cmp(e.start, hi) >= 0) continue;
+          rows.push({ start: z.isoformat(e.start), end: z.isoformat(e.end), allDay: e.allDay, title: e.title, calendar: c.name, uid: e.uid, location: e.location, repeats: e.series, rrule: null,
+            ...(e.organizer ? { organizer: e.organizer } : {}), ...(e.people.length ? { people: e.people } : {}), ...(e.joinUrl ? { joinUrl: e.joinUrl } : {}), ...(e.waits && c.mine ? { waits: true } : {}) });
+        }
+      }
+      for (const c of only ? [] : s('cal') ? [findCal(doc, s('cal'))] : cals) {
         for (const ev of list(c.events ?? []).map(obj)) {
           for (const [s0, e0] of occurrences(ev, lo, hi)) {
             rows.push({ start: z.isoformat(s0), end: z.isoformat(e0), allDay: truthy(ev.allDay), title: ev.title ?? null, calendar: c.name ?? null,
@@ -1703,13 +1743,24 @@ export async function main(argv: string[], print: (text: string) => void = (text
       }
       rows.sort((x, y) => (x.start < y.start ? -1 : x.start > y.start ? 1 : 0));
       const fmt = (r: CalRow) => (r.allDay ? `${r.start.slice(0, 10)} celý deň` : `${r.start.slice(0, 10)} ${r.start.slice(11, 16)}–${r.end.slice(11, 16)}`)
-        + `  ${str(r.title)}  [${str(r.calendar)}]` + (truthy(r.location) ? ` @ ${str(r.location)}` : '') + (r.repeats ? '  ↻' : '') + `  uid=${str(r.uid)}`;
+        + `  ${str(r.title)}  [${str(r.calendar)}]` + (truthy(r.location) ? ` @ ${str(r.location)}` : '') + (r.organizer ? `  zvolal/a: ${r.organizer}` : '')
+        + (r.people ? `  s: ${r.people.slice(0, 5).join(', ')}${r.people.length > 5 ? ` +${r.people.length - 5}` : ''}` : '') + (r.waits ? '  (na pozvánku neodpovedal)' : '') + (r.repeats ? '  ↻' : '') + `  uid=${str(r.uid)}`;
       return out(rows, rows.length ? rows.map(fmt) : ['(nič)']);
     }
     if (cmd === 'cal-add') {
       const [start, allDay] = parseWhen(s('start')!);
       const end = s('end') ? z.addMs(parseWhen(s('end')!)[0], allDay ? DAY : 0) : z.addMs(start, allDay ? DAY : (truthy(a.minutes) ? n('minutes') : 60) * 60_000);
       if (z.cmp(end, start) <= 0) throw new Fail('koniec je pred začiatkom');
+      if (s('cal') && !cals.some((c) => c.id === s('cal') || fold(c.name ?? '').includes(fold(s('cal')!)))) {
+        const to = msNamed(await msRead(start, end), s('cal'));
+        if (to && !(to.mine && to.canEdit)) throw new Fail(`kalendár ${to.name} patrí niekomu inému`);
+        if (to) {
+          const title = (a.title as string[]).join(' '), alarm = alarmFrom(s('alarm'));
+          const made = obj(obj(await ms.msOp(microsoft, to, 'create', { event: { uid: `weft-${crypto.randomUUID()}`, title, ...ms.msTimes(start, end, allDay), location: a.location, notes: a.notes,
+            reminder: alarm === '' ? null : alarm, ...ms.msRepeat(ruleFrom(a), start) } })).event);
+          return out({ calendar: to.name, title, start: iso(start), end: iso(end) }, [`pridané do ${to.name}: ${str(or(made.title, title))}  ${z.strftime(start, allDay ? '%Y-%m-%d' : '%Y-%m-%d %H:%M')}`]);
+        }
+      }
       const c = findCal(doc, s('cal'));
       const ev: Json = {
         uid: `weft-${crypto.randomUUID()}`, title: (a.title as string[]).join(' '), start: iso(start), end: iso(end), allDay,
@@ -1718,6 +1769,34 @@ export async function main(argv: string[], print: (text: string) => void = (text
       };
       await calOps(mx, [{ op: 'put', cal: c.id, event: ev }]);
       return out({ calendar: c.name ?? null, ...ev }, [`pridané do ${str(c.name ?? null)}: ${str(ev.title)}  uid=${str(ev.uid)}${truthy(ev.rrule) ? '  ↻' : ''}`]);
+    }
+    if (s('uid')!.startsWith('ms-')) {
+      const { c, e, missing } = await ms.msFind(microsoft, s('uid')!);
+      if (!c || !e) throw new Fail(`žiadna udalosť s uid ${s('uid')} v Outlooku a Teams${missing.length ? ` (${missing.join('; ')})` : ''}`);
+      const no = ms.msRefuses(c, e);
+      if (no) throw new Fail(no);
+      const day = z.strftime(e.start, '%Y-%m-%d');
+      if (cmd === 'cal-del') {
+        if (s('on') && s('on') !== day) throw new Fail(`táto udalosť je ${day}; každý deň série má v weft cal svoje uid`);
+        await ms.msOp(microsoft, c, 'delete', { id: e.id });
+        return out({ deleted: a.uid }, [`zmazané: ${e.title}${e.series ? ` (len ${day})` : ''}`]);
+      }
+      if (['repeat', 'every', 'days', 'count', 'until', 'cal'].some((k) => a[k] !== null)) throw new Fail('opakovanie a kalendár udalosti z Teams sa menia vo Wefte');
+      if (s('notes') !== null && e.online) throw new Fail('poznámky stretnutia s Teams odkazom sa nemenia: je v nich pripojenie');
+      const more: Json = {};
+      for (const k of ['title', 'location', 'notes']) if (s(k) !== null) more[k] = s(k);
+      if (s('alarm') !== null) more.reminder = alarmFrom(s('alarm')) === '' ? null : alarmFrom(s('alarm'));
+      if (s('start') || s('end')) {
+        const [start, allDay] = s('start') ? parseWhen(s('start')!) : [e.start, e.allDay];
+        const length = allDay === e.allDay ? z.diffMs(e.end, e.start) : allDay ? DAY : 3_600_000;
+        const last = s('end') ? parseWhen(s('end')!) : null;
+        const end = last ? z.addMs(last[0], last[1] ? DAY : 0) : z.addMs(start, length);
+        if (z.cmp(end, start) <= 0) throw new Fail('koniec je pred začiatkom');
+        Object.assign(more, ms.msTimes(start, end, allDay));
+      }
+      if (!Object.keys(more).length) throw new Fail('čo zmeniť? --title, --start, --end, --location, --notes, --alarm');
+      await ms.msOp(microsoft, c, 'update', { id: e.id, event: more });
+      return out({ uid: a.uid, ...more }, [`zmenené: ${str(or(more.title, e.title))} (${c.name})${e.series ? `, len ${day}` : ''}`]);
     }
     const found = cals.flatMap((c) => list(c.events ?? []).map(obj).filter((e) => e.uid === a.uid).map((e) => [c, e] as const));
     if (!found.length) throw new Fail(`žiadna udalosť s uid ${s('uid')}`);

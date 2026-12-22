@@ -293,6 +293,19 @@ function msWorld() {
   ] as { id: string; canEdit: boolean; events: Json[]; [k: string]: unknown }[];
 }
 
+/** Microsoft To Do and a team's channels as the bridge answers them (matrix-microsoft tasks.go, channels.go). */
+function msParts() {
+  const task = (id: string, title: string, days: number | null, more: Json = {}): Json => ({ id, title, notes: '', due: days === null ? '' : dayAt(days, 0).slice(0, 10), important: false, done: false, repeats: false, steps: 0, stepsDone: 0, ...more });
+  return {
+    lists: [
+      { id: 'todo', name: 'Úlohy', isDefault: true, flagged: false, tasks: [task('odber', 'Skontrolovať odberné miesta', 0, { important: true, steps: 3, stepsDone: 1 }), task('cennik', 'Poslať cenník', -2), task('skolenie', 'Pripraviť školenie', 5, { notes: 'miestnosť 204' }), task('nazad', 'Zálohovať počítač', null)] },
+      { id: 'flag', name: 'Flagged Emails', isDefault: false, flagged: true, tasks: [task('mail', 'Re: Zmluva', null)] },
+    ] as { id: string; name: string; flagged: boolean; tasks: Json[]; [k: string]: unknown }[],
+    teams: [{ id: 'tim-1', name: 'Projekt Mesto', channels: [{ id: '19:vseob@thread.tacv2', name: 'Všeobecné', on: false, room: '' }, { id: '19:data@thread.tacv2', name: 'Dáta', on: false, room: '' }] }],
+    status: '',
+  };
+}
+
 const SVG = (bg: string, fg: string, x: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><rect width="640" height="640" fill="${bg}"/><circle cx="${x}" cy="300" r="140" fill="${fg}"/><rect x="0" y="470" width="640" height="170" fill="${fg}" opacity=".5"/></svg>`;
 // source, kind, minutes ago, author, title, text, picture colours or null
 const FEED_ITEMS: [string, string, number, string, string, string, [string, string] | null][] = [
@@ -409,7 +422,21 @@ export class World {
   })();
   meetings: Json[] = [];
   /** The Outlook and Teams calendar; every change the page sent (GET /_demo/mscal, `?consent=0`: the admin has not said yes). */
-  ms = { consent: true, calendars: msWorld(), ops: [] as Json[] };
+  ms = { consent: true, calendars: msWorld(), ops: [] as Json[], ...msParts() };
+  /** A channel of a team turned on: its room, with a post somebody answered, as the bridge makes it. */
+  msChannel(id: string) {
+    const c = this.ms.teams[0]!.channels.find((x) => x.id === id);
+    if (!c) return '';
+    c.on = true;
+    if (c.room) return c.room;
+    const rid = c.room = `!kanal-${c.name.length}:${HS}`, name = `#${c.name} · ${this.ms.teams[0]!.name}`, jana = PEOPLE.vargova!;
+    const r = this.room(rid, `@teamsbot:${HS}`, [jana], name, { bridgebot: `@teamsbot:${HS}`, protocol: { id: 'teams', displayname: 'Microsoft Teams' }, channel: { id: `channel:tim-1/${id}`, displayname: name } });
+    const post = this.event(rid, jana[0], Date.now() - 50 * MIN, 'm.room.message', { msgtype: 'm.text', body: 'Termín odovzdania\nposúvame na piatok' });
+    const mine = this.event(rid, ME, Date.now() - 40 * MIN, 'm.room.message', { msgtype: 'm.text', body: 'Dobre, stihnem to', 'm.relates_to': { 'm.in_reply_to': { event_id: post.event_id } } });
+    r.timeline.push(post, mine, this.taken(r, mine.event_id, mine.origin_server_ts + 1000)!);
+    this.change(rid, 'join', null);
+    return rid;
+  }
   /** Whom the page asked a bridge about beside a search, as `net:id`, in order (GET /_demo/profiles). */
   profiles: string[] = [];
   /** How long a bridge takes to tell about one of them (GET /_demo/profiles?ms=…). */
@@ -1103,6 +1130,8 @@ location.replace('/');
       return json({ id: allow, allowed: req.method === 'PUT' });
     }
     if ((net === 'teams' || net === 'outlook') && path.endsWith('/v3/calendar')) return msCalendar(req, new URL(req.url).searchParams);
+    const part = net === 'teams' || net === 'outlook' ? /\/v3\/(people|schedule|tasks|presence|channels)$/.exec(path)?.[1] : undefined;
+    if (part) return msPart(part, req, new URL(req.url).searchParams);
     if (req.method === 'GET') return json({});
     world.writes++;
     if (net === 'teams' && /\/meeting\/[^/]+$/.test(path) && req.method === 'POST') {
@@ -1117,6 +1146,47 @@ location.replace('/');
       return room ? json({ dm_room_mxid: room }) : json({ errcode: 'M_NOT_FOUND', error: 'no such thread' }, 404);
     }
     return json({ errcode: 'M_FORBIDDEN', error: 'Accounts cannot be changed in the demo.' }, 403);
+  }
+
+  /** What else the Microsoft bridge does: people, their time, To Do, who is available, channels. */
+  async function msPart(part: string, req: Request, q: URLSearchParams) {
+    const { ms } = world;
+    const jana = { name: 'Ing. Jana Vargová', address: 'vargova@skola.example.org', from: 'people' };
+    const account = { product: 'teams', login: 'demo-teams', name: MS_ME };
+    const waits = { errcode: 'SK.KARCHI.NEEDS_CONSENT', error: 'Weft to ešte nesmie. Správca: https://login.example.org/demo/v2.0/adminconsent?client_id=demo' };
+    if (!ms.consent) return part === 'tasks' ? json({ accounts: [{ ...account, ...waits, lists: [] }] }) : part === 'channels' ? json({ accounts: [{ ...account, ...waits, teams: [] }] }) : json(waits, 403);
+    if (part === 'people') {
+      const want = (q.get('q') ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+      return json({ people: [jana, { name: 'Peter Vargončík', address: 'varg.peter@skola.example.org', from: 'directory' }].filter((p) => p.name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().includes(want)) });
+    }
+    const b = req.method === 'POST' ? ((await req.json().catch(() => ({}))) as Json) : {};
+    // Jana is taken 9–12 every day; whoever is not of the school shows nothing.
+    if (part === 'schedule') {
+      const from = Date.parse(String(b.from)), at = (d: number, h: number) => new Date(from + d * DAY + h * 60 * MIN).toISOString();
+      return json({ people: String(b.who).split(', ').map((address) => (address.endsWith('@skola.example.org') ? { address, busy: Array.from({ length: 7 }, (_, d) => ({ start: at(d, 9), end: at(d, 12), status: 'busy' })) }
+        : { address, busy: [], error: 'Microsoft nepovie, kedy má čas.' })) });
+    }
+    if (req.method === 'POST') { world.writes++; ms.ops.push({ part, ...b }); }
+    if (part === 'presence') {
+      if (req.method === 'POST') { ms.status = String(b.status); return json({}); }
+      const ids = (q.get('ids') ?? '').split(',').filter(Boolean);
+      return json({ people: Object.fromEntries(ids.map((id) => [id, { availability: 'Busy', activity: 'InAMeeting', away: '' }])), me: [{ login: 'demo-teams', name: MS_ME, chosen: ms.status, availability: 'Available', activity: 'Available' }] });
+    }
+    if (part === 'channels') {
+      if (req.method === 'GET') return json({ accounts: [{ login: 'demo-teams', name: MS_ME, teams: ms.teams }] });
+      if (b.op === 'on') return json({ room: world.msChannel(String(b.channel)) });
+      const c = ms.teams[0]!.channels.find((x) => x.id === b.channel);
+      if (b.op === 'off' && c) c.on = false;
+      return json({});
+    }
+    if (req.method === 'GET') return json({ accounts: [{ ...account, lists: ms.lists.map((l) => ({ ...l, tasks: l.tasks.filter((t) => !t.done) })) }] });
+    const l = ms.lists.find((x) => x.id === b.list), sent = (b.task ?? {}) as Json;
+    if (!l) return json({ errcode: 'M_NOT_FOUND', error: 'Úloha medzitým zmizla.' }, 404);
+    if ('due' in sent) sent.due ??= '';
+    if (b.op === 'create') { const made: Json = { notes: '', due: '', important: false, done: false, repeats: false, steps: 0, stepsDone: 0, ...sent, id: `nova-${ms.ops.length}` }; l.tasks.push(made); return json({ task: made }); }
+    if (b.op === 'delete') l.tasks = l.tasks.filter((t) => t.id !== b.id);
+    else l.tasks = l.tasks.map((t) => (t.id === b.id ? { ...t, ...sent } : t));
+    return json({ task: l.tasks.find((t) => t.id === b.id) });
   }
 
   /** The Microsoft bridge's calendar (matrix-microsoft, internal/bridge/calendar.go). */

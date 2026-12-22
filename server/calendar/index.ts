@@ -41,7 +41,8 @@ import { isGlobal, publicGet } from '../lib/public-net.ts';
 import { isRecord, pyEq, pyIter, pyStrip } from '../lib/py.ts';
 import { home, Limit, Users } from '../lib/users.ts';
 import { applyOps, backendEvents, bratislavaDay, dump, empty, merge, OpError, putTimetable, version, type Doc } from './core.ts';
-import { answer, BookError, cancel, editTypes, emptyBooking, folderOfSlug, ownerView, request, slots, status, type Booking, type BookingStore } from './booking.ts';
+import { lookedAt, shownDay, answer, BookError, cancel, editTypes, emptyBooking, folderOfSlug, ownerView, request, slots, status, type Booking, type BookingStore } from './booking.ts';
+import { takenBy, type Span } from './taken.ts';
 import { bookAsset, bookHtml } from './book-html.ts';
 
 const MAX_OPS = 20 * 1024 * 1024; // one request of a person other than the owner: an imported .ics with years of events
@@ -144,7 +145,7 @@ export function readBooking(folder: string): Booking {
 
 /** One person's booking and calendar as files; used inside withLock(folder), so a booking and a calendar edit never
  *  cross. A booked meeting goes into the link's calendar, else a calendar „Rezervácie“ made for it. */
-export function fileStore(folder: string): BookingStore {
+export function fileStore(folder: string, taken: Span[] = []): BookingStore {
   const master = join(folder, 'calendars.json');
   const own = (doc: Doc, id: string) => (doc.calendars as { id?: unknown; sourceUrl?: unknown }[] | undefined)?.some((c) => c.id === id && !c.sourceUrl);
   const holder = (doc: Doc | null, uid: string) =>
@@ -169,6 +170,7 @@ export function fileStore(folder: string): BookingStore {
       if (doc && cal) write(master, applyOps(doc, [{ op: 'del', cal, uid }]));
     },
     has: (uid) => !!holder(read(master), uid),
+    taken,
   };
 }
 
@@ -179,7 +181,7 @@ const bookAnswer = (e: unknown) => {
 
 // ------------------------------------------------------------------ HTTP
 
-export function calendarService(opts: { hs: string; owner: string; port: number; data: string; timetable?: Timetable; bookingUrl?: string }): Service {
+export function calendarService(opts: { hs: string; owner: string; port: number; data: string; timetable?: Timetable; bookingUrl?: string; microsoft?: { url: string; tokenFile: string } }): Service {
   const { owner, data } = opts;
   const log = logger('calendar');
   const users = new Users({ hs: opts.hs, owner });
@@ -190,6 +192,10 @@ export function calendarService(opts: { hs: string; owner: string; port: number;
   const looked = new Limit(900, 3600);
   const visitor = (req: Request) => req.headers.get('cf-connecting-ip') || (req.headers.get('x-forwarded-for') ?? '').split(',')[0]!.trim() || 'local';
   const bookingBase = (req: Request) => (opts.bookingUrl || `${req.headers.get('x-forwarded-proto') || 'https'}://${req.headers.get('host') || '127.0.0.1'}`).replace(/\/+$/, '');
+
+  // Only the owner has Outlook and Teams in Weft; a time that is no date asks for nothing (booking.ts refuses it).
+  const microsoft = opts.microsoft?.url ? takenBy(opts.microsoft) : null;
+  const taken = async (folder: string, start: number, days: number) => (microsoft && folder === data && Number.isFinite(start) ? microsoft(...lookedAt(start, days)) : []);
 
   /** The public side of booking links: no token, the slug says whose. */
   async function book(req: Request, u: URL) {
@@ -203,14 +209,20 @@ export function calendarService(opts: { hs: string; owner: string; port: number;
     if (!folder) return req.method === 'GET' && !rest ? new Response(bookHtml(), { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } }) : fail(404, 'no such booking link');
     try {
       if (req.method === 'GET' && !rest) return new Response(bookHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
-      if (req.method === 'GET' && rest === '/slots') return json(slots(fileStore(folder), slug!, u.searchParams.get('from')));
+      if (req.method === 'GET' && rest === '/slots') {
+        const from = u.searchParams.get('from');
+        const elsewhere = await taken(folder, shownDay(readBooking(folder), slug!, from), 7);
+        return json(slots(fileStore(folder, elsewhere), slug!, from));
+      }
       if (req.method === 'GET' && token && !cancelling) return json(status(fileStore(folder), slug!, token));
       if (req.method === 'POST' && token && cancelling) return await withLock(folder, () => json(cancel(fileStore(folder), slug!, token)));
       if (req.method === 'POST' && !rest) {
         if (Number(req.headers.get('content-length') || 0) > 8192) return fail(413, 'too large');
         const b = await body(req);
         if (!b) return fail(400, 'the body is not an object');
-        return await withLock(folder, () => json(request(fileStore(folder), slug!, b)));
+        const start = Date.parse(String(b.start));
+        const elsewhere = Math.abs(start - Date.now()) < 200 * 864e5 ? await taken(folder, start, 1) : [];
+        return await withLock(folder, () => json(request(fileStore(folder, elsewhere), slug!, b)));
       }
     } catch (e) {
       return bookAnswer(e);
@@ -270,8 +282,10 @@ export function calendarService(opts: { hs: string; owner: string; port: number;
           if (req.method === 'GET') return json(ownerView(fileStore(folder), bookingBase(req)));
           const b = await body(req);
           if (!b) return fail(400, 'the body is not an object');
+          const asked = b.op === 'answer' && b.accept === true ? readBooking(folder).requests.find((r) => r.id === b.id) : undefined;
+          const elsewhere = asked ? await taken(folder, Date.parse(asked.start), 1) : [];
           return await withLock(folder, () => {
-            if (b.op === 'answer') answer(fileStore(folder), b);
+            if (b.op === 'answer') answer(fileStore(folder, elsewhere), b);
             else editTypes(fileStore(folder), b);
             const doc = read(join(folder, 'calendars.json'));
             return json({ ...ownerView(fileStore(folder), bookingBase(req)), version: version(doc), doc });
@@ -338,6 +352,11 @@ export default function calendar() {
     port: envInt('CALENDAR_PORT', 29327),
     data: dataDir(),
     bookingUrl: process.env.BOOKING_URL ?? '', // the guests' public address, so a copied link works outside the tailnet
+    // The Microsoft bridge and the token it shares with the archive; empty turns it off.
+    microsoft: {
+      url: env('CALENDAR_MICROSOFT_URL', 'http://127.0.0.1:29330').replace(/\/+$/, ''),
+      tokenFile: expandHome(env('CALENDAR_MICROSOFT_TOKEN_FILE', '~/matrix-spike/archive/bridge-token')),
+    },
     timetable: {
       url: (process.env.TIMETABLE_URL ?? '').replace(/\/+$/, ''), // empty turns it off
       token: process.env.TIMETABLE_TOKEN ?? '', // the backend's KX_TOKEN, when it has one

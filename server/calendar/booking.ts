@@ -17,6 +17,7 @@
 //     POST /_calendar/booking {"op": "puttype", "type": {...}} | {"op": "deltype", "id"}
 //          | {"op": "answer", "id", "accept": bool, "joinUrl"?: Teams link made by Weft, "force"?: bool}
 //
+// Besides his own calendar, what the owner's Outlook and Teams calendars hold is not free either (taken.ts).
 // A visitor sees free times only, never what fills the others. Nothing here sends anything to anyone: an accepted
 // video call with Teams is made by Weft through the Teams bridge before the answer (Microsoft sends that invitation).
 import { existsSync, readdirSync } from 'node:fs';
@@ -147,7 +148,13 @@ export type BookingStore = {
   del(uid: string): void;
   /** Whether an event of that uid is still in the calendar (Karchi may have deleted the booked meeting). */
   has(uid: string): boolean;
+  /** Times taken outside this calendar (the owner's Outlook and Teams), read before the files are locked. */
+  taken?: [number, number][];
 };
+/** Everything that takes the person's time between `from` and `to`. */
+const busyOf = (store: BookingStore, from: number, to: number) => [...busySpans(store.doc(), from, to), ...(store.taken ?? [])];
+/** The days a request for one link looks at, for whoever reads `taken` ahead: seven days from `day`, or that one. */
+export const lookedAt = (start: number, days: number): [number, number] => [start - DAY_MS, start + (days + 1) * DAY_MS];
 
 export const emptyBooking = (): Booking => ({ types: [], requests: [] });
 
@@ -192,7 +199,7 @@ export function request(store: BookingStore, slug: string, raw: Record<string, u
   }
   const day = dayStart(start);
   const end = start.getTime() + t.minutes * 6e4;
-  const free = freeTimes(t, [...busySpans(store.doc(), day.getTime() - DAY_MS, day.getTime() + 2 * DAY_MS), ...holding(b)], now, day, 1)[0];
+  const free = freeTimes(t, [...busyOf(store, day.getTime() - DAY_MS, day.getTime() + 2 * DAY_MS), ...holding(b)], now, day, 1)[0];
   if (!free?.times.includes(hm(start)) || start.getSeconds() || start.getMilliseconds()) throw new BookError(409, 'taken');
   const r: BookRequest = {
     id: randomId(10), type: t.id, title: t.title, start: start.toISOString(), end: new Date(end).toISOString(), name, contact,
@@ -234,20 +241,30 @@ export function cancel(store: BookingStore, slug: string, token: string) {
   return view(r);
 }
 
-/** The public description of a link and its free times for seven days from `fromDay`. */
-export function slots(store: BookingStore, slug: string, fromDay: string | null, now = Date.now()) {
-  const b = store.read();
-  const t = b.types.find((x) => x.slug === slug && !x.off);
-  if (!t) throw new BookError(404, 'no such booking link');
+/** The first day a page of free times shows, held within the link's horizon. */
+function shownFrom(t: BookType, fromDay: string | null, now: number) {
   const today = dayStart(now);
   const lastDay = addDays(today, t.horizon);
   let first = parseDay(fromDay) ?? today;
   if (first < today) first = today;
   if (first > lastDay) first = lastDay;
+  return { today, first, lastDay };
+}
+export function shownDay(b: Booking, slug: string, fromDay: string | null, now = Date.now()) {
+  const t = b.types.find((x) => x.slug === slug && !x.off);
+  return t ? shownFrom(t, fromDay, now).first.getTime() : NaN;
+}
+
+/** The public description of a link and its free times for seven days from `fromDay`. */
+export function slots(store: BookingStore, slug: string, fromDay: string | null, now = Date.now()) {
+  const b = store.read();
+  const t = b.types.find((x) => x.slug === slug && !x.off);
+  if (!t) throw new BookError(404, 'no such booking link');
+  const { today, first, lastDay } = shownFrom(t, fromDay, now);
   const span = 7;
   const lo = addDays(first, -1).getTime();
   const hi = addDays(first, span + 1).getTime();
-  const days = freeTimes(t, [...busySpans(store.doc(), lo, hi), ...holding(b)], now, first, span);
+  const days = freeTimes(t, [...busyOf(store, lo, hi), ...holding(b)], now, first, span);
   const next = addDays(first, span);
   return {
     title: t.title, minutes: t.minutes, mode: t.mode, place: t.mode === 'inperson' ? t.place : '', note: t.note, confirm: t.confirm,
@@ -267,7 +284,10 @@ export function answer(store: BookingStore, raw: Record<string, unknown>, now = 
     const s = Date.parse(r.start);
     const e = Date.parse(r.end);
     // Other requests that wait do not count: Karchi picks among them.
-    const clash = busySpans(store.doc(), s - DAY_MS, e + DAY_MS).some(([a, c]) => a < e && c > s);
+    // Nor does the Teams meeting Weft made for this very request a moment ago, which is in that calendar by now.
+    const made = typeof raw.joinUrl === 'string' ? (store.taken ?? []).findIndex(([a, c]) => a === s && c === e) : -1;
+    const busy = [...busySpans(store.doc(), s - DAY_MS, e + DAY_MS), ...(store.taken ?? []).filter((_, i) => i !== made)];
+    const clash = busy.some(([a, c]) => a < e && c > s);
     if (clash && raw.force !== true) throw new BookError(409, 'the time is no longer free');
     if (typeof raw.joinUrl === 'string' && /^https:\/\/\S+$/.test(raw.joinUrl)) r.joinUrl = raw.joinUrl.slice(0, 2000);
     store.put(t?.cal ?? '', bookedEvent(r, t));

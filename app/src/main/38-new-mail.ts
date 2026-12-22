@@ -2,7 +2,7 @@ import { canCategorize, editCommunities } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, Child, Entry, LinkApp, Login, MailDraft, Overlay, Room, StashFile, StashItem } from '../types.ts';
 import { icon } from '../icons.ts';
-import { fromStash, isMailKey, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, renderSoon, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeView, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
+import { msPeopleOffer, fromStash, isMailKey, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, renderSoon, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, ownTime, whenKeys, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dayLabel, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, isWork, joinedPeople, listScroll, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeView, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, resultRow, roomTitle, selKey, select, setWork, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeFiles, timeLabel, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -70,6 +70,13 @@ export function mailView(key: string) {
   const sender = mailFrom(m);
   const files = S.attach.get(key) || [];
   const keys = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMail(key); } };
+  // To and copy name people of the company as they are typed, once a Microsoft account is connected.
+  const people = (id: 'to' | 'cc', props: Record<string, unknown> = {}) => {
+    const root = `mail:${id}`, offer = msPeopleOffer(root, m[id] || '', (v) => { m[id] = v; wrote(); });
+    return [field(id, id === 'to' ? 'Komu' : T('Kópia'), { ...props, ...offer.input,
+      oninput: (e: { target: HTMLInputElement }) => { m[id] = e.target.value; wrote(); offer.typed(e.target.value); if (offer.list) render(); },
+      onkeydown: (e: KeyboardEvent) => { if (!offer.key(e)) keys(e); } }), offer.list];
+  };
   const field = (id: string, label: string, props: Record<string, unknown> = {}) => h('label', { class: 'mfield' }, h('span', {}, label),
     h('input', { value: m[id], 'data-root': `mail:${id}`, disabled: !!m.sending, oninput: (e: { target: HTMLInputElement }) => { m[id] = e.target.value; wrote(); }, onkeydown: keys, ...props }));
   const head = h('div', { class: 'chead' },
@@ -95,8 +102,8 @@ export function mailView(key: string) {
       m.reply ? h('div', { class: 'note', 'data-key': 'mreply' }, sender?.key === m.replyFrom
         ? T`Odpoveď vo vlákne ${mailThreadTitle(m.reply)}`
         : T`Z iného účtu, ako na ktorý vlákno ${mailThreadTitle(m.reply)} prišlo, odíde ako nový mail.`) : null,
-      field('to', 'Komu', { placeholder: T('adresa@gmail.com, ďalšia@…'), type: 'email', multiple: true }),
-      field('cc', T('Kópia')),
+      people('to', { placeholder: T('adresa@gmail.com, ďalšia@…'), type: 'email', multiple: true }),
+      people('cc'),
       field('subject', T('Predmet')),
       h('textarea', { class: 'mtext', value: m.text, placeholder: T('Text mailu… (Ctrl+Enter odošle)'), 'data-root': 'mail:text', disabled: !!m.sending,
         oninput: (e: { target: HTMLTextAreaElement }) => { m.text = e.target.value; wrote(); }, onkeydown: keys }),
