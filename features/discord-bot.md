@@ -7,3 +7,4 @@ Vidím: zlý token Weft odmietne slovami Discordu, s dobrým je bot pripojený a
 napísal, a nad políčkom, že odpoveď odíde od bota. Pri správe, ktorú som si poslal z iného chatu (Aplikácie → Send to my
 agent), bot písať nesmie: tlačidlo skopíruje môj text a otvorí to miesto v Discorde. Odpovedať na konkrétnu správu, ktorú
 napísal botovi, sa dá aj vtedy.
+Odmietnutý token políčko vyprázdni, aby sa ďalší nevložil zaň.

@@ -38,7 +38,7 @@ export default async function ({ page, key }: Weft) {
   await page.keyboard.press('Enter');
   for (let i = 0; i < 40 && !said; i++) await Bun.sleep(50);
   if (said !== 'Discord tento token neprijal.') fail(`zlý token: ${said || 'nič nepovedalo'}`);
-  await page.$eval('[data-root="bot-token"]', (e) => { (e as HTMLInputElement).select(); });
+  await until(page, () => document.querySelector<HTMLInputElement>('[data-root="bot-token"]')?.value === '', 'odmietnutý token ostal v políčku, nový by sa vložil zaň');
   await page.type('[data-root="bot-token"]', 'dobry-token');
   await page.keyboard.press('Enter');
   await until(page, () => /agent-bot[\s\S]*Pripojený\. Chatov: 1/.test(document.querySelector<HTMLElement>('[data-key="bot"]')?.innerText || ''), 'po tokene nie je bot pripojený');

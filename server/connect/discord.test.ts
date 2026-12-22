@@ -198,11 +198,14 @@ test('what came while the service was down comes after it: by a resume, or from 
   expect(s.said()[2]!.content.body).toBe('much later');
 }, 15_000);
 
-test('a message sent from the menu weeks later is news with its date; one forwarded inside Discord has its words', () => {
+test('a message sent from the menu weeks later is news with its date; one forwarded inside Discord and a bot\'s card have their words', () => {
   const at = Date.UTC(2026, 11, 22, 10);
   const [old] = itemsOf(msg({ timestamp: '2026-12-01T10:00:00Z' }), { dm: true }, at);
   expect([old!.ts, old!.item.text]).toEqual([at, '[1. 12. 2026] the app crashes on start']);
   const [fwd] = itemsOf(msg({ content: '', message_snapshots: [{ message: { content: 'original words' } }] }), { dm: true });
   expect(fwd!.item.text).toBe('original words');
   expect(itemsOf(msg({ content: '' }), { dm: true })).toEqual([]);
+  const [news] = itemsOf(msg({ content: '', embeds: [{ type: 'rich', author: { name: 'octo' }, title: 'Issue opened: crash', description: 'It crashes', fields: [{ name: 'Label', value: 'bug' }], url: 'https://example.com/1' }] }), { dm: true });
+  expect(news!.item.text).toBe('octo\nIssue opened: crash\nIt crashes\nLabel: bug\nhttps://example.com/1'); // a bot's card
+  expect(itemsOf(msg({ content: 'https://example.com', embeds: [{ type: 'link', title: 'Example' }] }), { dm: true })[0]!.item.text).toBe('https://example.com'); // a link's preview is not
 });

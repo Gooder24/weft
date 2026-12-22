@@ -7,11 +7,13 @@ import type { Connector, Item } from '../types.ts';
 export const discordbot: Connector = { id: 'discordbot', name: 'Discord bot', live: true, link: 'https://discord.com/channels/@me' };
 
 export type User = { id: string; username: string; global_name?: string | null; avatar?: string | null; bot?: boolean };
+/** A card a bot or a webhook wrote (GitHub's news); the preview Discord makes of a link has another `type`. */
+type Embed = { type?: string; url?: string; title?: string; description?: string; author?: { name?: string }; fields?: { name: string; value: string }[] };
 type Attachment = { filename: string; url: string; size: number; content_type?: string; width?: number | null; height?: number | null };
 export type Message = {
   id: string; channel_id: string; guild_id?: string; type?: number; author: User; content: string; timestamp: string;
-  attachments?: Attachment[]; mentions?: User[]; member?: { nick?: string | null };
-  message_snapshots?: { message: { content?: string; attachments?: Attachment[] } }[]; // a message forwarded inside Discord
+  attachments?: Attachment[]; embeds?: Embed[]; mentions?: User[]; member?: { nick?: string | null };
+  message_snapshots?: { message: { content?: string; attachments?: Attachment[]; embeds?: Embed[] } }[]; // a message forwarded inside Discord
 };
 /** Where a message is: a person's chat, or a server's channel or group with its title. */
 export type Place = { dm: true } | { dm: false; title: string };
@@ -20,11 +22,13 @@ const DAY = 86_400_000;
 export const nameOf = (u: User, nick?: string | null) => nick || u.global_name || u.username;
 export const linkOf = (m: Message, guild = m.guild_id) => `https://discord.com/channels/${guild ?? '@me'}/${m.channel_id}/${m.id}`;
 
+const card = (e: Embed) => (e.type ?? 'rich') !== 'rich' ? '' : [e.author?.name, e.title, e.description, ...(e.fields ?? []).map((f) => `${f.name}: ${f.value}`), e.url].filter(Boolean).join('\n');
+
 /** Discord's marks as a person reads them: <@id> a name, <:smile:1> :smile:, <t:…> a date. */
 function words(m: Message, zone = 'Europe/Bratislava') {
   const name = new Map((m.mentions ?? []).map((u) => [u.id, nameOf(u)]));
-  const fwd = m.message_snapshots?.map((s) => s.message.content ?? '').filter(Boolean) ?? [];
-  return [m.content, ...fwd].filter(Boolean).join('\n')
+  const all = [m, ...(m.message_snapshots ?? []).map((s) => s.message)];
+  return all.flatMap((x) => [x.content, ...(x.embeds ?? []).map(card)]).filter(Boolean).join('\n')
     .replace(/<@!?(\d+)>/g, (_, id: string) => `@${name.get(id) ?? 'niekto'}`)
     .replace(/<a?(:\w+:)\d+>/g, '$1')
     .replace(/<t:(\d+)(?::\w)?>/g, (_, s: string) => new Date(Number(s) * 1000).toLocaleString('sk', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }))

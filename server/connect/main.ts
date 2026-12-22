@@ -187,7 +187,8 @@ async function phone(req: Request, url: URL) {
 async function discord(req: Request) {
   if (req.method === 'PUT') {
     const { token } = (await req.json().catch(() => ({}))) as { token?: unknown };
-    if (typeof token !== 'string' || !/^[\w.-]{50,100}$/.test(token.trim())) return json({ errcode: 'M_BAD_JSON', error: 'Toto nie je token bota.' }, 400);
+    if (typeof token !== 'string' || token.length > 200 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token.trim())) // e.g. the application's Public Key
+      return json({ errcode: 'M_BAD_JSON', error: 'Toto nie je token bota. Nájdeš ho v časti Bot pod Reset Token; Public Key ani Client Secret to nie je.' }, 400);
     try {
       await bot.connect(token.trim());
       console.log('discord bot connected');

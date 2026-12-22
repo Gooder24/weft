@@ -45,6 +45,7 @@ export async function loadBot(change?: { token: string } | { remove: true }) {
     S.discordBot = body;
     typed = '';
   } catch (err) {
+    typed = change ? '' : typed; // behind the dots nobody sees the refused one, and the next would be pasted after it
     if (change) alert((err as Error).message || T('Nepodarilo sa. Skús to znova.'));
     else S.discordBot = notOffered((err as CallError).status) ? false : S.discordBot ?? null;
   }
