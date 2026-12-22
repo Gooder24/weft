@@ -66,6 +66,7 @@ const PEOPLE: Record<string, [string, string]> = {
   teacher: [`@edupage_ucitel_1001:${HS}`, 'Mgr. Eva Šimková'],
   teacher2: [`@edupage_ucitel_1002:${HS}`, 'Mgr. Juraj Kollár'],
   nina: [`@cx_cofounder_nina:${HS}`, 'Nina Horváthová'],
+  rado: [`@cx_discordbot_7c1d2e3f4a5b:${HS}`, 'Rado Vývojár'], // writes to Karchi's own Discord bot
   zora_i: [`@instagram_200005:${HS}`, 'Zora Pekárová'],
   zora_s: [`@cx_snapchat_5a7a1b2c3d4e:${HS}`, 'Zora Pekárová'], // her Snapchat as the phone's notifications bring it
   ali: [`@cx_orders_ali:${HS}`, 'AliExpress'],
@@ -80,6 +81,7 @@ const BRIDGES: Record<string, [string, string]> = {
   discord: ['discord', 'Discord'], teams: ['teams', 'Microsoft Teams'], matrix: ['matrix', 'Matrix'], twitter: ['twitter', 'X'], telegram: ['telegram', 'Telegram'],
   cofounder: ['cofounder', 'Co-Founder Matching'], // a connector's chat (server/connect): read-only, made from mails
   orders: ['orders', 'Objednávky'], packeta: ['packeta', 'Packeta'],
+  discordbot: ['discordbot', 'Discord bot'], // Karchi's own bot (server/connect/discord.ts)
   snapchat: ['snapchat', 'Snapchat'], // from the phone's notifications (server/connect/connectors/phone.ts SOCIAL)
 };
 const CHATS: Chat[] = [
@@ -137,6 +139,10 @@ const CHATS: Chat[] = [
     [3 * DAY / MIN, 'zora_i', 'pozri si môj príbeh'], [3 * DAY / MIN - 30, null, 'pozriem večer']] },
   { id: 'zora-s', net: 'snapchat', people: ['zora_s'], messages: [
     [3 * DAY / MIN + 20, 'zora_s', 'sent you a Snap'], [3 * DAY / MIN + 10, 'zora_s', 'ideš zajtra von?']] },
+  // What Karchi's Discord bot brought: Rado wrote to the bot; then Karchi sent it Rado's message from another chat.
+  { id: 'rado-bot', net: 'discordbot', people: ['rado'], messages: [
+    [3 * DAY / MIN + 200, 'rado', 'ahoj, dá sa export aj do CSV?'], [3 * DAY / MIN + 190, null, 'áno, od verzie 1.4'],
+    [3 * DAY / MIN + 100, 'rado', 'po aktualizácii mi appka padne hneď pri štarte', { 'sk.karchi.connect': { connector: 'discordbot', sent: 'https://discord.com/channels/@me/900000000000000071/900000000000000072' } }]] },
   { id: 'cofounder-nina', net: 'cofounder', people: ['nina'], messages: [
     [5 * DAY / MIN, 'nina', 'Ahoj, videla som tvoj profil. Máš čas na krátky hovor?'], [5 * DAY / MIN - 90, null, 'Ahoj, jasné, zajtra večer?'],
     [4 * DAY / MIN, 'nina', 'Zajtra o 19:00 mi vyhovuje.']],
@@ -408,6 +414,7 @@ export class World {
   /** As a real homeserver: the first sync brings only each room's newest `paged` messages and the older ones come by
    *  /messages. 0 (the default): the first sync brings every message. A check turns it on with GET /_demo/paged?n=40. */
   paged = 0;
+  botToken = ''; // the Discord bot's token given in Settings
   optoutAfter = Infinity; // Nechcem said after this is still within the host's grace: GET /_connect/unsubscribe lists nothing for it
   unsubscribed: string[] = []; // addresses Weft asked the connector host to unsubscribe from now (/_connect/unsubscribe)
   private n = 0;
@@ -987,6 +994,7 @@ location.replace('/');
   const CONNECTORS = [['vinted', 'Vinted', 0, 0], ['packeta', 'Packeta', 1, 2], ['orders', 'Objednávky', 1, 2], ['cofounder', 'Co-Founder Matching', 1, 3]] as const;
   const connectors = () => json({ connectors: [
     ...CONNECTORS.map(([id, name, chats, items]) => ({ id, name, on: true, chats, items, last: items ? Date.now() - 4 * DAY : null, trash: false, trashed: 0 })),
+    { id: 'discordbot', name: 'Discord bot', on: true, chats: 1, items: 2, last: null },
     ...[['sms', 'SMS'], ['phone', 'Telefón'], ['snapchat', 'Snapchat'], ['tiktok', 'TikTok'], ['threads', 'Threads'], ['bump', 'Bump'], ['bereal', 'BeReal'], ['locket', 'Locket']]
       .map(([id, name]) => ({ id, name, on: true, chats: id === 'snapchat' ? 1 : 0, items: id === 'snapchat' ? 2 : 0, last: null })),
   ] });
@@ -1181,6 +1189,15 @@ location.replace('/');
       if (path.startsWith('/_bridges/')) return bridge(req, path);
       if (path.startsWith('/_connect/unsubscribe')) return connect(req, path);
       if (path === '/_connect/connectors' && req.method === 'GET') return connectors();
+      // Karchi's Discord bot (Settings → Účty → Discord bot): none until a token is given, „zly“ is refused.
+      if (path === '/_connect/discord-bot') {
+        if (req.method === 'PUT') {
+          world.botToken = String(((await req.json()) as { token?: string }).token);
+          if (world.botToken.startsWith('zly')) { world.botToken = ''; return json({ error: 'Discord tento token neprijal.' }, 400); }
+        } else if (req.method === 'DELETE') world.botToken = '';
+        const on = !!world.botToken;
+        return json({ connected: on, live: on, error: '', name: on ? 'agent-bot' : '', invite: on ? 'https://discord.com/oauth2/authorize?client_id=1' : '', content: false, command: 'Send to my agent' });
+      }
       // One paired phone (Settings → Účty → Telefón), which brought Zora's Snapchat.
       if (path === '/_connect/phones' && req.method === 'GET') return json({ phones: [{ id: 'f1', name: 'Pixel', created: Date.now() - 9 * DAY, seen: Date.now() - 3 * DAY, items: 2 }] });
       // as the archive: its imports stamp beside the list, and `end` under the last page of a chat no bridge serves

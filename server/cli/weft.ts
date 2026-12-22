@@ -99,6 +99,7 @@ const NETWORKS: Record<string, string> = {
   discordgo: 'discord', discord: 'discord', whatsapp: 'whatsapp', telegram: 'telegram', telegramgo: 'telegram',
   teams: 'teams', matrix: 'matrix', 'github.com/Gooder24/matrix-matrix': 'matrix', twitter: 'x',
   vinted: 'vinted', packeta: 'packeta', orders: 'orders', cofounder: 'cofounder', sms: 'sms', phone: 'phone',
+  discordbot: 'discordbot', // Karchi's own bot on Discord (server/connect/discord.ts)
   // networks Karchi's phone brings from their app's notifications, a chat per person (server/connect/connectors/phone.ts)
   snapchat: 'snapchat', tiktok: 'tiktok', threads: 'threads', bump: 'bump', bereal: 'bereal', locket: 'locket',
 };
@@ -108,7 +109,7 @@ const READ_ONLY = new Set(['vinted', 'packeta', 'orders', 'cofounder']); // conn
 // except into a chat whose mails take replies (its room state sk.karchi.connect.reply)
 const PHONE = new Set(['sms', 'phone', 'snapchat', 'tiktok', 'threads', 'bump', 'bereal', 'locket']); // beta: Karchi's phone sends it
 // (server/connect/outbox.ts): an app's chat only as an answer, a person's chat on a social network to their newest notification
-const BOT = /^@(messenger|instagram|discord|edupage|whatsapp|gmail|telegram|teams|twitter|matrix)bot:/;
+const BOT = /^@(messenger|instagram|discord|edupage|whatsapp|gmail|telegram|teams|twitter|matrix|connect)bot:/;
 const EDU_FILES = 'sk.karchi.edupage.files'; // files of an EduPage message, as Weft sends them
 const EDU_TO = 'sk.karchi.edupage.to'; // the teacher's name a new EduPage message shows
 const EDU_RECIPIENT = 'sk.karchi.edupage.recipient'; // the teacher's ghost a new EduPage message goes to
@@ -461,7 +462,7 @@ export class Rooms {
     } else if (t === 'm.room.member') {
       const who = str(ev.state_key ?? '');
       const m = BOT.exec(who);
-      if (m && !it.net) it.net = m[1]!;
+      if (m && !it.net && m[1] !== 'connect') it.net = m[1]!; // the connector host's bot is in every connector's chat; m.bridge says which
       if (who === `@hermes:${this.mx.user.split(':').slice(1).join(':')}` && !it.net) it.net = 'hermes';
       if (c.membership === 'join') it.members.set(who, str(or(or(c.displayname, it.members.get(who)), '')));
       else it.members.delete(who);
@@ -1944,6 +1945,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
       if (!answers) throw new Fail(`${net} je len na čítanie (z mailov): odpíš priamo v ňom`);
       if (files.length) throw new Fail(`do ${net} ide mailom len text, bez súborov`);
     }
+    if (net === 'discordbot' && files.length) throw new Fail('cez bota ide zatiaľ len text');
     if (PHONE.has(net) && files.length) throw new Fail('cez telefón ide zatiaľ len text');
     if (net === 'phone' && !s('reply')) throw new Fail('chat appky z telefónu má veľa ľudí: odpovedz na konkrétnu správu, --reply ID');
     const where = `${await rooms.name(rid)} (${net}, ${rid})`;
@@ -1992,6 +1994,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
       if (text) ids.push(await send({ msgtype: 'm.text', body: text, ...(!ids.length ? rel : {}) }));
       note = '';
     }
+    if (net === 'discordbot') note = `; píše to bot, nie jeho účet, a ak neodíde, prečo uvidíš v chate: weft read ${rid}`;
     if (PHONE.has(net)) note = `; odíde z telefónu (beta), a ak neodíde, prečo uvidíš v chate: weft read ${rid}`;
     return out({ room: rid, sent: true, event_ids: ids }, [`odoslané do ${where}${note}`]);
   }

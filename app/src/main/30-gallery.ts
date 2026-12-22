@@ -849,9 +849,9 @@ document.addEventListener('scroll', (e) => {
 /** The bar over a message: quick reactions, another reaction, reply, and for his own edit or delete. */
 export function msgActs(r: Room, m: RoomModel, ev: Ev, mine: boolean) {
   // An older message from the archive, or a chat made from mails or the phone: copying, and in an app's chat from the
-  // phone an answer to one of its messages (beta).
+  // phone or the Discord bot's an answer to one of its messages (beta).
   if (ev.archived || isConnector(r)) return h('div', { class: 'macts', 'data-seq': receiptSeq },
-    r.app !== 'phone' || ev.archived || mine || contentOf(m, ev).msgtype === 'm.notice' ? null : h('button', {
+    (r.app !== 'phone' && r.app !== 'discordbot') || ev.archived || mine || contentOf(m, ev).msgtype === 'm.notice' ? null : h('button', {
       class: 'qreply', title: T('Odpovedať (Ctrl+R)'),
       onclick: () => { writeIn(r); S.replyTo = { room: r.id, event: ev.event_id }; S.focusComposer = true; render(); },
     }, icon('undo')),

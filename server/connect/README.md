@@ -34,6 +34,21 @@ instead of the lines; such a line comes as `m.notice`, unless it needs Karchi. A
 usual time gets one „Mešká…“ line per stage. `keep` keeps a mail out of Trash. Bump `TRACKS` in host.ts when the rules
 read shipments differently: the tracking connectors then read their BACK again.
 
+## Karchi's Discord bot
+
+`discord.ts` with the rules in `connectors/discordbot.ts` (`live: true`: no mail, items come as they happen). The way to
+Discord its terms allow: an application of Karchi's own, never his account's token. Its bot hears direct messages to it,
+mentions of him or of it in servers it is in, and every message he sends it from Discord's menu (Apps → „Send to my
+agent“, in any chat once the app is added to his account). It cannot read his other direct messages. Settings → Účty →
+„Discord bot“ takes the token (`PUT /_connect/discord-bot`; kept in `state/discord-bot.json`, mode 600, never given back)
+and the bot sets up the rest of the application by itself. His message in Weft goes out as the bot, at most once
+(`bot_out`), into direct chats and channels the bot is in; a message he sent from the menu is refused with the link to
+the chat it is from. One gateway websocket: a restart resumes the session (`kv` `discordbot`), a session Discord forgot
+reads each known direct chat from its last message (`bot_dms`).
+
+Checks: `bun test server/connect/discord.test.ts` (against `fake-discord.ts`), `TUWUNEL=~/matrix-spike/bin/tuwunel bun
+tuwunel-check.ts` (the service, a throwaway homeserver and the stand-in Discord), `features/discord-bot`.
+
 ## A new platform
 
 1. `connectors/<id>.ts`: `export const <id>: Connector` with `mail.from(sender)` and `mail.parse(mail) → Item[]`

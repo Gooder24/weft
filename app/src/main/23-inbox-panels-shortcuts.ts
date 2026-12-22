@@ -3,6 +3,7 @@ import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchBase, searchRest, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle } from './all.ts';
+import { loadBot } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
 type Point = { x: number; y: number };
@@ -27,6 +28,7 @@ export const CONNECTORS = [
   { id: 'packeta', name: 'Packeta', icon: '/packeta.png', link: 'https://tracking.packeta.com/', about: T('Zásielky: kde sú, do kedy a kód na Z-BOX.') },
   { id: 'orders', name: T('Objednávky'), icon: '/orders.svg', about: T('Objednávky z e-shopov (AliExpress a ďalšie): chat ku každej veci či objednávke, ako ide.'), note: T('Z mailov e-shopov · iba na čítanie') },
   { id: 'cofounder', name: 'Co-Founder Matching', icon: '/cofounder.svg', link: 'https://www.startupschool.org/cofounder-matching/inbox', about: T('YC Co-Founder Matching: chat ku každému človeku s jeho profilom a správami; čo mu napíšeš, odíde ako odpoveď na mail od YC.') },
+  { id: 'discordbot', name: 'Discord bot', icon: '/discord.png', bot: true, about: T('Tvoj vlastný bot na Discorde: kto mu napíše, kde ťa spomenú a správy, ktoré mu pošleš z menu Discordu.') },
   { id: 'sms', name: 'SMS', icon: '/sms.svg', phone: true, about: T('SMS z telefónu, chat ku každému číslu.') },
   { id: 'phone', name: T('Telefón'), icon: '/phone.svg', phone: true, about: T('Notifikácie appiek, ktoré si v telefóne vybral, chat ku každej appke.') },
   // Networks without a safe bridge (docs/navrhy/2026-12-zabavne-siete/): their app's notifications on the phone, a chat
@@ -34,9 +36,10 @@ export const CONNECTORS = [
   ...SOCIAL_NETS,
 ];
 export const isConnector = (r: Room | null | undefined) => !!r && CONNECTORS.some((c) => c.id === r.app);
-/** Beta: the phone's chats take messages. An SMS chat's go out as SMS; in an app's chat (many conversations in one)
- *  each answers one message, through its notification on the phone (server/connect/outbox.ts). */
-export const phoneChat = (r: Room | null | undefined) => !!r && (r.app === 'sms' || r.app === 'phone' || isSocial(r));
+/** Beta: a connector's chats that take messages. An SMS chat's go out as SMS; in an app's chat (many conversations in
+ *  one) each answers one message, through its notification on the phone (server/connect/outbox.ts); the Discord bot's
+ *  go out as the bot (server/connect/discord.ts). */
+export const phoneChat = (r: Room | null | undefined) => !!r && (r.app === 'sms' || r.app === 'phone' || r.app === 'discordbot' || isSocial(r));
 /** A person's or group's chat on a network the phone brings (Snapchat…): one conversation, so an answer needs no pick. */
 export const isSocial = (r: Room | null | undefined) => !!r && SOCIAL_NETS.some((c) => c.id === r.app);
 /** What a message in an app's chat answers when none was picked: the newest that came from someone. */
@@ -88,7 +91,7 @@ export function togglePanel(name: string, tab?: string) {
   S.panel = S.panel === name && !tab ? null : name; // a section asked for opens, never closes
   S.menu = false;
   S.overlay = null;
-  if (S.panel === 'settings') { calNewCal.asking = null; refreshLinks(); (loadConnectors as (change?: unknown) => unknown)(); (loadPhones as (action?: unknown) => unknown)(); if (S.links.discord?.length) loadDiscordServers(); }
+  if (S.panel === 'settings') { calNewCal.asking = null; refreshLinks(); (loadConnectors as (change?: unknown) => unknown)(); (loadPhones as (action?: unknown) => unknown)(); void loadBot(); if (S.links.discord?.length) loadDiscordServers(); }
   render();
   // Settings take the keys: a page of Účty (Maily's keys work only inside it) on its way back, else the menu's tab.
   if (S.panel === 'settings') document.querySelector<HTMLElement>(SET_PAGES[S.setTab!] ? '.setpane [data-root="set-back"]' : '.setnav [aria-selected="true"]')?.focus();
@@ -208,7 +211,7 @@ export function editLast() {
 
 export function replyToLast() {
   const open = S.rooms.get(S.selected as string);
-  if (!open || open.archiveOnly || (isConnector(open) && open.app !== 'phone' && !connectorTakes(open))) return;
+  if (!open || open.archiveOnly || (isConnector(open) && open.app !== 'phone' && open.app !== 'discordbot' && !connectorTakes(open))) return;
   const t = timelineOf(open);
   const ev = t.msgs.findLast((x: Ev) => x.sender !== S.userId && !x.pending && !isRedacted(roomModel(t.roomOf(x)), x));
   if (!ev) return;

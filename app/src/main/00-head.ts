@@ -60,10 +60,10 @@ export const BATCHES = 'sk.karchi.batches';
 // every feed answer.
 export const WINDOW = 'sk.karchi.window';
 /** m.bridge protocol id -> app. */
-export const NETWORKS: Record<string, string> = { facebookgo: 'messenger', facebook: 'messenger', instagramgo: 'instagram', instagram: 'instagram', discordgo: 'discord', discord: 'discord', whatsapp: 'whatsapp', telegram: 'telegram', telegramgo: 'telegram', teams: 'teams', matrix: 'matrix', 'github.com/Gooder24/matrix-matrix': 'matrix', twitter: 'x', vinted: 'vinted', packeta: 'packeta', orders: 'orders', cofounder: 'cofounder', sms: 'sms', phone: 'phone', snapchat: 'snapchat', tiktok: 'tiktok', threads: 'threads', bump: 'bump', bereal: 'bereal', locket: 'locket' };
+export const NETWORKS: Record<string, string> = { facebookgo: 'messenger', facebook: 'messenger', instagramgo: 'instagram', instagram: 'instagram', discordgo: 'discord', discord: 'discord', whatsapp: 'whatsapp', telegram: 'telegram', telegramgo: 'telegram', teams: 'teams', matrix: 'matrix', 'github.com/Gooder24/matrix-matrix': 'matrix', twitter: 'x', vinted: 'vinted', packeta: 'packeta', orders: 'orders', cofounder: 'cofounder', discordbot: 'discordbot', sms: 'sms', phone: 'phone', snapchat: 'snapchat', tiktok: 'tiktok', threads: 'threads', bump: 'bump', bereal: 'bereal', locket: 'locket' };
 /** Matrix localpart of an agent bot -> app; its plain (unbridged) chat with Karchi shows in the inbox. */
 export const AGENTS: Record<string, string> = { '@hermes': 'hermes' };
-export const isBot = (id: string) => /^@(messenger|instagram|discord|edupage|whatsapp|telegram|teams|matrix|twitter)(guest)?bot:/.test(id);
+export const isBot = (id: string) => /^@(messenger|instagram|discord|edupage|whatsapp|telegram|teams|matrix|twitter|connect)(guest)?bot:/.test(id);
 /** A message sent again after it did not go out names the one it replaces; that one leaves the chat. */
 export const RESEND_OF = 'sk.karchi.resend_of';
 /** A bridge's „⚠️ Your message was not bridged: …“ notice: what it is about and why, or null. The legacy Discord
@@ -101,8 +101,8 @@ export const ROOM_FEATURES = 'com.beeper.room_features';
 export const SEND_STATUS = 'com.beeper.message_send_status';
 // Since then every bridge says so; of Weft's own messages before it nobody knows more than that they reached Weft's server.
 export const SEND_STATUS_SINCE = Date.UTC(2026, 10, 27, 5, 53);
-// Networks whose bridge says when it took a message (cofounder: the connector host, once Gmail sent the mail); on the others Weft's server is as far as Weft can see.
-export const STATUS_APPS = new Set(['whatsapp', 'telegram', 'messenger', 'instagram', 'discord', 'teams', 'matrix', 'priamo', 'cofounder', 'x']);
+// Networks whose bridge says when it took a message (cofounder, discordbot: the connector host, once Gmail sent the mail or Discord took the bot's message); on the others Weft's server is as far as Weft can see.
+export const STATUS_APPS = new Set(['whatsapp', 'telegram', 'messenger', 'instagram', 'discord', 'teams', 'matrix', 'priamo', 'cofounder', 'discordbot', 'x']);
 // Until then Weft dropped what the Discord bridge said in a DM (sendStatusIn), so the devices' copies lack it.
 export const DISCORD_DM_SINCE = Date.UTC(2026, 11, 17, 21, 31);
 // Networks that tell how far a message got once they took it: delivered, read or both. On any other Weft never learns more.

@@ -10,12 +10,13 @@ import { key as phoneKey, parse as phoneItem, same, SOCIAL_NETS } from './connec
 import { MARK, Outbox } from './outbox.ts';
 import { Answers, INVITE, REPLY, type Sent, type Target } from './answer.ts';
 import type { Connector, Item, Mail, PhoneItem } from './types.ts';
-import { publicPost } from '../lib/public-net.ts';
+import { publicGet, publicPost } from '../lib/public-net.ts';
 import { addrOf, offer, OPTOUT_GRACE, OPTOUT_PER_ROUND, OPTOUT_STUCK, OPTOUT_TRIES, SENDERS, unwanted, type Offer, type Optout, type OptState } from './unsubscribe.ts';
 import { fold, lateBy, lateNotice, TRACK, type TrackState } from './track.ts';
 
 const DAY = 86_400_000;
 export const BACK = 30 * DAY; // how far back a connector looks the first time (and after being off), unless it says `back`
+const MAX_FILE = 25 * 1024 * 1024;
 const SEEN = DAY; // an item older than this when it comes is posted read: it is history, not news
 const WEFT_SEEN = 'sk.karchi.edupage.seen'; // „seen up to“ per room that `weft chats` reads; Weft's inbox counts by receipt
 /** Bumped when the rules read shipments differently: the connectors that track read their BACK again from scratch
@@ -45,6 +46,7 @@ export class Host {
     archive: string; state: string; matrix: Matrix; connectors: Connector[]; now?: () => number;
     bridges?: { gmail: string; outlook: string }; // the provisioning roots that take `POST …/trash {ids}`
     post?: typeof publicPost; // the one-click unsubscribe's POST (tests give a fake)
+    get?: typeof publicGet; // an item's file (tests give a fake)
   }) {
     this.db = new Database(opts.state, { create: true, strict: true });
     this.db.exec(`PRAGMA journal_mode = WAL;
@@ -439,6 +441,15 @@ export class Host {
     });
   }
 
+  /** What a connector that keeps its own connection heard (discord.ts): posted once by `key` unless Karchi turned it off. */
+  heard(id: string, key: string, ts: number, item: Item, origin: Record<string, string> = {}) {
+    return this.serial(async () => {
+      const c = this.opts.connectors.find((x) => x.id === id);
+      if (!c || !this.isOn(id)) return false;
+      return this.post(c, key, ts, item, origin);
+    });
+  }
+
   /** Each connector on its own: one that fails (the homeserver down, a mail its rules choke on) keeps its place in the
    *  archive for the next pass and does not stop the others. History is marked seen at the end, also after a failure. */
   private async pass() {
@@ -652,13 +663,16 @@ export class Host {
       this.db.query('INSERT INTO posted (key, connector, room, event, ts, device) VALUES (?, ?, ?, ?, ?, NULL)').run(key, c.id, room, echo, ts);
       return false;
     }
-    const sender = item.mine ? this.opts.matrix.admin : await this.ghost(c, item.from, item.avatar); // his own SMS as himself, joined with the room
+    const sender = item.mine ? this.opts.matrix.admin : await this.ghost(c, item.from, item.avatar, item.who); // his own SMS as himself, joined with the room
     await this.join(room, sender);
     const txn = `cx-${new Bun.CryptoHasher('sha256').update(key).digest('hex').slice(0, 32)}`;
     // A shipment's ordinary progress is a notice, which no unread count includes: its chat shows the new state, and
     // only what needs Karchi (or a late shipment) comes as news.
     const quiet = !!item.track && !item.track.needs;
-    const content = { msgtype: quiet ? 'm.notice' : 'm.text', body: item.text, [MARK]: { connector: c.id, ...origin } };
+    const content = {
+      ...((item.file && await this.file(item.file, sender)) || { msgtype: quiet ? 'm.notice' : 'm.text', body: item.file ? `[${item.text}: súbor sa nepodarilo stiahnuť]` : item.text }),
+      ...(item.names ? { 'm.mentions': { user_ids: [this.opts.matrix.admin] } } : {}), [MARK]: { connector: c.id, ...origin },
+    };
     const sent = await this.opts.matrix.call('PUT', `/rooms/${q(room)}/send/m.room.message/${txn}`, content, { user: sender, query: { ts } })
       .catch((err) => {
         // Karchi left the chat and his own SMS cannot go in as him: skip it rather than hold up everything after it.
@@ -671,7 +685,7 @@ export class Host {
     // Old history comes read. Only then is it posted: a receipt that failed for now (5xx, network) sends again with
     // the same transaction id, which the homeserver answers with the same event, and the receipt is tried again. One
     // the homeserver refuses (Karchi left the room) never will be, so it does not hold up what comes after.
-    if (!item.mine && this.now() - ts > SEEN) {
+    if (!item.mine && !c.live && this.now() - ts > SEEN) {
       this.db.query('INSERT INTO unseen VALUES (?, ?) ON CONFLICT (room) DO UPDATE SET ts = MAX(ts, excluded.ts)').run(room, ts);
       await this.opts.matrix.call('POST', `/rooms/${q(room)}/receipt/m.read/${q(event)}`, {}, { user: this.opts.matrix.admin }).catch((err) => {
         if (!(err instanceof MatrixError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429)) throw err;
@@ -683,11 +697,25 @@ export class Host {
     return true;
   }
 
+  /** An item's file, downloaded (public addresses only) and uploaded to the homeserver; null when it cannot be had. */
+  private async file(f: NonNullable<Item['file']>, sender: string) {
+    try {
+      const got = await (this.opts.get ?? publicGet)(f.url, { maxBytes: MAX_FILE });
+      if (got.status !== 200) throw new Error(`HTTP ${got.status}`);
+      const url = await this.opts.matrix.upload(got.body, f.type, sender);
+      const kind = { image: 'm.image', video: 'm.video', audio: 'm.audio' }[f.type.split('/')[0]!] ?? 'm.file';
+      return { msgtype: kind, body: f.name, filename: f.name, url, info: { mimetype: f.type, size: got.body.length, ...(f.w && f.h ? { w: f.w, h: f.h } : {}) } };
+    } catch (err) {
+      console.log(`file not taken: ${err instanceof Error ? err.message : err}`);
+      return null;
+    }
+  }
+
   /** The connector's own ghost („Vinted“) or a person's in it („kupec42“), wearing `avatar` (base64 PNG) when given. */
-  private async ghost(c: Connector, person?: string, avatar?: string) {
+  private async ghost(c: Connector, person?: string, avatar?: string, who?: string) {
     const m = this.opts.matrix;
     // A social network's chat is one per person however the phone spells the name („Jana“, „JANA“), so is its ghost.
-    const seed = person && SOCIAL_NETS.some((n) => n.id === c.id) ? same(person) : person;
+    const seed = who ?? (person && SOCIAL_NETS.some((n) => n.id === c.id) ? same(person) : person);
     const local = seed ? `cx_${c.id}_${new Bun.CryptoHasher('sha256').update(seed).digest('hex').slice(0, 12)}` : `cx_${c.id}`;
     const mxid = `@${local}:${m.server}`;
     const name = person ?? c.name;
@@ -732,6 +760,7 @@ export class Host {
       bridgebot: m.bot, creator: m.bot,
       protocol: { id: c.id, displayname: c.name, ...(c.link ? { external_url: c.link } : {}) },
       channel: { id: item.thread, displayname: item.title },
+      ...(item.dm ? { 'com.beeper.room_type': 'dm' } : {}),
     };
     const made = await m.call('POST', '/createRoom', {
       preset: 'private_chat', invite: [m.admin], name: item.title,

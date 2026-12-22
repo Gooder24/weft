@@ -27,9 +27,11 @@ const ROOMS: Record<string, Room> = {
   [id('helper')]: { net: 'discord', dm: true, people: { '@discord_6:x': 'Helper (bot)' }, lines: [[5, '@discord_6:x', 'Can you rate this server?']] },
   [id('tim')]: { net: 'discord', name: 'Tím', people: { '@discord_7:x': 'kubko', '@discord_8:x': 'nela' }, lines: [
     [200, ME, 'Dal som to tam', { id: '$moje' }], [120, '@discord_7:x', 'Kto má čas?'], [100, '@discord_8:x', 'Nejde mi to spustiť', { 'm.relates_to': { 'm.in_reply_to': { event_id: '$moje' } } }], [80, '@discord_7:x', 'a mne tiež', hi]] },
+  // Karchi's own Discord bot: a person's chat has the connector host's bot in it too, and its notice about a message that did not go.
+  [id('rado')]: { net: 'discordbot', dm: true, people: { '@connectbot:x': 'connectbot', '@cx_discordbot_1:x': 'Rado Testovací' }, lines: [[72, '@cx_discordbot_1:x', 'appka mi padá pri štarte'], [71, '@connectbot:x', '⚠️ Your message was not bridged: nejde to', { msgtype: 'm.notice' }]] },
   [id('foto')]: { net: 'messenger', dm: true, people: { '@facebook_9:x': 'Jana Novák' }, lines: [[3000, '@facebook_9:x', '', { ...photo, id: '$fotka' }], [2990, ME, 'Pekné']] },
 };
-const NET: Record<string, string> = { messenger: 'facebookgo', whatsapp: 'whatsapp', instagram: 'instagramgo', discord: 'discordgo' };
+const NET: Record<string, string> = { messenger: 'facebookgo', whatsapp: 'whatsapp', instagram: 'instagramgo', discord: 'discordgo', discordbot: 'discordbot' };
 
 let asked: string[] = [], put: unknown = null;
 let server: ReturnType<typeof Bun.serve>, dir = '';
@@ -105,7 +107,7 @@ describe('weft waiting', () => {
   test('lists who had the last word or mentioned him, those who asked first; thanks, bots and low chats apart', async () => {
     const { out } = await weft(['waiting']);
     const who = out.trimEnd().split('\n').map((l) => l.split('  —  ')[0]!.trim().split(/\s{2,}|\s(?=whatsapp|discord)/).slice(1).join(' '));
-    expect(who).toEqual(['question whatsapp Jana Nová (2 správy)', 'problem discord kubko · Tím (2 správy)', '']);
+    expect(who).toEqual(['question whatsapp Jana Nová (2 správy)', 'problem discord kubko · Tím (2 správy)', 'message discordbot Rado Testovací', '']);
     expect(out).toContain('Mozes mi poslat ten rozvrh / ?');
     expect(out).toContain('+ 1 s poďakovaním');
     expect(asked.every((a) => a.startsWith('GET '))).toBe(true);

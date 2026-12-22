@@ -1,10 +1,12 @@
-// The phone's way back (outbox.ts) against a real, throwaway Tuwunel: the connector host as the service runs it, a
-// paired stand-in phone over HTTP, and Karchi writing through his own account. Nothing reaches a real account.
+// The phone's way back (outbox.ts) and the Discord bot (discord.ts) against a real, throwaway Tuwunel: the connector host
+// as the service runs it, a paired stand-in phone over HTTP, a stand-in Discord, and Karchi writing through his own
+// account. Nothing reaches a real account.
 //   TUWUNEL=~/matrix-spike/bin/tuwunel bun tuwunel-check.ts
 import { Database } from 'bun:sqlite';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fakeDiscord, OWNER, TOKEN } from './fake-discord.ts';
 
 const TUWUNEL = (process.env.TUWUNEL ?? 'tuwunel').replace(/^~/, process.env.HOME ?? '');
 const base = mkdtempSync(join(tmpdir(), 'weft-outbox-'));
@@ -12,6 +14,7 @@ const free = () => { const s = Bun.serve({ port: 0, fetch: () => new Response() 
 const [hsPort, hostPort] = [free(), free()];
 const hex = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('hex');
 const [asToken, hsToken, dpToken, reg] = [hex(), hex(), hex(), hex()];
+const discord = fakeDiscord();
 const procs: Bun.Subprocess[] = [];
 let failed = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed++; };
@@ -55,7 +58,8 @@ sender_localpart: doublepuppet\nrate_limited: false\nnamespaces:\n  users:\n  - 
   archive.close();
   procs.push(Bun.spawn([process.execPath, join(import.meta.dir, 'main.ts')], {
     env: { ...process.env, ADMIN_MXID: '@karchi:weft.test', HOMESERVER: hs, REGISTRATION: join(base, 'reg.yaml'), DOUBLEPUPPET: join(base, 'puppet.yaml'),
-      ARCHIVE_DB: join(base, 'archive.db'), CONNECT_STATE: join(base, 'connect.db'), CONNECT_PORT: String(hostPort), PHONE_URL: '' },
+      ARCHIVE_DB: join(base, 'archive.db'), CONNECT_STATE: join(base, 'connect.db'), CONNECT_PORT: String(hostPort), PHONE_URL: '',
+      DISCORD_API: discord.api, DISCORD_CDN: discord.cdn },
     stdout: Bun.file(join(base, 'host.log')), stderr: Bun.file(join(base, 'host.err')),
   }));
   const host = `http://127.0.0.1:${hostPort}`;
@@ -99,12 +103,46 @@ sender_localpart: doublepuppet\nrate_limited: false\nnamespaces:\n  users:\n  - 
   await post('/_connect/phone/outbox', phone, { done: [{ id: reply.id, ok: false, error: 'Táto notifikácia už v telefóne nie je.' }] });
   check((await messages(appRoom)).some((e) => e.content.msgtype === 'm.notice' && e.content.body === '\u26a0\ufe0f Your message was not bridged: Táto notifikácia už v telefóne nie je.'), 'what the phone could not send is said under it');
   check(((await post('/_connect/phone/outbox', phone, {})).items as unknown[]).length === 0, 'nothing is handed out again');
+
+  // The Discord bot: its token as Settings give it, a person's message, the answer as the bot, and what it must not answer.
+  const setBot = async (method: string, body?: unknown) => {
+    const res = await fetch(`${host}/_connect/discord-bot`, { method, headers: { Authorization: `Bearer ${me}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  check((await setBot('PUT', { token: TOKEN.replace('made', 'nope') })).status === 400 && !(await setBot('GET')).body.connected, 'a token Discord refuses is not kept');
+  await setBot('PUT', { token: TOKEN });
+  await until('the bot on the gateway', async () => (await setBot('GET')).body.live);
+  const kept = statSync(join(base, 'discord-bot.json'));
+  check((kept.mode & 0o777) === 0o600 && !JSON.stringify((await setBot('GET')).body).includes(TOKEN), 'the token is kept for the service alone and never given back');
+  const ada = { id: '200', username: 'ada', global_name: 'Ada', avatar: 'abc' };
+  const flake = (n: number) => String((BigInt(Date.now() - 1_420_070_400_000) << 22n) + BigInt(n));
+  const [asks, elsewhere] = [flake(1), flake(2)];
+  discord.dispatch('MESSAGE_CREATE', { id: asks, channel_id: '300', author: ada, content: 'Dá sa to exportovať?', timestamp: new Date().toISOString(), attachments: [], mentions: [], type: 0 });
+  const dm = await until('the bot\'s chat', async () => state.query<{ room: string }, []>("SELECT room FROM rooms WHERE connector = 'discordbot'").get()?.room);
+  const heard = await until('the message in it', async () => (await messages(dm)).find((e) => e.content.body === 'Dá sa to exportovať?'));
+  const ghost = (await call('GET', `/profile/${encodeURIComponent(heard.sender)}`, me)) as { displayname?: string; avatar_url?: string };
+  check(heard.sender.startsWith('@cx_') && ghost.displayname === 'Ada' && !!ghost.avatar_url, 'a message to the bot comes from its person, with their name and picture');
+  await say(dm, { msgtype: 'm.text', body: 'Áno, do CSV' });
+  const went = await until('the bot\'s answer at Discord', async () => discord.calls.find((c) => c.method === 'POST' && c.path === '/channels/300/messages'));
+  check(went.body.content === 'Áno, do CSV', 'what Karchi writes there goes out as the bot');
+  await until('its send status', async () => ((await call('GET', `/rooms/${encodeURIComponent(dm)}/messages?dir=b&limit=20`, me)).chunk as { type: string; content: { status?: string } }[]).some((e) => e.type === 'com.beeper.message_send_status' && e.content.status === 'SUCCESS'));
+  discord.dispatch('INTERACTION_CREATE', { id: '1', token: 'itoken', type: 2, application_id: '800', user: OWNER, channel: { id: '301', type: 1 },
+    data: { type: 3, target_id: elsewhere, resolved: { messages: { [elsewhere]: { id: elsewhere, channel_id: '301', author: { id: '201', username: 'grace' }, content: 'Pozrieš mi na to?', timestamp: new Date().toISOString(), attachments: [], mentions: [], type: 0 } } } } });
+  const other = await until('the chat of a message sent from the menu', async () => state.query<{ room: string }, [string]>("SELECT room FROM rooms WHERE connector = 'discordbot' AND room <> ?").get(dm)?.room);
+  await until('that message', async () => (await messages(other)).some((e) => e.content.body === 'Pozrieš mi na to?'));
+  const posts = discord.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/messages')).length;
+  await say(other, { msgtype: 'm.text', body: 'Pozriem' });
+  await until('the refusal with the link', async () => (await messages(other)).some((e) => e.content.msgtype === 'm.notice' && String(e.content.body).includes(`https://discord.com/channels/@me/301/${elsewhere}`)));
+  check(discord.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/messages')).length === posts, 'a message from a chat the bot is not in is never answered by it, the notice links to Discord');
+  await setBot('DELETE');
+  check(!(await setBot('GET')).body.connected && !existsSync(join(base, 'discord-bot.json')), 'taking the bot away deletes its token');
   state.close();
 } catch (err) {
   console.log(`FAIL ${err instanceof Error ? err.message : err}`);
   failed++;
 } finally {
   for (const p of procs) p.kill();
+  discord.stop();
   await Promise.all(procs.map((p) => p.exited));
   if (failed) console.log(`logs kept in ${base}`);
   else rmSync(base, { recursive: true, force: true });

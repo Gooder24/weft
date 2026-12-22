@@ -5,6 +5,7 @@ import { EDU_NEW, S, UNDO_MS, appOf, autosize, connectorTakes, dayLabel, discard
   entryRooms, h, hiddenHere, isConnector, isMailDraft, isNew, isRedacted, laterItems, liveChat, mailHolds, memberName, messageSummary, mirrorMark,
   offered, openOverlay, phoneChat, render, roomModel, roomTitle, saveStashEdit, select, sendStashed, stashNow, stashSends, stashedTitle, takeNew,
   takeStashed, timeLabel, undoStashDrop, unsendStashed, type NewStash } from './all.ts';
+import { botElsewhere } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ „Na schválenie“: what agents drafted, one card at a time
 // `weft draft` leaves a reply in its chat's stash; here all of them stand in one place, each with the last messages it
 // answers, so Karchi sends, edits or throws them away without opening the chats. The drafts stay in „Odložené“ as
@@ -34,7 +35,7 @@ const waiting = () => drafts().filter((it) => !going(it));
  *  and what they send. */
 function sendable(it: Draft) {
   const r = S.rooms.get(it.room);
-  return !!r && !isMailDraft(it) && liveChat(r) && r.app !== 'edupage' && (!isConnector(r) || phoneChat(r) || connectorTakes(r)) && !it.files?.length && offered.later();
+  return !!r && !isMailDraft(it) && liveChat(r) && r.app !== 'edupage' && (!isConnector(r) || phoneChat(r) || connectorTakes(r)) && !botElsewhere(r) && !it.files?.length && offered.later();
 }
 const isMail = (it: Draft) => isMailDraft(it) || (isNew(it.room) && it.room !== EDU_NEW);
 const titleOf = (it: Draft) => (isNew(it.room) ? stashedTitle(it as unknown as NewStash) : entryOf(it.room)?.title || roomTitle(S.rooms.get(it.room)!));
@@ -47,7 +48,7 @@ function talk(it: Draft) {
   const parts = entryRooms(e).length ? entryRooms(e) : ([S.rooms.get(it.room)].filter(Boolean) as Room[]);
   const lines: { r: Room; ev: Ev; text: string }[] = [];
   let held = 0;
-  if (sendable(it) || it.files?.length) for (const r of parts) {
+  if (sendable(it) || it.files?.length || S.rooms.get(it.room)?.app === 'discordbot') for (const r of parts) {
     const m = roomModel(r);
     held += m.held;
     for (const ev of m.messages.filter((x) => !isRedacted(m, x)).slice(-4)) lines.push({ r, ev, text: messageSummary(m, ev) });

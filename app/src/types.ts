@@ -295,7 +295,7 @@ export interface State {
   stashSel?: string | null; stashUndo?: { room: string; item: StashItem; until: number } | null;
   stashNote?: { room: string; text: string } | null; stashEdit?: { id: string; text?: string; item: StashItem } | null;
   stashing?: string | null; stashError?: { at: number; text: string } | null;
-  phoneCode?: Obj | null; phones?: Obj[] | null | false; connectors?: Obj[] | null | false;
+  phoneCode?: Obj | null; phones?: Obj[] | null | false; connectors?: Obj[] | null | false; discordBot?: Obj | null | false;
   /** Where the open chat's unread messages start (findNewStart). */
   newFrom?: NewFrom | null; newFor?: string | null; scrollNew?: boolean;
   homeSynced?: boolean; homeReady?: boolean; fromSnapshot?: boolean; snapRooms?: Set<string> | null;

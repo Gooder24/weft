@@ -1567,7 +1567,7 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .setpane .set-ctl .seg { flex: none; margin: 0; }
 .setpane .set-ctl .seg button { flex: none; padding: 5px 10px; }
 .setpane .set-ctl select { padding: 4px 8px; border-radius: var(--radius-s); }
-.setpane .set-ctl input:not([type]), .setpane .set-ctl input[type=text], .setpane .set-ctl input[type=url] { min-width: 0; padding: 5px 8px; border-radius: var(--radius-s); }
+.setpane .set-ctl input:not([type]), .setpane .set-ctl input[type=text], .setpane .set-ctl input[type=password], .setpane .set-ctl input[type=url] { min-width: 0; padding: 5px 8px; border-radius: var(--radius-s); }
 .setpane .set-toggle { cursor: pointer; }
 .setpane .set-toggle:hover, .setpane .set-more:hover { background: var(--hover); }
 .setpane input[role=switch] { appearance: none; position: relative; flex: none; width: 34px; height: 20px; margin: 0; padding: 0; border: var(--bw) solid var(--line-strong); border-radius: 10px; background: var(--soft); cursor: pointer; }

@@ -6,6 +6,7 @@ import type { IconName } from '../icons.ts';
 import type { ApiError } from './01-api.ts';
 import type { CallError, Child, Ev, LinkApp, LinkAgain, LinkField, LinkFlow, LinkStep, Login, Obj, Room } from '../types.ts';
 import { show, labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, weftBrowser, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
+import { botSettings } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ chat accounts
 
 type EduRules = ReturnType<typeof eduRules>;
@@ -600,6 +601,7 @@ export function accountSettings() {
       })),
     offered.mail() ? sk.section(T('Maily'), pageRow('mail', icon('mail'), T('Maily podľa odosielateľov'), T('Gmail a Outlook: koho maily chceš v inboxe.'))) : null,
     connectorSettings(),
+    botSettings(),
     phoneSettings(),
     callSettings(),
     beeperSettings(),
@@ -630,7 +632,7 @@ export function connectorSettings() {
   const state = S.connectors;
   if (state === false) return null;
   return [
-    sk.section(T('Z mailov'), CONNECTORS.filter((c) => !c.phone).map(connectorRow)),
+    sk.section(T('Z mailov'), CONNECTORS.filter((c) => !c.phone && !('bot' in c)).map(connectorRow)),
     sk.foot(T('Weft číta len maily, ktoré ti tieto služby už posielajú, a robí z nich chaty. Nikam sa neprihlasuje, takže ti účet nezablokujú.')),
   ];
 }

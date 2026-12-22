@@ -697,7 +697,11 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   (`server/connect/outbox.ts`: the appservice hears it, the phone waits on `/_connect/phone/outbox` in a foreground
   service, each message goes at most once, what did not go is said under it). SMS codes in the corner window are not
   built yet. Design and the later steps (official APIs):
-  `docs/navrhy/2026-11-konektory/`. Checks: `bun run check` (repo root), `bun dry-run.ts`, `TUWUNEL=~/matrix-spike/bin/tuwunel bun
+  `docs/navrhy/2026-11-konektory/`. Discord also has a way its terms allow, beside the bridge that uses Karchi's account
+  (2026-12-22): his own bot (`server/connect/discord.ts`, Settings → Účty → Discord bot takes its token; network
+  `discordbot`), for direct messages to the bot, mentions, and any message sent from Discord's menu Apps → „Send to my
+  agent“. What he writes in such a chat goes out as the bot, and Weft says so; one sent from another chat gets
+  „Kopírovať a otvoriť Discord“ instead (`app/src/main/63-discord-bot.ts`). Check: `features/discord-bot`. Checks: `bun run check` (repo root), `bun dry-run.ts`, `TUWUNEL=~/matrix-spike/bin/tuwunel bun
   tuwunel-check.ts` (the way back against a throwaway Tuwunel), `overenie/telefon/run.sh`.
 - `server/sendlater/` is the send-later service (in weft-api; its token and people.json stay in asus
   `~/matrix-spike/sendlater/`): it sends the messages Weft keeps in account data `sk.karchi.sendlater` when due.

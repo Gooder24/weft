@@ -20,6 +20,10 @@ export type Item = {
   invite?: Invite; // the person's invitation waits for Karchi's yes: until a mail that takes replies comes, their chat
   // says so and offers it (the room's INVITE state)
   avatar?: string; // the person's picture as the phone saw it (base64 PNG): their ghost's avatar
+  who?: string; // the person's own id on the platform, so two of one name are two people (else the name tells them apart)
+  dm?: boolean; // the chat is one person's, not a group or a topic: its room says so as the bridges' do
+  names?: boolean; // it mentions Karchi: `weft waiting` counts it in a group
+  file?: { url: string; name: string; type: string; size: number; w?: number; h?: number }; // posted as that file; `text` when it cannot be had
 };
 
 /** An invitation on the platform: its page, and the address that accepts it when opened where Karchi is signed in. */
@@ -39,6 +43,7 @@ export type Connector = {
   back?: number; // ms its first start (and on again) reads back, BACK when left out
   trash?: boolean; // its mails go to Trash once in its chats unless Karchi turns it off (others: until he turns it on)
   tracks?: boolean; // its items say where a shipment is (`track`): read again from scratch when host.ts' TRACKS changes
+  live?: boolean; // it hears things as they happen, so nothing it brings is old history to be posted read
   answers?: boolean; // Karchi's messages in a chat whose mail takes replies (`answer`) go out as that mail's answer (answer.ts)
   rev?: string; // bumped when its rules word items differently: its `back` is read again, what was posted already is
   // edited to the new words (only where they differ) and profiles are put again (host.ts)

@@ -14,6 +14,8 @@
 //                                 and what it sends from then on goes to Trash
 //   GET  /_connect/unsubscribe     {"trashed": {address: how many of its mails went to Trash since},
 //                                  "optout": {address: what became of unsubscribing (unsubscribe.ts Optout)}}
+//   GET /_connect/discord-bot       Karchi's token: how his Discord bot is (discord.ts), its token never
+//   PUT /_connect/discord-bot {token}, DELETE /_connect/discord-bot
 //   POST /_connect/phones/code      Karchi's token: a pairing code for a phone (10 minutes, once)
 //   GET /_connect/phones, DELETE /_connect/phones/<id>
 //   POST /_connect/phone/claim {code, name}   the phone: its id and token for a valid code
@@ -22,7 +24,9 @@
 //                                             with wait (≤ 50 s) it waits for something new
 //   POST /_connect/phone/forget               the phone's token: the phone unpaired itself, the token ends
 //   GET /_connect/phone/ca.crt, /_connect/phone/weft-telefon.apk   for setting a phone up (nothing secret)
+import { dirname, join } from 'node:path';
 import { CONNECTORS } from './connectors/index.ts';
+import { DiscordBot, DiscordError } from './discord.ts';
 import { Host } from './host.ts';
 import { Matrix, registrationToken } from './matrix.ts';
 import { reports } from './outbox.ts';
@@ -51,6 +55,7 @@ const host = new Host({
   },
 });
 
+const bot = new DiscordBot(host, join(dirname(host.opts.state), 'discord-bot.json'), process.env.DISCORD_API, process.env.DISCORD_CDN);
 const phones = new Phones(host.db, () => host.now());
 const files: Record<string, [string, string]> = {
   '/_connect/phone/ca.crt': [env('CADDY_CA', `${home}/matrix-spike/web/pki/root.crt`), 'application/x-x509-ca-cert'],
@@ -94,15 +99,17 @@ Bun.serve({
         const events = Array.isArray(body.events) ? body.events : [];
         await host.outbox.take(events);
         await host.answers.take(events);
+        await bot.heardFromWeft(events);
         return json({});
       }
       if (url.pathname === '/_matrix/app/v1/ping') return json({});
       return json({ errcode: 'M_NOT_FOUND' }, 404); // ghosts and rooms exist only when the host makes them
     }
     if (url.pathname.startsWith('/_connect/phone/')) return phone(req, url);
-    if (!/^\/_connect\/(connectors|phones|unsubscribe)(\/|$)/.test(url.pathname)) return json({ errcode: 'M_NOT_FOUND' }, 404);
+    if (!/^\/_connect\/(connectors|phones|unsubscribe|discord-bot)(\/|$)/.test(url.pathname)) return json({ errcode: 'M_NOT_FOUND' }, 404);
     if (!(await isOwner(req))) return json({ errcode: 'M_FORBIDDEN' }, 403);
     if (url.pathname.startsWith('/_connect/unsubscribe')) return unsubscribe(req, url);
+    if (url.pathname === '/_connect/discord-bot') return discord(req);
     if (req.method === 'GET' && url.pathname === '/_connect/phones') return json({ phones: phones.list() });
     // The address the phone types: Weft on the Tailscale address (PHONE_URL), whatever origin this Weft window has.
     if (req.method === 'POST' && url.pathname === '/_connect/phones/code') return json({ ...phones.code(), address: process.env.PHONE_URL || null });
@@ -177,6 +184,24 @@ async function phone(req: Request, url: URL) {
   return json({ errcode: 'M_NOT_FOUND' }, 404);
 }
 
+async function discord(req: Request) {
+  if (req.method === 'PUT') {
+    const { token } = (await req.json().catch(() => ({}))) as { token?: unknown };
+    if (typeof token !== 'string' || !/^[\w.-]{50,100}$/.test(token.trim())) return json({ errcode: 'M_BAD_JSON', error: 'Toto nie je token bota.' }, 400);
+    try {
+      await bot.connect(token.trim());
+      console.log('discord bot connected');
+    } catch (err) {
+      const wrong = err instanceof DiscordError && err.status === 401;
+      return json({ errcode: 'M_UNKNOWN', error: wrong ? 'Discord tento token neprijal.' : 'Discord teraz neodpovedá, skús to o chvíľu.' }, 400);
+    }
+  } else if (req.method === 'DELETE') {
+    bot.disconnect();
+    console.log('discord bot disconnected');
+  } else if (req.method !== 'GET') return json({ errcode: 'M_NOT_FOUND' }, 404);
+  return json(bot.status());
+}
+
 async function unsubscribe(req: Request, url: URL) {
   if (req.method === 'GET' && url.pathname === '/_connect/unsubscribe') return json({ trashed: host.unsubStatus(), optout: host.optoutStatus() });
   if (req.method !== 'POST') return json({ errcode: 'M_NOT_FOUND' }, 404);
@@ -216,9 +241,11 @@ async function trash() {
 }
 
 await round('start');
+void bot.start();
 void trash();
 setInterval(() => {
   void round('mail').then(trash);
   host.outbox.expire().catch((err) => console.log(`outbox: ${err instanceof Error ? err.message : err}`));
   host.answers.expire().catch((err) => console.log(`answers: ${err instanceof Error ? err.message : err}`));
+  bot.expire().catch((err) => console.log(`discord bot: ${err instanceof Error ? err.message : err}`));
 }, 60_000);
