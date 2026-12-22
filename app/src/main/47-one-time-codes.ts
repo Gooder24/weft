@@ -493,7 +493,7 @@ export function render() {
   }
   const chatNew = root.querySelector<HTMLElement>('[data-scroll=chat]');
   if (chatNew) {
-    for (const el of root.querySelectorAll<HTMLTextAreaElement & ViewNode>('.ccompose textarea')) if (el._sized !== el.value) autosize(el);
+    for (const el of root.querySelectorAll<HTMLTextAreaElement & ViewNode>('.ccompose textarea, .approve textarea')) if (el._sized !== el.value) autosize(el);
     const kept = anchor && chatNew.querySelector(`[data-event="${CSS.escape(anchor.id)}"]`);
     const mark = S.scrollNew && chatNew.querySelector('.cnew');
     // Just opened with unread messages: the first of them shows under the floating header; otherwise the end.

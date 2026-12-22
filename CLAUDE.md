@@ -587,7 +587,8 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   EduPage `--to` a teacher or `--reply`), Gmail mail, calendar. `tools/deploy-api` copies it with weft-api and writes
   asus `~/matrix-spike/cli/weft`, the launcher every machine runs through karchi-skills `weft/` (over `ssh asus`); its
   own device „Weft: agenti“, token in `~/matrix-spike/cli/token`. Drafts go to account data `sk.karchi.drafts`; Weft puts
-  each on top of the chat's stash once (only `weft` prunes that list). `weft waiting` lists who waits for his answer
+  each on top of the chat's stash once (only `weft` prunes that list) and lists them in „Na schválenie“ (below), with
+  `--why` and the agent's name (`--by`, `WEFT_BY`, an MCP client's own). `weft waiting` lists who waits for his answer
   (`waiting.ts`: the last word in a one-to-one chat, a mention or an answer to him in a group, until he writes or reacts;
   bots, mail, school and connectors left out; `kind` only says what the words look like). A room prints as its first 8
   letters and is read alone from its state (~0.1 s; the whole list takes a /sync, 2–4 s), a live message's file is `weft file
@@ -629,6 +630,12 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   lacks it (another window may overwrite the list); the draft shows „odosiela sa…“ and leaves only once the list says
   sent (in every window, also when the window that sent it is closed), a refused one stays with a note. The inbox row says „odložené N“. Checks: `overenie/stash/two.cjs` (two browser contexts against the
   fake homeserver `overenie/stash/fakehs.py`), `overenie/stash/send_once.py` (a throwaway Tuwunel).
+- „Na schválenie“ (`app/src/main/62-approve.ts`, overlay `approve`; Karchi, 2026-12-22: agents draft, he approves) is one card for every stash item an
+  agent wrote (`by`): its row under the chats and Ctrl+J's, only while something waits. A card shows the chat's last four
+  messages, `why` and the text to edit in place; Ctrl+Enter sends through send-later as the stash does, but 10 s later
+  (`UNDO_MS`), so „Vrátiť“ (Ctrl+Z) still takes it back (`unsendStashed`). A chat with news since the draft, or with
+  messages held for a reading window (said, never shown), asks for a second press. Mails, EduPage and drafts with files
+  open where they are sent from; there is no „approve all“. Check: `features/na-schvalenie`.
 - Old Discord messages (`bun server/archive/main.ts collect discord`, GET only: the guild in `WEFT_DISCORD_GUILD` with DMs, another with `--guild ID --no-dms`, only some of its channels with `--channel ID,ID`; test `server/archive/history.test.ts`) keep
   their attachments as rows without a file; the archive downloads one into `media/discord/` when Weft's file button
   or `weft file ID` asks, after Discord re-signs its expired link (`POST /attachments/refresh-urls`). A server's

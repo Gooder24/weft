@@ -1540,10 +1540,13 @@ async function mailAccounts(mx: Matrix): Promise<Login[]> {
   return accounts;
 }
 
+/** One line of at most `n` characters. */
+const line = (s: string, n: number) => cut(s.replace(/\s+/g, ' ').trim(), n);
 /** An agent's draft in sk.karchi.drafts; Weft puts it on top of the chat's stash (room "mail:new": over the inbox as a
- *  new mail). `mail`: {to, subject, from: "<app>:<login>", cc?}, what the mail form opens with. */
-async function putDraft(mx: Matrix, room: string, text: string, files: Upload[], mail: Json | null = null) {
-  const item: Json = { id: crypto.randomUUID(), room, body: text, at: Date.now(), by: process.env.WEFT_BY || 'agent' };
+ *  new mail) and lists it in „Na schválenie“ with `why`, what the agent answers, and `by`, who it is. `mail`: {to, subject, from: "<app>:<login>", cc?}, what the mail form opens with. */
+async function putDraft(mx: Matrix, room: string, text: string, files: Upload[], { why, by }: { why?: string | null; by?: string | null }, mail: Json | null = null) {
+  const item: Json = { id: crypto.randomUUID(), room, body: text, at: Date.now(), by: line(by ?? '', 40) || process.env.WEFT_BY || 'agent' };
+  if (line(why ?? '', 200)) item.why = line(why!, 200);
   if (mail) item.mail = mail;
   if (files.length) {
     const up: Json[] = [];
@@ -1627,6 +1630,7 @@ function parser() {
   s = p.command('draft');
   s.positional('chat', { nargs: '?' }).positional('text', { nargs: '*' }).option('--file', { action: 'append', metavar: 'PATH' });
   s.option('--mail', { metavar: 'TO' }).option('--subject', { default: '' }).option('--cc', { default: '' }).option('--from', { dest: 'frm', metavar: 'ACCOUNT' });
+  s.option('--why', { metavar: 'TEXT' }).option('--by', { metavar: 'NAME' });
   s = p.command('relay');
   s.positional('chat').option('--to', { required: true, metavar: 'FRIEND' });
   s.option('--note', { default: '' }).option('--from', { dest: 'frm', metavar: 'ID' }).option('--days', { type: 'float', default: 7 });
@@ -1846,8 +1850,8 @@ export async function main(argv: string[], print: (text: string) => void = (text
       ...files.map((f) => `Príloha: ${f.name} (${sizeOf(f.size)})`)];
     if (cmd === 'draft') {
       const mail = { to, subject, from: `${acc.app}:${acc.id}`, ...(cc ? { cc } : {}) };
-      const item = await putDraft(mx, 'mail:new', text, files, mail);
-      return out(item, ['koncept mailu je vo Wefte navrchu zoznamu (Koncept mailu); odošle ho Karchi', ...lines]);
+      const item = await putDraft(mx, 'mail:new', text, files, { why: s('why'), by: s('by') }, mail);
+      return out(item, ['koncept mailu čaká vo Wefte v „Na schválenie“; odošle ho Karchi', ...lines]);
     }
     if (!yes) {
       return out({ from: sender, to, sent: false }, ['NEODOSLANÉ.', ...lines,
@@ -1995,6 +1999,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
     if (!s('chat')) throw new Fail('komu: weft draft CHAT TEXT, alebo weft draft --mail ADRESA TEXT');
     const [rooms, rid] = await openChat(mx, s('chat')!);
     const net = roomNet(rooms, rid);
+    if (READ_ONLY.has(net) && net !== 'cofounder') throw new Fail(`do chatu „${await rooms.name(rid)}“ sa písať nedá, robí ho Weft z mailov`);
     let mail: Json | null = null;
     if (rid.startsWith('archive:')) {
       if (!Object.hasOwn(MAIL_APPS, net)) await rooms.written(rid, 'koncept');
@@ -2011,10 +2016,10 @@ export async function main(argv: string[], print: (text: string) => void = (text
     const files = mail ? filesArg(a.file as string[] | null, MAIL_APPS[net]![1]) : filesArg(a.file as string[] | null);
     if (!text && !files.length) throw new Fail('koncept je prázdny');
     if (mail && files.reduce((t, f) => t + f.size, 0) > MAIL_APPS[net]![1]) throw new Fail(`prílohy sú spolu väčšie ako ${MAIL_APPS[net]![2]} MB, ${MAIL_APPS[net]![0]} ich neprijme`);
-    const item = await putDraft(mx, rid, text, files, mail);
-    const where = mail ? `v mailovom vlákne ${await rooms.name(rid)} (navrchu v Odložených; „Do mailu“ ho otvorí ako odpoveď: Komu ${str(mail.to)}, ${str(mail.subject)})`
-      : `v chate ${await rooms.name(rid)} (navrchu v Odložených)`;
-    return out(item, [`koncept je vo Wefte ${where}${files.length ? ` (${files.length} súbor/y)` : ''}; odošle ho Karchi`]);
+    const item = await putDraft(mx, rid, text, files, { why: s('why'), by: s('by') }, mail);
+    const where = mail ? `v mailovom vlákne ${await rooms.name(rid)} (otvorí sa ako odpoveď: Komu ${str(mail.to)}, ${str(mail.subject)})`
+      : `v chate ${await rooms.name(rid)}`;
+    return out(item, [`koncept čaká vo Wefte v „Na schválenie“, ${where}${files.length ? ` (${files.length} súbor/y)` : ''}; odošle ho Karchi`]);
   }
   const rooms = await new Rooms(mx).load();
   if (cmd === 'relay') {

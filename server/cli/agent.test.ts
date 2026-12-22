@@ -209,26 +209,27 @@ describe('weft mcp', () => {
   test('an argument that looks like a flag stays a value', () => {
     for (const t of TOOLS) {
       const a = Object.fromEntries(Object.entries(t.props).map(([k, p]) => [k, p.type === 'integer' ? 3 : p.type === 'boolean' ? true : '--now']));
-      const got = command(t.argv(a));
+      const got = command(t.argv(a, '--me'));
       expect([t.name, got.cmd]).toEqual([t.name, t.name]);
       for (const [k, v] of Object.entries(a)) if (k !== 'days') expect(JSON.stringify(got)).toContain(JSON.stringify(v));
     }
   });
   test('every tool against the server: it reads, and writes only the drafts', async () => {
     const lines = [call(1, 'waiting', {}), call(2, 'chats', { name: 'jana' }), call(3, 'read', { chat: 'Ivan Starý' }), call(4, 'search', { words: 'Prídem' }),
-      call(5, 'draft', { chat: '!jana0000', text: 'Pošlem večer' }), call(6, 'read', { chat: 'Xaver' })];
+      { jsonrpc: '2.0', id: 7, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-code', title: 'Claude Code' } } },
+      call(5, 'draft', { chat: '!jana0000', text: 'Pošlem večer', why: 'Pýtala sa\nna fotky' }, false), call(6, 'read', { chat: 'Xaver' })];
     const { out, code } = await weft(['mcp'], `${lines.map((l) => JSON.stringify(l)).join('\n')}\n{zle\n`);
     expect(code).toBe(0);
     const got = new Map(out.trim().split('\n').map((l) => JSON.parse(l) as { id: number | null; result?: { isError: boolean; content: { text: string }[] }; error?: Json }).map((r) => [r.id, r]));
     const said = (n: number) => got.get(n)!.result!.content[0]!.text;
-    expect(got.size).toBe(7);
+    expect(got.size).toBe(8);
     expect(got.get(null)!.error).toMatchObject({ code: -32700 });
     expect(said(1)).toContain('Jana Nová');
     expect(said(2)).toContain('Jana Novák');
     expect(said(3)).toMatch(/archive:instagram:inbox\/ivan_1.*Prídem/s); // what a terminal gets on standard error is in the answer
     expect(said(4)).toContain('Ivan Starý');
     expect(got.get(6)!.result!.isError).toBe(true);
-    expect((put as { items: Json[] }).items).toMatchObject([{ room: id('jana'), body: 'Pošlem večer' }]);
+    expect((put as { items: Json[] }).items).toMatchObject([{ room: id('jana'), body: 'Pošlem večer', by: 'Claude Code', why: 'Pýtala sa na fotky' }]);
     const wrote = asked.filter((a) => !a.startsWith('GET ') && a !== 'POST /search');
     expect(new Set(wrote)).toEqual(new Set([`PUT /user/${ME}/account_data/sk.karchi.drafts`]));
   });

@@ -5,7 +5,7 @@
 //   claude mcp add weft -- weft mcp        codex mcp add weft -- weft mcp
 type Json = Record<string, unknown>;
 type Prop = { type: 'string' | 'integer' | 'boolean'; description?: string; enum?: string[] };
-type Tool = { name: string; description: string; props: Record<string, Prop>; required?: string[]; writes?: boolean; argv: (a: Json) => string[] };
+type Tool = { name: string; description: string; props: Record<string, Prop>; required?: string[]; writes?: boolean; argv: (a: Json, by: string) => string[] };
 
 const NETS = 'messenger, instagram, whatsapp, discord, teams, telegram, x, matrix';
 const opt = (name: string, v: unknown) => (v === undefined || v === null || v === '' ? [] : [`${name}=${String(v)}`]);
@@ -23,7 +23,8 @@ export const TOOLS: Tool[] = [
     props: { words: { type: 'string' }, chat: CHAT, limit: { type: 'integer' } }, required: ['words'],
     argv: (a) => ['search', ...opt('--chat', a.chat), ...opt('-n', a.limit).map((x) => x.replace('=', '')), '--', String(a.words)] },
   { name: 'draft', description: 'Leaves a reply for him to approve. It is not sent; there is no tool that sends.', writes: true,
-    props: { chat: CHAT, text: { type: 'string' } }, required: ['chat', 'text'], argv: (a) => ['draft', '--', String(a.chat), String(a.text)] },
+    props: { chat: CHAT, text: { type: 'string' }, why: { type: 'string', description: 'One short line he sees above it: what it answers or rests on' } }, required: ['chat', 'text'],
+    argv: (a, by) => ['draft', ...opt('--why', a.why), ...opt('--by', by), '--', String(a.chat), String(a.text)] },
 ];
 
 const MODERN = '2026-07-28';
@@ -38,6 +39,7 @@ const listed = () => TOOLS.map((t) => ({
   annotations: { readOnlyHint: !t.writes, destructiveHint: false, openWorldHint: false },
 }));
 
+const nameOf = (info: unknown) => { const i = (typeof info === 'object' && info !== null ? info : {}) as Json; return String(i.title || i.name || ''); };
 /** What is wrong with a call's arguments, or null: they become a command line, so nothing unknown passes. */
 function wrong(t: Tool, a: Json) {
   for (const k of t.required ?? []) if (typeof a[k] !== 'string' || !(a[k] as string).trim()) return `${k} is required`;
@@ -50,8 +52,9 @@ function wrong(t: Tool, a: Json) {
   return null;
 }
 
-/** The answer to one message, or null for a notification. `run` is weft's command line: its text, or it throws. */
-export async function handle(msg: unknown, run: (argv: string[]) => Promise<string>): Promise<Json | null> {
+/** The answer to one message, or null for a notification. `run` is weft's command line: its text, or it throws.
+ *  `client` keeps who shook hands, for the drafts it leaves; a client that does not says so in each request. */
+export async function handle(msg: unknown, run: (argv: string[]) => Promise<string>, client = { name: '' }): Promise<Json | null> {
   const m = (typeof msg === 'object' && msg !== null && !Array.isArray(msg) ? msg : {}) as Json;
   const id = m.id ?? null;
   const params = (typeof m.params === 'object' && m.params !== null ? m.params : {}) as Json;
@@ -65,6 +68,7 @@ export async function handle(msg: unknown, run: (argv: string[]) => Promise<stri
     case 'server/discover':
       return ok({ supportedVersions: [MODERN, ...LEGACY], capabilities: CAPABILITIES, instructions: NOTE, ttlMs: 3_600_000, cacheScope: 'public' });
     case 'initialize':
+      client.name = nameOf(params.clientInfo);
       return ok({ protocolVersion: LEGACY.includes(String(params.protocolVersion)) ? params.protocolVersion : LEGACY[0], capabilities: CAPABILITIES, serverInfo: INFO, instructions: NOTE });
     case 'ping':
       return ok({});
@@ -78,7 +82,7 @@ export async function handle(msg: unknown, run: (argv: string[]) => Promise<stri
       const text = (s: string, isError: boolean) => ok({ content: [{ type: 'text', text: s }], isError });
       if (bad) return text(bad, true);
       try {
-        return text((await run(t.argv(args))).trimEnd(), false);
+        return text((await run(t.argv(args, nameOf((params._meta as Json | undefined)?.['io.modelcontextprotocol/clientInfo']) || client.name))).trimEnd(), false);
       } catch (e) {
         return text(e instanceof Error ? e.message : String(e), true);
       }
@@ -91,6 +95,7 @@ export async function handle(msg: unknown, run: (argv: string[]) => Promise<stri
 /** Reads messages line by line until the client closes the input; calls run side by side, each answered once done. */
 export async function serve(run: (argv: string[]) => Promise<string>) {
   const jobs = new Set<Promise<void>>();
+  const client = { name: '' };
   const write = (o: Json | null) => void (o && process.stdout.write(`${JSON.stringify(o)}\n`));
   for await (const line of console) {
     if (!line.trim()) continue;
@@ -101,7 +106,7 @@ export async function serve(run: (argv: string[]) => Promise<string>) {
       write({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
       continue;
     }
-    const job = handle(msg, run).then(write).finally(() => jobs.delete(job));
+    const job = handle(msg, run, client).then(write).finally(() => jobs.delete(job));
     jobs.add(job);
   }
   await Promise.all(jobs);
