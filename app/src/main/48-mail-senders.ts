@@ -1,8 +1,10 @@
 import type { Room } from '../types.ts';
 import { LANG, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { codesInInbox, batchWindow, sk, MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
+import { codesInInbox, inboxState, batchWindow, sk, MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
 import { MAIL_PREFS, SEEN_MAIL, SENDERS, decideRule, forgetSeen, groupSenders, isFresh, markSeen, newSince, rawCount, rawSenders, wanted } from '../mail-senders.ts';
+import { FORWARD, MAX_TO, readForward } from '../mail-forward.ts';
+import type { Forward, Forwards } from '../mail-forward.ts';
 import type { Kind, Prefs, Rule, Rules, Seen, Sender, Thread } from '../mail-senders.ts';
 // ------------------------------------------------------------------ Maily by sender (docs/navrhy/2026-12-inbox-zero)
 // The view „Maily“ (S.box 'mail': the inbox head's „Maily“ button, Ctrl+J → Zobraziť: Maily) lists every sender
@@ -11,7 +13,7 @@ import type { Kind, Prefs, Rule, Rules, Seen, Sender, Thread } from '../mail-sen
 // server/connect/unsubscribe.ts, unsubscribes by itself two minutes later the way the sender offers, never from a
 // discussion list, and what still comes goes to Trash; Karchi 2026-12-13 merged Zrušiť odber into it) or
 // Videné (Ctrl+E). Leaving a sender
-// whose mail was in sight makes it seen. Settings → Maily lists every sender and changes the word. The rules are
+// whose mail was in sight makes it seen, and so does opening a mail anywhere. Settings → Maily lists every sender and changes the word. The rules are
 // in ../mail-senders.ts.
 
 export const mailRules = () => (S.account[SENDERS] || {}) as Rules;
@@ -28,12 +30,13 @@ const mailsWord = (n: number) => pl(n, T('mail'), T('maily'), T('mailov'));
 // The archive's mail threads change only when its list comes again (takeArchiveChats bumps mailTick).
 let mailTick = 0;
 export const mailChanged = () => { mailTick++; };
-let threadMemo: { tick: number; work: unknown; codes: boolean; list: Thread[] } | null = null;
+let threadMemo: { tick: number; work: unknown; codes: boolean; inbox: unknown; list: Thread[] } | null = null;
 /** Mail threads Maily sorts: not those of an account marked „Práca: do inboxu“, which come into the inbox anyway. */
 export function mailThreads(): Thread[] {
   const work = S.account[WORK];
   const codes = codesInInbox();
-  if (threadMemo?.tick === mailTick && threadMemo.work === work && threadMemo.codes === codes) return threadMemo.list;
+  const inbox = inboxState();
+  if (threadMemo?.tick === mailTick && threadMemo.work === work && threadMemo.codes === codes && threadMemo.inbox === inbox) return threadMemo.list;
   const list: Thread[] = [];
   for (const r of S.rooms.values()) {
     // A one-time code's mail is no sender to decide on: the corner window showed it (Settings → Labs brings it back).
@@ -41,17 +44,17 @@ export function mailThreads(): Thread[] {
     const title = r.bridgeName || '';
     const sep = title.indexOf(' · ');
     list.push({ id: r.id, addr: senderOf(r), name: r.mailName || '', app: r.app!, account: r.mailAddress || '',
-      ts: r.archiveLast || 0, mine: !!r.archiveLastMine, subject: sep < 0 ? '' : title.slice(sep + 3), preview: '' });
+      ts: r.archiveLast || 0, mine: !!r.archiveLastMine, subject: sep < 0 ? '' : title.slice(sep + 3), preview: '', seen: inbox[r.id]?.seen || 0 });
   }
-  threadMemo = { tick: mailTick, work, codes, list };
+  threadMemo = { tick: mailTick, work, codes, inbox, list };
   return list;
 }
-let senderMemo: { tick: number; seen: Seen; prefs: Prefs; list: Sender[] } | null = null;
+let senderMemo: { threads: Thread[]; seen: Seen; prefs: Prefs; list: Sender[] } | null = null;
 /** Every sender, newest first; recounted when the archive's list, the seen marks or the preferences change. */
 export function mailSenders(): Sender[] {
-  const seen = mailSeen(), prefs = mailPrefs();
-  if (senderMemo?.tick === mailTick && senderMemo.seen === seen && senderMemo.prefs === prefs) return senderMemo.list;
-  senderMemo = { tick: mailTick, seen, prefs, list: groupSenders(mailThreads(), seen, prefs, Date.now()) };
+  const seen = mailSeen(), prefs = mailPrefs(), threads = mailThreads();
+  if (senderMemo?.threads === threads && senderMemo.seen === seen && senderMemo.prefs === prefs) return senderMemo.list;
+  senderMemo = { threads, seen, prefs, list: groupSenders(threads, seen, prefs, Date.now()) };
   return senderMemo.list;
 }
 export const senderBy = (addr: string | null | undefined) => (addr ? mailSenders().find((s) => s.addr === addr) : undefined);
@@ -130,7 +133,7 @@ export function decideSender(addr: string, kind: Kind, fromMaily = true, extra: 
   const name = s?.name || addr;
   const inbox = kind === 'want' && s ? s.threads.filter((t) => wanted(rule, t.ts)).length : 0;
   S.mailFlash = !fromMaily ? '' : kind === 'want' ? (inbox ? T`${name}: chceš. ${pl(inbox, T('mail je'), T('maily sú'), T('mailov je'))} v inboxe, ďalšie pôjdu rovno tam.` : T`${name}: chceš. Ďalšie maily pôjdu rovno do inboxu.`)
-    : T`${name}: nechceš. Weft sa od nich o 2 minúty odhlási, ak to ponúkajú, a ďalšie maily pôjdu ${binOf(s?.app)}; staré nájdeš vo vyhľadávaní. Do vtedy to zastaví Chcem v Nastaveniach → Maily.`;
+    : T`${name}: nechceš. Weft sa od nich o 2 minúty odhlási, ak to ponúkajú, a ich maily pôjdu ${binOf(s?.app)}, aj staré (objednávky, faktúry a prílohy ostanú); vo vyhľadávaní nájdeš všetky. Do vtedy to zastaví Chcem v Nastaveniach → Maily.`;
   if (moving) {
     dropUnsub(); // a window over the sender that just left must not stay over the next one
     S.mailShown = null;
@@ -146,6 +149,7 @@ export function mailButton() {
   // je ukázané keď to nie je v okne“); Ctrl+é and Ctrl+J still open the mail.
   if (S.box !== 'inbox' || !offered.mail() || !mailThreads().length || batchWindow().cut !== Infinity) return null;
   const n = newMailCount();
+  if (!n && mailPrefs().show !== 'all') return null; // all seen: nothing of it in the inbox (Karchi, 2026-12-22)
   return h('button', { class: `mailbtn${n ? ' has' : ''}`, 'data-key': '__maily', title: T('Maily od odosielateľov, o ktorých si ešte nerozhodol (aj Ctrl+J → Zobraziť: Maily). Ctrl+é otvorí všetky maily.'), onclick: () => setBox('mail') },
     icon('mail'), h('span', {}, T('Maily')),
     h('small', {}, n ? pl(n, T('nový'), T('nové'), T('nových')) : T('nič nové')));
@@ -216,7 +220,7 @@ export function senderPane() {
     flash,
     h('div', { class: 'mbar' },
       h('button', { class: 'primary', title: T('Ich maily pôjdu do inboxu medzi chaty'), onclick: () => decideSender(s.addr, 'want') }, icon('check'), h('span', {}, T('Chcem v inboxe')), h('kbd', {}, 'C')),
-      h('button', { class: 'act', title: T('Weft sa od nich odhlási, ak to ponúkajú, a čo príde potom, pôjde do koša; staré ostanú vo vyhľadávaní'), onclick: () => decideSender(s.addr, 'hide') }, icon('bell-off'), h('span', {}, T('Nechcem')), h('kbd', {}, 'N')),
+      h('button', { class: 'act', title: T('Weft sa od nich odhlási, ak to ponúkajú, a ich maily pôjdu do koša, aj staré; vo vyhľadávaní ostanú'), onclick: () => decideSender(s.addr, 'hide') }, icon('bell-off'), h('span', {}, T('Nechcem')), h('kbd', {}, 'N')),
       h('button', { class: 'act', title: T('Nič nerozhodne, len zmizne, kým nepríde niečo nové'), onclick: seenSender }, icon('eye'), h('span', {}, T('Videné')), h('kbd', {}, 'Ctrl+E'))));
 }
 
@@ -455,13 +459,16 @@ function optoutAct(addr: string) {
 }
 let optoutAt = 0;
 /** What became of each Nechcem sender (unsubscribed how, a group, a page) and how many of its mails went to Trash,
+ *  what the forwarding rules did and how many mails with a code went,
  *  asked again at most once a minute while Settings shows them. */
 function loadOptout() {
-  if (Date.now() - optoutAt < 60_000 || !Object.values(mailRules()).some(unwanted)) return;
+  if (Date.now() - optoutAt < 60_000) return;
   optoutAt = Date.now();
   connect('unsubscribe').then((r) => {
     S.mailTrashed = (r.trashed || {}) as Record<string, number>;
     S.mailOptout = (r.optout || {}) as NonNullable<typeof S.mailOptout>;
+    S.mailCodes = Number(r.codes) || 0;
+    S.mailForwarded = (r.forward || {}) as NonNullable<typeof S.mailForwarded>;
     render();
   }).catch(() => {});
 }
@@ -480,6 +487,67 @@ function optoutLine(s: Sender) {
     : T('odhlásenie neponúkajú');
   return `${what} · ${trash}`;
 }
+
+// ------------------------------------------------------------------ What happens to mail by itself
+const forwardRules = () => (S.account[FORWARD] || {}) as Forwards;
+const fwForm = () => (S.mailFw ||= { from: '', words: '', to: '', error: '' });
+function putForwards(next: Forwards) {
+  putAccount(FORWARD, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
+  render();
+}
+/** „Preposielať…“ under a sender: the form opens with their address in it, the keys in „Komu“. */
+function forwardFrom(addr: string) {
+  Object.assign(fwForm(), { from: addr, error: '' });
+  sk.open('mail-forward');
+  render();
+  focusSet('fw:to');
+  document.querySelector('.setpane [data-focus="fw:to"]')?.scrollIntoView({ block: 'center' });
+}
+function addForward() {
+  const f = fwForm();
+  const rule = readForward(f.from, f.words, f.to, Date.now());
+  if (typeof rule === 'string') {
+    f.error = rule === 'from' ? T('Od: napíš celú adresu alebo @doménu.')
+      : rule === 'to' ? T`Komu: napíš e-mailovú adresu, najviac ${MAX_TO} oddelených čiarkou.` : T('Odosielateľovi sa jeho vlastné maily neposielajú.');
+    render();
+    return focusSet(rule === 'from' ? 'fw:from' : 'fw:to');
+  }
+  S.mailFw = undefined;
+  const id = `f${Date.now().toString(36)}`;
+  putForwards({ ...forwardRules(), [id]: rule });
+  // Its row stands above the form: the keys and the view go to it, so he sees it runs.
+  focusSet(`fwo:${id}`);
+  document.querySelector(`.setpane [data-focus="fwo:${id}"]`)?.scrollIntoView({ block: 'center' });
+}
+/** One rule: who from and to whom, under it the words it waits for and what it did. */
+function forwardRow(id: string, r: Forward) {
+  const did = S.mailForwarded?.[id];
+  const note = [r.words ? T`predmet obsahuje „${r.words}“` : '', did?.sent ? T`preposlané: ${did.sent}, naposledy ${dayLabel(did.last)}` : T('zatiaľ nič neprišlo'),
+    did?.error ? said(did.error, T('posledný mail neodišiel')) : ''].filter(Boolean).join(' · ');
+  const name = `${r.from} → ${r.to.join(', ')}`;
+  return sk.row({ label: name, note, key: `fw:${id}`, cls: 'fwrule', control: [
+    h('button', { type: 'button', class: 'ghost', 'data-focus': `fwx:${id}`, 'aria-label': T`Zmazať preposielanie ${name}`, title: T('Zmazať'), onclick: () => { const next = { ...forwardRules() }; delete next[id]; putForwards(next); } }, icon('trash')),
+    // Turned on again, it counts from now: what came while it was off stays here.
+    sk.switch(!r.off, (on) => putForwards({ ...forwardRules(), [id]: on ? { from: r.from, words: r.words, to: r.to, since: Date.now() } : { ...r, off: true } }), { 'aria-label': name, 'data-focus': `fwo:${id}` })] });
+}
+function autoSettings() {
+  const f = fwForm();
+  const field = (k: 'from' | 'words' | 'to', label: string, note: string, placeholder: string) => sk.row({ label, note, control: h('input', { value: f[k], placeholder, 'aria-label': label, 'data-focus': `fw:${k}`,
+    spellcheck: false, autocapitalize: 'none', autocomplete: 'off', oninput: (e: Event) => { f[k] = (e.currentTarget as HTMLInputElement).value; },
+    onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); addForward(); } } }) });
+  return sk.section(T('Samo od seba'),
+    sk.toggle({ label: T('Maily s kódom do koša'), on: mailPrefs().tokens !== false,
+      note: S.mailCodes ? T`Overovacie kódy a prihlasovacie odkazy, hodinu po príchode. Zatiaľ ${S.mailCodes}.` : T('Overovacie kódy a prihlasovacie odkazy, hodinu po príchode.'),
+      input: { 'data-focus': 'mail:tokens' }, change: (on) => { putAccount(MAIL_PREFS, { ...mailPrefs(), tokens: on }).catch(() => alert(T('Nastavenie sa neuložilo.'))); render(); } }),
+    Object.entries(forwardRules()).map(([id, r]) => (r && Array.isArray(r.to) ? forwardRow(id, r) : null)),
+    sk.more({ id: 'mail-forward', label: T('Automaticky preposielať'), note: T('Nové maily od niekoho pošle Weft sám ďalej.') }, () => [
+      field('from', T('Od'), T('Adresa alebo celá doména, napríklad @skola.sk.'), 'meno@skola.sk'),
+      field('words', T('Slová v predmete'), T('Nepovinné: len maily, ktoré ich majú.'), T('faktúra')),
+      field('to', T('Komu'), T('Viac adries oddeľ čiarkou.'), 'niekto@example.com'),
+      f.error ? h('p', { class: 'fwerr', role: 'alert' }, f.error) : null,
+      h('div', { class: 'sacts' }, h('button', { type: 'button', class: 'primary', 'data-focus': 'fw:add', onclick: addForward }, icon('forward'), h('span', {}, T('Preposielať')))),
+      h('p', {}, T('Platí pre maily, ktoré prídu odteraz, aj s prílohami, z tvojej adresy, na ktorú prišli. Maily s kódom sa neposielajú nikdy.'))]));
+}
 export function mailSettings() {
   loadOptout();
   const st = setState(), rules = mailRules(), show = mailPrefs().show || 'new';
@@ -490,8 +558,10 @@ export function mailSettings() {
       sk.choice({ label: T('Maily ukazujú'), value: show, options: [['new', T('Len nové')], ['all', T('Všetky')]], change: setShow,
         note: show === 'new' ? T('Čo si ešte nevidel; videné zmiznú.') : T('Aj videné, sivou.'), button: (v) => ({ 'data-focus': `mo:${v}` }) }),
       sk.more({ id: 'mail-how', label: T('Ako fungujú Maily') }, () => [
-        h('p', {}, T('Gmail a Outlook po odosielateľoch: pri každej adrese povieš, či jej maily chceš v inboxe. Nechcem sa od nich aj odhlási, ak to ponúkajú, a čo príde potom, pôjde do koša.')),
+        h('p', {}, T('Gmail a Outlook po odosielateľoch: pri každej adrese povieš, či jej maily chceš v inboxe. Nechcem sa od nich aj odhlási, ak to ponúkajú, a ich maily pôjdu do koša, aj staré. V schránke ostanú objednávky, faktúry, maily s prílohou a ľudia, ktorí píšu cez skupinu.')),
+        h('p', {}, T('Mail, ktorý otvoríš kdekoľvek vo Wefte, je videný a do inboxu už nepríde. Čo je v koši, sa z Gmailu stratí po 30 dňoch; Weft si kópiu nechá, nájde ju Ctrl+K.')),
         h('p', {}, T('Klávesy: ↑↓ odosielateľ, 1–4 filtre, Enter všetky maily, C Chcem, N Nechcem.'))])),
+    autoSettings(),
     sk.section(T('Odosielatelia'),
       h('div', { class: 'set-row wide' }, h('div', { class: 'chips' }, FILTERS.map(([f, label], i) => h('button', { type: 'button', class: `chip${st.filter === f ? ' on' : ''}`, 'data-f': f, 'data-focus': `mf:${f}`, 'aria-pressed': String(st.filter === f), onclick: () => setFilter(f) },
         `${label} ${all.filter((s) => fits(f, rules[s.addr])).length}`, h('kbd', {}, String(i + 1)))))),
@@ -515,6 +585,7 @@ export function mailSettings() {
           h('div', { class: 'sacts' },
             h('button', { type: 'button', 'data-focus': `mw:${s.addr}`, class: `ghost${rule?.kind === 'want' ? ' on' : ''}`, disabled: rule?.kind === 'want', onclick: () => setDecide(s, 'want') }, icon('check'), h('span', {}, T('Chcem')), h('kbd', {}, 'C')),
             h('button', { type: 'button', 'data-focus': `mh:${s.addr}`, class: `ghost${unwanted(rule) ? ' on' : ''}`, disabled: unwanted(rule), onclick: () => setDecide(s, 'hide') }, icon('bell-off'), h('span', {}, T('Nechcem')), h('kbd', {}, 'N')),
+            h('button', { type: 'button', 'data-focus': `mf:${s.addr}`, class: 'ghost', title: T('Nové maily od nich pošle Weft sám ďalej'), onclick: () => forwardFrom(s.addr) }, icon('forward'), h('span', {}, T('Preposielať…'))),
             unwanted(rule) && S.mailOptout?.[s.addr]?.state === 'group' ? h('button', { type: 'button', 'data-focus': `mu:${s.addr}`, class: 'ghost', onclick: () => optoutAct(s.addr) }, icon('trash'), h('span', {}, T('Odísť zo skupiny')), h('kbd', {}, 'O')) : null,
             unwanted(rule) && S.mailOptout?.[s.addr]?.state === 'web' ? h('button', { type: 'button', 'data-focus': `mu:${s.addr}`, class: 'ghost', onclick: () => optoutAct(s.addr) }, icon('link'), h('span', {}, T('Otvoriť ich stránku')), h('kbd', {}, 'O')) : null),
             unwanted(rule) ? h('small', {}, S.mailOptout?.[s.addr]?.state === 'sent'

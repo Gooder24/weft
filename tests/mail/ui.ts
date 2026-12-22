@@ -83,7 +83,7 @@ async function main() {
     ok('the next sender opens', (await sel(p)) === 'Študijné oddelenie' && !(await senders(p)).includes('Týždenník Kód'));
     // N: Nechcem.
     await key(p, 'n');
-    ok('Nechcem says it unsubscribes in 2 minutes and Trash', (await text(p, '.mailflash'))[0] === 'Študijné oddelenie: nechceš. Weft sa od nich o 2 minúty odhlási, ak to ponúkajú, a ďalšie maily pôjdu do Odstránených položiek; staré nájdeš vo vyhľadávaní. Do vtedy to zastaví Chcem v Nastaveniach → Maily.', await text(p, '.mailflash'));
+    ok('Nechcem says it unsubscribes in 2 minutes and Trash', (await text(p, '.mailflash'))[0] === 'Študijné oddelenie: nechceš. Weft sa od nich o 2 minúty odhlási, ak to ponúkajú, a ich maily pôjdu do Odstránených položiek, aj staré (objednávky, faktúry a prílohy ostanú); vo vyhľadávaní nájdeš všetky. Do vtedy to zastaví Chcem v Nastaveniach → Maily.', await text(p, '.mailflash'));
     ok('Maily offers Chcem, Nechcem and Videné only', (await text(p, '.mbar button span')).join(' | ') === 'Chcem v inboxe | Nechcem | Videné', await text(p, '.mbar button span'));
     // Ctrl+E: Videné.
     ok('Martin Novotný is next', (await sel(p)) === 'Martin Novotný');

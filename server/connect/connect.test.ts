@@ -18,6 +18,8 @@ import { items, Phones } from './phone.ts';
 import type { PhoneItem } from './types.ts';
 import { flatten } from './mail.ts';
 import { Matrix } from './matrix.ts';
+import { forwardFits, readForward } from '../../app/src/mail-forward.ts';
+import { isToken, TOKEN_KEEP } from './token-mail.ts';
 import { addrOf, groupOf, offer, offerAnswer, OPTOUT_GRACE, OPTOUT_STUCK, unwanted } from './unsubscribe.ts';
 
 const CSS = `\n @media screen and (max-width: 600px) {\n .email-container {\n width: 100% !important;\n }\n }\n .x { color: red }\n`;
@@ -1471,5 +1473,130 @@ describe('unsubscribe', () => {
     expect(h.optoutStatus()['news@kod.example']!.state).toBe('sent');
     expect(await h.unsubRound()).toBe(1);
     void archive;
+  });
+});
+
+describe('mail that cleans itself', () => {
+  const NEWS = 'Týždenník Kód <news@kod.example>';
+  const said = NOW - OPTOUT_GRACE - 1000;
+  /** A bridge that takes /trash and /forward (answering `status`) and remembers what it was asked. */
+  function bridge() {
+    const calls: { path: string; body: Record<string, unknown> }[] = [];
+    const answer = { forward: 200, unsubscribe: '', post: '' };
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname.replace('/_matrix/provision/v3', '');
+        const body = (await req.json()) as Record<string, unknown>;
+        calls.push({ path, body });
+        if (path === '/unsubscribe/headers') return Response.json({ login: 'ty@example.com', unsubscribe: answer.unsubscribe, post: answer.post });
+        if (path === '/forward') return Response.json(answer.forward === 200 ? {} : { errcode: answer.forward === 504 ? 'SK.KARCHI.MAYBE_SENT' : 'SK.KARCHI.UNREACHABLE', error: 'Gmail teraz neodpovedá.' }, { status: answer.forward });
+        return Response.json({ trashed: body.ids ?? [], missing: [] });
+      },
+    });
+    servers.push(server);
+    const url = `http://127.0.0.1:${server.port}/_matrix/provision/v3`;
+    return { calls, answer, trashed: () => calls.filter((c) => c.path === '/trash').flatMap((c) => c.body.ids as string[]), forwarded: () => calls.filter((c) => c.path === '/forward').map((c) => c.body), url };
+  }
+
+  test('only a mail that carried a sign-in token is one', () => {
+    for (const m of ['482913 is your verification code\nEnter 482913 to continue.', '[GitHub] Please verify your device\nVerification code: 482913', 'Váš jednorazový kód\nVáš jednorazový kód je: 482913',
+      'Overovací kód Príklad\nTvoj overovací kód je 482913.', 'Your secure link to Claude is here\nSign in']) expect([m, isToken(m)]).toEqual([m, true]);
+    for (const m of ['Zásielka je pripravená na vyzdvihnutie\nKód pre otvorenie schránky: 482913', 'eSIM aktivačný kód\nKód: 482913', 'Nastavenie PIN na platobnej karte\nTvoj PIN je 4829', 'Verify your ID\nCode 482913',
+      'Invitation: Office hours\nPasscode: 482913', 'FW: [GitHub] Please verify your device\nVerification code: 482913', 'Faktúra 482913\nKód 482913', 'Please verify your e-mail\nClick the button.', 'Ahoj\nkód od brány je 4829']) expect([m, isToken(m)]).toEqual([m, false]);
+    expect(isToken('482913 is your verification code\nEnter 482913 to continue.', true)).toBe(false); // with a file
+  });
+
+  test('a code\'s mail goes to Trash an hour after it came, an old one at once; switched off, none', async () => {
+    const { add, host } = setup();
+    const b = bridge();
+    const h = new Host({ ...host.opts, bridges: { gmail: b.url, outlook: b.url } });
+    const code = '482913 is your verification code\nEnter 482913 to continue.';
+    add(G(1), 'Príklad <no-reply@ucet.example>', code, NOW - 9 * 86_400_000);
+    add(G(2), 'Príklad <no-reply@ucet.example>', code, NOW - 60_000);
+    add(G(3), 'Packeta <info@packeta.example>', 'Zásielka je pripravená na vyzdvihnutie\nKód pre otvorenie schránky: 482913', NOW - 9 * 86_400_000);
+    expect(await h.tokenRound({ tokens: false })).toBe(0);
+    expect(await h.tokenRound({})).toBe(2);
+    expect(await h.tokenRound({})).toBe(0);
+    await h.emptyTrash();
+    expect(b.trashed()).toEqual([G(1)]);
+    const later = new Host({ ...h.opts, now: () => NOW + TOKEN_KEEP });
+    await later.emptyTrash();
+    expect(b.trashed()).toEqual([G(1), G(2)]);
+    expect(later.tokenStatus()).toBe(2);
+  });
+
+  test('Nechcem takes the sender\'s old mail to Trash too, but no file, no invoice and nobody of a discussion list', async () => {
+    const rules: Record<string, unknown> = { 'news@kod.example': { kind: 'hide', since: said } };
+    const { add, host, archive } = setup(rules);
+    const old = NOW - 90 * 86_400_000;
+    add(G(1), NEWS, 'Kód #1\n x', old);
+    add(G(2), NEWS, 'Kód #2 s prílohou\n x', old + 1);
+    add(G(3), NEWS, 'Faktúra za predplatné\n x', old + 2);
+    add(G(4), 'Iný <news@kod.example.other>', 'x\n x', old);
+    add(G(5), NEWS, 'Kód #5\n x', NOW);
+    archive.query("INSERT INTO message_media VALUES (?, 0, 'file')").run(G(2));
+    const b = bridge();
+    const h = new Host({ ...host.opts, bridges: { gmail: b.url, outlook: b.url } });
+    expect(await h.unsubRound()).toBe(0); // never before unsubscribing was tried
+    await h.optoutRound();
+    expect(await h.unsubRound()).toBe(2);
+    expect(await h.unsubRound()).toBe(0);
+    await h.emptyTrash();
+    expect(b.trashed()).toEqual([G(1), G(5)]);
+    // Someone of a discussion list: only what comes after the word.
+    rules['jana@club.example'] = { kind: 'hide', since: said };
+    b.answer.unsubscribe = '<mailto:delegates+unsubscribe@googlegroups.com>';
+    add(G(6), 'Jana <jana@club.example>', 'Stretnutie\n x', old);
+    add(G(7), 'Jana <jana@club.example>', 'Stretnutie\n x', NOW);
+    await h.optoutRound();
+    expect(h.optoutStatus()['jana@club.example']!.state).toBe('group');
+    expect(await h.unsubRound()).toBe(1);
+  });
+
+  test('a forwarding rule reads its form as the host does', () => {
+    expect(readForward(' Skola@Example.com ', ' faktúra ', 'mama@example.com; otec@example.com', 5)).toEqual({ from: 'skola@example.com', words: 'faktúra', to: ['mama@example.com', 'otec@example.com'], since: 5 });
+    expect([readForward('skola', '', 'a@b.sk', 1), readForward('@b.sk', '', 'mama', 1), readForward('@b.sk', '', '', 1), readForward('@b.sk', '', 'a@b.sk', 1)]).toEqual(['from', 'to', 'to', 'same']);
+    const r = { from: '@skola.example', words: 'faktúra', to: ['a@b.sk'], since: 1 };
+    expect([forwardFits(r, 'x@skola.example', 'FAKTURA za obedy'), forwardFits(r, 'x@skola.example', 'Obedy'), forwardFits(r, 'x@ina.example', 'Faktúra')]).toEqual([true, false, false]);
+  });
+
+  test('forwards each new mail of a rule once; no code, no old mail, nothing of his own accounts', async () => {
+    const { add, host, archive } = setup();
+    const b = bridge();
+    let now = NOW;
+    const h = new Host({ ...host.opts, now: () => now, bridges: { gmail: b.url, outlook: b.url } });
+    archive.exec("UPDATE chats SET title = 'ja@skola.example · t' WHERE id = 'gmail:a:2'");
+    const rules = { r1: { from: '@skola.example', words: '', to: ['mama@example.com'], since: NOW - 1000 }, off: { from: '@skola.example', words: '', to: ['x@example.com'], since: 1, off: true } };
+    add(G(1), 'Škola <info@skola.example>', 'Staré\n x', NOW - 5000);
+    add(G(2), 'Škola <info@skola.example>', 'Obedy\n x', NOW - 500);
+    add(G(3), 'Škola <info@skola.example>', '482913 is your verification code\nEnter 482913 to continue.', NOW - 400);
+    add(G(4), 'Ja <ja@skola.example>', 'Od seba\n x', NOW - 300);
+    expect(await h.forwardRound(rules)).toBe(1);
+    expect(await h.forwardRound(rules)).toBe(0);
+    expect(b.forwarded()).toEqual([{ id: G(2), to: 'mama@example.com' }]);
+    expect(h.forwardStatus()).toEqual({ r1: { sent: 1, last: NOW, error: '' } });
+    // The bridge could not: tried again ten minutes later, not sooner.
+    b.answer.forward = 502;
+    add(G(5), 'Škola <info@skola.example>', 'Výlet\n x', NOW - 200);
+    expect(await h.forwardRound(rules)).toBe(0);
+    expect(h.forwardStatus().r1!.error).toBe('Gmail teraz neodpovedá.');
+    b.answer.forward = 200;
+    expect(await h.forwardRound(rules)).toBe(0);
+    now += 10 * 60_000;
+    expect(await h.forwardRound(rules)).toBe(1);
+    expect(h.forwardStatus().r1).toEqual({ sent: 2, last: now, error: '' });
+    // One on its way when the host stopped may have gone: never again.
+    h.db.query("UPDATE forwarded SET state = 'going' WHERE mail = ?").run(G(5));
+    expect(await h.forwardRound(rules)).toBe(0);
+    expect(b.forwarded()).toHaveLength(3);
+    // Handed over and never answered: it may have gone, so it is not sent again either.
+    b.answer.forward = 504;
+    add(G(6), 'Škola <info@skola.example>', 'Plavecký kurz\n x', NOW - 100);
+    expect(await h.forwardRound(rules)).toBe(0);
+    b.answer.forward = 200;
+    now += 60 * 60_000;
+    expect(await h.forwardRound(rules)).toBe(0);
+    expect(b.forwarded()).toHaveLength(4);
   });
 });

@@ -13,7 +13,9 @@
 //                                 unsubscribes from every address Karchi does not want by itself (Host.optoutRound)
 //                                 and what it sends from then on goes to Trash
 //   GET  /_connect/unsubscribe     {"trashed": {address: how many of its mails went to Trash since},
-//                                  "optout": {address: what became of unsubscribing (unsubscribe.ts Optout)}}
+//                                  "optout": {address: what became of unsubscribing (unsubscribe.ts Optout)},
+//                                  "codes": how many mails with a sign-in token went to Trash,
+//                                  "forward": {rule: {sent, last, error}} (app/src/mail-forward.ts)}
 //   GET /_connect/discord-bot       Karchi's token: how his Discord bot is (discord.ts), its token never
 //   PUT /_connect/discord-bot {token}, DELETE /_connect/discord-bot
 //   POST /_connect/phones/code      Karchi's token: a pairing code for a phone (10 minutes, once)
@@ -204,7 +206,7 @@ async function discord(req: Request) {
 }
 
 async function unsubscribe(req: Request, url: URL) {
-  if (req.method === 'GET' && url.pathname === '/_connect/unsubscribe') return json({ trashed: host.unsubStatus(), optout: host.optoutStatus() });
+  if (req.method === 'GET' && url.pathname === '/_connect/unsubscribe') return json({ trashed: host.unsubStatus(), optout: host.optoutStatus(), codes: host.tokenStatus(), forward: host.forwardStatus() });
   if (req.method !== 'POST') return json({ errcode: 'M_NOT_FOUND' }, 404);
   const { addr } = (await req.json().catch(() => ({}))) as { addr?: unknown };
   if (typeof addr !== 'string' || !addr.includes('@') || addr.length > 320) return json({ errcode: 'M_BAD_JSON' }, 400);
@@ -225,13 +227,17 @@ let trashing = false; // a slow round (bridges, one-click pages) must not meet t
 async function trash() {
   if (trashing) return;
   trashing = true;
+  const log = (what: string) => (err: unknown) => { console.log(`${what}: ${err instanceof Error ? err.message : err}`); return 0; };
   try {
+    await host.forwardRound().catch(log('forward')); // before anything goes to Trash
     const rules = await host.senderRules().catch((err: unknown) => { console.log(`nechcem: ${err instanceof Error ? err.message : err}`); return null; });
     if (rules) {
       await host.optoutRound(rules).catch((err: unknown) => console.log(`nechcem: ${err instanceof Error ? err.message : err}`));
       const added = await host.unsubRound(rules).catch((err: unknown) => { console.log(`nechcem: ${err instanceof Error ? err.message : err}`); return 0; });
       if (added) console.log(`trash: ${added} mails of unwanted senders wait`);
     }
+    const codes = await host.tokenRound().catch(log('codes'));
+    if (codes) console.log(`trash: ${codes} mails with a code wait`);
     const n = await host.emptyTrash();
     if (n) console.log(`trash: ${n} mails moved`);
   } catch (err) {

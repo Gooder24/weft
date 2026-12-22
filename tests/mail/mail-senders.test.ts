@@ -1,6 +1,6 @@
 // Maily by sender (app/src/mail-senders.ts): what counts as new, what Maily lists and what Chcem brings to the inbox.
 import { expect, test } from 'bun:test';
-import { decideRule, forgetSeen, groupSenders, markSeen, nameOfSender, rawCount, rawSenders, wanted, type Thread } from '../../app/src/mail-senders.ts';
+import { decideRule, forgetSeen, groupSenders, isFresh, markSeen, nameOfSender, rawCount, rawSenders, wanted, type Thread } from '../../app/src/mail-senders.ts';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 7, 12);
@@ -65,4 +65,9 @@ test('going back from Nechcem to Chcem brings only what comes from then on; a ca
   const unsub = { kind: 'unsub' as const, since: NOW - 5 * DAY, how: 'click' };
   expect(decideRule('a@x.example', 'want', { 'a@x.example': unsub }, {}, {}, NOW)).toEqual({ kind: 'want', since: NOW, after: NOW, how: 'click', unsubAt: NOW - 5 * DAY });
   expect(forgetSeen({ 'a@x.example': 1, b: 2 }, 'a@x.example')).toEqual({ b: 2 });
+});
+
+test('a thread opened anywhere is seen, until a newer mail comes', () => {
+  const t = { id: 't', addr: 'a@b.sk', name: 'A', app: 'gmail', account: 'ty@b.sk', ts: 500, mine: false, subject: '', preview: '' };
+  expect([isFresh(t, 100), isFresh({ ...t, seen: 500 }, 100), isFresh({ ...t, seen: 499 }, 100)]).toEqual([true, false, true]);
 });

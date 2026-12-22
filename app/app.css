@@ -2117,6 +2117,10 @@ button.prof-status:hover { background: var(--hover); }
 .mailset .sacts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .mailset .sacts button { display: flex; align-items: center; gap: 5px; padding: 4px 9px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); color: var(--text); font: inherit; }
 .mailset .sacts button svg { width: 16px; height: 16px; }
+.mailset .sacts button.primary { border-color: var(--accent); color: var(--accent-text); }
+.set-sub > p.fwerr { color: var(--warning); }
+.mailset .fwrule .set-ctl { flex-wrap: nowrap; }
+.mailset .fwrule .set-ctl button svg { width: 16px; height: 16px; }
 .mailset .sacts button:disabled { border-color: var(--link); color: var(--link); cursor: default; }
 .mailunsub { flex: none; display: flex; flex-direction: column; gap: 8px; margin: 10px 14px; padding: 12px 14px; border: var(--bw) solid var(--warning); border-radius: var(--radius); background: var(--panel); }
 .mailset .mailunsub { margin: 8px 0 0; }

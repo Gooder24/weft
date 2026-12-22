@@ -1062,7 +1062,10 @@ location.replace('/');
         optout[addr] = { state, how: o.how, site: o.site, url: o.url ?? '', group: o.group ?? '', error: o.error ?? '', at: rule.since ?? 0 };
         trashed[addr] = 2;
       }
-      return json({ trashed, optout });
+      // What the forwarding rules did: each that is on sent two mails yesterday; six mails with a code went to Trash.
+      const forward: Record<string, Json> = {};
+      for (const [id, r] of Object.entries((world.account.get('sk.karchi.mail.forward') ?? {}) as Record<string, { off?: boolean } | null>)) if (r && !r.off) forward[id] = { sent: 2, last: Date.now() - DAY, error: '' };
+      return json({ trashed, optout, codes: 6, forward });
     }
     const { addr } = (await req.json().catch(() => ({}))) as { addr?: string };
     const net = MAIL.find((m) => m[3].some(([, from]) => addrOf(from) === addr))?.[0] ?? 'gmail';

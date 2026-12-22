@@ -145,7 +145,11 @@ export function visibleEntries(list: Entry[] = entries(mailBox())) {
   // message of Karchi's did not go stays, so it is not forgotten.
   // Just started, what the kept copy calls unread may be read long since: it waits for asus (copyUnsure).
   const unsure = copyUnsure();
-  const listed = S.showAll || S.box !== 'inbox' ? pool : pool.filter((e) => (e.unread && !unsure) || e.kind === 'new' || !!entryDraft(e).trim() || entryFiles(e).length > 0 || entryStash(e).length > 0 || lastFailed(e));
+  const waits = (e: Entry) => e.kind === 'new' || !!entryDraft(e).trim() || entryFiles(e).length > 0 || entryStash(e).length > 0 || lastFailed(e);
+  // A mail already seen is no chat to keep in sight: it leaves the inbox also with the read chats shown (Karchi,
+  // 2026-12-22); Ctrl+é, Maily and Ctrl+K have it.
+  const seenMail = (e: Entry) => !!e.room?.archiveOnly && MAIL_APPS.includes(e.app as string) && !e.unread && !waits(e);
+  const listed = S.box !== 'inbox' ? pool : S.showAll ? pool.filter((e) => !seenMail(e)) : pool.filter((e) => (e.unread && !unsure) || waits(e));
   // The inbox's sections (53-sidebar.ts) take their chats out of its rows; `order` is how the keys go through both.
   const { sections, rows: shown } = splitSections(mine, listed);
   return { mine, pool, shown, sections, order: sideOrder(sections, shown) };

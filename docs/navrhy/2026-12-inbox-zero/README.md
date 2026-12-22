@@ -91,14 +91,15 @@ stane miestom, kde je všetka nová pošta od odosielateľov, o ktorých Karchi 
   čo Weft o odosielateľovi vie („človek · odpísal si mu 12. 11.“, „hromadný mail · odhlásenie jedným klikom“,
   „noreply · odhlásenie neponúkajú“); poradie je podľa času, nič sa nepreskupuje;
 - **videné zmizne**: keď Karchi odíde z odosielateľa (šípka, klik, späť do inboxu) alebo stlačí Videné
-  (Ctrl+E), jeho maily sú videné a v „Len nové“ sa už neukážu. Keď od neho príde niečo nové, riadok sa vráti.
+  (Ctrl+E), jeho maily sú videné a v „Len nové“ sa už neukážu.
+  Od 22. 12. je videný aj každý mail, ktorý kdekoľvek otvorí (Ctrl+é, Ctrl+K, aj mimo okna): do inboxu už nepríde. Keď od neho príde niečo nové, riadok sa vráti.
 
 ### 2. Chcem a nechcem
 
 | Kláves | Čo | Čo sa stane |
 |---|---|---|
 | **C** | Chcem v inboxe | jeho nové maily idú do inboxu medzi chaty (riadok s predmetom a ikonou mailu), ďalšie pôjdu rovno tam, neprečítané ako chat |
-| **N** (aj **O**) | Nechcem | jeho maily sa už neukážu ani v inboxe, ani v Mailoch; Weft sa od neho odhlási (nižšie) a čo príde potom, ide do koša; staré ostanú v archíve a vo vyhľadávaní |
+| **N** (aj **O**) | Nechcem | jeho maily sa už neukážu ani v inboxe, ani v Mailoch; Weft sa od neho odhlási (nižšie) a jeho maily idú do koša, od 22. 12. aj staré; kópia ostane v archíve a vo vyhľadávaní |
 | **Ctrl+E** | Videné | nič nerozhodne, len zmizne, kým nepríde niečo nové |
 
 Rozhodnutie platí pre adresu na všetkých zariadeniach. Mail v inboxe hovorí, prečo tam je („maily
@@ -126,7 +127,14 @@ Vo všetkých prípadoch: čo od tej adresy príde po Nechcem, Weft presunie v G
 položky). Archív Weftu si kópiu nechá, takže to nájde vo vyhľadávaní. Odhlásenie môže trvať pár dní (Google od
 hromadných odosielateľov žiada vybaviť ho do 48 hodín); kôš pokryje aj tie dni.
 
+Od 22. 12. 2026 (Karchi: „vymazávať automaticky tie predošlé emaily“) idú do koša aj maily spred Nechcem, raz pre každé
+rozhodnutie. V schránke ostanú maily s prílohou, objednávky a faktúry a ľudia, ktorí píšu cez skupinu.
+
 ### 4. Nastavenia → Maily
+
+- **Samo od seba** (22. 12. 2026): „Maily s kódom do koša“ (overovacie kódy a prihlasovacie odkazy hodinu po príchode;
+  kód zásielky, karty či eSIM nie) a „Automaticky preposielať“ (od adresy alebo @domény, prípadne so slovami v predmete,
+  na e-mail; každý mail raz, mail s kódom nikdy).
 
 - **Zobrazenie Maily ukazuje: Len nové / Všetky.** Všetky ukáže aj videné maily nerozhodnutých odosielateľov
   (sivou), napríklad keď Karchi niečo hľadá.

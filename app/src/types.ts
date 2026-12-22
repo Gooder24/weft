@@ -284,6 +284,9 @@ export interface State {
     /** why the host could not tell how they offer it (how 'none'): said instead of „they offer none“ */
     unknown?: string } | null;
   mailTrashed?: Record<string, number>;
+  /** Mails with a sign-in code that went to Trash, what each forwarding rule did, and the rule being written. */
+  mailCodes?: number; mailForwarded?: Record<string, { sent: number; last: number; error: string } | undefined>;
+  mailFw?: { from: string; words: string; to: string; error: string };
   /** What became of unsubscribing from each Nechcem sender (the connector host's GET /_connect/unsubscribe `optout`). */
   mailOptout?: Record<string, { state: 'sent' | 'group' | 'web' | 'none' | 'failed' | 'going'; how: string; site: string; url: string; group: string; error: string; at: number; tries: number }>;
   mention?: { room: string; word: string; at: number; index: number; off?: boolean } | null;

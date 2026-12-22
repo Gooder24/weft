@@ -203,7 +203,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   ships beside it, and Weft reads the preview only where it does not; checks `bun test tests/mail-code` on the bridge's
   corpus, `bun test server/archive`, `features/maily-v-okne`), N „Nechcem“ (also O; Karchi 2026-12-13 merged Zrušiť odber into it, as
   Gmail, Superhuman, Clean Email and Inbox Zero do) never shows it again and unsubscribes, Ctrl+E „Videné“ and leaving
-  a sender whose mail was in sight make it seen; an account marked „Práca: do inboxu“ stays out of it. The connector
+  a sender whose mail was in sight make it seen, and so does opening a mail anywhere (`seen` of its thread in the inbox
+  state, `mailOpened`; Karchi, 2026-12-22): a seen mail is not in the inbox, also with the read chats shown, and with nothing
+  new the Maily row is gone (`features/maily-videne`); an account marked „Práca: do inboxu“ stays out of it. The connector
   host (`server/connect/unsubscribe.ts`, `Host.optoutRound` each minute) takes every Nechcem two minutes after it
   (Chcem meanwhile sends nothing), five senders a round, and reads how the sender offers it from the List-Unsubscribe
   of its newest mail still in the mailbox (up to five tried) through the bridges' read-only `POST …/unsubscribe/headers`:
@@ -214,7 +216,14 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`GET /_connect/unsubscribe`). Whatever the way, once that was tried (`optoutDue`: the headers are read from a mail
   still in the mailbox; a sender whose mail was already gone is tried again on its next mail) the host moves what that
   address sends after the Nechcem to Trash (Outlook: Deleted Items) with the connectors' queue (`unsub:<address>`,
-  files too), until Chcem. Settings → Maily
+  files too), until Chcem. What it sent before goes too, once for each Nechcem (`trashPast`; Karchi, 2026-12-22), except mail
+  with a file, orders and invoices (`PAPERS`) and people of a discussion list. Mails that only carried a sign-in code or
+  link go to Trash an hour after they came, old ones too (`tokenRound`, the strict rule in `server/connect/token-mail.ts`,
+  never a parcel's, a card's or an eSIM's code; off with `tokens: false` in `sk.karchi.mail`). Forwarding by itself: rules in
+  Settings → Maily (`app/src/mail-forward.ts`, account data `sk.karchi.mail.forward`: an address or @domain, words of the
+  subject, up to 5 e-mail addresses), each mail once (`forwardRound`, table `forwarded`, 50 a day a rule), never a sign-in
+  code or his own accounts' mail, through the bridges' `POST …/forward` (Gmail over SMTP, Graph's forward); an answer that
+  never came (`SK.KARCHI.MAYBE_SENT`) is not tried again. Check: `features/maily-samo-od-seba`. Settings → Maily
   lists every sender (filters 1–4, C/N, under each Nechcem how it went and „N mailov → kôš“; O there leaves a group
   through `POST /_connect/unsubscribe` after a window that says the whole group goes, or opens the page) and „Len nové
   / Všetky“. Account data `sk.karchi.mail.senders`, `sk.karchi.mail.seen`, `sk.karchi.mail`

@@ -220,7 +220,9 @@ export const mailNow = (r: Room) => (r.archiveLast || 0) <= batchWindow().cut;
 /** In the inbox like a chat: a work address's new mail, or new mail from a sender Karchi wants (Maily, Chcem), when
  *  mail shows now; never a one-time code's mail unless Settings → Labs lets it in (the corner window shows the code). */
 export const workMailNew = (r: Room) => (workMailKeyed(r) || wantMailNew(r)) && (!r.mailCode || codesInInbox()) && mailNow(r);
-export const workMailUnread = (r: Room) => workMailNew(r) && !r.archiveLastMine && r.archiveLast! > (inboxState()[r.id]?.seen || 0);
+export const workMailUnread = (r: Room) => workMailNew(r) && !r.archiveLastMine && !mailOpened(r);
+/** The mail thread's newest mail was opened in Weft, on any device (markRoomRead). */
+export const mailOpened = (r: Room) => (r.archiveLast || 0) <= (inboxState()[r.id]?.seen || 0);
 /** The whole-account key of a room's network (a Priamo chat is the Matrix account's). */
 export const netKey = (app: string | null) => `net:${app === 'priamo' ? 'matrix' : app}`;
 /** Up to when a room shows everything at once for work: its group's mark or its network's (Infinity while marked). */

@@ -12,6 +12,8 @@ import { Answers, INVITE, REPLY, type Sent, type Target } from './answer.ts';
 import type { Connector, Item, Mail, PhoneItem } from './types.ts';
 import { publicGet, publicPost } from '../lib/public-net.ts';
 import { addrOf, offer, OPTOUT_GRACE, OPTOUT_PER_ROUND, OPTOUT_STUCK, OPTOUT_TRIES, SENDERS, unwanted, type Offer, type Optout, type OptState } from './unsubscribe.ts';
+import { FORWARD, forwardFits, forwards } from '../../app/src/mail-forward.ts';
+import { isToken, TOKEN_KEEP } from './token-mail.ts';
 import { fold, lateBy, lateNotice, TRACK, type TrackState } from './track.ts';
 
 const DAY = 86_400_000;
@@ -31,6 +33,16 @@ type Row = { rowid: number; id: string; chat: string; ts: number; sender: string
 const UNSUB_TRIES = 5;
 const GONE = 'Ich maily už v schránke nie sú, takže sa nedá zistiť, ako sa odhlásiť.';
 const NO_MAIL = 'Od tejto adresy tu nie je mail, z ktorého by sa dalo zistiť, ako sa odhlásiť.';
+/** The old mail of how many senders one round looks up: each is a pass over the whole archive. */
+const PAST_PER_ROUND = 5;
+/** Subjects of papers worth keeping: a Nechcem sender's old ones stay in the mailbox. */
+const PAPERS = /fakt[uú]r|invoice|receipt|objedn[aá]v|\border\b|[uú][cč]ten|letenk|vstupenk|\btickets?\b|zmluv|contract|potvrdenie o (?:platbe|zaplaten)|\bpayment\b/i;
+/** The account data „Maily“ keeps its settings in; `tokens: false` leaves mails with a code in the mailbox. */
+const MAIL_PREFS = 'sk.karchi.mail';
+/** Forwarding: how far back a round looks (an outage), how many mails a rule sends in a day, tries of one mail. */
+const FORWARD_BACK = 2 * DAY;
+const FORWARD_A_DAY = 50;
+const FORWARD_TRIES = 3;
 type Unsubscribed = { how: Offer['how']; sent: boolean; url?: string; error?: string; group?: string; site?: string };
 
 export class Host {
@@ -64,7 +76,8 @@ export class Host {
       CREATE TABLE IF NOT EXISTS links (connector TEXT NOT NULL, ref TEXT NOT NULL, thread TEXT NOT NULL, PRIMARY KEY (connector, ref, thread));
       CREATE TABLE IF NOT EXISTS profiles (connector TEXT NOT NULL, thread TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (connector, thread));
       CREATE TABLE IF NOT EXISTS optout (addr TEXT PRIMARY KEY, state TEXT NOT NULL, how TEXT NOT NULL, site TEXT NOT NULL, url TEXT NOT NULL,
-        grp TEXT NOT NULL, error TEXT NOT NULL, at INTEGER NOT NULL, tries INTEGER NOT NULL);`);
+        grp TEXT NOT NULL, error TEXT NOT NULL, at INTEGER NOT NULL, tries INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS forwarded (rule TEXT NOT NULL, mail TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL, at INTEGER NOT NULL, tries INTEGER NOT NULL, PRIMARY KEY (rule, mail));`);
     // The phone an item came from: an answer to it goes back through the same phone (outbox.ts).
     if (!this.db.query<{ name: string }, []>('PRAGMA table_info(posted)').all().some((c) => c.name === 'device')) this.db.exec('ALTER TABLE posted ADD COLUMN device TEXT');
     // The picture a ghost wears, by its hash: a phone's notification shows the person's (outbox, SOCIAL).
@@ -158,7 +171,7 @@ export class Host {
     const unsub = this.db.query<{ one: number }, [string]>("SELECT 1 AS one FROM trash WHERE mail = ? AND connector LIKE 'unsub:%'");
     const keep = this.db.query('UPDATE trash SET done = 2 WHERE mail = ?');
     for (const [net, root] of Object.entries(bridges)) {
-      const ids = this.db.query<{ mail: string }, [string]>('SELECT mail FROM trash WHERE done = 0 AND mail LIKE ? ORDER BY ts LIMIT 100').all(`${net}:%`)
+      const ids = this.db.query<{ mail: string }, [string, number]>("SELECT mail FROM trash WHERE done = 0 AND mail LIKE ? AND (connector <> 'codes' OR ts < ?) ORDER BY ts LIMIT 100").all(`${net}:%`, this.now() - TOKEN_KEEP)
         .map((r) => r.mail).filter((id) => unsub.get(id) || !(hasFile.get(id) && keep.run(id)));
       if (!ids.length) continue;
       const res = await this.ownerFetch(`${root}/trash`, { ids });
@@ -319,9 +332,13 @@ export class Host {
   }
 
   /** Karchi's Nechcem, as account data (read as him); {} when he never decided. */
-  async senderRules(): Promise<unknown> {
+  senderRules() {
+    return this.ownerData(SENDERS);
+  }
+
+  private async ownerData(key: string): Promise<unknown> {
     const m = this.opts.matrix;
-    return m.call('GET', `/user/${q(m.admin)}/account_data/${SENDERS}`, undefined, { user: m.admin }).catch((err) => {
+    return m.call('GET', `/user/${q(m.admin)}/account_data/${key}`, undefined, { user: m.admin }).catch((err) => {
       if (err instanceof MatrixError && err.status === 404) return {};
       throw err;
     });
@@ -357,8 +374,8 @@ export class Host {
     return tried;
   }
 
-  /** Every unwanted sender's mail that came after Karchi's Nechcem waits for Trash (`unsub:<address>`), once
-   *  unsubscribing from it was tried (optoutDue); a sender he wants again stops it, what has not gone yet stays. Account data is read as Karchi; returns how many were added. */
+  /** Every unwanted sender's mail waits for Trash (`unsub:<address>`), what came after Karchi's Nechcem and, once,
+   *  what came before (trashPast), as soon as unsubscribing from it was tried (optoutDue); a sender he wants again stops it, what has not gone yet stays. Account data is read as Karchi; returns how many were added. */
   async unsubRound(rules?: unknown) {
     const subs = unwanted(rules ?? (await this.senderRules()));
     for (const { connector } of this.db.query<{ connector: string }, []>("SELECT DISTINCT connector FROM trash WHERE connector LIKE 'unsub:%' AND done = 0").all()) {
@@ -368,14 +385,134 @@ export class Host {
       FROM messages m JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 AND m.ts > ?`);
     const add = this.db.query('INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, ?, ?)');
     let added = 0;
-    for (const [addr, { at, how }] of subs) {
+    let looked = 0;
+    for (const [addr, { at, how, since }] of subs) {
       // Its mail stays in the mailbox until the headers were read from it (the older window's word was done then).
       if (!how && this.optoutDue(addr)) continue;
+      if (looked < PAST_PER_ROUND && this.pastDue(addr, since)) {
+        looked++;
+        added += this.trashPast(addr, at, since);
+      }
       for (const r of rows.all(addr, at)) {
         if (addrOf(r.sender) === addr && TRASHABLE.test(r.id)) added += add.run(r.id, `unsub:${addr}`, r.ts).changes;
       }
     }
     return added;
+  }
+
+  /** Whether the mail `addr` sent before Karchi's Nechcem is still to go to Trash (Karchi, 2026-12-22: „vymazávať
+   *  automaticky tie predošlé emaily čo som ich unsubscribe“): once for each word, and never of someone who writes
+   *  through a discussion list, as nobody was unsubscribed there. */
+  private pastDue(addr: string, since: number) {
+    const state = this.optout(addr)?.state;
+    return !!state && state !== 'group' && !this.optout(addr)?.group && this.kv(`past:${addr}`) !== String(since);
+  }
+
+  /** The sender's old mail waits for Trash too, except what may be worth keeping: a file, an order, an invoice. */
+  private trashPast(addr: string, at: number, since: number) {
+    // NOT INDEXED: one pass over the table, as in unsubOffer.
+    const rows = this.archive.query<{ id: string; sender: string; ts: number; head: string }, [string, number]>(`SELECT m.id AS id, m.sender AS sender, m.ts AS ts, substr(m.body, 1, 300) AS head
+      FROM messages m NOT INDEXED JOIN chats c ON c.id = m.chat WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 AND m.ts <= ?
+      AND NOT EXISTS (SELECT 1 FROM message_media x WHERE x.message = m.id) ${this.notGone()}`).all(addr, at);
+    const add = this.db.query('INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, ?, ?)');
+    let added = 0;
+    this.db.transaction(() => {
+      for (const r of rows) {
+        if (addrOf(r.sender) === addr && TRASHABLE.test(r.id) && !PAPERS.test(flatten(r.head).subject)) added += add.run(r.id, `unsub:${addr}`, r.ts).changes;
+      }
+      this.setKv(`past:${addr}`, String(since));
+    })();
+    return added;
+  }
+
+  private notGone() {
+    return this.archive.query("SELECT 1 FROM sqlite_master WHERE name = 'mail_gone'").get() ? 'AND m.id NOT IN (SELECT id FROM mail_gone)' : '';
+  }
+
+  private kv(key: string) {
+    return this.db.query<{ value: string }, [string]>('SELECT value FROM kv WHERE key = ?').get(key)?.value;
+  }
+
+  private setKv(key: string, value: string) {
+    this.db.query('INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value);
+  }
+
+  /** Mails that only carried a sign-in token (token-mail.ts) wait for Trash, old ones too; emptyTrash takes each
+   *  TOKEN_KEEP after it came. Switched off (Settings → Maily), what waits stays. Returns how many were added. */
+  async tokenRound(prefs?: unknown) {
+    const p = (prefs ?? (await this.ownerData(MAIL_PREFS))) as { tokens?: unknown } | null;
+    if (p?.tokens === false) {
+      this.db.query("DELETE FROM trash WHERE connector = 'codes' AND done = 0").run();
+      return 0;
+    }
+    const rows = this.archive.query<{ rowid: number; id: string; ts: number; body: string; network: string; me: number; files: number }, [number]>(`SELECT m.rowid AS rowid, m.id AS id, m.ts AS ts,
+      substr(m.body, 1, 8000) AS body, c.network AS network, m.me AS me, EXISTS (SELECT 1 FROM message_media x WHERE x.message = m.id) AS files
+      FROM messages m JOIN chats c ON c.id = m.chat WHERE m.rowid > ? AND c.network IN ('gmail', 'outlook') ${this.notGone()} ORDER BY m.rowid LIMIT 2000`);
+    const add = this.db.query("INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, 'codes', ?)");
+    let added = 0;
+    for (;;) {
+      const page = rows.all(Number(this.kv('tokens') ?? 0));
+      if (!page.length) return added;
+      this.db.transaction(() => {
+        for (const r of page) if (!r.me && TRASHABLE.test(r.id) && isToken(r.body, r.files === 1)) added += add.run(r.id, r.ts).changes;
+        this.setKv('tokens', String(page.at(-1)!.rowid));
+      })();
+      await Bun.sleep(0); // the phone and Weft are answered between the pages of a first pass
+    }
+  }
+
+  /** Forwards the mail Karchi's rules name (app/src/mail-forward.ts), each once for each rule: the bridge of the
+   *  account it came to sends it on whole. Never a sign-in token, never his own account's mail (two accounts that
+   *  forward to each other would go round). Noted before it leaves, so a restart never sends one twice; what surely
+   *  did not go is tried again, what may have gone is not. Returns how many went. */
+  async forwardRound(raw?: unknown) {
+    const rules = forwards(raw ?? (await this.ownerData(FORWARD)));
+    this.db.query("UPDATE forwarded SET state = 'unknown', error = 'Služba sa medzitým reštartovala, nevedno, či mail odišiel.' WHERE state = 'going'").run();
+    if (!rules.length || !this.opts.bridges) return 0;
+    const own = new Set(this.archive.query<{ a: string }, []>("SELECT DISTINCT lower(substr(title, 1, instr(title, ' · ') - 1)) AS a FROM chats WHERE network IN ('gmail', 'outlook') AND instr(title, ' · ') > 1").all().map((r) => r.a));
+    const now = this.now();
+    const mails = this.archive.query<{ id: string; sender: string; network: string; body: string; files: number }, [number, string]>(`SELECT m.id AS id, m.sender AS sender, c.network AS network,
+      substr(m.body, 1, 8000) AS body, EXISTS (SELECT 1 FROM message_media x WHERE x.message = m.id) AS files FROM messages m JOIN chats c ON c.id = m.chat
+      WHERE m.ts > ? AND c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 ORDER BY m.ts`);
+    const was = this.db.query<{ state: string; at: number; tries: number }, [string, string]>('SELECT state, at, tries FROM forwarded WHERE rule = ? AND mail = ?');
+    const note = this.db.query(`INSERT INTO forwarded VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (rule, mail) DO UPDATE SET state = excluded.state, error = excluded.error, at = excluded.at, tries = excluded.tries`);
+    const today = this.db.query<{ n: number }, [string, number]>("SELECT COUNT(*) AS n FROM forwarded WHERE rule = ? AND at > ? AND state IN ('sent', 'unknown')");
+    let sent = 0;
+    for (const [id, rule] of rules) {
+      for (const m of mails.all(Math.max(rule.since, now - FORWARD_BACK), rule.from)) {
+        const addr = addrOf(m.sender);
+        if (own.has(addr) || !TRASHABLE.test(m.id) || !forwardFits(rule, addr, flatten(m.body.slice(0, 1000)).subject) || isToken(m.body, m.files === 1)) continue;
+        const old = was.get(id, m.id);
+        if (old && (old.state !== 'retry' || now - old.at < old.tries * 10 * 60_000)) continue;
+        if (today.get(id, now - DAY)!.n >= FORWARD_A_DAY) break;
+        const tries = (old?.tries ?? 0) + 1;
+        note.run(id, m.id, 'going', '', now, tries);
+        const res = await this.ownerPost(`${this.opts.bridges[m.network as 'gmail' | 'outlook']}/forward`, { id: m.id, to: rule.to.join(', ') })
+          .catch((err: unknown) => ({ status: 503, data: { error: err instanceof Error ? err.message : String(err) } })); // no token of his: nothing was asked
+        const error = typeof res?.data.error === 'string' ? res.data.error.slice(0, 300) : '';
+        const state = !res || (res.data as { errcode?: unknown }).errcode === 'SK.KARCHI.MAYBE_SENT' ? 'unknown' : res.status === 200 ? 'sent' : (res.status >= 500 || res.status === 401) && tries < FORWARD_TRIES ? 'retry' : 'failed';
+        note.run(id, m.id, state, state === 'sent' ? '' : error || (res ? 'Mail sa nepodarilo preposlať.' : 'Most neodpovedal, nevedno, či mail odišiel.'), now, tries);
+        console.log(`forward: ${state}`);
+        if (state === 'sent') sent++;
+      }
+    }
+    return sent;
+  }
+
+  /** What each forwarding rule did (Settings → Maily): how many mails went, when the last one, and the error of the
+   *  newest mail when that one did not go. */
+  forwardStatus() {
+    const out: Record<string, { sent: number; last: number; error: string }> = {};
+    for (const r of this.db.query<{ rule: string; sent: number; last: number | null }, []>("SELECT rule, SUM(state = 'sent') AS sent, MAX(CASE WHEN state = 'sent' THEN at END) AS last FROM forwarded GROUP BY rule").all()) {
+      const newest = this.db.query<{ error: string }, [string]>('SELECT error FROM forwarded WHERE rule = ? ORDER BY at DESC, rowid DESC LIMIT 1').get(r.rule);
+      out[r.rule] = { sent: r.sent, last: r.last ?? 0, error: newest?.error ?? '' };
+    }
+    return out;
+  }
+
+  /** How many mails with a sign-in token went to Trash. */
+  tokenStatus() {
+    return this.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM trash WHERE connector = 'codes' AND done = 1").get()!.n;
   }
 
   /** How many mails of each unwanted sender went to Trash (Settings → Maily: „N mailov → kôš“). */

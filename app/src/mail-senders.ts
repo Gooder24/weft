@@ -5,7 +5,8 @@
 //     unsub: hide, the bridge was asked to unsubscribe (`how`) and moves what still comes to Trash.
 //   sk.karchi.mail.seen     { [address]: the newest mail time seen }, undecided senders only
 //   sk.karchi.mail          { show: 'new' | 'all', from }: Maily shows only new mail or all of it; `from` is when Maily
-//     first counted, and only mail of the 7 days before it was new then (else he would start with a month of mail).
+//     first counted, and only mail of the 7 days before it was new then (else he would start with a month of mail);
+//     tokens: false leaves mails with a sign-in code in the mailbox (server/connect/token-mail.ts).
 // The functions here take plain data, so `bun test app/src/mail-senders.test.ts` checks them without a browser.
 
 export const SENDERS = 'sk.karchi.mail.senders';
@@ -18,9 +19,10 @@ export type Kind = 'want' | 'hide' | 'unsub';
 export type Rule = { kind: Kind; since: number; after?: number; how?: string; unsubAt?: number };
 export type Rules = Record<string, Rule | undefined>;
 export type Seen = Record<string, number | undefined>;
-export type Prefs = { show?: 'new' | 'all'; from?: number };
-/** One mail thread as the archive lists it: the newest other sender's address, its account, the newest mail's time. */
-export type Thread = { id: string; addr: string; name: string; app: string; account: string; ts: number; mine: boolean; subject: string; preview: string };
+export type Prefs = { show?: 'new' | 'all'; from?: number; tokens?: boolean };
+/** One mail thread as the archive lists it: the newest other sender's address, its account, the newest mail's time; `seen`: up to when
+ *  Karchi opened it. */
+export type Thread = { id: string; addr: string; name: string; app: string; account: string; ts: number; mine: boolean; subject: string; preview: string; seen?: number };
 export type Sender = { addr: string; name: string; app: string; account: string; threads: Thread[]; newest: number; fresh: number };
 
 export const normAddr = (a: string | null | undefined) => String(a || '').trim().toLowerCase();
@@ -34,8 +36,8 @@ export function nameOfSender(raw: string | null | undefined) {
 /** Mail newer than this is new: after what was seen of the address, never before the first count's week. */
 export const floorOf = (prefs: Prefs | undefined, now: number) => (prefs?.from || now) - FIRST_DAYS * DAY;
 export const newSince = (addr: string, seen: Seen | undefined, prefs: Prefs | undefined, now: number) => Math.max(seen?.[addr] || 0, floorOf(prefs, now));
-/** A thread is new mail when someone else wrote last, after what was seen. */
-export const isFresh = (t: Thread, since: number) => !t.mine && t.ts > since;
+/** A thread is new mail when someone else wrote last, after what was seen of the address and of the thread itself. */
+export const isFresh = (t: Thread, since: number) => !t.mine && t.ts > since && t.ts > (t.seen || 0);
 
 /** Every sender's threads, newest first, with how many are new; the senders newest first. */
 export function groupSenders(threads: Iterable<Thread>, seen: Seen | undefined, prefs: Prefs | undefined, now: number): Sender[] {

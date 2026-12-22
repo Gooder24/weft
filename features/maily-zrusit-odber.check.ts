@@ -14,7 +14,7 @@ export default async function ({ page, key, texts }: Weft) {
   await key('n');
   await until(page, () => !document.querySelector('[data-key="sender:novinky@komponenty.example"]'), 'N neodložil odosielateľa: ostal v Maily');
   const note = (await texts('.mailflash')).join(' ');
-  if (!note.includes('odhlási') || !note.includes('do koša')) fail(`správa po Nechcem nepovie, že sa Weft odhlási a maily pôjdu do koša: ${note}`);
+  if (!note.includes('odhlási') || !note.includes('do koša') || !note.includes('aj staré')) fail(`správa po Nechcem nepovie, že sa Weft odhlási a maily pôjdu do koša: ${note}`);
   await page.waitForSelector('[data-key="sender:kniznica@mesto.example"]', { timeout: 8000 }).catch(() => fail('v Maily nie je Mestská knižnica'));
   await page.$eval('[data-key="sender:kniznica@mesto.example"]', (e) => (e as HTMLElement).click());
   await key('o');
