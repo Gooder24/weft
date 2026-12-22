@@ -50,7 +50,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .does { display: flex; flex-wrap: wrap; gap: 12px; margin: 32px 0 20px; }
 .loom ul { display: grid; grid-template-columns: repeat(4, 1fr); justify-items: center; padding-bottom: 12px; }
 .loom img { border-radius: 10px; }
-.cloth { display: block; width: 100%; height: auto; }
+.cloth, .bridge { display: block; width: 100%; height: auto; }
 /* The weft goes across once as the page opens, a row after a row. */
 .loom .row { animation: across .28s steps(10) backwards; animation-delay: calc(var(--r) * 70ms + 200ms); }
 .loom .row:nth-of-type(even) { animation-name: back; }
@@ -101,7 +101,7 @@ form .btn { margin: 32px 0 12px; }
 
 footer { padding-top: 56px; }
 .hem { position: relative; margin-top: 24px; }
-/* One thread of the hem is loose. Pulled, it opens Weft's sign-in. */
+/* One thread of the hem is loose. Pulled, it opens the overview of networks. */
 .thread { position: absolute; top: 0; left: 81.8%; width: 24px; height: 120%; padding: 0; border: 0; background: none; cursor: pointer; }
 .thread::before { content: ''; position: absolute; left: 8px; top: 0; width: 8px; height: 100%; background: var(--line-strong); }
 .thread:hover::before, .thread:focus-visible::before { background: var(--weft); }

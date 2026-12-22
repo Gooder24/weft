@@ -16,7 +16,7 @@ const get = (path: string, headers: Record<string, string> = {}) => service.fetc
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   service.fetch!(new Request(`http://x${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) }));
 const rows = () => new Database(join(folder, 'waitlist.db'), { readonly: true }).query('SELECT * FROM waitlist').all() as Record<string, unknown>[];
-const good = { email: 'jana@example.org', where: ['mac', 'android'], edition: 'fringe', lang: 'sk' };
+const good = { email: 'jana@example.org', where: ['mac', 'android'], edition: 'rope', lang: 'sk' };
 
 describe('the page', () => {
   test('speaks the browser\'s language, else the one asked for', async () => {
@@ -38,7 +38,7 @@ describe('the page', () => {
 describe('the waiting list', () => {
   test('a sign-up is kept for its owner only, and its token deletes it', async () => {
     const { token } = await (await post('/landing/join', good)).json();
-    expect(rows()).toMatchObject([{ token, email: 'jana@example.org', devices: 'mac,android', edition: 'fringe', lang: 'sk' }]);
+    expect(rows()).toMatchObject([{ token, email: 'jana@example.org', devices: 'mac,android', edition: 'rope', lang: 'sk' }]);
     expect(statSync(join(folder, 'waitlist.db')).mode & 0o777).toBe(0o600);
     await post('/landing/leave', { token: 'someone-else' });
     expect(rows()).toHaveLength(1);

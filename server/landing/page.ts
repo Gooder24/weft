@@ -1,4 +1,5 @@
 // The public page (GET / of the invited people's address, for a browser that is not signed in to Weft).
+import { rope, stone } from './bridge.ts';
 import { cloth } from './cloth.ts';
 import { WORDS, type Lang } from './words.ts';
 
@@ -6,19 +7,20 @@ export const WINDOWS = 'https://github.com/Gooder24/weft/releases/download/windo
 const CODE = 'https://github.com/Gooder24/weft';
 type Net = { name: string; icon: string; color: string };
 // Each thread wears its network's own colour /* brand */
-// Selvedge takes only what the networks offer themselves, Fringe adds bridges they do not (tools/prehlad/tos.ts, `kanal`).
-const SELVEDGE: Net[] = [
+// The stone bridge is only what the networks offer themselves (`kanal: 'stable'` in tools/prehlad/tos.ts), the rope one adds
+// what they do not (`fringe`).
+const STONE: Net[] = [
   { name: 'Gmail', icon: 'gmail.ico', color: '#ea4335' }, { name: 'Outlook', icon: 'outlook.png', color: '#0f78d4' },
   { name: 'Teams', icon: 'teams.png', color: '#7b83eb' }, { name: 'Telegram', icon: 'telegram.svg', color: '#2aabee' },
   { name: 'Matrix', icon: 'matrix.svg', color: 'var(--link)' },
 ];
 /** What invited people connect today. */
-const FRINGE: Net[] = [
+const ROPE: Net[] = [
   { name: 'Messenger', icon: 'messenger.ico', color: '#0a7cff' }, { name: 'Instagram', icon: 'instagram.png', color: '#e1306c' },
   { name: 'WhatsApp', icon: 'whatsapp.webp', color: '#25b864' }, { name: 'Discord', icon: 'discord.png', color: '#5865f2' },
 ];
 /** Files of the app this page shows (index.ts serves only these). */
-export const ICONS = [...SELVEDGE, ...FRINGE].map((n) => n.icon);
+export const ICONS = [...STONE, ...ROPE].map((n) => n.icon);
 
 /** Runs before anything is drawn: whoever has Weft here (signed in, the desktop app, an invitation link) goes to it. */
 export const GATE = `try{if(!/^\\/landing/.test(location.pathname)&&(window.desktop||localStorage.getItem('ep_token')||/^#weft-setup=/.test(location.hash)))location.replace('/app'+location.hash)}catch(e){}`;
@@ -62,8 +64,8 @@ export function page(lang: Lang) {
       <p class="small">${w.invite}</p>
     </div>
     <div class="loom">
-      <ul>${FRINGE.map((n) => `<li><img src="/landing/icon/${n.icon}" alt="${n.name}" title="${n.name}" width="40" height="40"></li>`).join('')}</ul>
-      ${cloth({ bundles: FRINGE.map((n) => ({ color: n.color, threads: 10 })), lead: 4, rows: 19, label: w.cloth })}
+      <ul>${ROPE.map((n) => `<li><img src="/landing/icon/${n.icon}" alt="${n.name}" title="${n.name}" width="40" height="40"></li>`).join('')}</ul>
+      ${cloth({ bundles: ROPE.map((n) => ({ color: n.color, threads: 10 })), lead: 4, rows: 19, label: w.cloth })}
     </div>
   </section>
   <figure class="big wrap">${img('inbox', w.shot, 1180, 664, false)}<figcaption class="small">${w.caption}</figcaption></figure>
@@ -87,10 +89,10 @@ export function page(lang: Lang) {
   <section class="wrap">
     <h2>${w.edH}</h2><p class="under">${w.ed}</p>
     <div class="editions">
-      <div>${cloth({ bundles: SELVEDGE.map((n) => ({ color: n.color, threads: 8 })), rows: 6, tail: 5 })}
-        <h3>Selvedge</h3><p>${w.selvedge}</p><p class="small">${w.soon}</p>${nets(SELVEDGE)}</div>
-      <div>${cloth({ bundles: FRINGE.flatMap((n, i) => [{ color: SELVEDGE[i]!.color, threads: 5 }, { color: n.color, threads: 5, loose: true }]), rows: 6, tail: 5 })}
-        <h3>Fringe</h3><p>${w.fringe}</p><p class="small">${w.now}</p>${nets(FRINGE)}</div>
+      <div>${stone(STONE.map((n) => n.color))}
+        <h3>${w.stoneName}</h3><p>${w.stone}</p><p class="small">${w.soon}</p>${nets(STONE)}</div>
+      <div>${rope(ROPE.map((n) => n.color))}
+        <h3>${w.ropeName}</h3><p>${w.rope}</p><p class="small">${w.now}</p>${nets(ROPE)}</div>
     </div>
   </section>
 
@@ -113,8 +115,8 @@ export function page(lang: Lang) {
         ${[['windows', 'Windows'], ['mac', 'Mac'], ['android', 'Android'], ['web', w.web]].map(([v, t]) => `<label><input type="checkbox" name="where" value="${v}">${t}</label>`).join('')}
       </fieldset>
       <fieldset><legend>${w.which}</legend>
-        <label><input type="radio" name="edition" value="selvedge">${w.selvedgeShort}</label>
-        <label><input type="radio" name="edition" value="fringe" checked>${w.fringeShort}</label>
+        <label><input type="radio" name="edition" value="stone">${w.stoneShort}</label>
+        <label><input type="radio" name="edition" value="rope" checked>${w.ropeShort}</label>
       </fieldset>
       <p class="pot" aria-hidden="true"><label>Web <input name="website" tabindex="-1" autocomplete="off"></label></p>
       <button class="btn main">${w.send}</button>

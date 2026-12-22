@@ -1,5 +1,5 @@
 // The page's one picture of its own: cloth in plain weave, drawn from pixels. Weft is the thread that goes across; the
-// threads it goes through are the networks. The same drawing makes the hero, both editions and the foot of the page.
+// threads it goes through are the networks. The same drawing makes the hero and the foot of the page.
 type Bundle = { color: string; threads: number; loose?: boolean };
 const PITCH = 12, THICK = 8, GAP = (PITCH - THICK) / 2;
 

@@ -2,7 +2,7 @@
 // that has no Weft yet (no cookie `weft`) and everything under /landing; `/app` there sets the cookie and opens Weft.
 //
 //   GET  /landing[?lang=sk|en]   the page, else in the browser's language; its files under /landing/
-//   POST /landing/join           {email, where: [windows|mac|android|web], edition: selvedge|fringe, lang} -> {token}
+//   POST /landing/join           {email, where: [windows|mac|android|web], edition: stone|rope, lang} -> {token}
 //   POST /landing/leave          {token}: the sign-up is deleted
 //
 // Anyone may call it, so a sign-up is small, checked and limited per address (Cloudflare's CF-Connecting-IP, kept in
@@ -78,7 +78,7 @@ export default function landing(): Service {
     const token = crypto.randomUUID();
     if (b.website) return json({ token }); // a robot filled the field nobody sees
     if (!perAddress(req.headers.get('cf-connecting-ip') ?? 'local') || !perDay('all')) return fail(429, 'too many sign-ups, try later');
-    db.query('INSERT INTO waitlist VALUES (?, ?, ?, ?, ?, ?)').run(token, email, where.join(','), b.edition === 'fringe' ? 'fringe' : 'selvedge', b.lang === 'en' ? 'en' : 'sk', Date.now());
+    db.query('INSERT INTO waitlist VALUES (?, ?, ?, ?, ?, ?)').run(token, email, where.join(','), b.edition === 'rope' ? 'rope' : 'stone', b.lang === 'en' ? 'en' : 'sk', Date.now());
     log.info('a new sign-up:', where.join(','));
     return json({ token });
   }
