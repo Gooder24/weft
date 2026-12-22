@@ -432,6 +432,7 @@ tr.s .medzera { position: relative; }
   .tkan .b::before { display: none; }
   .tkan td.medzera { order: 2; width: 8px; min-width: 8px; }
   .tkan td.verzia { padding-right: 8px; }
+  .tkan td.verzia .cele { display: none; } /* „Stone“, „Rope“: the network's name needs the room */
   .tkan td.riz { padding-right: 0; }
   .tkan td.riz + td.b { margin-left: 22px; }
   .weft > * { border-bottom: 0; }

@@ -21,10 +21,9 @@ export default async function ({ page: weft }: Weft) {
   try {
     await page.goto(`${base}/`, { waitUntil: 'networkidle0' });
     const text = await page.evaluate(() => document.body.innerText);
-    for (const word of ['Windows', 'Mac', 'Android']) if (!text.includes(word)) fail(`na stránke chýba ${word}`);
-    if (!/Kamenný most[^]*Lanový most|Stone bridge[^]*Rope bridge/.test(text)) fail('na stránke chýba kamenný alebo lanový most');
+    for (const word of ['Stonebridge', 'Ropebridge', 'Windows', 'Mac', 'Android']) if (!text.includes(word)) fail(`na stránke chýba ${word}`);
     if (/prehľad sietí/i.test(text) || await page.$('a[href*=prehlad]')) fail('stránka prezrádza prehľad sietí, má byť len za tajnou niťou');
-    if (!/zablokovať|block your account/.test(text)) fail('pri lanovom moste chýba, že sieť môže účet zablokovať');
+    if (!/zablokovať|block your account/.test(text)) fail('pri Ropebridge chýba, že sieť môže účet zablokovať');
     if (!await page.$('.devices a[href="/app"]')) fail('človek s pozvánkou nemá ako otvoriť Weft');
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail('stránka sa posúva do strany');
     await shot('01-hore');

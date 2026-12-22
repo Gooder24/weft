@@ -3,8 +3,8 @@ import { BANY } from "../../tools/prehlad/bany.ts";
 import { KATALOG } from "../../tools/prehlad/siete.ts";
 import { jeBanIssue, ocistiVerejne } from "../../tools/prehlad/zber.ts";
 
-describe("prehlad: ToS, Weft Stable/Fringe and ban pile", () => {
-  test("every network in KATALOG has complete ToS and Stable/Fringe classification", () => {
+describe("prehlad: ToS, Stonebridge/Ropebridge and ban pile", () => {
+  test("every network in KATALOG has complete ToS and Stonebridge/Ropebridge classification", () => {
     expect(KATALOG.siete.length).toBeGreaterThanOrEqual(150);
     for (const s of KATALOG.siete) {
       expect(s.tos, `missing tos on ${s.id}`).toBeDefined();

@@ -582,9 +582,9 @@ export const CIEL: Ciele = {
       dalej: "Karchi povie, či má byť stránka verejná (dvoriste.xyz/_calendar/book/…). Správca Microsoftu 365 povolí kalendár a stretnutia, aby Teams stretnutie vzniklo naozaj. Potom most matrix-microsoft prečíta obsadené časy z Outlooku a Teams. Každá ďalšia sieť s vlastnými hovormi či stretnutiami sa pripojí na ten istý Spôsob a „Pripojiť sa“.",
     },
     {
-      meno: "Dve verzie: Weft Stable (legálne) a Weft Fringe (mosty)", stav: "rozpracovane",
-      teraz: "Každá zo 157 platforiem je rozdelená do Weft Stable (T0 maily a telefón, T1 oficiálne API, otvorené protokoly, DMA) alebo Weft Fringe (mautrix mosty a sivá zóna). Stránka drží zbierku skutočných banov s príčinami aj zoznam prípadov na oslovenie a každých 6 h skenuje nové GitHub issues a zmeny ToS.",
-      dalej: "Osloviť autorov prípadov s neznámou príčinou (Meta, WhatsApp, Discord, X), zapísať odpovede cez `bun tools/prehlad/bany-pridaj.ts odpoved` a oddeliť inštaláciu Stable od Fringe v samotnom Wefte.",
+      meno: "Dve verzie: Stonebridge (legálne) a Ropebridge (aj neoficiálne mosty)", stav: "rozpracovane",
+      teraz: "Každá zo 157 platforiem je rozdelená do Stonebridge (T0 maily a telefón, T1 oficiálne API, otvorené protokoly, DMA) alebo Ropebridge (mautrix mosty a sivá zóna). Stránka drží zbierku skutočných banov s príčinami aj zoznam prípadov na oslovenie a každých 6 h skenuje nové GitHub issues a zmeny ToS.",
+      dalej: "Osloviť autorov prípadov s neznámou príčinou (Meta, WhatsApp, Discord, X), zapísať odpovede cez `bun tools/prehlad/bany-pridaj.ts odpoved` a oddeliť inštaláciu Stonebridge od Ropebridge v samotnom Wefte.",
     },
     {
       meno: "Stroj na hosting a ako ho ponúknem", stav: "nezacate",
@@ -608,7 +608,7 @@ const sKrokom = (s: Siet): Siet =>
       : { co: "Nikto to tu ešte neskúsil.", kto: "my", riesenie: "skúsiť cestu z „Ako je pripojená“ na vlastnom účte a „nevieme“ prepísať na skutočné odpovede" }],
   };
 
-/** Its site, self-description and Terms of Service / Stable-vs-Fringe classification. */
+/** Its site, self-description and Terms of Service / Stonebridge-vs-Ropebridge classification. */
 const sWebom = (s: Siet): Siet => {
   const o = (O_SEBE as Record<string, { text: string; kde: string; zdroj: string; jazyk?: string; cas: string }>)[s.id];
   return { ...s, web: WEBY[s.id], oSebe: o?.text ? { text: o.text, kde: o.kde, zdroj: o.zdroj, jazyk: o.jazyk, cas: o.cas } : undefined, tos: tosPreSiet(s) };

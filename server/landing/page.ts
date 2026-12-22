@@ -7,7 +7,7 @@ export const WINDOWS = 'https://github.com/Gooder24/weft/releases/download/windo
 const CODE = 'https://github.com/Gooder24/weft';
 type Net = { name: string; icon: string; color: string };
 // Each thread wears its network's own colour /* brand */
-// The stone bridge is only what the networks offer themselves (`kanal: 'stable'` in tools/prehlad/tos.ts), the rope one adds
+// Stonebridge is only what the networks offer themselves (`kanal: 'stable'` in tools/prehlad/tos.ts), Ropebridge adds
 // what they do not (`fringe`).
 const STONE: Net[] = [
   { name: 'Gmail', icon: 'gmail.ico', color: '#ea4335' }, { name: 'Outlook', icon: 'outlook.png', color: '#0f78d4' },
@@ -90,9 +90,9 @@ export function page(lang: Lang) {
     <h2>${w.edH}</h2><p class="under">${w.ed}</p>
     <div class="editions">
       <div>${stone(STONE.map((n) => n.color))}
-        <h3>${w.stoneName}</h3><p>${w.stone}</p><p class="small">${w.soon}</p>${nets(STONE)}</div>
+        <h3>Stonebridge</h3><p>${w.stone}</p><p class="small">${w.soon}</p>${nets(STONE)}</div>
       <div>${rope(ROPE.map((n) => n.color))}
-        <h3>${w.ropeName}</h3><p>${w.rope}</p><p class="small">${w.now}</p>${nets(ROPE)}</div>
+        <h3>Ropebridge</h3><p>${w.rope}</p><p class="small">${w.now}</p>${nets(ROPE)}</div>
     </div>
   </section>
 

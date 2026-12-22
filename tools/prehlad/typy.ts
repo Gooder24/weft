@@ -28,8 +28,8 @@ export type StavVoWefte = "vo-wefte" | "vo-feede" | "cez-telefon" | "pripravene"
 export type Riziko = "T0" | "T1" | "T2" | "T3" | "T4";
 
 /** Release track for a network:
- *  - stable: Weft Stable (100% legal: T0 zero-contact, T1 official API, open protocol, or signed DMA agreement)
- *  - fringe: Weft Fringe (everything in Stable + unofficial bridges / ToS grey-zone used daily without mass bans)
+ *  - stable: Stonebridge (100% legal: T0 zero-contact, T1 official API, open protocol, or signed DMA agreement)
+ *  - fringe: Ropebridge (everything in Stonebridge + unofficial bridges / ToS grey-zone used daily without mass bans)
  *  - zatial-nie: no usable path today */
 export type Kanal = "stable" | "fringe" | "zatial-nie";
 
@@ -47,7 +47,7 @@ export type TosInfo = {
   trvalyBan: string;
   /** Which Terms of Service rule applies (or why none is touched). */
   pravidlo: string;
-  /** How (or whether) this network can move into Weft Stable legally. */
+  /** How (or whether) this network can move into Stonebridge legally. */
   dohoda: string;
   /** Rules people follow to avoid triggering anti-abuse filters. */
   ochrana?: string;
@@ -121,7 +121,7 @@ export type Siet = {
   web?: string;
   /** How it describes itself on that site, word for word (znacky/o-sebe.json, read by znacky.ts). */
   oSebe?: { text: string; kde: string; zdroj: string; jazyk?: string; cas: string };
-  /** Terms of Service posture and Weft Stable / Weft Fringe track (tos.ts). */
+  /** Terms of Service posture and Stonebridge / Ropebridge track (tos.ts). */
   tos?: TosInfo;
 };
 

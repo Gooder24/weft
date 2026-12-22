@@ -87,8 +87,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `overenie/hostia/` (guest view, isolation).
 - `server/landing/` (in weft-api, 127.0.0.1:29338) is the public page of the public name (Karchi, 2026-12-22): what Weft
   is, for people who should not need GitHub, in Slovak or English, hosted on our server first, with the Windows
-  download and a waiting list (Mac, Android). Two editions, split as `kanal` in `tools/prehlad/tos.ts` (Karchi, 2026-12-20), named as bridges so the name says why they differ (Karchi, 2026-12-22): Kamenný most / Stone bridge (`stable`:
-  only ways the networks offer themselves; none runs for guests yet, so the page says „Pripravujeme“) and Lanový most / Rope bridge (`fringe`, also the bridges
+  download and a waiting list (Mac, Android). Two editions, split as `kanal` in `tools/prehlad/tos.ts` (Karchi, 2026-12-20), named as bridges so the name says why they differ (Karchi, 2026-12-22: „anglicky a jedno slovo“), the same in the overview: Stonebridge (`stable`:
+  only ways the networks offer themselves; none runs for guests yet, so the page says „Pripravujeme“) and Ropebridge (`fringe`, also the bridges
   they do not offer: today's four guest bridges, with the risk of a blocked account said on the page). Caddy's site `:3482` sends it `/` of a browser
   without the cookie `weft` and `/landing*`; `/app` sets that cookie and opens Weft at `/`, so the app's own addresses
   never moved. The loose thread in its foot („tajné tlačidlo pre mňa a developerov“) opens the

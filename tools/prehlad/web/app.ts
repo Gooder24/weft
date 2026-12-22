@@ -1,5 +1,5 @@
 // The page of weft.dvoriste.xyz („Prehľad sietí“): Weft's own protocol on top, every network against one checklist
-// (with multi-filter and global search), Terms of Service + Weft Stable vs Weft Fringe + continuously updated pile of
+// (with multi-filter and global search), Terms of Service + Stonebridge vs Ropebridge + continuously updated pile of
 // bans/suspensions, live health, the market, and goals. It reads two files from its own origin, siete.json (the
 // catalog, ../siete.ts) and stav.json (measured on asus, ../zber.ts), and nothing else; ../typy.ts is the contract.
 //
@@ -44,11 +44,11 @@ const RIZIKO: Record<Riziko, string> = {
   T0: 'bez kontaktu, sieť nič nové nevidí', T1: 'oficiálne API, najhoršie zruší kľúč', T2: 'prepojené zariadenie, riziko nízke',
   T3: 'vlastná relácia, len pasívne', T4: 'neoficiálne API, sieť za to zamyká účty',
 };
-const KANAL: Record<Kanal, string> = { stable: 'Weft Stable', fringe: 'Weft Fringe', 'zatial-nie': 'Bez cesty' };
-const KANAL_KRATKY: Record<Kanal, string> = { stable: 'Stable', fringe: 'Fringe', 'zatial-nie': '—' };
+const KANAL: Record<Kanal, string> = { stable: 'Stonebridge', fringe: 'Ropebridge', 'zatial-nie': 'Bez cesty' };
+const KANAL_KRATKY: Record<Kanal, string> = { stable: 'Stonebridge', fringe: 'Ropebridge', 'zatial-nie': '—' };
 const KANAL_VETA: Record<Kanal, string> = {
   stable: '100 % legálne (T0 bez kontaktu, oficiálne API, otvorený protokol alebo DMA zmluva)',
-  fringe: 'všetko zo Stable + neoficiálne mosty a sivá zóna s priznaným rizikom banu',
+  fringe: 'všetko zo Stonebridge + neoficiálne mosty a sivá zóna s priznaným rizikom banu',
   'zatial-nie': 'dnes bez použiteľnej cesty',
 };
 const TOS_VERDIKT: Record<TosVerdikt, string> = {
@@ -680,7 +680,7 @@ function kresliSiete(k: Katalog) {
           h('th.meno', { scope: 'row' }, h('button.m', { onclick: () => { vyber(s.id, -1); otvorDetail(false); } }, obrazok(s.id, s.meno), h('span', null, s.meno),
             banyN ? h('em.bany-n', { title: `${mnozne(banyN, ['hlásený ban', 'hlásené bany', 'hlásených banov'])}` }, `${banyN}!`) : null,
             zle.has(s.id) ? h(`em.${zle.get(s.id)}`, null, zle.get(s.id) === 'zle' ? 'nejde' : 'pozor') : null)),
-          h(`td.verzia.${kn}`, { title: `${KANAL[kn]}: ${KANAL_VETA[kn]}` }, KANAL_KRATKY[kn]),
+          h(`td.verzia.${kn}`, { title: `${KANAL[kn]}: ${KANAL_VETA[kn]}` }, KANAL_KRATKY[kn].replace('bridge', ''), kn === 'zatial-nie' ? null : h('span.cele', null, 'bridge')),
           h(`td.cesta.${s.cesta}`, { title: `Cesta: ${CESTA_VETA[s.cesta]}` }, CESTA[s.cesta]),
           h(`td.riz.${s.riziko}`, { title: `Riziko banu ${s.riziko}: ${RIZIKO[s.riziko]}` }, rizikoZnak(s.riziko), s.riziko),
           bunky((b) => s.body[b.id] ?? { h: 'nevieme' }, s.meno), h('td.presah'));
@@ -711,7 +711,7 @@ function kresliSiete(k: Katalog) {
   napln(sekcia.siete,
     h('div.nadpis', null, h('h2.titul', null, 'Siete'),
       h('p', null, vidno.length === k.siete.length
-        ? `${mnozne(k.siete.length, ['sieť', 'siete', 'sietí'])} proti jednému zoznamu: ${voWefte} vo Wefte, ${pocetStable} v Stable, ${pocetFringe} v Fringe.`
+        ? `${mnozne(k.siete.length, ['sieť', 'siete', 'sietí'])} proti jednému zoznamu: ${voWefte} vo Wefte, ${pocetStable} v Stonebridge, ${pocetFringe} v Ropebridge.`
         : `Ukazujem ${vidno.length} z ${k.siete.length} sietí.`)),
     h('div.nastroje', null,
       h('span.popis', { id: 'zosk' }, h('kbd', null, 'g'), ' Zoskupiť'),
@@ -831,7 +831,7 @@ function kresliDetail(odVrchu: boolean) {
         h('dt', null, 'Shadowban'), h('dd', null, tos.shadowban),
         h('dt', null, 'Dočasný ban / lock'), h('dd', null, tos.docasnyBan),
         h('dt', null, 'Trvalý ban'), h('dd', null, tos.trvalyBan),
-        h('dt', null, 'Cesta do Weft Stable'), h('dd', null, tos.dohoda),
+        h('dt', null, 'Cesta do Stonebridge'), h('dd', null, tos.dohoda),
         tos.ochrana ? [h('dt', null, 'Ako znížiť riziko'), h('dd', null, tos.ochrana)] : null)) : null,
     kurBany.length || ziveBany.length ? cast(`Hlásené bany a obmedzenia (${kurBany.length + ziveBany.length})`,
       h('ul.mini-bany', null,
@@ -897,7 +897,7 @@ function sluzbaEl(s: Sluzba | string) {
     h('td.cislo', null, s.restarty ? h('span.st.pozor', null, mnozne(s.restarty, ['reštart', 'reštarty', 'reštartov'])) : null));
 }
 
-// ——— 3 ToS a bany (Weft Stable vs Weft Fringe, Pile of Bans, Reach-out & Continuous updates) ———
+// ——— 3 ToS a bany (Stonebridge vs Ropebridge, Pile of Bans, Reach-out & Continuous updates) ———
 
 function oslovenieSprava(b: BanPripad, sietMeno: string): string {
   const otazky = b.otazky?.length
@@ -1021,26 +1021,26 @@ function kresliTosABany(k: Katalog) {
   napln(sekcia.tos,
     h('div.nadpis', null,
       h('h2.titul', null, 'Terms of Service a bany'),
-      h('p', null, `${pocetStable} platforiem legálne v Weft Stable, ${pocetFringe} v Weft Fringe; ${vsetkyBany.length} overených hlásení banov (${naOslovenie} na oslovenie).`)),
+      h('p', null, `${pocetStable} platforiem legálne v Stonebridge, ${pocetFringe} v Ropebridge; ${vsetkyBany.length} overených hlásení banov (${naOslovenie} na oslovenie).`)),
 
-    // Two tracks: Weft Stable vs Weft Fringe
+    // Two tracks: Stonebridge vs Ropebridge
     h('div.verzie', null,
       h('div.verzia-karta.stable', null,
-        h('div.verzia-hlava', null, h('h3', null, 'Weft Stable'), h('span.stitok.verzia.stable', null, `${pocetStable} sietí`)),
+        h('div.verzia-hlava', null, h('h3', null, 'Stonebridge'), h('span.stitok.verzia.stable', null, `${pocetStable} sietí`)),
         h('p', null, '100 % legálna verzia bez rizika banu. Vhodná pre firmy, verejný predaj, investorov aj ľudí, ktorí nesmú riskovať hlavný účet.'),
         h('ul.verzia-body', null,
           h('li', null, 'T0 bez kontaktu: maily z archívu (Vinted, Packeta, YC…), Android notifikácie a SMS cez Weft Telefón (aj Snapchat), RSS Feed.'),
           h('li', null, 'T1 oficiálne API a otvorené protokoly: Gmail, Outlook, Teams, Telegram MTProto, Matrix, Priamo, Bluesky, IRC, Slack OAuth.'),
           h('li', null, 'Dohody a zákon: WhatsApp a Messenger v EÚ po podpise DMA zmluvy s Metou.')),
-        h('button.viac', { onclick: () => ukazKanalVSietiach('stable') }, `Filtrovať Siete na Weft Stable (${pocetStable})`)),
+        h('button.viac', { onclick: () => ukazKanalVSietiach('stable') }, `Filtrovať Siete na Stonebridge (${pocetStable})`)),
       h('div.verzia-karta.fringe', null,
-        h('div.verzia-hlava', null, h('h3', null, 'Weft Fringe'), h('span.stitok.verzia.fringe', null, `${pocetFringe} sietí navyše`)),
-        h('p', null, 'Všetko zo Stable + neoficiálne mosty a sivá zóna (Fringe = okraj tkaniny mimo oficiálnych hraníc). Používajú ich tisíce ľudí denne cez mautrix a Beeper, ale riziko banu existuje a hovoríme ho otvorene.'),
+        h('div.verzia-hlava', null, h('h3', null, 'Ropebridge'), h('span.stitok.verzia.fringe', null, `${pocetFringe} sietí navyše`)),
+        h('p', null, 'Všetko zo Stonebridge + neoficiálne mosty a sivá zóna (lanový most: dovedie ďalej, ale kýve sa). Používajú ich tisíce ľudí denne cez mautrix a Beeper, ale riziko banu existuje a hovoríme ho otvorene.'),
         h('ul.verzia-body', null,
           h('li', null, 'Čo sem patrí: WhatsApp (mautrix), Messenger a Instagram (cookies), Discord (user token), Signal, Google Messages, LinkedIn, X, EduPage.'),
           h('li', null, 'Pravidlo prijatia: cesta funguje u viacerých ľudí bez plošných banov, beží z domácej IP, bez masového backfillu a známe príčiny banov sú zapísané nižšie.'),
-          h('li', null, 'Brzda: ak zmena mosta alebo platformy spustí vlnu banov, integrácia sa vo Fringe pozastaví, kým nepoznáme príčinu.')),
-        h('button.viac', { onclick: () => ukazKanalVSietiach('fringe') }, `Filtrovať Siete na Weft Fringe (${pocetFringe})`))),
+          h('li', null, 'Brzda: ak zmena mosta alebo platformy spustí vlnu banov, integrácia sa v Ropebridge pozastaví, kým nepoznáme príčinu.')),
+        h('button.viac', { onclick: () => ukazKanalVSietiach('fringe') }, `Filtrovať Siete na Ropebridge (${pocetFringe})`))),
 
     // Comparison table of key mautrix & platform bridges
     h('h3', null, 'Mautrix a kľúčové mosty: porušenie ToS a typy banov'),
@@ -1049,7 +1049,7 @@ function kresliTosABany(k: Katalog) {
         h('thead', null, h('tr', null,
           h('th', null, 'Sieť'), h('th', null, 'Verzia'), h('th', null, 'ToS'),
           h('th', null, 'Shadowban'), h('th', null, 'Dočasný lock'), h('th', null, 'Trvalý ban'),
-          h('th', null, 'Hlásení'), h('th', null, 'Cesta do Stable'))),
+          h('th', null, 'Hlásení'), h('th', null, 'Cesta do Stonebridge'))),
         h('tbody', null, mostyPrehlad.map((s) => {
           const t = s.tos!;
           const poc = pocetBanovSiete(s.id);
@@ -1061,7 +1061,7 @@ function kresliTosABany(k: Katalog) {
             h('td', { 'data-lbl': 'Dočasný lock' }, t.docasnyBan),
             h('td', { 'data-lbl': 'Trvalý ban' }, t.trvalyBan),
             h('td', { 'data-lbl': 'Hlásení' }, poc ? h('button.cip', { onclick: () => { ui.banSiet = s.id; kresliTosABany(k); } }, String(poc)) : h('span.ticho', null, '0')),
-            h('td', { 'data-lbl': 'Cesta do Stable' }, t.dohoda));
+            h('td', { 'data-lbl': 'Cesta do Stonebridge' }, t.dohoda));
         }))))
       : h('p.ticho', null, 'Žiadny kľúčový most nesedí na hľadanie.'),
 
