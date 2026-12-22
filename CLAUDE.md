@@ -587,7 +587,14 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   EduPage `--to` a teacher or `--reply`), Gmail mail, calendar. `tools/deploy-api` copies it with weft-api and writes
   asus `~/matrix-spike/cli/weft`, the launcher every machine runs through karchi-skills `weft/` (over `ssh asus`); its
   own device „Weft: agenti“, token in `~/matrix-spike/cli/token`. Drafts go to account data `sk.karchi.drafts`; Weft puts
-  each on top of the chat's stash once (only `weft` prunes that list). Checks: `server/cli/weft.test.ts`,
+  each on top of the chat's stash once (only `weft` prunes that list). `weft waiting` lists who waits for his answer
+  (`waiting.ts`: the last word in a one-to-one chat, a mention or an answer to him in a group, until he writes or reacts;
+  bots, mail, school and connectors left out; `kind` only says what the words look like). A room prints as its first 8
+  letters and is read alone from its state (~0.1 s; the whole list takes a /sync, 2–4 s), a live message's file is `weft file
+  '$event'`, names of the last list are kept 10 minutes in `names.json` beside the token for reading only. `weft mcp`
+  (`mcp.ts`) is waiting, chats, read, search and draft as an MCP server on stdio, for clients without a shell: each tool is
+  one command line of a table, none sends. Checks: `server/cli/weft.test.ts`, `agent.test.ts` (what agents got wrong, and
+  that MCP writes only drafts),
   `overenie/weft-cli/sends.sh`, `mail-drafts.sh`, `wrapper.sh`, `writes.ts` (on asus: a copy of the calendar, test
   account-data keys, sends intercepted).
 - Stash and snooze („Odložiť“, like T3 Code's snooze; Karchi, 2026-12-13): Ctrl+L (or the chat menu's „Odložiť…“)

@@ -120,6 +120,7 @@ test('weft chats reads the last messages of a room whose limited /sync held none
   const asked: string[] = [];
   const mx = { user: '@karchi:x', account: async () => ({}), call: async (_m: string, path: string) => {
     if (path.startsWith('/sync')) return sync;
+    if (path === '/pushrules/') return {};
     asked.push(path.split('?')[0]!);
     if (path.includes('gone')) throw new HttpError(403, { errcode: 'M_FORBIDDEN' });
     return { chunk: [post] };

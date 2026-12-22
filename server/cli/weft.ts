@@ -1,13 +1,13 @@
 // weft: Karchi's Weft inbox for agents. Runs on asus; other machines reach it as `ssh asus weft ...` (karchi-skills
-// `weft/weft` does that by itself). The commands and what they print are weft.py's (server/cli before 2026-12), so
-// agents and their notes keep working; HELP below is the whole list.
+// `weft/weft` does that by itself). The commands began as weft.py's (server/cli before 2026-12), so agents and their
+// notes keep working; EPILOG below is the whole list. `weft waiting` is waiting.ts, `weft mcp` is mcp.ts.
 //
 //   TZ=Europe/Bratislava bun server/cli/weft.ts chats --unread
 //   bun server/cli/weft.ts --json read Mamka -n 10
 import { Database } from 'bun:sqlite';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { domainToASCII } from 'node:url';
 import { casefold, combining, isRecord, parseQs, PY_SPACE, pyDumps, pyInt, PyJsonError, pyLoads, pyRepr, pySlice, pyStr, pyStrip, truthy, unquote, urlsplit, urlunsplit, fromisoformat } from '../lib/py.ts';
 import { unescape } from '../lib/html.ts';
@@ -15,16 +15,21 @@ import { guessType } from '../lib/mimetypes.ts';
 import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
 import { MINT, mintCommand } from '../lib/hs.ts';
 import * as z from './zoned.ts';
+import { asks, closest, isBot, waiting, type Said, type Wait } from './waiting.ts';
+import { serve } from './mcp.ts';
 
 type Json = Record<string, unknown>;
 type Zoned = z.Zoned;
 
 const DOC = `weft: Karchi's Weft inbox for agents. Runs on asus; other machines reach it as \`ssh asus weft ...\`
 (karchi-skills \`weft/weft\` does that by itself).`;
-const EPILOG = `    weft chats [TEXT] [--unread] [--net NETWORK] [-n 30]   chats, newest first (TEXT filters by name)
+const EPILOG = `    weft waiting [--net NETWORK] [--days 14] [-n 20] [--all]
+                                                            who waits for Karchi's answer: people whose last word it is,
+                                                            and mentions of him in groups he has not answered
+    weft chats [TEXT] [--unread] [--net NETWORK] [-n 30]   chats, newest first (TEXT filters by name)
     weft read CHAT [-n 30] [--before TS]                    the chat's messages, oldest first
-    weft search TEXT [--chat CHAT] [-n 30]                  messages, homeserver and archive, newest first
-    weft file ID > PATH                                     an old message's attachment (the id \`read\` prints with it)
+    weft search TEXT [--chat CHAT] [--net NETWORK] [-n 30]  messages, homeserver and archive, newest first
+    weft file ID > PATH                                     a message's attachment (the id \`read\` prints with it)
     weft send CHAT [TEXT] [--file PATH]... [--reply ID] [--yes]
                                                             sends as Karchi; without --yes only says where it would go
     weft send EduPage TEXT --to TEACHER|--reply ID [--file PATH]... [--yes]
@@ -49,6 +54,8 @@ const EPILOG = `    weft chats [TEXT] [--unread] [--net NETWORK] [-n 30]   chats
                                                             directory; Exchange sends the invitations (--yes to make it)
     weft ms-consent                                         what Outlook and Teams may do in Weft, what still waits
                                                             for consent, what is turned off, and the admin's link
+    weft mcp                                                the same as an MCP server on standard input and output, for
+                                                            clients without a shell; it reads and drafts, it cannot send
     weft cals                                               calendars
     weft cal [--from YYYY-MM-DD] [--days 7]                 events, repeating ones expanded as Weft draws them
     weft cal-add TITLE --start "YYYY-MM-DD[ HH:MM]" [--end ...|--minutes 60] [--cal NAME] [--location] [--notes]
@@ -60,8 +67,8 @@ const EPILOG = `    weft chats [TEXT] [--unread] [--net NETWORK] [-n 30]   chats
                 [--count N | --until YYYY-MM-DD]
 
 ID is a message id from \`weft --json read\`. Files go up to 25 MB each (a mail's files together 18 MB on Gmail, 20 MB on Outlook); on
-another machine the \`weft\` wrapper copies them to asus first. CHAT is a room id (!...:server, or archive:... for an old exported chat) or part of its name; a name that fits
-more than one chat is refused with the list. TEXT \`-\` reads standard input. Every command takes --json.
+another machine the \`weft\` wrapper copies them to asus first. CHAT is a room id as printed (!... or its first letters, or archive:... for an old
+exported chat or a mail thread) or part of its name; a name that fits more than one chat is refused with the list. TEXT \`-\` reads standard input. Every command takes --json, anywhere.
 Times are Europe/Bratislava. The tool logs in once as its own device ("Weft: agenti"); the token stays in
 ./token (0600) next to this file.`;
 
@@ -73,6 +80,7 @@ const CALENDAR = env('CALENDAR', 'http://127.0.0.1:29327');
 const LINKS = env('LINKS', 'http://127.0.0.1:29329'); // server/links/index.ts (weft-api): what a shared link points to
 const BRIDGES = env('BRIDGES', 'http://127.0.0.1:8080/_bridges'); // Caddy: /_bridges/<net>/_matrix/provision/...
 const TOKEN_FILE = env('TOKEN_FILE', join(SPIKE, 'cli', 'token'));
+const NAMES_FILE = env('NAMES_FILE', join(dirname(TOKEN_FILE), 'names.json')); // chats' names from the last full list (nameSeen)
 const ARCHIVE_DB = env('ARCHIVE_DB', join(SPIKE, 'archive', 'archive.db'));
 const INBOX = 'sk.karchi.inbox'; // Weft's per-chat state (low, archived, ...)
 const MERGES = 'sk.karchi.merges'; // {"groups": [{id, rooms}]}: one person's chats Weft shows as one (app.js mergeData)
@@ -94,6 +102,8 @@ const NETWORKS: Record<string, string> = {
   // networks Karchi's phone brings from their app's notifications, a chat per person (server/connect/connectors/phone.ts)
   snapchat: 'snapchat', tiktok: 'tiktok', threads: 'threads', bump: 'bump', bereal: 'bereal', locket: 'locket',
 };
+const NET_NAMES = new Set([...Object.values(NETWORKS), 'edupage', 'gmail', 'outlook']);
+const REPLY_SKIP = 'sk.karchi.reply.dismissed'; // {room id: event id}: suggestions he hid under Labs „Bez odpovede“
 const READ_ONLY = new Set(['vinted', 'packeta', 'orders', 'cofounder']); // connectors (server/connect) made from mail: nothing goes back,
 // except into a chat whose mails take replies (its room state sk.karchi.connect.reply)
 const PHONE = new Set(['sms', 'phone', 'snapchat', 'tiktok', 'threads', 'bump', 'bereal', 'locket']); // beta: Karchi's phone sends it
@@ -181,6 +191,8 @@ async function http(base: string, method: string, path: string, body?: unknown, 
 type Upload = { name: string; mimetype: string; size: number; data: Uint8Array<ArrayBuffer> };
 
 export class Matrix {
+  /** Said beside the answer: on standard error, for an MCP client in the answer itself. */
+  note: (text: string) => void = (text) => process.stderr.write(text);
   links = true; // read and search also say what shared links point to (server/links/index.ts)
   private constructor(readonly token: string, readonly user: string) {}
 
@@ -298,7 +310,7 @@ const localOf = (u: string) => u.slice(1).split(':')[0]!;
 
 type Last = { ts: number; sender: string; text: string; edit?: true };
 type Room = { id: string; name: unknown; net: string; bridge: string; members: Map<string, string>; last: Last | null; count?: number;
-  timeline?: Map<string, unknown>; receipt?: string; receipt_ts?: number; server?: string; server_id?: unknown };
+  timeline?: Map<string, unknown>; receipt?: string; receipt_ts?: number; server?: string; server_id?: unknown; dm?: boolean };
 type Row = Json & { room: string; title: string; network: string; ts: number };
 
 const FILTER = pyDumps({
@@ -319,15 +331,45 @@ export class Rooms {
   private mutedIds: Set<unknown> | null = null;
   private oldChats: Map<string, Row> | null = null;
 
+  private whole: Promise<this> | null = null;
+
   constructor(readonly mx: Matrix) {}
 
-  async load() {
-    this.nicks = await this.mx.account(NICKS);
-    this.serversOff = obj(or((await this.mx.account(DISCORD_SERVERS)).off, {}));
-    const r = obj(await this.mx.call('GET', `/sync?timeout=0&filter=${q(FILTER)}`, undefined, 300));
+  private async names() {
+    const [nicks, servers] = await Promise.all([this.mx.account(NICKS), this.mx.account(DISCORD_SERVERS)]);
+    this.nicks = nicks;
+    this.serversOff = obj(or(servers.off, {}));
+  }
+
+  private room(rid: string) {
+    if (!this.rooms.has(rid)) this.rooms.set(rid, { id: rid, name: '', net: '', bridge: '', members: new Map(), last: null });
+    return this.rooms.get(rid)!;
+  }
+
+  /** One room alone, from its state: a few milliseconds against the two seconds of the whole /sync. */
+  async one(rid: string) {
+    let state: unknown;
+    try {
+      [state] = await Promise.all([this.mx.call('GET', `/rooms/${q(rid)}/state`), this.names()]);
+    } catch (e) {
+      if (e instanceof HttpError && [400, 403, 404].includes(e.status)) throw new Fail(`chat ${rid} vo Wefte nie je (id vypíše weft chats MENO)`);
+      throw e;
+    }
+    const it = this.room(rid);
+    for (const ev of list(state)) this.apply(it, obj(ev));
+    return this;
+  }
+
+  /** Every room, once per run however many ask. */
+  load() {
+    return (this.whole ??= this.sync());
+  }
+
+  private async sync() {
+    const [res] = await Promise.all([this.mx.call('GET', `/sync?timeout=0&filter=${q(FILTER)}`, undefined, 300), this.names(), this.muted()]);
+    const r = obj(res);
     for (const [rid, room] of Object.entries(obj(get(get(r, 'rooms') ?? {}, 'join') ?? {}))) {
-      if (!this.rooms.has(rid)) this.rooms.set(rid, { id: rid, name: '', net: '', bridge: '', members: new Map(), last: null });
-      const it = this.rooms.get(rid)!;
+      const it = this.room(rid);
       const timeline = list(get(get(room, 'timeline') ?? {}, 'events') ?? []);
       for (const ev of [...list(get(get(room, 'state') ?? {}, 'events') ?? []), ...timeline]) this.apply(it, obj(ev));
       // As in Weft: the server's count, and Karchi's own receipt for rooms the server does not count.
@@ -410,6 +452,7 @@ export class Rooms {
     else if (t === 'm.bridge' && truthy(get(NETWORKS, get(or(c.protocol, {}), 'id')))) {
       it.net = NETWORKS[get(c.protocol, 'id') as string]!;
       it.bridge = str(or(get(or(c.channel, {}), 'displayname'), ''));
+      if (c['com.beeper.room_type'] === 'dm') it.dm = true;
       const net = obj(or(c.network, {})); // a Discord server's channel: its server, as in Weft
       if (it.net === 'discord' && truthy(net.id) && net.id !== get(or(c.channel, {}), 'id')) {
         it.server = str(or(net.displayname, ''));
@@ -483,7 +526,7 @@ export class Rooms {
     if (Object.hasOwn(MAIL_APPS, net)) {
       throw new Fail(`„${title}“ je mailové vlákno: odpoveď do neho daj ako koncept, weft draft ${rid} TEXT (Karchi ho vo Wefte upraví a odošle)`);
     }
-    const same = (await this.listing(false)).filter((r) => r.room.startsWith('!') && r.network === net && fold(r.title) === fold(title));
+    const same = (await (await this.load()).listing(false)).filter((r) => r.room.startsWith('!') && r.network === net && fold(r.title) === fold(title));
     const live = same.slice(0, 5).map((r) => `\n  ${r.room}  ${ljust(r.network, 9)} ${r.title}`).join('');
     throw new Fail(`„${title}“ je starý chat z exportu (${net}): kým ho Karchi vo Wefte nespojí so živým chatom, Weft nevie, komu presne patrí, `
       + `tak doňho ${what} nedá. ` + (same.length ? `Živý chat s tým menom (over, že je to ten človek):${live}\nPotom: weft draft ROOM TEXT`
@@ -500,15 +543,18 @@ export class Rooms {
     return Object.values(this.serversOff).some((name) => t.startsWith(`${str(name)} / `));
   }
 
-  async listing(merge = true): Promise<Row[]> {
-    const state = await this.mx.account(INBOX);
+  /** The chats as Weft's inbox has them; `old` false leaves out those only the archive has. */
+  async listing(merge = true, old = true): Promise<Row[]> {
+    const [state, merges, archived] = await Promise.all([this.mx.account(INBOX), merge ? this.mx.account(MERGES) : {}, old ? archiveChats(this.mx) : []]);
+    if (old) this.oldChats = new Map(archived.map((c) => [c.room, c]));
+    const fresh = new Map(await Promise.all([...this.rooms].filter(([, it]) => it.last).map(async ([rid, it]) => [rid, await this.isNew(rid, it)] as const)));
     const out: Row[] = [];
     for (const [rid, it] of this.rooms) {
       if (!it.last || (it.net === '' && !truthy(it.name) && !this.people(it).length) || (await this.off(rid))) continue;
       const last = it.last;
       const st = obj(or(state[rid], {}));
       // As in Weft: someone else wrote after Karchi read it, or he marked it unread himself.
-      const isNew = await this.isNew(rid, it);
+      const isNew = fresh.get(rid)!;
       const unread = truthy(st.unread) || isNew;
       const title = this.title(it), own = this.title(it, false);
       out.push({
@@ -518,10 +564,34 @@ export class Rooms {
       });
     }
     let rows = out;
-    if (merge) rows = merged(out, await this.mx.account(MERGES), state); // find_chat keeps one row per network to write to
-    const old: Row[] = [];
-    for (const c of await archiveChats(this.mx)) if (!(c.network === 'discord' && (await this.off(c.room, c.title)))) old.push(c);
-    return [...rows, ...old].sort((a, b) => b.ts - a.ts);
+    if (merge) rows = merged(out, merges, state); // findChat keeps one row per network to write to
+    const past: Row[] = [];
+    for (const c of archived) if (!(c.network === 'discord' && (await this.off(c.room, c.title)))) past.push(c);
+    const all = [...rows, ...past].sort((a, b) => b.ts - a.ts);
+    if (!merge) keepNames(all);
+    return all;
+  }
+}
+
+/** The chats' names as the last whole list had them, so `read NAME` right after it need not ask for every room again. */
+function keepNames(rows: Row[]) {
+  try {
+    writeFileSync(`${NAMES_FILE}.${process.pid}`, JSON.stringify(rows.map((r) => ({ room: r.room, title: r.title, name: r.name, network: r.network, ts: r.ts }))), { mode: 0o600 });
+    renameSync(`${NAMES_FILE}.${process.pid}`, NAMES_FILE);
+  } catch {
+    // only a copy: without it a name is looked up in the whole list
+  }
+}
+
+const NAMES_MS = 10 * 60_000;
+/** The one chat of exactly this name in that copy, while it is fresh. Only for reading: what is written goes by the live list. */
+function nameSeen(text: string) {
+  try {
+    if (Date.now() - statSync(NAMES_FILE).mtimeMs > NAMES_MS) return null;
+    const hits = (JSON.parse(readFileSync(NAMES_FILE, 'utf8')) as Row[]).filter((c) => fits(c, fold(text)));
+    return hits.length === 1 ? hits[0]!.room : null;
+  } catch {
+    return null;
   }
 }
 
@@ -532,7 +602,7 @@ async function archiveChats(mx: Matrix): Promise<Row[]> {
     chats = list(get(await http(ARCHIVE, 'GET', '/_archive/chats', undefined, mx.token, 30), 'chats') ?? []);
   } catch (e) {
     if (!(e instanceof HttpError || e instanceof NetError)) throw e;
-    process.stderr.write(`weft: archive: ${e.message}\n`);
+    mx.note(`weft: archive: ${e.message}\n`);
     return [];
   }
   return chats.map((x) => {
@@ -578,18 +648,52 @@ function merged(rows: Row[], merges: Json, state: Json): Row[] {
   return out;
 }
 
-/** A room id, or the one chat whose name contains `text` (an exact name wins over a partial one). */
-export async function findChat(rooms: Rooms, text: string) {
-  if (text.startsWith('!') || text.startsWith('archive:')) return text;
-  const listing = await rooms.listing(false);
+/** A room id as the lines print it: its first letters are enough, no two of Karchi's rooms share eight. */
+const short = (rid: string) => (rid.startsWith('!') && rid.length > 20 ? rid.slice(0, 9) : rid);
+
+/** The whole id of a room written short. */
+async function longId(mx: Matrix, rid: string) {
+  if (!rid.startsWith('!') || rid.length > 20) return rid;
+  const all = list(get(await mx.call('GET', '/joined_rooms'), 'joined_rooms')).map(str);
+  if (all.includes(rid)) return rid;
+  const hits = rid.length < 5 ? [] : all.filter((r) => r.startsWith(rid));
+  if (hits.length !== 1) throw new Fail(`id chatu ${rid} ${hits.length ? 'sedí na viac chatov' : 'nesedí na žiadny chat'} (id vypíše weft chats MENO)`);
+  return hits[0]!;
+}
+
+const namesOf = (c: Row) => [fold(c.title), fold(c.name ?? '')]; // a nicknamed chat by its own name too
+const fits = (c: Row, want: string) => namesOf(c).includes(want);
+
+/** The rooms a command about one chat needs, and that chat: a room id is read alone, a name needs the whole list. */
+async function openChat(mx: Matrix, text: string, reading = false): Promise<[Rooms, string]> {
+  const rooms = new Rooms(mx);
+  const known = /^(!|archive:)/.test(text) ? await longId(mx, text) : reading ? nameSeen(text) : null;
+  if (known) return [known.startsWith('!') ? await rooms.one(known) : rooms, known];
+  await rooms.load();
+  return [rooms, await findChat(rooms, text, reading)];
+}
+
+/** A room id, or the one chat whose name contains `text` (an exact name wins over a partial one). Only for `reading`
+ *  one of several chats of exactly that name is taken, the live and newest one, and the others are said. */
+export async function findChat(rooms: Rooms, text: string, reading = false) {
+  if (text.startsWith('!') || text.startsWith('archive:')) return longId(rooms.mx, text);
   const want = fold(text);
-  const names = (c: Row) => [fold(c.title), fold(c.name ?? '')]; // a nicknamed chat by its own name too
-  const exact = listing.filter((c) => names(c).includes(want));
-  const hits = exact.length ? exact : listing.filter((c) => names(c).some((n) => n && n.includes(want)));
+  if (!want.trim()) throw new Fail('prázdne meno chatu (napíš meno alebo id, vypíše ich weft chats)');
+  const listing = await rooms.listing(false);
+  const exact = listing.filter((c) => fits(c, want));
+  const live = (c: Row) => Number(c.room.startsWith('!'));
+  const hits = (exact.length ? exact : listing.filter((c) => namesOf(c).some((n) => n && n.includes(want)))).sort((a, b) => live(b) - live(a) || b.ts - a.ts);
   if (hits.length === 1) return hits[0]!.room;
-  if (!hits.length) throw new Fail(`žiadny chat sa nevolá „${text}“ (weft chats ${pyRepr(text)} hľadá aj časť mena)`);
-  const lines = hits.slice(0, 20).map((c) => `  ${c.room}  ${ljust(c.network, 9)} ${c.title}`).join('\n');
-  throw new Fail(`„${text}“ sedí na ${hits.length} chatov, zadaj room id:\n${lines}`);
+  if (!hits.length) {
+    const near = closest(want, listing.map((c) => [fold(c.title), c.title]));
+    throw new Fail(`žiadny chat sa nevolá „${text}“${near.length ? `; podobné: ${near.join(' · ')}` : ` (weft search ${pyRepr(text)} hľadá v správach)`}`);
+  }
+  const line = (c: Row) => `  ${short(c.room)}  ${ljust(c.network, 9)} ${when(c.ts)}  ${c.title}`;
+  if (reading && exact.length) {
+    rooms.mx.note(`weft: chatov „${text}“ je ${hits.length}, toto je ten živý a najnovší; ďalšie:\n${hits.slice(1, 6).map(line).join('\n')}\n`);
+    return hits[0]!.room;
+  }
+  throw new Fail(`„${text}“ sedí na ${hits.length} chatov, namiesto mena daj id:\n${hits.slice(0, 8).map(line).join('\n')}${hits.length > 8 ? '\n  … spresni meno' : ''}`);
 }
 
 // ------------------------------------------------------------------ shared links (the same cards as app/src/links.ts)
@@ -768,7 +872,8 @@ function cardText(c: Card) {
 
 /** A chat's network; mail lives only in the archive, under ids its importer gives (archive:gmail:..., archive:outlook:...). */
 function roomNet(rooms: Rooms, rid: string) {
-  for (const app of Object.keys(MAIL_APPS)) if (rid.startsWith(`archive:${app}:`)) return app;
+  const old = /^archive:([a-z]+):/.exec(rid)?.[1]; // archive:gmail:…, archive:messenger:…
+  if (old) return old;
   return rooms.rooms.get(rid)?.net ?? '';
 }
 
@@ -862,12 +967,131 @@ async function matrixMessages(mx: Matrix, rooms: Rooms, rid: string, limit: numb
   for (const ev of out.slice(0, limit)) {
     const c = obj(or(edits.get(str(ev.event_id)), or(ev.content, {})));
     if (hidden(c) || truthy(c['fi.mau.bridge_state'])) continue;
+    const files = filesOf(c, str(ev.event_id));
     msgs.push({
       id: ev.event_id, ts: ev.origin_server_ts as number, sender: rooms.sender(rid, str(ev.sender)), me: ev.sender === mx.user,
-      text: summary(c), edited: edits.has(str(ev.event_id)), links: truthy(c) && mx.links ? await linkCards(mx, c, net) : [],
+      text: [summary(c), ...files.map((f) => `(weft file ${quoted(f.id)}${files.length > 1 ? `, ${f.name}` : ''}${f.size ? `, ${sizeOf(f.size)}` : ''})`)].filter(Boolean).join('  '),
+      ...(files.length ? { files: files.map(({ url: _, ...f }) => f) } : {}), edited: edits.has(str(ev.event_id)), links: truthy(c) && mx.links ? await linkCards(mx, c, net) : [],
     });
   }
   return msgs;
+}
+
+const quoted = (id: string) => (/^[\w-]+$/.test(id) ? id : `'${id}'`);
+
+type LiveFile = { id: string; name: string; mime: string; size: number; url: string };
+/** The files a message carries; its id names the first one, id#2 the next (a homework's or an EduPage message's). */
+function filesOf(c: Json, id: string): LiveFile[] {
+  const one = (x: Json, name: unknown): [unknown, Json, unknown] => [x.url, obj(or(x.info, x)), name];
+  const all = [...(truthy(c.url) ? [one(c, or(c.filename, c.body))] : []), ...list(c[EDU_FILES]).map((f) => one(obj(f), get(f, 'name')))];
+  return all.filter(([url]) => typeof url === 'string' && url.startsWith('mxc://')).map(([url, info, name], i) => ({
+    id: i ? `${id}#${i + 1}` : id, name: str(or(name, 'subor')), mime: str(or(info.mimetype, '')), size: Number(or(info.size, 0)), url: url as string,
+  }));
+}
+
+/** A file of a live message, by the message's id: looked for in every room when nobody says which (about a second). */
+async function liveFile(mx: Matrix, id: string, chat: string | null): Promise<{ name: string; res: Response }> {
+  const [eid = '', nth] = id.split('#');
+  const all = chat ? [(await openChat(mx, chat, true))[1]] : list(get(await mx.call('GET', '/joined_rooms'), 'joined_rooms')).map(str);
+  let ev: Json | null = null;
+  for (let i = 0; i < all.length && !ev; i += 50) {
+    const found = await Promise.all(all.slice(i, i + 50).map((r) => mx.call('GET', `/rooms/${q(r)}/event/${q(eid)}`).catch((e) => {
+      if (e instanceof HttpError) return null;
+      throw e;
+    })));
+    ev = (found.find(Boolean) as Json | undefined) ?? null;
+  }
+  if (!ev) throw new Fail(`správa ${eid} v živých chatoch nie je (id vypíše weft read CHAT)`);
+  const files = filesOf(obj(ev.content), eid);
+  const f = files[nth ? Number(nth) - 1 : 0];
+  if (!f) throw new Fail(files.length ? `správa má ${files.length} súbory: ${files.map((x) => quoted(x.id)).join(' ')}` : 'správa nemá súbor');
+  const [server, media] = f.url.slice(6).split('/');
+  const res = await request(`${HS}/_matrix/client/v1/media/download/${q(server ?? '')}/${q(media ?? '')}`, { headers: { Authorization: `Bearer ${mx.token}` } }, 180);
+  if (!res.ok) throw new Fail(`súbor ${f.name} sa teraz nedá stiahnuť (homeserver: ${res.status})`);
+  return { name: f.name, res };
+}
+
+/** A file only the archive has: by its number, or by its message's id when that has one file. */
+async function oldFile(mx: Matrix, id: string): Promise<{ name: string; res: Response }> {
+  let n = id;
+  if (!/^\d+$/.test(id)) {
+    const db = new Database(ARCHIVE_DB, { readonly: true });
+    const files = (() => {
+      try {
+        db.run('PRAGMA busy_timeout = 30000');
+        return messageFiles(db, [id]).get(id) ?? [];
+      } finally {
+        db.close();
+      }
+    })();
+    if (files.length !== 1) throw new Fail(files.length ? `správa má ${files.length} súbory: ${files.map((f) => `${f.id} (${f.name})`).join(', ')}` : `súbor „${id}“ nie je (id vypíše weft read CHAT)`);
+    n = String(files[0]!.id);
+  }
+  const res = await request(`${ARCHIVE}/_archive/media/${n}`, { headers: { Authorization: `Bearer ${mx.token}` } }, 180);
+  if (!res.ok) {
+    const said: Record<number, string> = { 404: `súbor ${n} archív nemá`, 502: `súbor ${n} sa teraz nedá stiahnuť (Discord alebo homeserver neodpovedá)` };
+    throw new Fail(said[res.status] ?? `súbor ${n}: ${res.status}`);
+  }
+  return { name: unquote(/filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? ''), res };
+}
+
+type Waiting = Wait & { who: string; network: string; rooms: string[]; group?: string };
+const cut = (s: string, n: number) => ([...s].length > n ? `${pySlice(s, n - 1)}…` : s);
+/** How long ago: 5m, 3h, 2d. */
+const ago = (ts: number) => {
+  const min = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+  return min < 60 ? `${min}m` : min < 48 * 60 ? `${Math.round(min / 60)}h` : `${Math.round(min / 1440)}d`;
+};
+
+/** Everyone waiting for Karchi's answer (waiting.ts), those who asked something first, then the newest; and how many more
+ *  only thanked, greeted or sent a photo. Live chats only: no mail, school or connectors, none he archived, made low
+ *  priority or hid under „Bez odpovede“. */
+async function whoWaits(mx: Matrix, rooms: Rooms, days: number, net: string | null, everything: boolean): Promise<[Waiting[], number]> {
+  const since = Date.now() - days * 864e5;
+  const [rows, hid] = await Promise.all([rooms.listing(true, false), mx.account(REPLY_SKIP)]);
+  const others = (it: Room) => [...it.members.keys()].filter((u) => u !== mx.user && !BOT.test(u));
+  // A bridge says a chat is one-to-one; Teams and Matrix do not, there one other person makes it so.
+  const direct = (it: Room) => !it.server_id && others(it).length === 1 && (it.dm === true || it.net === 'teams' || it.net === 'matrix');
+  const flt = q(pyDumps({ types: [...MESSAGE_TYPES, 'm.reaction'], lazy_load_members: true }, null));
+  const live = rows.filter((r) => !r.readonly && !r.low && !r.archived && r.ts >= since && (!net || r.network.split('+').includes(net))
+    && !r.network.split('+').some((x) => READ_ONLY.has(x) || x === 'edupage' || x === 'hermes'));
+  const found = await Promise.all(live.map(async (r): Promise<Waiting | null> => {
+    const ids = (Array.isArray(r.rooms) ? r.rooms.map(str) : [r.room]).filter((id) => rooms.rooms.has(id));
+    const dm = ids.every((id) => direct(rooms.rooms.get(id)!));
+    if (dm && ids.every((id) => rooms.rooms.get(id)!.last?.sender === mx.user)) return null;
+    const said = (await Promise.all(ids.map((id) => saidIn(mx, rooms, id, dm ? 40 : 100, flt)))).flat().filter((m) => m.me || m.ts >= since);
+    const w = waiting(said, dm);
+    if (!w || hid[w.room] === w.id) return null;
+    return { ...w, who: dm ? r.title : w.sender, network: rooms.rooms.get(w.room)!.net || 'matrix', rooms: ids, ...(dm ? {} : { group: r.title }) };
+  }));
+  const all = found.filter((w) => w !== null).sort((a, b) => Number(asks(b.kind)) - Number(asks(a.kind)) || b.ts - a.ts);
+  const loud = all.filter((w) => !['ack', 'hello', 'file'].includes(w.kind));
+  return everything ? [all, 0] : [loud, all.length - loud.length];
+}
+
+/** A room's newest messages as the waiting rule takes them. */
+async function saidIn(mx: Matrix, rooms: Rooms, rid: string, limit: number, flt: string): Promise<Said[]> {
+  const chunk = list(obj(await mx.call('GET', `/rooms/${q(rid)}/messages?dir=b&limit=${limit}&filter=${flt}`)).chunk).map(obj);
+  const edits = new Map<string, Json>();
+  const liked = new Set<string>();
+  const out: Said[] = [], answers = new Map<string, string>();
+  for (const ev of chunk) {
+    const c = obj(or(ev.content, {})), rel = obj(or(c['m.relates_to'], {}));
+    const about = str(rel.event_id);
+    if (ev.type === 'm.reaction') {
+      if (ev.sender === mx.user) liked.add(about);
+    } else if (rel.rel_type === 'm.replace') {
+      if (!edits.has(about)) edits.set(about, obj(or(c['m.new_content'], c)));
+    } else if (truthy(c) && !truthy(c['fi.mau.bridge_state']) && !BOT.test(str(ev.sender))) {
+      const names = list(get(c['m.mentions'], 'user_ids')).includes(mx.user) || str(or(c.formatted_body, '')).includes(`matrix.to/#/${mx.user}`);
+      const sender = rooms.sender(rid, str(ev.sender)), me = ev.sender === mx.user;
+      if (!me && isBot(sender)) continue;
+      out.push({ id: str(ev.event_id), ts: ev.origin_server_ts as number, room: rid, me, sender, text: summary(c), names });
+      answers.set(str(ev.event_id), str(get(rel['m.in_reply_to'], 'event_id')));
+    }
+  }
+  const mine = new Set(out.filter((m) => m.me).map((m) => m.id));
+  return out.map((m) => ({ ...m, names: m.names || mine.has(answers.get(m.id)!), reacted: liked.has(m.id), ...(edits.has(m.id) ? { text: summary(edits.get(m.id)) } : {}) }));
 }
 
 /** The room's last messages as events, oldest first, without edits. */
@@ -975,11 +1199,12 @@ async function read(mx: Matrix, rooms: Rooms, rid: string, limit: number, before
   return msgs.sort((a, b) => a.ts - b.ts);
 }
 
-export async function search(mx: Matrix, rooms: Rooms, text: string, limit: number, room: string | null) {
+export async function search(mx: Matrix, rooms: Rooms, text: string, limit: number, room: string | null, net: string | null = null) {
+  const only = room ? [room] : net ? [...rooms.rooms.values()].filter((it) => it.net === net).map((it) => it.id) : null;
   type Hit = Json & { room: string; ts: number; text: string; content?: Json };
   const out: Hit[] = [];
   try {
-    const body = { search_categories: { room_events: { search_term: text, order_by: 'recent', filter: { types: MESSAGE_TYPES, ...(room ? { rooms: [room] } : {}), limit } } } };
+    const body = { search_categories: { room_events: { search_term: text, order_by: 'recent', filter: { types: MESSAGE_TYPES, ...(only ? { rooms: only } : {}), limit } } } };
     const res = list(get(obj(get(obj(await mx.call('POST', '/search', body, 60)).search_categories, 'room_events')), 'results') ?? []);
     let hidden: ((c: Json) => boolean) | null = null;
     for (const hit of res) {
@@ -993,17 +1218,17 @@ export async function search(mx: Matrix, rooms: Rooms, text: string, limit: numb
     }
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
-    process.stderr.write(`weft: homeserver search: ${e.message}\n`);
+    mx.note(`weft: homeserver search: ${e.message}\n`);
   }
   try {
-    const r = await http(ARCHIVE, 'GET', `/_archive/search?q=${q(text)}&limit=${room ? limit * 3 : limit}`, undefined, mx.token, 60);
+    const r = await http(ARCHIVE, 'GET', `/_archive/search?q=${q(text)}&limit=${only ? 500 : limit}`, undefined, mx.token, 60);
     for (const m of list(get(r, 'results') ?? []).map(obj)) {
-      if (room && m.room !== room) continue;
+      if (room ? m.room !== room : net && roomNet(rooms, str(m.room)) !== net) continue;
       out.push({ room: str(m.room), ts: m.ts as number, sender: truthy(m.me) ? 'Ja' : str(m.sender), text: m.body as string, archive: true, content: { body: m.body } });
     }
   } catch (e) {
     if (!(e instanceof HttpError || e instanceof NetError)) throw e;
-    process.stderr.write(`weft: archive search: ${e.message}\n`);
+    mx.note(`weft: archive search: ${e.message}\n`);
   }
   const seen = new Set<string>();
   const uniq: Hit[] = [];
@@ -1373,15 +1598,18 @@ async function messageOf(mx: Matrix, rid: string, eid: string) {
 function parser() {
   const p = new Parser('weft', { description: DOC, epilog: EPILOG });
   p.flag('--json', { help: 'JSON instead of lines' });
-  let s = p.command('chats');
+  let s = p.command('waiting');
+  s.option('--net').option('--days', { type: 'int', default: 14 }).option('-n', { type: 'int', default: 20 });
+  s.flag('--all', { help: 'also those whose last word was only thanks, a greeting or a photo' });
+  s = p.command('chats');
   s.positional('text', { nargs: '?' }).flag('--unread').option('--net').option('-n', { type: 'int', default: 30 }).flag('--all', { help: 'also low and archived' });
   s = p.command('read');
   s.positional('chat').option('-n', { type: 'int', default: 30 }).option('--before', { type: 'int', help: 'ms timestamp' });
   s.flag('--no-links', { help: 'skip what shared links point to' });
   s = p.command('search');
-  s.positional('text', { nargs: '+' }).option('--chat').option('-n', { type: 'int', default: 30 });
+  s.positional('text', { nargs: '+' }).option('--chat').option('--net').option('-n', { type: 'int', default: 30 });
   s.flag('--no-links', { help: 'skip what shared links point to' });
-  p.command('file', "an old message's attachment, to standard output").positional('id', { type: 'int' });
+  p.command('file', "a message's attachment, to standard output").positional('id').option('--chat', { help: 'where the message is, when known' });
   p.command('link', "what one link points to (also a mail's link that is not read by itself)").positional('url');
   s = p.command('send');
   s.positional('chat').positional('text', { nargs: '*' }).flag('--yes');
@@ -1395,6 +1623,7 @@ function parser() {
   s.option('--minutes', { type: 'int', default: 30 }).option('--with', { dest: 'who', action: 'append', default: [], metavar: 'WHO' });
   s.flag('--no-link').flag('--yes');
   p.command('ms-consent');
+  p.command('mcp', 'an MCP server on standard input and output: reads and drafts, never sends');
   s = p.command('draft');
   s.positional('chat', { nargs: '?' }).positional('text', { nargs: '*' }).option('--file', { action: 'append', metavar: 'PATH' });
   s.option('--mail', { metavar: 'TO' }).option('--subject', { default: '' }).option('--cc', { default: '' }).option('--from', { dest: 'frm', metavar: 'ACCOUNT' });
@@ -1418,11 +1647,31 @@ function parser() {
   return p;
 }
 
-export async function main(argv: string[]) {
-  const a = parser().parse(argv);
+/** JSON for a script: a list one item a line, everything else on one, so an agent that prints it reads no indentation. */
+const dumps = (o: unknown) => (Array.isArray(o) && o.length ? `[\n${o.map((x) => pyDumps(x, null)).join(',\n')}\n]` : pyDumps(o, null));
+
+/** --json is taken wherever it stands (agents put it last), up to a `--`. */
+export function command(argv: string[]): Parsed {
+  const end = argv.includes('--') ? argv.indexOf('--') : argv.length;
+  const json = argv.slice(0, end).includes('--json');
+  const a = parser().parse([...argv.slice(0, end).filter((x) => x !== '--json'), ...argv.slice(end)]);
+  return { ...a, json };
+}
+
+export async function main(argv: string[], print: (text: string) => void = (text) => process.stdout.write(text), note?: (text: string) => void) {
+  const a = command(argv);
+  if (a.cmd === 'mcp') {
+    return serve(async (args) => {
+      let text = '';
+      const add = (t: string) => void (text += t);
+      await main(args, add, add);
+      return text;
+    });
+  }
   const mx = await Matrix.login();
   mx.links = !a.no_links;
-  const out = (o: unknown, lines: string[]) => process.stdout.write(`${a.json ? pyDumps(o, 1) : lines.join('\n')}\n`);
+  if (note) mx.note = note;
+  const out = (o: unknown, lines: string[]) => print(`${a.json ? dumps(o) : lines.join('\n')}\n`);
   const cmd = a.cmd as string;
   const s = (k: string) => a[k] as string | null;
   const n = (k: string) => a[k] as number;
@@ -1611,14 +1860,10 @@ export async function main(argv: string[]) {
   }
 
   if (cmd === 'file') {
-    const id = a.id as number;
-    if (process.stdout.isTTY) throw new Fail(`súbor ide na štandardný výstup: weft file ${id} > NÁZOV`);
-    const res = await request(`${ARCHIVE}/_archive/media/${id}`, { headers: { Authorization: `Bearer ${mx.token}` } }, 180);
-    if (!res.ok) {
-      const said: Record<number, string> = { 404: `súbor ${id} archív nemá`, 502: `súbor ${id} sa teraz nedá stiahnuť (Discord alebo homeserver neodpovedá)` };
-      throw new Fail(said[res.status] ?? `súbor ${id}: ${res.status}`);
-    }
-    const name = unquote(/filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? '');
+    const id = pyStrip(s('id')!);
+    if (!id) throw new Fail("prázdne id súboru: weft read CHAT ho vypíše pri správe, v JSON je to files[].id");
+    if (process.stdout.isTTY) throw new Fail(`súbor ide na štandardný výstup: weft file ${quoted(id)} > NÁZOV`);
+    const { name, res } = id.startsWith('$') ? await liveFile(mx, id, s('chat')) : await oldFile(mx, id);
     let size = 0;
     const writer = Bun.stdout.writer();
     for await (const chunk of res.body ?? []) {
@@ -1637,12 +1882,23 @@ export async function main(argv: string[]) {
     return out(card, card.lines as string[]);
   }
 
-  const rooms = await new Rooms(mx).load();
+  const net = s('net') ?? null;
+  if (net && !NET_NAMES.has(net)) throw new Fail(`sieť „${net}“ nepoznám; sú: ${[...NET_NAMES].join(', ')}`);
+  if (cmd === 'waiting') {
+    const rooms = await new Rooms(mx).load();
+    const [rows, quiet] = await whoWaits(mx, rooms, n('days'), net, a.all as boolean);
+    const shown = rows.slice(0, n('n'));
+    const lines = shown.map((w) => `${rjust(ago(w.since), 5)}  ${ljust(w.kind, 8)} ${ljust(w.network, 9)} ${w.who}${w.group ? ` · ${w.group}` : ''}${w.count > 1 ? ` (${w.count} ${w.count < 5 ? 'správy' : 'správ'})` : ''}  —  ${cut(w.text, 220)}  (${short(w.room)})`);
+    if (rows.length > shown.length) lines.push(`… a ďalších ${rows.length - shown.length}: -n ${rows.length}`);
+    if (quiet) lines.push(`+ ${quiet} s poďakovaním, pozdravom alebo len fotkou: --all`);
+    return out(shown, lines.length ? lines : ['(nikto nečaká)']);
+  }
   if (cmd === 'chats') {
+    const rooms = await new Rooms(mx).load();
     let rows = await rooms.listing();
     if (!a.all) rows = rows.filter((r) => !r.archived);
     if (a.unread) rows = rows.filter((r) => r.unread && !r.low);
-    if (s('net')) rows = rows.filter((r) => r.network.split('+').includes(s('net')!));
+    if (net) rows = rows.filter((r) => r.network.split('+').includes(net));
     if (s('text')) rows = rows.filter((r) => fold(r.title).includes(fold(s('text'))) || fold(r.name ?? '').includes(fold(s('text'))));
     rows = rows.slice(0, n('n'));
     // A Discord announcement channel says so, as in Weft (the archive reads its type from the bridge).
@@ -1655,24 +1911,24 @@ export async function main(argv: string[]) {
       }
       for (const r of rows) if (get(or(kinds[r.room], {}), 'type') === 5) r.kind = 'oznamy';
     }
-    return out(rows, rows.length ? rows.map((r) => `${r.unread ? '●' : ' '} ${rjust(when(r.ts), 16)}  ${ljust(r.network, 9)} ${r.title}${r.kind ? ' [oznamy]' : ''}  —  ${pySlice(oneline(r.last), 120)}  (${r.room})`) : ['(nič)']);
+    return out(rows, rows.length ? rows.map((r) => `${r.unread ? '●' : ' '} ${rjust(when(r.ts), 16)}  ${ljust(r.network, 9)} ${r.title}${r.kind ? ' [oznamy]' : ''}  —  ${pySlice(oneline(r.last), 120)}  (${short(r.room)})`) : ['(nič)']);
   }
   if (cmd === 'read') {
-    const rid = await findChat(rooms, s('chat')!);
+    const [rooms, rid] = await openChat(mx, s('chat')!, true);
     const msgs = await read(mx, rooms, rid, n('n'), a.before as number | null);
-    const head = `# ${await rooms.name(rid)} (${rid})`;
+    const head = `# ${await rooms.name(rid)} (${short(rid)})`;
     return out({ room: rid, messages: msgs }, [head, ...msgs.flatMap((m) => [`${rjust(when(m.ts), 16)}  ${str(m.sender)}: ${m.text}`,
       ...list(m.links).flatMap((card) => list(get(card, 'lines')).map((x) => `${' '.repeat(18)}↳ ${str(x)}`))])]);
   }
   if (cmd === 'search') {
-    const rid = s('chat') ? await findChat(rooms, s('chat')!) : null;
-    const hits = await search(mx, rooms, (a.text as string[]).join(' '), n('n'), rid);
-    const lines = hits.flatMap((m) => [`${rjust(when(m.ts), 16)}  ${str(m.chat)}  ${str(m.sender)}: ${pySlice(oneline(m.text), 200)}`,
-      ...list(m.links).flatMap((card) => list(get(card, 'lines')).map((x) => `${' '.repeat(18)}↳ ${pySlice(oneline(x), 300)}`))]);
+    const [rooms, rid] = s('chat') ? await openChat(mx, s('chat')!, true) : [await new Rooms(mx).load(), null];
+    const hits = await search(mx, rooms, (a.text as string[]).join(' '), n('n'), rid, net);
+    const lines = hits.flatMap((m) => [`${rjust(when(m.ts), 16)}  ${str(m.chat)}  ${str(m.sender)}: ${pySlice(oneline(m.text), 200)}  (${short(m.room)})`,
+      ...list(m.links).flatMap((card) => list(get(card, 'lines')).slice(0, 1).map((x) => `${' '.repeat(18)}↳ ${pySlice(oneline(x), 200)}`))]);
     return out(hits, lines.length ? lines : ['(nič)']);
   }
   if (cmd === 'send') {
-    const rid = await findChat(rooms, s('chat')!);
+    const [rooms, rid] = await openChat(mx, s('chat')!);
     await rooms.written(rid, 'správu');
     const text = (a.text as string[]).length ? await textArg(a.text as string[]) : '';
     const files = filesArg(a.file as string[] | null);
@@ -1737,7 +1993,7 @@ export async function main(argv: string[]) {
   }
   if (cmd === 'draft') {
     if (!s('chat')) throw new Fail('komu: weft draft CHAT TEXT, alebo weft draft --mail ADRESA TEXT');
-    const rid = await findChat(rooms, s('chat')!);
+    const [rooms, rid] = await openChat(mx, s('chat')!);
     const net = roomNet(rooms, rid);
     let mail: Json | null = null;
     if (rid.startsWith('archive:')) {
@@ -1760,6 +2016,7 @@ export async function main(argv: string[]) {
       : `v chate ${await rooms.name(rid)} (navrchu v Odložených)`;
     return out(item, [`koncept je vo Wefte ${where}${files.length ? ` (${files.length} súbor/y)` : ''}; odošle ho Karchi`]);
   }
+  const rooms = await new Rooms(mx).load();
   if (cmd === 'relay') {
     const rid = await findChat(rooms, s('chat')!), to = await findChat(rooms, s('to')!);
     if (rid.startsWith('archive:') && !Object.hasOwn(MAIL_APPS, roomNet(rooms, rid))) await rooms.written(rid, 'sledovanie');
