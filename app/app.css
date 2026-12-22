@@ -1199,6 +1199,10 @@ button.boxname { cursor: pointer; }
 .calwhen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .calmode { display: flex; gap: 6px; }
 .calmode input { flex: 1; min-width: 0; }
+.mspeople { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.mspeople svg { flex: none; width: 16px; height: 16px; }
+.mspeople input { flex: 1; min-width: 0; }
+.msanswer { display: flex; flex-direction: column; gap: 8px; }
 form.bookedit { display: flex; flex-direction: column; }
 form.bookedit .row { display: flex; gap: 8px; padding: 8px 12px; }
 input.hm { width: 9ch; text-align: center; font-variant-numeric: tabular-nums; }

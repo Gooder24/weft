@@ -276,6 +276,23 @@ function calendarDoc() {
   ] };
 }
 
+/** The Outlook and Teams calendar as the Microsoft bridge answers it: Karchi's own (a series he calls, an invitation
+ *  that waits for his answer) and a colleague's shared one he may only read. Times come in UTC. */
+const MS_ME = 'ty@skola.example.org';
+function msWorld() {
+  const utc = (t: string) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
+  const ev = (id: string, title: string, days: number, h: number, mins: number, more: Json = {}): Json => ({
+    id, title, start: utc(dayAt(days, h)), end: utc(dayAt(days, h + Math.floor(mins / 60), mins % 60)), allDay: false, location: '', notes: '', reminder: 15, online: false, joinUrl: '',
+    webLink: `https://outlook.office365.com/owa/?itemid=${id}`, organizer: { name: 'Ty', address: MS_ME }, isOrganizer: true, attendees: [], answer: 'organizer', series: '', cancelled: false, showAs: 'busy', ...more });
+  const jana = { name: 'Ing. Jana Vargová', address: 'vargova@skola.example.org' };
+  return [
+    { id: 'ms-own', name: 'Calendar', color: '', canEdit: true, isDefault: true, owner: 'Ty', mine: true, events: [
+      ...[0, 7, 14].map((d) => ev(`porada-${d}`, 'Porada tímu', d, 11, 60, { series: 'porada', online: true, joinUrl: 'https://teams.microsoft.com/l/meetup-join/porada', location: 'Microsoft Teams Meeting', attendees: [{ ...jana, answer: 'accepted' }] })),
+      ev('kontrola', 'Kontrola projektu', 1, 12, 60, { isOrganizer: false, organizer: jana, answer: 'notResponded', attendees: [{ name: 'Ty', address: MS_ME, answer: 'none' }] })] },
+    { id: 'ms-jana', name: 'Kalendár', color: '#c98f7a', canEdit: false, isDefault: false, owner: jana.name, mine: false, events: [ev('skolenie', 'Školenie Jany', 2, 13, 60, { organizer: jana })] },
+  ] as { id: string; canEdit: boolean; events: Json[]; [k: string]: unknown }[];
+}
+
 const SVG = (bg: string, fg: string, x: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><rect width="640" height="640" fill="${bg}"/><circle cx="${x}" cy="300" r="140" fill="${fg}"/><rect x="0" y="470" width="640" height="170" fill="${fg}" opacity=".5"/></svg>`;
 // source, kind, minutes ago, author, title, text, picture colours or null
 const FEED_ITEMS: [string, string, number, string, string, string, [string, string] | null][] = [
@@ -391,6 +408,8 @@ export class World {
       mode: 'video', state: 'pending', created: new Date().toISOString(), token: 'demotoken' }] };
   })();
   meetings: Json[] = [];
+  /** The Outlook and Teams calendar; every change the page sent (GET /_demo/mscal, `?consent=0`: the admin has not said yes). */
+  ms = { consent: true, calendars: msWorld(), ops: [] as Json[] };
   /** Whom the page asked a bridge about beside a search, as `net:id`, in order (GET /_demo/profiles). */
   profiles: string[] = [];
   /** How long a bridge takes to tell about one of them (GET /_demo/profiles?ms=…). */
@@ -1083,6 +1102,7 @@ location.replace('/');
       else world.strangers.set(allow, Date.now());
       return json({ id: allow, allowed: req.method === 'PUT' });
     }
+    if ((net === 'teams' || net === 'outlook') && path.endsWith('/v3/calendar')) return msCalendar(req, new URL(req.url).searchParams);
     if (req.method === 'GET') return json({});
     world.writes++;
     if (net === 'teams' && /\/meeting\/[^/]+$/.test(path) && req.method === 'POST') {
@@ -1097,6 +1117,38 @@ location.replace('/');
       return room ? json({ dm_room_mxid: room }) : json({ errcode: 'M_NOT_FOUND', error: 'no such thread' }, 404);
     }
     return json({ errcode: 'M_FORBIDDEN', error: 'Accounts cannot be changed in the demo.' }, 403);
+  }
+
+  /** The Microsoft bridge's calendar (matrix-microsoft, internal/bridge/calendar.go). */
+  async function msCalendar(req: Request, q: URLSearchParams) {
+    const { ms } = world;
+    if (req.method === 'GET') {
+      const from = Date.parse(q.get('from') ?? ''), to = Date.parse(q.get('to') ?? '');
+      const account = { product: 'teams', login: 'demo-teams', name: MS_ME };
+      if (!ms.consent) return json({ accounts: [{ ...account, errcode: 'SK.KARCHI.NEEDS_CONSENT', error: 'Kalendár Weft ešte nesmie čítať. Správca: https://login.example.org/demo/v2.0/adminconsent?client_id=demo', calendars: [] }] });
+      return json({ accounts: [{ ...account, calendars: ms.calendars.map((c) => ({ ...c, events: c.events.filter((e) => Date.parse(String(e.start)) < to && Date.parse(String(e.end)) > from) })) }] });
+    }
+    world.writes++;
+    const b = (await req.json().catch(() => ({}))) as Json;
+    ms.ops.push(b);
+    const c = ms.calendars.find((x) => x.id === b.calendar);
+    if (!c?.canEdit) return json({ errcode: 'SK.KARCHI.REFUSED', error: 'Microsoft odmietol' }, 400);
+    const sent = (b.event ?? {}) as Json;
+    // The page's zone is this machine's: a time without one is read the same way here.
+    const fields = (e: Json): Json => ({ ...('title' in e ? { title: e.title } : {}), ...('location' in e ? { location: e.location } : {}), ...('notes' in e ? { notes: e.notes } : {}), ...('reminder' in e ? { reminder: e.reminder } : {}),
+      ...('start' in e ? { allDay: e.allDay, start: e.allDay ? String(e.start).slice(0, 10) : new Date(String(e.start)).toISOString(), end: e.allDay ? String(e.end).slice(0, 10) : new Date(String(e.end)).toISOString() } : {}),
+      ...('attendees' in e ? { attendees: String(e.attendees).split(',').map((a) => a.trim()).filter(Boolean).map((address) => ({ name: '', address, answer: 'none' })) } : {}) });
+    if (b.op === 'create') {
+      const made = { ...msWorld()[0]!.events[0]!, id: `ms-new-${ms.ops.length}`, series: '', attendees: [], online: sent.online === true, joinUrl: sent.online ? `https://teams.microsoft.com/l/meetup-join/ms-${ms.ops.length}` : '', ...fields(sent) };
+      c.events.push(made);
+      return json({ event: made });
+    }
+    const mine = (e: Json) => e.id === b.id || e.series === b.id;
+    if (!c.events.some(mine)) return json({ errcode: 'M_NOT_FOUND', error: 'Udalosť medzitým zmizla.' }, 404);
+    if (b.op === 'update') c.events = c.events.map((e) => (mine(e) ? { ...e, ...fields(sent) } : e));
+    else if (b.op === 'delete' || b.answer === 'no') c.events = c.events.filter((e) => !mine(e));
+    else c.events = c.events.map((e) => (mine(e) ? { ...e, answer: b.answer === 'yes' ? 'accepted' : 'tentativelyAccepted' } : e));
+    return json(b.op === 'update' ? { event: c.events.find(mine) } : {});
   }
 
   async function calendar(req: Request, path: string, q: URLSearchParams) {
@@ -1177,6 +1229,7 @@ location.replace('/');
       if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
       if (path === '/_demo/facegroup') return json({ room: world.faceGroup() });
       if (path === '/_demo/groups') return json({ groups: world.groups });
+      if (path === '/_demo/mscal') { if (u.searchParams.has('consent')) world.ms.consent = u.searchParams.get('consent') === '1'; return json(world.ms.ops); }
       if (path === '/_demo/joinlag') { world.joinLag = Number(u.searchParams.get('ms')) || 0; return json({ joinLag: world.joinLag }); }
       if (path === '/_demo/location') return json({ sent: world.location(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('geo') || '', u.searchParams.get('name') || '') });
       if (path === '/_demo/remove') return json({ removed: world.remove(u.searchParams.get('text') || '\0') });

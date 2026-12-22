@@ -6,7 +6,7 @@ import type { IconName } from '../icons.ts';
 import { findWhen } from '../when.ts';
 import { meetLink, meetMode, type MeetMode } from '../meet-mode.ts';
 import type { CallError, Child, Ev, Room } from '../types.ts';
-import { sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
+import { isMsCal, msCalendarSettings, msCalendars, msDelete, msDeleteNote, msEditable, msEnsure, msEventOf, msFoot, msLoadKept, msMove, msMoves, msPeople, msPeopleField, msRows, msSave, msWaits, msWritable, sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ calendar
 // Weft's own calendars, kept on asus (server/calendar/ in weft-api) in Kalendarix's calendars.json layout, with all
 // Kalendarix does, no Kalendarix needed: Settings → Kalendár adds, edits and deletes calendars and categories, imports,
@@ -45,6 +45,8 @@ type CalEdit = CalRef & {
   location: string; notes: string; alarm: string; category: string; accent: string; more: boolean;
   /** How it meets (videohovor, hovor, osobne; '' unsaid), and for a new video call whether Uložiť makes a Teams meeting. */
   mode: MeetMode | ''; teams?: boolean; teamsBusy?: boolean;
+  /** An Outlook event's invited people (addresses with commas), and its save on the way (64-microsoft-calendar.ts). */
+  people?: string; msBusy?: boolean;
   /** Photos pasted into the note (Ctrl+V) or picked, as mxc:// addresses; `adding` counts uploads still on their way. */
   photos: string[]; adding?: number; photoError?: string;
   /** Uložiť pressed while a photo was uploading: the save (its scope) runs once the uploads are done. */
@@ -109,8 +111,14 @@ export function calSubjectsShown<T extends { cal: Cal.Cal; event: Cal.CalEvent }
   return items.filter((i) => !(i.cal.id === TIMETABLE_CAL && !i.event.allDay
     && (Cal.lessonChange(i.event)?.kind === 'cancelled' || off.has(Cal.titleKey(i.event.title || '')))));
 }
-/** The file with the booking requests that wait laid beside it (57-booking.ts): drawn, never saved or edited. */
-export const calDocShown = (): CalFile => { const b = bookingCalendar(); return b ? { ...cal.doc!, calendars: [...cal.doc!.calendars, b] } : cal.doc!; };
+/** The file with the booking requests that wait (57-booking.ts) and the Outlook and Teams calendars
+ *  (64-microsoft-calendar.ts) laid beside it: drawn, never saved into it. */
+export const calDocShown = (): CalFile => {
+  const b = bookingCalendar(), ms = msCalendars();
+  return b || ms.length ? { ...cal.doc!, calendars: [...cal.doc!.calendars, ...(b ? [b] : []), ...ms] } : cal.doc!;
+};
+/** Calendars a new event may go to: Weft's own, then those of Outlook and Teams he may write to. */
+export const calTargets = (): Cal.Cal[] => [...calWritable(), ...msWritable()];
 export const calExpand = (from: number, to: number): Occ[] => calSubjectsShown(Cal.expand(calDocShown(), from, to, calShown)) as Occ[];
 
 export function toggleCalendar() {
@@ -150,6 +158,7 @@ export async function loadCalendar() {
   cal.loaded = true;
   refresh();
   void loadBooking();
+  void msLoadKept().then(() => msEnsure());
   if (!cal.scrolled) calScroll();
   calRefreshFeeds();
   if (calAsked && cal.doc) { const key = calAsked; calAsked = null; history.replaceState(null, '', location.pathname); calShowAlarm(key); }
@@ -275,7 +284,7 @@ export let remindTimer: number | ReturnType<typeof setTimeout> = 0;
 export function calAlarms(now: number) {
   const out: { i: Occ; at: number; key: string }[] = [];
   let ahead = Cal.MS_DAY; // as far ahead as the earliest reminder reaches, at most a month (a longer one rings a month before)
-  for (const c of cal.doc!.calendars || []) for (const e of (c.events || []) as Files.FileEvent[]) if (Number.isFinite(+e.alarmMinutes!)) ahead = Math.max(ahead, Math.min(+e.alarmMinutes! * Cal.MS_MINUTE, 31 * Cal.MS_DAY));
+  for (const c of calDocShown().calendars) for (const e of (c.events || []) as Files.FileEvent[]) if (Number.isFinite(+e.alarmMinutes!)) ahead = Math.max(ahead, Math.min(+e.alarmMinutes! * Cal.MS_MINUTE, 31 * Cal.MS_DAY));
   for (const i of calExpand(now - Cal.MS_DAY, now + ahead + Cal.MS_DAY)) {
     const m = i.event.alarmMinutes;
     if (m === '' || m == null || !Number.isFinite(+m) || +m < 0 || i.start < now - CAL_REMIND_LATE) continue;
@@ -329,7 +338,7 @@ export function calNotify({ i, key }: { i: Occ; key: string }) {
 export function calShowAlarm(key: string) {
   if (!cal.doc) return;
   const start = +key.slice(key.lastIndexOf('|') + 1);
-  const i = (Cal.expand(cal.doc, start, start + 1, () => true) as Occ[]).find((x) => x.key === key);
+  const i = (Cal.expand(calDocShown(), start, start + 1, () => true) as Occ[]).find((x) => x.key === key);
   if (!i) return;
   if (S.surface === 'feed') closeFeed();
   S.panel = 'calendar'; S.overlay = null; S.menu = false;
@@ -432,6 +441,7 @@ export const calChipStyle = (i: Cal.Item) => ({ background: calFill(i), color: i
 export const calWhen = (i: Cal.Item) => (i.allDay ? T('celý deň') : `${calHm(i.start)} – ${calHm(i.end)}`);
 
 export function calendarView() {
+  void msEnsure();
   const today = Cal.dayNumber(Date.now());
   if (cal.today !== today && !cal.edit) {
     if (Cal.dayNumber(cal.cursor) === cal.today) cal.cursor = Cal.startOfDay(Date.now());
@@ -444,9 +454,9 @@ export function calendarView() {
     h('b', { class: 'caltitle' }, calTitle()),
     CAL_VIEWS.map(([id, label, key]) => h('button', { class: cal.view === id ? 'on' : '', title: `${label} (${key})`, onclick: () => calSetView(id) }, label)),
     h('button', { class: cal.search ? 'on' : '', disabled: !cal.doc, title: T('Hľadať (/)'), 'aria-expanded': String(!!cal.search), onclick: () => (cal.search ? calCloseBox() : calOpenSearch()) }, T('Hľadať')),
-    h('button', { class: 'calnew', disabled: !calWritable().length, title: T('Nová udalosť (N)'), onclick: () => calNew() }, T('+ Nová')));
+    h('button', { class: 'calnew', disabled: !calTargets().length, title: T('Nová udalosť (N)'), onclick: () => calNew() }, T('+ Nová')));
   let body: Child;
-  if (!cal.doc || (!cal.doc.calendars.length && cal.loaded)) {
+  if (!cal.doc || (!calDocShown().calendars.length && cal.loaded)) {
     const text = !cal.loaded ? T('Načítavam kalendár…') : cal.error || (S.offline && !cal.doc ? T('Offline a kalendár ešte nie je uložený na tomto počítači.') : '');
     body = h('div', { class: 'empty calempty' }, text || [h('p', {}, T('Zatiaľ tu nie je žiadny kalendár.')),
       h('div', { class: 'calbtns' }, h('button', { class: 'primary', onclick: () => togglePanel('settings', 'calendar') }, T('Pridať kalendár')),
@@ -495,7 +505,7 @@ export function calGrid(days: Date[]) {
         const sub = change?.who && change.kind === 'substitution' ? change : null;
         const note = sub ? T`supluje ${sub.who}` : change?.room ? T`učebňa ${change.room}` : '';
         return h('button', {
-          class: `calev${it.whole.managed ? ' managed' : ''}${it.whole.cal.id === BOOK_CAL ? ' booking' : ''}`, title: `${it.whole.event.title}\n${calWhen(it.whole)}${it.whole.event.location ? `\n${it.whole.event.location}` : ''}${sub ? `\n${T`Supluje ${sub.who} namiesto ${sub.instead}`}` : ''}${change?.room ? `\n${T`Učebňa ${change.room} namiesto ${change.roomBefore}`}` : ''}${it.whole.recurring ? T`\nOpakuje sa ${calRepeatText(it.whole.event.rrule, Date.parse(it.whole.event.start))}` : ''}`,
+          class: `calev${it.whole.managed ? ' managed' : ''}${it.whole.cal.id === BOOK_CAL || msWaits(it.whole.cal.id, it.whole.event) ? ' booking' : ''}`, title: `${it.whole.event.title}\n${calWhen(it.whole)}${it.whole.event.location ? `\n${it.whole.event.location}` : ''}${sub ? `\n${T`Supluje ${sub.who} namiesto ${sub.instead}`}` : ''}${change?.room ? `\n${T`Učebňa ${change.room} namiesto ${change.roomBefore}`}` : ''}${it.whole.recurring ? T`\nOpakuje sa ${calRepeatText(it.whole.event.rrule, Date.parse(it.whole.event.start))}` : ''}`,
           style: { top: `${top}%`, height: `calc(${height}% - 1px)`, left: `calc(${(it.col / it.cols!) * 100}% + 1px)`, width: `calc(${100 / it.cols!}% - 3px)`, ...calChipStyle(it.whole) },
           onclick: (e: On<MouseEvent>) => { e.stopPropagation(); calShow(it.whole); },
           ...calDraggable(it.whole, (e: On<DragEvent>) => { const box = e.currentTarget.getBoundingClientRect(); return { ms: it.start - it.whole.start + (e.clientY - box.top) / box.height * (it.end - it.start) }; }),
@@ -634,7 +644,7 @@ export function calCloseBox() {
 /** The occurrence `cal.detail` points at, as the calendar is now (null once it is gone). */
 export function calDetailOcc(): Occ | null {
   const { key, start } = cal.detail!;
-  return cal.doc ? (Cal.expand(cal.doc, start, start + 1, () => true) as Occ[]).find((x) => x.key === key) || null : null;
+  return cal.doc ? (Cal.expand(calDocShown(), start, start + 1, () => true) as Occ[]).find((x) => x.key === key) || null : null;
 }
 
 /** The lessons of a double period (the same subject straight after one another) are read as one, as Kalendarix's blocks. */
@@ -715,20 +725,23 @@ export function calDetail(): HTMLElement | null {
     : h('div', { class: 'calnear none' }, h('small', {}, label), '–'));
   const row = (iconName: IconName, label: string, value: Child) => h('div', { class: 'caldrow' }, icon(iconName), h('span', { class: 'caldlabel' }, label), h('span', { class: 'caldvalue' }, value));
   const asking = d.asking;
-  const ed = { from: i.cal.id, uid: ev.uid, at: i.start, recurring: i.recurring };
-  const first = !i.recurring || !Cal.countBefore(ev, i.start);
+  const ms = msEventOf(ev);
+  const repeats = i.recurring || !!ms?.series;
+  const ed = { from: i.cal.id, uid: ev.uid, at: i.start, recurring: repeats };
+  const first = !repeats || !Cal.countBefore(ev, i.start);
   const joinUrl = typeof ev.joinUrl === 'string' && /^https:\/\//.test(ev.joinUrl) ? ev.joinUrl : meetLink(ev.location)?.link || null;
   const booking = i.cal.id === BOOK_CAL ? bookingOf(ev.booking) : null;
   let foot: HTMLElement;
   if (booking) foot = h('div', { class: 'calbtns' }, h('span', {}, T('Rezervácia čaká na tvoje potvrdenie.')),
     h('button', { type: 'button', class: 'primary', disabled: book.busy === booking.id, onclick: () => { void bookAnswer(booking.id, true).then(() => { cal.detail = null; render(); }); } }, T('Potvrdiť')),
     h('button', { type: 'button', class: 'ghost', disabled: book.busy === booking.id, onclick: () => { void bookAnswer(booking.id, false).then(() => { cal.detail = null; render(); }); } }, T('Odmietnuť')));
+  else if (ms && !msEditable(i.cal.id, ev)) foot = msFoot(i.cal.id, ev);
   else if (i.managed) foot = h('p', { class: 'bline' }, ev.remote === true ? T('Udalosť prichádza z odoberanej adresy a pri ďalšej obnove sa prepíše; meniť sa dá len tam.') : T('Túto udalosť zapisuje synchronizácia (rozvrh), tu sa nemení.'));
   else if (asking) {
-    foot = h('div', { class: 'calbtns calask' }, h('span', {}, i.recurring ? T('Opakuje sa. Zmazať:') : T`Zmazať „${title}“?`),
-      i.recurring ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'one') }, T('Len túto')) : null,
-      i.recurring && !first ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'following') }, T('Túto a ďalšie')) : null,
-      h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'all') }, i.recurring ? T('Celú sériu') : T('Zmazať')),
+    foot = h('div', { class: 'calbtns calask' }, h('span', {}, repeats ? T('Opakuje sa. Zmazať:') : T`Zmazať „${title}“?`, msDeleteNote(i.cal.id, ev.uid)),
+      repeats ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'one') }, T('Len túto')) : null,
+      repeats && !first ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'following') }, T('Túto a ďalšie')) : null,
+      h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'all') }, repeats ? T('Celú sériu') : T('Zmazať')),
       h('button', { type: 'button', class: 'ghost', 'data-cal-back': '', onclick: () => { d.asking = false; render(); calDetailBox()?.querySelector<HTMLElement>('.caldetail-foot .danger')?.focus(); } }, T('Späť')));
   } else {
     foot = h('div', { class: 'calbtns' },
@@ -741,7 +754,7 @@ export function calDetail(): HTMLElement | null {
         category ? h('span', { class: 'caltag', style: { background: category.color, color: inkOn(category.color) } }, category.name) : null,
         h('span', { class: 'caltag plain' }, i.cal.name || T('Bez názvu')),
         calStripe(i) ? h('span', { class: 'caltag-swatch', style: { background: calStripe(i) }, title: T('Druhá farba') }) : null),
-      h('button', { type: 'button', class: 'ghost', 'aria-pressed': String(d.coloring), title: T('Druhá farba'), onclick: () => { d.coloring = !d.coloring; render(); } }, icon('fill')),
+      ms ? null : h('button', { type: 'button', class: 'ghost', 'aria-pressed': String(d.coloring), title: T('Druhá farba'), onclick: () => { d.coloring = !d.coloring; render(); } }, icon('fill')),
       h('button', { type: 'button', class: 'ghost caldetail-close', 'aria-label': T('Zavrieť'), title: T('Zavrieť (Esc)'), onclick: calCloseBox }, '×')),
     h('h3', { class: cancelled ? 'cancelled' : '' }, title),
     h('p', { class: 'calwhenline' }, calWhenLine(start, end, i.allDay), h('span', { class: `calfar ${far.kind}` }, far.text)),
@@ -759,6 +772,7 @@ export function calDetail(): HTMLElement | null {
       parts.length > 1 ? row('alarm-clock', T('Hodiny'), parts.map((p) => `${calHm(p.start)} – ${calHm(p.end)}`).join(', ')) : null,
       Object.hasOwn(MEET_LABELS, String(ev.mode)) ? row(MEET_ICONS[ev.mode as MeetMode], T('Spôsob'), MEET_LABELS[ev.mode as MeetMode]) : null,
       joinUrl ? row('link', T('Pripojiť'), h('a', { href: joinUrl, target: '_blank', rel: 'noopener noreferrer', class: 'caljoin' }, T('Pripojiť sa'))) : null,
+      msRows(i.cal.id, ev, row),
       ev.location && ev.location !== joinUrl ? row('flag', i.cal.id === BOOK_CAL ? T('Kontakt') : T('Miesto'), calLinked(ev.location)) : null,
       details.fields.map((f) => row(CAL_FIELD_ICONS[f.kind]!, f.label, calLinked(f.value))),
       i.recurring ? row('calendar', T('Opakovanie'), calRepeatText(ev.rrule, Date.parse(ev.start))) : null,
@@ -1017,7 +1031,7 @@ export function calRuleOf(ed: CalEdit, ref: Date, anchor: Date = ref, movedFrom:
  *  brings it back to the eye. Escape, Zrušiť and Uložiť still close it. */
 // A change is a field Karchi fills in, as written (also a blank or invalid one); what only shows or asks, or was
 // changed and set back, is none.
-export const CAL_EDIT_FIELDS: (keyof CalEdit)[] = ['cal', 'title', 'allDay', 'date', 'time', 'endDate', 'endTime', 'location', 'mode', 'teams', 'notes', 'photos', 'alarm', 'category', 'accent',
+export const CAL_EDIT_FIELDS: (keyof CalEdit)[] = ['cal', 'title', 'allDay', 'date', 'time', 'endDate', 'endTime', 'location', 'mode', 'teams', 'people', 'notes', 'photos', 'alarm', 'category', 'accent',
   'repeat', 'interval', 'ending', 'count', 'until', 'monthMode'];
 export const calEditSig = (ed: CalEdit) => JSON.stringify([...CAL_EDIT_FIELDS.map((k) => String(ed[k] ?? '')), [...new Set(ed.byday || [])].sort((x, y) => x - y)]);
 export const calTouched = () => !!cal.edit && calEditSig(cal.edit) !== cal.editFrom;
@@ -1038,14 +1052,14 @@ export function calEditOpen(ed: CalEdit) {
 
 /** A new event at `at`; `fill` sets fields of the editor before it opens (a suggestion from a message). */
 export function calNew(at: Date | null = null, fill: Partial<CalEdit> = {}) {
-  const cals = calWritable();
+  const cals = calTargets();
   if (!cals.length || calKept()) return false;
   let s: Date | null = at;
   if (!s) { s = new Date(cal.cursor); s.setHours(Cal.dayNumber(s) === Cal.dayNumber(Date.now()) ? new Date().getHours() + 1 : 9, 0, 0, 0); }
   const e = new Date(s.getTime() + Cal.MS_HOUR);
   // The calendar used last on this device, else the one with the most events (not simply the first in the file).
   cal.lastCal ??= localStorage.getItem(calLastKey());
-  const most = cals.reduce((a, c) => ((c.events?.length || 0) > (a.events?.length || 0) ? c : a));
+  const most = (calWritable().length ? calWritable() : cals).reduce((a, c) => ((c.events?.length || 0) > (a.events?.length || 0) ? c : a));
   calEditOpen({ isNew: true, cal: cals.some((c) => c.id === cal.lastCal) ? cal.lastCal! : most.id, uid: Cal.newUid(), title: '', allDay: false,
     date: calYmd(s), time: calHm(s), endDate: calYmd(e), endTime: calHm(e), location: '', notes: '', photos: [], alarm: '', category: '', accent: '', more: false, mode: '',
     ...calRepeatState(null, s), ...fill });
@@ -1061,7 +1075,7 @@ export function calOpen(i: Occ) {
   const s = new Date(i.start);
   const e = new Date(Math.max(i.end, i.start));
   const lastDay = ev.allDay ? Cal.addDays(e, Cal.dayNumber(e) > Cal.dayNumber(s) && e.getHours() === 0 && e.getMinutes() === 0 ? -1 : 0) : e;
-  calEditOpen({ isNew: false, managed: i.managed, cal: i.cal.id, from: i.cal.id, uid: ev.uid, at: i.start, title: ev.title, allDay: !!ev.allDay, recurring: i.recurring,
+  calEditOpen({ isNew: false, managed: i.managed, cal: i.cal.id, from: i.cal.id, uid: ev.uid, at: i.start, title: ev.title, allDay: !!ev.allDay, recurring: i.recurring || !!msEventOf(ev)?.series, people: msPeople(ev),
     date: calYmd(s), time: calHm(s), endDate: calYmd(lastDay), endTime: calHm(e), location: ev.location || '', notes: ev.notes || ev.description || '',
     photos: calPhotosOf(ev),
     alarm: ev.alarmMinutes === '' || ev.alarmMinutes == null || Number.isNaN(+ev.alarmMinutes) ? '' : String(+ev.alarmMinutes),
@@ -1161,7 +1175,7 @@ export function typedInput(kind: FieldKind, { get, put, root, ...props }: FieldO
 
 export function calEditor() {
   const ed = cal.edit!;
-  const redraw = (k: string) => k === 'allDay' || k === 'repeat' || k === 'ending' || k === 'monthMode' || k === 'more';
+  const redraw = (k: string) => k === 'allDay' || k === 'repeat' || k === 'ending' || k === 'monthMode' || k === 'more' || k === 'cal';
   const set = (k: keyof CalEdit) => (e: On<Event, HTMLInputElement>) => {
     (ed as Record<string, unknown>)[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     if (['repeat', 'interval', 'ending', 'count', 'until', 'monthMode'].includes(k)) ed.ruleTouched = true;
@@ -1220,7 +1234,10 @@ export function calEditor() {
       h('p', { class: 'bline' }, T('Túto udalosť zapisuje synchronizácia (rozvrh), tu sa nemení.')),
       h('div', { class: 'calbtns' }, h('button', { class: 'primary', onclick: close }, T('Zavrieť'))));
   }
-  const cals = calWritable();
+  // An Outlook event stays in its calendar and one of Weft's in Weft's; a new one goes to either.
+  const ms = isMsCal(ed.cal);
+  const cals = ed.isNew ? calTargets() : ms ? msWritable().filter((c) => c.id === ed.from) : calWritable();
+  const msOld = ms && !ed.isNew ? msCalendars().find((c) => c.id === ed.from)?.events.find((e) => e.uid === ed.uid) : undefined;
   const ref = calDate(ed.date);
   const freq = ed.repeat === 'WORKDAYS' ? 'DAILY' : ed.repeat;
   const toggleDay = (i: number) => () => { ed.byday = ed.byday.includes(i) ? ed.byday.filter((x) => x !== i) : [...ed.byday, i]; ed.daysTouched = ed.ruleTouched = true; render(); };
@@ -1250,21 +1267,23 @@ export function calEditor() {
   const recurring = ed.recurring && !ed.isNew;
   const first = !recurring || calFirstOccurrence(ed);
   let buttons: HTMLElement;
+  // Outlook moves a whole series only by its own rule, so a new time here is this occurrence's.
+  const msTimed = ms && ed.asking === 'save' && msMoves(ed, ed.allDay ? calDate(ed.date) : calDate(ed.date, ed.time), ed.allDay ? Cal.addDays(calDate(ed.endDate), 1) : calDate(ed.endDate, ed.endTime));
   if (ed.asking === 'save') {
-    buttons = h('div', { class: 'calbtns calask' }, h('span', {}, T('Opakuje sa. Zmeniť:')),
+    buttons = h('div', { class: 'calbtns calask' }, h('span', {}, msTimed ? T('Opakuje sa. Nový čas dostane:') : T('Opakuje sa. Zmeniť:')),
       ed.ruleTouched ? null : h('button', { type: 'button', class: 'ghost', 'data-root': '__calAskOne', onclick: () => calSubmit('one') }, T('Len túto')),
       first ? null : h('button', { type: 'button', class: 'ghost', 'data-root': '__calAskFollowing', onclick: () => calSubmit('following') }, T('Túto a ďalšie')),
-      h('button', { type: 'button', class: 'primary', 'data-root': '__calAskAll', onclick: () => calSubmit('all') }, T('Celú sériu')),
+      msTimed ? null : h('button', { type: 'button', class: 'primary', 'data-root': '__calAskAll', onclick: () => calSubmit('all') }, T('Celú sériu')),
       h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; render(); calEditBox()?.querySelector<HTMLElement>('.calbtns button.primary')?.focus(); } }, T('Späť')));
   } else if (ed.asking === 'del') {
-    buttons = h('div', { class: 'calbtns calask' }, h('span', {}, recurring ? T('Opakuje sa. Zmazať:') : T`Zmazať „${ed.title}“?`),
+    buttons = h('div', { class: 'calbtns calask' }, h('span', {}, recurring ? T('Opakuje sa. Zmazať:') : T`Zmazať „${ed.title}“?`, msDeleteNote(ed.from, ed.uid)),
       recurring ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDelete('one') }, T('Len túto')) : null,
       recurring && !first ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDelete('following') }, T('Túto a ďalšie')) : null,
       h('button', { type: 'button', class: 'ghost danger', onclick: () => calDelete('all') }, recurring ? T('Celú sériu') : T('Zmazať')),
       h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; render(); calEditBox()?.querySelector<HTMLElement>('.calbtns .danger')?.focus(); } }, T('Späť')));
   } else {
     buttons = h('div', { class: 'calbtns' },
-      h('button', { class: 'primary', type: 'submit' }, ed.saveAfter ? T('Uložím po nahratí fotky…') : T('Uložiť')),
+      h('button', { class: 'primary', type: 'submit', disabled: !!ed.msBusy }, ed.msBusy ? T('Ukladám…') : ed.saveAfter ? T('Uložím po nahratí fotky…') : ms && ed.people?.trim() ? (ed.isNew ? T('Uložiť a pozvať') : T('Uložiť a dať vedieť')) : T('Uložiť')),
       h('button', { class: 'ghost', type: 'button', onclick: close }, T('Zrušiť')),
       ed.isNew ? null : h('button', { class: 'ghost danger', type: 'button', onclick: () => { ed.asking = 'del'; render(); calEditBox()?.querySelector<HTMLElement>('.calask .danger')?.focus(); } }, T('Zmazať')));
   }
@@ -1281,24 +1300,27 @@ export function calEditor() {
       dayInput({ root: '__calEndDate', get: () => ed.endDate, put: (d: string) => { ed.endDate = d; ed.error = ''; calWhenShown(); }, required: true, 'aria-label': T('Koniec') }),
       ed.allDay ? null : hmInput({ root: '__calEndTime', get: () => ed.endTime, put: (t: string) => { ed.endTime = t; ed.error = ''; calWhenShown(); }, required: true, 'aria-label': T('Čas konca') }),
       h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: ed.allDay, onchange: set('allDay') }), T('celý deň'))), // ui-ignore: the event editor's own form, not Settings
-    h('select', { class: 'calrepeat-kind', 'aria-label': T('Opakovanie'), onchange: (e: On<Event, HTMLInputElement>) => { set('repeat')(e); if (ed.repeat === 'WEEKLY' && !ed.byday.length) ed.byday = [weekdayIndex(ref)]; render(); } },
+    msOld ? null : h('select', { class: 'calrepeat-kind', 'aria-label': T('Opakovanie'), onchange: (e: On<Event, HTMLInputElement>) => { set('repeat')(e); if (ed.repeat === 'WEEKLY' && !ed.byday.length) ed.byday = [weekdayIndex(ref)]; render(); } },
       CAL_REPEATS.map(([v, l]) => h('option', { value: v, selected: ed.repeat === v }, l))),
-    repeat,
+    msOld ? null : repeat,
     h('select', { 'aria-label': T('Kalendár'), onchange: set('cal') }, cals.map((c) => h('option', { value: c.id, selected: c.id === ed.cal }, c.name))),
     h('select', { 'aria-label': T('Pripomienka'), onchange: set('alarm') },
       h('option', { value: '', selected: ed.alarm === '' }, T('Bez pripomienky')),
       [...new Set([...CAL_ALARMS.map(([m]) => m), ...(ed.alarm === '' ? [] : [+ed.alarm])])].sort((a, b) => a - b)
         .map((m) => h('option', { value: String(m), selected: ed.alarm === String(m) }, T`Pripomenúť ${alarmLabel(m)}`))),
+    ms ? msPeopleField(ed, () => { ed.error = ''; const b = calEditBox()?.querySelector<HTMLElement>('.calbtns button[type=submit]'); if (b && !ed.msBusy) b.textContent = !ed.people?.trim() ? T('Uložiť') : ed.isNew ? T('Uložiť a pozvať') : T('Uložiť a dať vedieť'); }) : null,
     h('div', { class: 'calmode' },
-      h('select', { 'aria-label': T('Spôsob'), onchange: (e: On<Event, HTMLInputElement>) => { set('mode')(e); render(); } },
+      ms ? null : h('select', { 'aria-label': T('Spôsob'), onchange: (e: On<Event, HTMLInputElement>) => { set('mode')(e); render(); } },
         h('option', { value: '', selected: ed.mode === '' }, T('Spôsob: neuvedený')),
         (['video', 'call', 'inperson'] as MeetMode[]).map((m) => h('option', { value: m, selected: ed.mode === m }, MEET_LABELS[m]))),
       h('input', { value: ed.location, placeholder: ed.mode === 'video' ? T('Odkaz na hovor') : ed.mode === 'call' ? T('Číslo alebo kto volá') : T('Miesto'), oninput: set('location') })),
-    ed.isNew && ed.mode === 'video' && !ed.allDay && teamsConnected() && !meetLink(ed.location)
+    ed.isNew && !ed.allDay && (ms || (ed.mode === 'video' && teamsConnected() && !meetLink(ed.location)))
       ? h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: !!ed.teams, onchange: set('teams') }), T('Vytvoriť Teams stretnutie s odkazom')) : null, // ui-ignore: the event editor's own form, not Settings
-    h('textarea', { value: ed.notes, placeholder: T('Poznámka (aj fotka cez Ctrl+V)'), rows: 3, oninput: set('notes'), onpaste: (e: ClipboardEvent) => calPastePhotos(e, ed) }),
-    calPhotoStrip(ed.photos, ed.title, Date.now(), ed),
-    more,
+    // Teams keeps how to join in a meeting's description, so that one is changed only in Outlook.
+    msOld && msEventOf(msOld)?.online ? (ed.notes ? h('p', { class: 'calnotes' }, ed.notes) : null)
+      : h('textarea', { value: ed.notes, placeholder: ms ? T('Poznámka') : T('Poznámka (aj fotka cez Ctrl+V)'), rows: 3, oninput: set('notes'), onpaste: (e: ClipboardEvent) => { if (!ms) calPastePhotos(e, ed); } }),
+    ms && !ed.photos.length ? null : calPhotoStrip(ed.photos, ed.title, Date.now(), ed),
+    ms ? null : more,
     // Once shown, the complaint keeps its place (hidden when fixed) while the editor is open: Uložiť never moves under a press.
     ed.error || ed.errShown ? h('div', { class: 'err', style: ed.error ? null : { visibility: 'hidden' } }, ed.error || ' ') : null,
     buttons);
@@ -1386,8 +1408,26 @@ export function calSubmit(scope: 'one' | 'following' | 'all' | null = null) {
   if (end < start || ((end as unknown as number) - (start as unknown as number) === 0 && ed.allDay)) return fail(T('Koniec je pred začiatkom.'));
   if (ed.repeat !== 'none' && ed.ending === 'until' && !(calDate(ed.until) >= Cal.startOfDay(start))) return fail(T('Opakovanie končí pred začiatkom.'));
   if (ed.repeat === 'WEEKLY' && !ed.byday.length) return fail(T('Vyber aspoň jeden deň v týždni.'));
-  cal.lastCal = ed.cal;
-  localStorage.setItem(calLastKey(), ed.cal);
+  if (isMsCal(ed.cal) && ed.photos.length) return fail(T('Fotky sa do Teams kalendára neukladajú, daj ich preč alebo vyber iný kalendár.'));
+  if (ed.isNew) {
+    cal.lastCal = ed.cal;
+    localStorage.setItem(calLastKey(), ed.cal);
+  }
+  if (isMsCal(ed.cal)) {
+    if (ed.msBusy) return;
+    if (ed.recurring && !ed.isNew && !scope) {
+      ed.asking = 'save';
+      render();
+      calEditBox()?.querySelector<HTMLElement>('.calask button')?.focus();
+      return;
+    }
+    ed.msBusy = true;
+    ed.asking = null;
+    render();
+    msSave(ed, start, end, scope).then(() => { if (cal.edit === ed) cal.edit = null; render(); calKeysBack(); },
+      (e: Error) => { ed.msBusy = false; if (cal.edit === ed) fail(e.message); else alert(T`Udalosť sa neuložila: ${e.message}`); });
+    return;
+  }
   const place = (event: Cal.CalEvent, from: string | undefined = ed.from): CalOp[] => (from && from !== ed.cal ? [{ op: 'del', cal: from, uid: event.uid }] as CalOp[] : [] as CalOp[]).concat({ op: 'put', cal: ed.cal, event });
   if (ed.isNew && ed.teams && ed.mode === 'video' && !ed.allDay && !meetLink(ed.location)) {
     // A Teams meeting first: its link goes into the event, the meeting into the Teams calendar.
@@ -1444,6 +1484,11 @@ export const calDelete = (scope: 'one' | 'following' | 'all') => calDeleteOcc(ca
 /** `ed`: { from: calendar id, uid, at: the occurrence's start, recurring }, from the editor or the detail. */
 export function calDeleteOcc(ed: CalRef, scope: 'one' | 'following' | 'all') {
   cal.detail = null;
+  if (isMsCal(ed.from)) {
+    cal.edit = null;
+    render();
+    return void msDelete(ed.from!, ed.uid, scope === 'all');
+  }
   const old = calEvent(ed.from, ed.uid);
   if (!old || scope === 'all' || !ed.recurring) return calSave([{ op: 'del', cal: ed.from, uid: ed.uid }]);
   if (scope === 'one') return calSave([{ op: 'put', cal: ed.from, event: { ...old, exdates: [...(old.exdates || []), new Date(ed.at!).toISOString()] } }]);
@@ -1455,7 +1500,7 @@ export function calDeleteOcc(ed: CalRef, scope: 'one' | 'following' | 'all') {
 
 export let calDrag: CalDrag | null = null; // { i, ms, days }: the occurrence picked up, and how far into it the pointer took hold
 export function calDraggable(i: Occ, grip: (e: On<DragEvent>) => Grip = () => ({})) {
-  if (i.managed || i.parts?.length! > 1) return {};
+  if (i.managed || i.parts?.length! > 1 || (isMsCal(i.cal.id) && !msEditable(i.cal.id, i.event))) return {};
   return { draggable: true,
     ondragstart: (e: On<DragEvent>) => { calDrag = { i, ms: 0, days: 0, ...grip(e) }; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', i.event.title); e.stopPropagation(); },
     ondragend: () => { calDrag = null; } };
@@ -1471,6 +1516,10 @@ export const calDropTarget = (at: (e: On<DragEvent>, d: CalDrag) => number) => (
     e.stopPropagation();
     const to = at(e, d);
     if (to == null || Number.isNaN(to) || to === d.i.start) return;
+    if (isMsCal(d.i.cal.id)) {
+      if (cal.edit?.uid === d.i.event.uid) return void calKept();
+      return void msMove(d.i.cal.id, d.i.event.uid, to);
+    }
     const old = calEvent(d.i.cal.id, d.i.event.uid);
     // An event moved beside one being written leaves the editor open; the one being written moves only from it.
     const writing = calTouched();
@@ -1628,6 +1677,7 @@ export function calendarSettings() {
               style: { background: c }, 'data-focus': `color:${c}`, onclick: calKeepFocus(() => { calNewCal.color = c; render(); }) }))),
           h('button', { type: 'submit', class: 'primary', 'data-focus': 'addcal' }, T('Pridať kalendár')))) : null),
     sk.foot(T('Vypnutý kalendár sa vo Wefte nekreslí a jeho udalosti ostávajú. Zmazaný zmizne aj s udalosťami.')),
+    cal.loaded ? msCalendarSettings() : null,
     cal.loaded ? bookingSettings() : null,
     subjects.length ? [sk.section(T('Predmety v rozvrhu'), sk.list('cal-subjects', subjects.map((s) =>
       sk.toggle({ key: s.key, label: s.name, on: !off.has(s.key), change: () => {}, lead: h('i', { class: 'caldot', style: { background: paint!.get(s.key) } }),
@@ -1925,7 +1975,7 @@ export function calHas(w: Whn) {
     // The note of every event not yet over: one saved from a message and moved to another day still holds the message,
     // while last week's "zajtra o 17:00 pohovor" does not hide this week's. Read again when the first of them ends.
     const notes: string[] = [];
-    for (const c of cal.doc.calendars || []) for (const e of c.events || []) {
+    for (const c of calDocShown().calendars) for (const e of c.events || []) {
       if (!e.notes) continue;
       const end = Date.parse(e.end || e.start);
       if (!e.rrule?.FREQ && end <= now) continue;
@@ -1938,7 +1988,7 @@ export function calHas(w: Whn) {
   if (calHasMemo.map.has(key)) return calHasMemo.map.get(key);
   const day = Cal.startOfDay(w.start);
   // Every calendar, also one hidden in Weft: the event is there all the same.
-  if (!calHasMemo.days.has(+day)) calHasMemo.days.set(+day, Cal.expand(cal.doc, day.getTime(), Cal.addDays(day, 1).getTime(), () => true));
+  if (!calHasMemo.days.has(+day)) calHasMemo.days.set(+day, Cal.expand(calDocShown(), day.getTime(), Cal.addDays(day, 1).getTime(), () => true));
   const quote = w.text.trim().slice(0, 80);
   const title = (w.title || '').toLowerCase();
   // The message in a note (any day); the same title that day (at that very time for a timed one); or, for a time that names no

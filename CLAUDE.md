@@ -222,7 +222,14 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   archive (`archive:outlook:…`, „Odpovedať mailom“; new mail every 30 s), Nový mail and `weft mail` send through Graph (20 MB of files).
   Teams one-to-one, group and meeting chats are real rooms through the appservice `appservices/teams.yaml`
   (ghosts `@teams_<Entra id>`, polled every 20 s): text, mentions, photos, files, replies, edits, deletions and
-  reactions both ways, and Karchi's reading as Teams „videné“ (whole chat, only once he reached its newest message); an ended call or meeting comes as a call row („Call (3:12)“ marked `com.beeper.action_message`, `call_log`); Ctrl+N finds people of the school or work directory. Every chat Teams has gets a room once (its newest 20 messages, already read); older history is in the archive like Messenger's: the bridge's `GET /history` (the archive's bridge token) pages it as Weft scrolls, `bun main.ts history teams` (the archive) reads all of it ahead, photos into `archive/media/teams/`, files as their Teams link. No team channels. Checks:
+  reactions both ways, and Karchi's reading as Teams „videné“ (whole chat, only once he reached its newest message); an ended call or meeting comes as a call row („Call (3:12)“ marked `com.beeper.action_message`, `call_log`); Ctrl+N finds people of the school or work directory. Every chat Teams has gets a room once (its newest 20 messages, already read); older history is in the archive like Messenger's: the bridge's `GET /history` (the archive's bridge token) pages it as Weft scrolls, `bun main.ts history teams` (the archive) reads all of it ahead, photos into `archive/media/teams/`, files as their Teams link. No team channels.
+  The calendar (Outlook's and Teams' are one; Karchi, 2026-12-22) is read live and never stored by the bridge: `GET /calendar?from=&to=`
+  every calendar of each account, colleagues' shared ones too, `POST /calendar` creates, changes, deletes and answers
+  invitations (Microsoft itself writes to the invited); without the admin's consent the account answers `SK.KARCHI.NEEDS_CONSENT`
+  with the link, asked again every 5 minutes. `app/src/main/64-microsoft-calendar.ts` lays it beside Weft's calendars (ids
+  `ms:…`, never in `calendars.json`, the last copy in IndexedDB `ms-calendar`; a meeting already in Weft's calendar by its
+  join link is not drawn twice), an unanswered invitation dashed; Settings → Kalendár → Outlook a Teams hides each. Not in
+  `weft cal-*` nor in the booking links' busy time. Checks: `features/kalendar-teams`, `bun test tests/ms-calendar`. The rest:
   the bridge's own `go test ./...` (its races and edges), `overenie/microsoft/` (`check.py` the bridge against a fake
   Microsoft, `BRIDGE=<binary>` for the Go one, `run.sh` UI, `cli_mail.sh`).
 - Matrix as a network (beta) is the bridge github.com/Gooder24/matrix-matrix (Go, mautrix-go bridgev2, encryption

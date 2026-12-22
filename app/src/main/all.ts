@@ -60,3 +60,4 @@ export * from './55-connector-profile.ts';
 export * from './56-location.ts';
 export * from './57-booking.ts';
 export * from './58-mirror.ts';
+export * from './64-microsoft-calendar.ts';
