@@ -1,0 +1,132 @@
+/* The public page wears Weft's own look (app/app.css, DESIGN.md): the same palette in both themes, Departure Mono at
+   multiples of its 11 px grid for titles and buttons, the reading font for sentences. No shadows. */
+@font-face { font-family: 'Departure Mono'; src: url('/landing/font.woff2') format('woff2'); font-display: swap; }
+:root {
+  --page: #000a07; --panel: #0a1512; --soft: #1a2320; --hover: #26302c; --line: #26302c; --line-strong: #585f5d;
+  --text: #f0f0eb; --muted: #b4b4b0; --accent: #628790; --accent-text: #000a07; --link: #a2cdc4; --error: #e5786d; --weft: #f0f0eb;
+  --pixel: 'Departure Mono', ui-monospace, monospace;
+  --read: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --gap: 96px;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --page: #f4f6f3; --panel: #ffffff; --soft: #e4e9e5; --hover: #d8dfda; --line: #dde3de; --line-strong: #8f9893;
+    --text: #0a1512; --muted: #4c5753; --accent: #3d6670; --accent-text: #ffffff; --link: #2f6670; --error: #b8443a; --weft: #0a1512;
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--page); color: var(--text); font: 17px/1.6 var(--read); overflow-x: hidden; }
+.wrap { width: min(1180px, 100% - 48px); margin-inline: auto; }
+h1, h2, h3, .name, .btn { font-family: var(--pixel); font-weight: 400; font-synthesis: none; }
+h1 { margin: 0 0 24px; font-size: 44px; line-height: 55px; text-wrap: balance; }
+h2 { margin: 0 0 16px; font-size: 33px; line-height: 44px; text-wrap: balance; }
+h3 { margin: 0 0 8px; font-size: 22px; line-height: 33px; }
+p { margin: 0 0 16px; max-width: 62ch; }
+a { color: var(--link); text-underline-offset: 3px; }
+strong { font-weight: 600; }
+img { display: block; max-width: 100%; height: auto; }
+ul { margin: 0; padding: 0; list-style: none; }
+.small { color: var(--muted); font-size: 15px; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; border-radius: 6px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 24px; top: 12px; z-index: 2; padding: 8px 12px; background: var(--panel); }
+
+.btn { display: inline-block; padding: 9px 18px; border: 2px solid var(--line-strong); border-radius: 10px; background: none; color: var(--text); font-size: 22px; line-height: 28px; text-decoration: none; cursor: pointer; }
+.btn:hover { background: var(--hover); }
+.btn.main { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+.btn.main:hover { border-color: var(--link); background: var(--link); color: var(--page); }
+.btn:active { transform: translateY(2px); }
+.btn[disabled] { opacity: .6; cursor: default; }
+
+.top { display: flex; align-items: center; justify-content: space-between; padding: 24px 0; }
+.name { display: flex; align-items: center; gap: 12px; color: var(--text); font-size: 22px; text-decoration: none; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; align-items: end; padding-top: 40px; }
+.say { padding-bottom: 40px; }
+.lead { font-size: 20px; line-height: 1.55; }
+.does { display: flex; flex-wrap: wrap; gap: 12px; margin: 32px 0 20px; }
+.loom ul { display: grid; grid-template-columns: repeat(4, 1fr); justify-items: center; padding-bottom: 12px; }
+.loom img { border-radius: 10px; }
+.cloth { display: block; width: 100%; height: auto; }
+/* The weft goes across once as the page opens, a row after a row. */
+.loom .row { animation: across .28s steps(10) backwards; animation-delay: calc(var(--r) * 70ms + 200ms); }
+.loom .row:nth-of-type(even) { animation-name: back; }
+@keyframes across { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes back { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+
+/* The cloth ends where Weft begins. */
+.big { margin-block: 0; }
+.big img, .pair img { border: 2px solid var(--line-strong); border-radius: 14px; }
+.big figcaption { margin-top: 12px; }
+
+section.wrap:not(.hero), .band { margin-top: var(--gap); }
+.pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 64px; align-items: center; }
+.pair.wide { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.pair h2:not(:first-child) { margin-top: 40px; }
+.also { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: 24px 64px; }
+.also ul { columns: 2; column-gap: 48px; }
+.also li { break-inside: avoid; padding: 4px 0 12px; }
+
+.band { padding-block: 72px; border-block: 2px solid var(--line); background: var(--panel); }
+.host { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px 64px; }
+.host .own { grid-column: 2; margin: 8px 0 0; padding-top: 24px; border-top: 2px solid var(--line); color: var(--muted); }
+.own strong { color: var(--text); }
+.under { margin-bottom: 40px; }
+.editions { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; }
+.editions h3 { margin-top: 16px; font-size: 33px; line-height: 44px; }
+.editions .small { margin: 24px 0 12px; }
+.nets { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+.nets li { display: flex; align-items: center; gap: 8px; }
+.nets img { border-radius: 6px; }
+.nets img[src$='/x.svg'] { padding: 4px; background: #fff; } /* brand: its mark is black */
+
+.devices { margin-top: 32px; border-top: 2px solid var(--line); }
+.devices li { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; gap: 32px; align-items: center; padding: 20px 0; border-bottom: 2px solid var(--line); }
+.devices h3, .devices p { margin: 0; }
+
+.join { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; }
+form > label, legend { display: block; margin-bottom: 8px; padding: 0; font-weight: 600; }
+input[type=email] { width: 100%; max-width: 480px; padding: 12px 14px; border: 2px solid var(--line-strong); border-radius: 10px; background: var(--page); color: var(--text); font: inherit; }
+input[aria-invalid=true] { border-color: var(--error); }
+fieldset { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 24px 0 0; padding: 0; border: 0; }
+fieldset label { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+fieldset input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+form .btn { margin: 32px 0 12px; }
+.pot { position: absolute; left: -9999px; }
+#say { min-height: 1.6em; color: var(--text); }
+#say.bad { color: var(--error); }
+#say button { padding: 0; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
+
+footer { padding-top: 56px; }
+.hem { position: relative; margin-top: 24px; }
+/* One thread of the hem is loose. Pulled, it opens Weft's sign-in. */
+.thread { position: absolute; top: 0; left: 81.8%; width: 24px; height: 120%; padding: 0; border: 0; background: none; cursor: pointer; }
+.thread::before { content: ''; position: absolute; left: 8px; top: 0; width: 8px; height: 100%; background: var(--line-strong); }
+.thread:hover::before, .thread:focus-visible::before { background: var(--weft); }
+.thread.pulled::before { height: 260%; background: var(--weft); transition: height .35s steps(8); }
+
+@media (max-width: 900px) {
+  :root { --gap: 72px; }
+  .hero, .pair, .pair.wide, .also, .host, .editions, .join { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .say { padding-bottom: 0; }
+  .host .own { grid-column: 1; }
+  .pair.wide > div { order: -1; }
+  .editions { gap: 56px; }
+}
+@media (max-width: 600px) {
+  .wrap { width: calc(100% - 32px); }
+  h1 { font-size: 33px; line-height: 44px; }
+  h2, .editions h3 { font-size: 22px; line-height: 33px; }
+  .also ul { columns: 1; }
+  .devices li { grid-template-columns: minmax(0, 1fr); gap: 8px; justify-items: start; }
+  .big { width: 100%; overflow-x: auto; padding-inline: 16px; }
+  .big img { width: 860px; max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .loom .row { animation: none; }
+  .thread.pulled::before { transition: none; }
+}

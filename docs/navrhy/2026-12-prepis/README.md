@@ -5,8 +5,8 @@ najmenej jazykov a variácií. Mosty sú v Go a ostávajú v Go (rozhodnutie z 3
 `matrix-matrix`, a do Go prejdú aj Weftove posledné mosty v Pythone, Gmail a Outlook s Teams. Napísané a schválené
 30. 11. 2026 (Karchi: cieľ je stabilná, predvídateľná verzia v jednom štýle, nie zmiešanina). Fáza 0 je hotová
 30. 11., fázy 1 až 4 1. 12. (klient v typovanom TS, `deploy-app` s `--check`, `--back`, `--restore`), 6 a 7 2. 12.
-(nástroje a testy na Buni; Gmail a Outlook s Teams bežia na asuse v Go). 5a je overená (Tauri na Windowse, CI zelené) a
-čaká na Karchiho dve áno: vydanie do release `windows` a tiché odinštalovanie Electronu u priateľov. 5b čaká na
+(nástroje a testy na Buni; Gmail a Outlook s Teams bežia na asuse v Go). 5a je hotová: od
+22. 12. je v release `windows` Tauri (Karchi: „v elektrone to nikdy nechcem stavať“), Electron ostáva vo `windows-electron`. 5b čaká na
 stabilné Tauri 3. Z 8 je preč mŕtvy kód na asuse a Python mosty v repe; units `*.bak-python` a Python súbory na
 asuse sú od 16. 12. v `backups/python-20261216/` a cesty späť z nasadzovacích skriptov preč,
 `desktop/*.js` a Electron v CI po 5b. Každá fáza končí celá, takže medzi fázami je časť, ktorej

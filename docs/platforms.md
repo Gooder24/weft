@@ -13,7 +13,7 @@ Words used below:
 
 ## The desktop app (`desktop/`)
 
-Built only for Windows (`Weft-Setup.exe` from `.github/workflows/windows-app.yml`) and run from source on Linux.
+Built only for Windows (`Weft-Setup.exe`, Tauri, from `.github/workflows/windows-tauri.yml`) and run from source on Linux.
 There is no macOS build: `desktop/package.json` has no `mac` target.
 
 | Feature | Linux | Windows (Weft.exe) | macOS |

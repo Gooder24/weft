@@ -1,8 +1,10 @@
 name: windows-tauri
 
 # Weft.exe on Tauri (rewrite plan docs/navrhy/2026-12-prepis, phase 5a): builds the Rust shell in desktop/ with
-# WebView2 and checks it on the runner. Only an artifact for now: the release "windows" keeps the Electron build
-# (windows-app.yml) until the Tauri shell passes every phase-5a check.
+# WebView2 and checks it on the runner. Once every check passed on main it replaces Weft-Setup.exe in the release
+# "windows", the link of the public page (server/landing):
+# https://github.com/Gooder24/weft/releases/download/windows/Weft-Setup.exe
+# The last Electron build stays in the release "windows-electron".
 on:
   pull_request:
     paths: [desktop/**, tests/localsend/cli.sh, tests/bench/**, tests/fixtures/**, .github/workflows/windows-tauri.yml]
@@ -14,6 +16,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: desktop
@@ -90,7 +94,7 @@ jobs:
           path: tests/bench/out/windows.csv
           if-no-files-found: ignore
 
-      # A friend's PC with the Electron Weft they have (desktop/ of this commit, as windows-app.yml builds it), open: this
+      # A friend's PC with the Electron Weft they have (desktop/ of this commit), open: this
       # installer asks it to close as ✕ does, so it writes its export (desktop/windows/hooks.nsh), removes it and takes
       # its place. One Weft in Apps, the Start menu opens this one, and the profile folder Správy keeps the export with
       # what the page had in its localStorage.
@@ -133,6 +137,17 @@ jobs:
             if ($target -notlike (Join-Path $env:LOCALAPPDATA 'Weft\*')) { throw "$dir\Weft.lnk opens '$target'" }
           }
           'installed over an open Electron Weft: it closed with its export, one Weft in Apps, shortcuts open the Tauri one'
+
+      - name: Replace Weft-Setup.exe in the release "windows"
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.WEFT_SERVER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Copy-Item (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName Weft-Setup.exe
+          gh release upload windows Weft-Setup.exe --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'the upload failed' }
 
   # The board on Linux, and against the official LocalSend CLI in a network namespace of its own (tests/localsend/cli.sh).
   board-linux:

@@ -5,6 +5,8 @@ Teams, Outlook, Gmail and Matrix) in one keyboard-first inbox next to a calendar
 
 ![Weft's inbox with made-up chats from every network beside the week's calendar (from tools/demo)](docs/images/demo-inbox.png)
 
+[weft.dvoriste.xyz](https://weft.dvoriste.xyz) says what it is without GitHub and takes sign-ups for the hosted beta.
+
 ## Try it in a minute
 
 You need only Git, [Bun](https://bun.sh) and a browser. Nothing leaves your machine and every person in it is made up:

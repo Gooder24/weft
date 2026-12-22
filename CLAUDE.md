@@ -22,7 +22,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
   deploys it to asus `~/matrix-spike/api/` (`WEFT_API_OFF` in its unit switches a service off). Moved so far: typing, when, sendlater,
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
-  server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`), mirror (a group's copy, below). The people map (`server/people/people.ts`, Ctrl+M's
+  server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`), landing (the public page, below), mirror (a group's copy, below). The people map (`server/people/people.ts`, Ctrl+M's
   data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm package (`entities`) comes from `bun.lock`, installed on asus by the deploy.
   The archive (`server/archive/main.ts`, port 29324 behind `/_archive/`, data in asus `~/matrix-spike/archive/`) runs
   from the same copy as its own unit `matrix-spike-archive` (MemoryMax 384M): the API, the hourly mirror and `./local`
@@ -65,8 +65,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   that opens under it (`sk.more`), a list longer than 7 its first 5 rows and „Ukázať všetky (N)“ (`sk.list`; Karchi,
   2026-12-14). EduPage and Maily are pages of their own inside Účty (`SET_PAGES`: not in the menu, their row in Účty opens
   them, „‹ Účty“ back; Karchi, 2026-12-14). Check: `features/nastavenia-jeden-tvar`; ui-check refuses rows of their own.
-- Invited people use Karchi's server through Weft.exe (`desktop/`, built by `.github/workflows/windows-app.yml` into the
-  release `windows`; the repository variable `WEFT_SERVER` is the address it opens). They make an account with the
+- Invited people use Karchi's server through Weft.exe (`desktop/`, Tauri, never Electron for a new build (Karchi, 2026-12-22); built by `.github/workflows/windows-tauri.yml` into the
+  release `windows`; the repository variable `WEFT_SERVER` is the address it opens, `/app` of the public name). They make an account with the
   invitation code, the homeserver's registration token (`registration_token_file` in asus `tuwunel.toml`). They reach
   asus through the Cloudflare tunnel on dell, which sends the public name to Caddy's site `http://:3482` on asus. That
   site lets only dell connect and passes only an allowlist: the app, Matrix's client API and the WhatsApp, Messenger,
@@ -85,6 +85,16 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `<data>/users/<localpart>/`; friends have per-person limits). Still Karchi's only: EduPage, mail, connectors,
   automations and the archive. Checks: `tests/hostia/` (a throwaway Tuwunel with the owner and two friends),
   `overenie/hostia/` (guest view, isolation).
+- `server/landing/` (in weft-api, 127.0.0.1:29338) is the public page of the public name (Karchi, 2026-12-22): what Weft
+  is, for people who should not need GitHub, in Slovak or English, hosted on our server first, with the Windows
+  download and a waiting list (Mac, Android). Two editions: Selvedge (stable: the four guest bridges) and Fringe (new
+  bridges; none runs for guests yet, so the page says „Pripravujeme“). Caddy's site `:3482` sends it `/` of a browser
+  without the cookie `weft` and `/landing*`; `/app` sets that cookie and opens Weft at `/`, so the app's own addresses
+  never moved. Signing in shows nowhere on the page: only the loose thread in its foot opens it („tajné tlačidlo pre mňa a
+  developerov“); who has Weft there, the desktop app and an invitation link (`#weft-setup=`) go to `/app` by themselves
+  (`GATE` in `page.ts`). The list is asus `~/matrix-spike/landing/waitlist.db`, read by `bun server/landing/list.ts`
+  there; nobody is mailed by itself. Pictures: `tools/landing-shots.ts` (the demo's made-up people, only the networks a
+  guest gets). Checks: `bun test server/landing`, `features/verejna-stranka`.
 - `desktop/` is the Electron shell, installed on x270 in `~/.local/share/spravy`. Its login windows go out through
   an `ssh -D` tunnel to asus and wait until Meta's checks are done.
   Checks: `overenie/ig-checkpoint/` (`window.cjs`, `tunnel.cjs`).
