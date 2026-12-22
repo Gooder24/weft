@@ -6,13 +6,16 @@ export const WINDOWS = 'https://github.com/Gooder24/weft/releases/download/windo
 const CODE = 'https://github.com/Gooder24/weft';
 type Net = { name: string; icon: string; color: string };
 // Each thread wears its network's own colour /* brand */
+// Selvedge takes only what the networks offer themselves, Fringe adds bridges they do not (tools/prehlad/tos.ts, `kanal`).
 const SELVEDGE: Net[] = [
+  { name: 'Gmail', icon: 'gmail.ico', color: '#ea4335' }, { name: 'Outlook', icon: 'outlook.png', color: '#0f78d4' },
+  { name: 'Teams', icon: 'teams.png', color: '#7b83eb' }, { name: 'Telegram', icon: 'telegram.svg', color: '#2aabee' },
+  { name: 'Matrix', icon: 'matrix.svg', color: 'var(--link)' },
+];
+/** What invited people connect today. */
+const FRINGE: Net[] = [
   { name: 'Messenger', icon: 'messenger.ico', color: '#0a7cff' }, { name: 'Instagram', icon: 'instagram.png', color: '#e1306c' },
   { name: 'WhatsApp', icon: 'whatsapp.webp', color: '#25b864' }, { name: 'Discord', icon: 'discord.png', color: '#5865f2' },
-];
-const FRINGE: Net[] = [
-  { name: 'Telegram', icon: 'telegram.svg', color: '#2aabee' }, { name: 'X', icon: 'x.svg', color: 'var(--text)' },
-  { name: 'Matrix', icon: 'matrix.svg', color: 'var(--link)' }, { name: 'Teams', icon: 'teams.png', color: '#7b83eb' },
 ];
 /** Files of the app this page shows (index.ts serves only these). */
 export const ICONS = [...SELVEDGE, ...FRINGE].map((n) => n.icon);
@@ -59,8 +62,8 @@ export function page(lang: Lang) {
       <p class="small">${w.invite}</p>
     </div>
     <div class="loom">
-      <ul>${SELVEDGE.map((n) => `<li><img src="/landing/icon/${n.icon}" alt="${n.name}" title="${n.name}" width="40" height="40"></li>`).join('')}</ul>
-      ${cloth({ bundles: SELVEDGE.map((n) => ({ color: n.color, threads: 10 })), lead: 4, rows: 19, label: w.cloth })}
+      <ul>${FRINGE.map((n) => `<li><img src="/landing/icon/${n.icon}" alt="${n.name}" title="${n.name}" width="40" height="40"></li>`).join('')}</ul>
+      ${cloth({ bundles: FRINGE.map((n) => ({ color: n.color, threads: 10 })), lead: 4, rows: 19, label: w.cloth })}
     </div>
   </section>
   <figure class="big wrap">${img('inbox', w.shot, 1180, 664, false)}<figcaption class="small">${w.caption}</figcaption></figure>
@@ -84,10 +87,10 @@ export function page(lang: Lang) {
   <section class="wrap">
     <h2>${w.edH}</h2><p class="under">${w.ed}</p>
     <div class="editions">
-      <div>${cloth({ bundles: SELVEDGE.map((n) => ({ color: n.color, threads: 10 })), rows: 6, tail: 5 })}
-        <h3>Selvedge</h3><p>${w.selvedge}</p><p class="small">${w.now}</p>${nets(SELVEDGE)}</div>
+      <div>${cloth({ bundles: SELVEDGE.map((n) => ({ color: n.color, threads: 8 })), rows: 6, tail: 5 })}
+        <h3>Selvedge</h3><p>${w.selvedge}</p><p class="small">${w.soon}</p>${nets(SELVEDGE)}</div>
       <div>${cloth({ bundles: FRINGE.flatMap((n, i) => [{ color: SELVEDGE[i]!.color, threads: 5 }, { color: n.color, threads: 5, loose: true }]), rows: 6, tail: 5 })}
-        <h3>Fringe</h3><p>${w.fringe}</p><p class="small">${w.soon}</p>${nets(FRINGE)}</div>
+        <h3>Fringe</h3><p>${w.fringe}</p><p class="small">${w.now}</p>${nets(FRINGE)}</div>
     </div>
   </section>
 
@@ -95,7 +98,7 @@ export function page(lang: Lang) {
     <h2>${w.devH}</h2>
     <ul class="devices">
       <li><h3>Windows</h3><p>${w.windows}</p><a class="btn" href="${WINDOWS}">${w.download}</a></li>
-      <li><h3>${w.browser}</h3><p>${w.browserText}</p><span class="small">${w.free}</span></li>
+      <li><h3>${w.browser}</h3><p>${w.browserText}</p><a class="btn" href="/app">${w.free}</a></li>
       <li><h3>Mac</h3><p>${w.mac}</p><a class="btn" href="#beta" data-want="mac">${w.tell}</a></li>
       <li><h3>Android</h3><p>${w.android}</p><a class="btn" href="#beta" data-want="android">${w.tell}</a></li>
     </ul>
@@ -110,8 +113,8 @@ export function page(lang: Lang) {
         ${[['windows', 'Windows'], ['mac', 'Mac'], ['android', 'Android'], ['web', w.web]].map(([v, t]) => `<label><input type="checkbox" name="where" value="${v}">${t}</label>`).join('')}
       </fieldset>
       <fieldset><legend>${w.which}</legend>
-        <label><input type="radio" name="edition" value="selvedge" checked>${w.selvedgeShort}</label>
-        <label><input type="radio" name="edition" value="fringe">${w.fringeShort}</label>
+        <label><input type="radio" name="edition" value="selvedge">${w.selvedgeShort}</label>
+        <label><input type="radio" name="edition" value="fringe" checked>${w.fringeShort}</label>
       </fieldset>
       <p class="pot" aria-hidden="true"><label>Web <input name="website" tabindex="-1" autocomplete="off"></label></p>
       <button class="btn main">${w.send}</button>

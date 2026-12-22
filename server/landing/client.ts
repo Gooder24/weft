@@ -54,5 +54,5 @@ form.addEventListener('submit', async (e) => {
 const thread = document.querySelector<HTMLButtonElement>('.thread')!;
 thread.addEventListener('click', () => {
   thread.classList.add('pulled');
-  setTimeout(() => { location.href = '/app'; }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380);
+  setTimeout(() => { location.href = '/prehlad/'; }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380);
 });

@@ -1,4 +1,4 @@
-// weft.dvoriste.xyz on hp: the built page (dist/) and the collector's data/stav.json. Node 24 runs it as it is (hp's
+// weft.dvoriste.xyz/prehlad/ on hp: the built page (dist/) and the collector's data/stav.json. Node 24 runs it as it is (hp's
 // processor has no SSE4.2, so no Bun there): only erasable types. Served publicly without Cloudflare Access so Karchi
 // can open it from mobile data; it listens on 127.0.0.1 for the tunnel and on hp's Tailscale address. Unit: weft-prehlad.
 import { createServer } from "node:http";

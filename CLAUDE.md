@@ -68,8 +68,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
 - Invited people use Karchi's server through Weft.exe (`desktop/`, Tauri, never Electron for a new build (Karchi, 2026-12-22); built by `.github/workflows/windows-tauri.yml` into the
   release `windows`; the repository variable `WEFT_SERVER` is the address it opens, `/app` of the public name). They make an account with the
   invitation code, the homeserver's registration token (`registration_token_file` in asus `tuwunel.toml`). They reach
-  asus through the Cloudflare tunnel on dell, which sends the public name to Caddy's site `http://:3482` on asus. That
-  site lets only dell connect and passes only an allowlist: the app, Matrix's client API and the WhatsApp, Messenger,
+  asus through the Cloudflare tunnel `dell-spevnik`, whose connector runs on hp and which sends the public name to Caddy's site `http://:3482` on asus. That
+  site lets only hp and dell connect and passes only an allowlist (the calendar's booking pages are 404 there until Karchi's yes): the app, Matrix's client API and the WhatsApp, Messenger,
   Instagram and Discord bridges. Those are the guests' own bridges, never Karchi's: asus `~/matrix-spike/<net>-guests/`
   (units `matrix-spike-<net>-guests`, appservices `<net>-guests.yaml`, ports 29350–29353), the same binaries with their
   own database, puppets (`whatsappg_`, `facebookg_`, `instagramg_`, `discordg_`) and `split_portals: true`, so a friend
@@ -87,11 +87,13 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `overenie/hostia/` (guest view, isolation).
 - `server/landing/` (in weft-api, 127.0.0.1:29338) is the public page of the public name (Karchi, 2026-12-22): what Weft
   is, for people who should not need GitHub, in Slovak or English, hosted on our server first, with the Windows
-  download and a waiting list (Mac, Android). Two editions: Selvedge (stable: the four guest bridges) and Fringe (new
-  bridges; none runs for guests yet, so the page says „Pripravujeme“). Caddy's site `:3482` sends it `/` of a browser
+  download and a waiting list (Mac, Android). Two editions, split as `kanal` in `tools/prehlad/tos.ts` (Karchi, 2026-12-20): Selvedge (stable:
+  only ways the networks offer themselves; none runs for guests yet, so the page says „Pripravujeme“) and Fringe (also the bridges
+  they do not offer: today's four guest bridges, with the risk of a blocked account said on the page). Caddy's site `:3482` sends it `/` of a browser
   without the cookie `weft` and `/landing*`; `/app` sets that cookie and opens Weft at `/`, so the app's own addresses
-  never moved. Signing in shows nowhere on the page: only the loose thread in its foot opens it („tajné tlačidlo pre mňa a
-  developerov“); who has Weft there, the desktop app and an invitation link (`#weft-setup=`) go to `/app` by themselves
+  never moved. The loose thread in its foot („tajné tlačidlo pre mňa a developerov“) opens the
+  overview of networks („Prehľad sietí“, `tools/prehlad/`, on hp :8100), which moved to `/prehlad/` and is linked nowhere else; an
+  invited person opens Weft by „Mám pozvánku“; who has Weft there, the desktop app and an invitation link (`#weft-setup=`) go to `/app` by themselves
   (`GATE` in `page.ts`). The list is asus `~/matrix-spike/landing/waitlist.db`, read by `bun server/landing/list.ts`
   there; nobody is mailed by itself. Pictures: `tools/landing-shots.ts` (the demo's made-up people, only the networks a
   guest gets). Checks: `bun test server/landing`, `features/verejna-stranka`.

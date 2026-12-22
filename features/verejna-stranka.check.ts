@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import landing from '../server/landing/index.ts';
 import { fail, until, type Weft } from './weft.ts';
 
-// The page's own service (server/landing) with an empty waiting list; `/app` stands for Caddy's way into Weft.
+// The page's own service (server/landing) with an empty waiting list; `/app` and `/prehlad/` stand for what Caddy serves there.
 export default async function ({ page: weft }: Weft) {
   // a visitor's browser: a profile of its own, which never saw Weft
   const context = await weft.browser().createBrowserContext();
@@ -15,14 +15,16 @@ export default async function ({ page: weft }: Weft) {
   const before = process.env.LANDING_DATA;
   process.env.LANDING_DATA = folder;
   const service = landing();
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (req) => (new URL(req.url).pathname === '/app' ? new Response('<title>prihlásenie</title>', { headers: { 'Content-Type': 'text/html' } }) : service.fetch!(req)) });
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (req) => (['/app', '/prehlad/'].includes(new URL(req.url).pathname) ? new Response('<title>prihlásenie</title>', { headers: { 'Content-Type': 'text/html' } }) : service.fetch!(req)) });
   const base = `http://127.0.0.1:${server.port}`;
   const shot = (name: string) => page.screenshot({ path: `features/out/verejna-stranka-${name}.png` });
   try {
     await page.goto(`${base}/`, { waitUntil: 'networkidle0' });
     const text = await page.evaluate(() => document.body.innerText);
     for (const word of ['Selvedge', 'Fringe', 'Windows', 'Mac', 'Android']) if (!text.includes(word)) fail(`na stránke chýba ${word}`);
-    if (/prihlásiť sa|sign in\b/i.test(text)) fail('stránka ukazuje prihlásenie, má byť len za tajnou niťou');
+    if (/prehľad sietí/i.test(text) || await page.$('a[href*=prehlad]')) fail('stránka prezrádza prehľad sietí, má byť len za tajnou niťou');
+    if (!/zablokovať|block your account/.test(text)) fail('pri Fringe chýba, že sieť môže účet zablokovať');
+    if (!await page.$('.devices a[href="/app"]')) fail('človek s pozvánkou nemá ako otvoriť Weft');
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail('stránka sa posúva do strany');
     await shot('01-hore');
 
@@ -39,7 +41,7 @@ export default async function ({ page: weft }: Weft) {
     await until(page, () => !document.querySelector('#say button'), 'zápis sa nedá zrušiť');
 
     await page.click('.thread');
-    await until(page, () => location.pathname === '/app', 'voľná niť neotvorila prihlásenie');
+    await until(page, () => location.pathname === '/prehlad/', 'voľná niť neotvorila prehľad sietí');
     // Whoever has Weft here never stays on the page.
     await page.evaluate(() => localStorage.setItem('ep_token', 'x'));
     await page.goto(`${base}/`).catch(() => null);
