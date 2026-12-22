@@ -164,6 +164,9 @@ export function holdLookPanel(e: Event) {
   addEventListener('pointerup', free);
   addEventListener('pointercancel', free);
 }
+/** The same while the colour's code is typed: until the field is left or its code taken. */
+const holdLookField = (e: Event) => { heldPanel = (e.currentTarget as HTMLElement).closest<HTMLElement>('.veil'); };
+const freeLookField = () => { heldPanel = null; };
 /** The live panel to keep in place of a new one, while held. */
 export const lookPanelHeld = () => (heldPanel?.isConnected ? ref(heldPanel) : null);
 /** A slider's number beside it follows the drag. */
@@ -199,7 +202,8 @@ export function colorPicker(id: string, value: number | string, themes: boolean,
     : way === 'code' ? h('div', { class: 'lookways lookcode', 'data-key': 'code' },
       h('label', {}, h('span', {}, T('Kód farby')), h('input', { type: 'text', value: hex, spellcheck: false, maxLength: 7, 'aria-label': T('Kód farby'), class: 'lookhex',
         onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); },
-        onchange: (e: Event) => { const v = readHex((e.target as HTMLInputElement).value); if (v) change(v, true); else { (e.target as HTMLInputElement).value = hex; } } })),
+        onfocus: holdLookField, onblur: freeLookField,
+        onchange: (e: Event) => { freeLookField(); const v = readHex((e.target as HTMLInputElement).value); if (v) change(v, true); else { (e.target as HTMLInputElement).value = hex; } } })),
       h('label', { class: 'ghost looksys', title: T('Výber farby systému') }, T('Systémový výber'), h('input', { type: 'color', value: hex,
         oninput: (e: Event) => change((e.target as HTMLInputElement).value, false), onchange: (e: Event) => change((e.target as HTMLInputElement).value, true) })),
       'EyeDropper' in globalThis ? h('button', { type: 'button', class: 'ghost', onclick: () => new (globalThis as unknown as { EyeDropper: EyeDropperCtor }).EyeDropper().open().then((r) => { const v = readHex(r.sRGBHex); if (v) change(v, true); }, () => {}) }, T('Kvapkadlo')) : null)

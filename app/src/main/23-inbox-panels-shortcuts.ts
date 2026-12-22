@@ -615,7 +615,7 @@ export function mainView() {
     // The calendar is patched like the one at home, never drawn whole: a press on Uložiť or a field stays under a redraw.
     S.panel === 'calendar' ? panel(calendarView(), 'wide') : null,
     opaque(S.panel === 'link' ? panel(linkView()) : null),
-    opaque(S.panel === 'profile' ? lookPanelHeld() || panel(profileView()) : null), // held while a look's slider is dragged
+    opaque(S.panel === 'profile' ? lookPanelHeld() || panel(profileView()) : null), // held while a look's slider is dragged or its colour's code typed
     // Patched, so a send or an arrival never takes the cursor out of its text box.
     S.panel === 'board' ? panel(board.view()) : null,
     ['later', 'remind', 'stashask', 'chvila', 'approve'].includes(S.overlay?.kind as string) ? overlayView() : opaque(overlayView()), // the „when“ lists and the approval card are patched: what is typed there and clicks stay

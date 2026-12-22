@@ -11,6 +11,8 @@ export default async function ({ page, openChat }: Weft) {
     b?.click();
     return !!b;
   }, group, label);
+  // Found and focused in one step: a redraw between the two (`$eval` makes two) would leave the keys nowhere.
+  const intoCode = () => page.evaluate(() => { const e = document.querySelector<HTMLInputElement>('.lookhex')!; e.focus(); e.select(); });
   const chat = () => page.evaluate(() => {
     const box = document.querySelector<HTMLElement>('[data-scroll=chat]')!;
     const bubble = [...box.querySelectorAll<HTMLElement>('.msg:not(.mine) .bubble')].at(-1)!;
@@ -28,7 +30,7 @@ export default async function ({ page, openChat }: Weft) {
   await seg('Ako vybrať farbu', 'Kód');
   await until(page, () => !!document.querySelector('.lookhex'), 'Kód nemá pole na #hex');
   if (!(await page.$('.looksys input[type=color]'))) fail('chýba systémový výber farby');
-  await page.$eval('.lookhex', (e) => { (e as HTMLInputElement).focus(); (e as HTMLInputElement).select(); });
+  await intoCode();
   await page.keyboard.type('#ff00aa');
   await page.keyboard.press('Enter');
   await until(page, () => !!document.querySelector('[data-scroll=chat].tinted.look-hff00aa'), 'chat nie je podfarbený vlastnou farbou #ff00aa');
@@ -55,8 +57,18 @@ export default async function ({ page, openChat }: Weft) {
   if ((await cls()) === afterWheel) fail('ťahanie posúvača Svetlosť farbu nezmenilo (ťah sa prerušil)');
   await seg('Ako vybrať farbu', 'Kód');
   await until(page, () => !!document.querySelector('.lookhex'), 'Kód sa neukáže');
-  await page.$eval('.lookhex', (e) => { (e as HTMLInputElement).focus(); (e as HTMLInputElement).select(); });
-  await page.keyboard.type('#ff00aa');
+  await intoCode();
+  // Halfway through the code a sync brings the look back, as after a save on another device: what is typed stays.
+  await page.keyboard.type('#ff0');
+  await page.evaluate(async () => {
+    const at = `/_matrix/client/v3/user/${encodeURIComponent(localStorage.getItem('ep_user')!)}/account_data/sk.karchi.people.look`;
+    const headers = { Authorization: `Bearer ${localStorage.getItem('ep_token')}` };
+    const look = await (await fetch(at, { headers })).text();
+    const r = await fetch(at, { method: 'PUT', headers, body: look });
+    if (!r.ok) throw new Error(`account data: ${r.status}`);
+  });
+  await Bun.sleep(1000);
+  await page.keyboard.type('0aa');
   await page.keyboard.press('Enter');
   await until(page, () => /look-hff00aa/.test(document.querySelector('[data-scroll=chat]')!.className), 'kód #ff00aa sa znova nepoužil');
 
