@@ -65,6 +65,9 @@ async function setup() {
   const said = () => puts.filter((p) => p.type === 'm.room.message' && p.user !== '@connectbot:test');
   /** Karchi writes in Weft; what Weft hears about it. */
   const write = async (b: DiscordBot, room: string, body: string, reply?: string, event = `$mine${++n}`) => {
+    // The homeserver has a message a moment before the host wrote down that it posted it; nobody answers that fast.
+    const newest = said().findLast((p) => p.room === room)?.event;
+    if (newest) await until('the host to note its message', () => host.db.query('SELECT 1 FROM posted WHERE event = ?').get(newest));
     await b.heardFromWeft([{ type: 'm.room.message', event_id: event, room_id: room, sender: '@me:test', origin_server_ts: Date.now(),
       content: { msgtype: 'm.text', body, ...(reply ? { 'm.relates_to': { 'm.in_reply_to': { event_id: reply } } } : {}) } }]);
     return until('how it went', () => puts.find((p) => p.user === '@connectbot:test' && JSON.stringify(p.content['m.relates_to']).includes(`"${event}"`)));
