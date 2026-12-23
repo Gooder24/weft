@@ -66,6 +66,25 @@
       "most": "mautrix/whatsapp",
       "beeper": "WhatsApp",
       "sluzby": ["matrix-spike-whatsapp"],
+      "metoda": {
+        "prijem": {
+          "m": "zariadenie",
+          "ako": "Most je ďalší prepojený počítač účtu."
+        },
+        "posielanie": {
+          "m": "zariadenie",
+          "ako": "Ako z ktoréhokoľvek zariadenia účtu."
+        },
+        "krok": "Hotové.",
+        "istota": "zdroj",
+        "zdroje": [
+          {
+            "url": "https://example.org/whatsapp",
+            "co": "ukážka: prepojené zariadenia"
+          }
+        ],
+        "cas": "2025-12-18"
+      },
       "body": {
         "text": { "h": "ano" },
         "formatovanie": { "h": "ano" },
@@ -108,6 +127,20 @@
       "most": "mautrix/meta",
       "beeper": "Instagram",
       "sluzby": ["matrix-spike-meta"],
+      "metoda": {
+        "prijem": {
+          "m": "relacia",
+          "ako": "Most sa správa ako web siete."
+        },
+        "posielanie": {
+          "m": "relacia",
+          "ako": "Tou istou webovou reláciou."
+        },
+        "krok": "Hotové, prihlásiť znova po overení.",
+        "istota": "odhad",
+        "zdroje": [],
+        "cas": "2025-12-18"
+      },
       "body": {
         "text": { "h": "ano" },
         "formatovanie": { "h": "neda-sa", "pozn": "sieť ho nemá" },
@@ -144,6 +177,20 @@
       "spojenie": "Appka v telefóne posiela SMS a notifikácie do Weftu.",
       "oficialne": "Telefón je vlastné zariadenie, nič sa siete nepýta.",
       "riziko": "T0",
+      "metoda": {
+        "prijem": {
+          "m": "sms",
+          "ako": "Appka v telefóne číta SMS."
+        },
+        "posielanie": {
+          "m": "sms",
+          "ako": "Telefón odošle SMS sám."
+        },
+        "krok": "Vyskúšať na skutočnom telefóne.",
+        "istota": "odhad",
+        "zdroje": [],
+        "cas": "2025-12-18"
+      },
       "body": {
         "text": { "h": "ano" },
         "subory": { "h": "nie", "pozn": "MMS zatiaľ nie" },
@@ -167,6 +214,25 @@
       "riziko": "T1",
       "most": "mautrix/telegram",
       "beeper": "Telegram",
+      "metoda": {
+        "prijem": {
+          "m": "zariadenie",
+          "ako": "Most sa spáruje QR kódom."
+        },
+        "posielanie": {
+          "m": "zariadenie",
+          "ako": "Ako z ktoréhokoľvek zariadenia účtu."
+        },
+        "krok": "Nasadiť hotový most a spárovať.",
+        "istota": "zdroj",
+        "zdroje": [
+          {
+            "url": "https://example.org/telegram",
+            "co": "ukážka: API pre klientov"
+          }
+        ],
+        "cas": "2025-12-18"
+      },
       "body": {
         "text": { "h": "ano" },
         "upravy": { "h": "ano" },
@@ -178,6 +244,35 @@
       "problemy": [
         { "co": "Nikto z okruhu ho nepoužíva.", "kto": "my", "riesenie": "Zapnúť, až keď bude treba." }
       ]
+    }
+  ],
+  "metody": [
+    {
+      "id": "zariadenie",
+      "meno": "Prepojené zariadenie",
+      "prijem": "Most sa spáruje ako ďalší počítač účtu.",
+      "posielanie": "Ako z ktoréhokoľvek zariadenia účtu.",
+      "riziko": "T2",
+      "mame": "WhatsApp.",
+      "dalej": "Ukážka: spárovať Telegram."
+    },
+    {
+      "id": "sms",
+      "meno": "SMS",
+      "prijem": "Telefón číta SMS, jeden chat na číslo.",
+      "posielanie": "Telefón odošle SMS sám.",
+      "riziko": "T0",
+      "mame": "Appka v telefóne (beta).",
+      "dalej": "Ukážka: skutočný telefón."
+    },
+    {
+      "id": "relacia",
+      "meno": "Webová relácia",
+      "prijem": "Most sa správa ako web siete.",
+      "posielanie": "Tou istou reláciou.",
+      "riziko": "T4",
+      "mame": "Instagram.",
+      "dalej": "Ukážka: nič nové takto nepridávať."
     }
   ],
   "trh": [

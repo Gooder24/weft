@@ -91,12 +91,22 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   only ways the networks offer themselves; none runs for guests yet, so the page says „Pripravujeme“) and Ropebridge (`fringe`, also the bridges
   they do not offer: today's four guest bridges, with the risk of a blocked account said on the page). Caddy's site `:3482` sends it `/` of a browser
   without the cookie `weft` and `/landing*`; `/app` sets that cookie and opens Weft at `/`, so the app's own addresses
-  never moved. The loose thread in its foot („tajné tlačidlo pre mňa a developerov“) opens the
+  never moved. The loose thread in its foot („tajné tlačidlo pre mňa a developerov“) looks exactly like its
+  neighbours, also under the mouse (Karchi, 2026-12-23: „nebude to vyčnievať a iba sa na to bude dať kliknúť“), and opens the
   overview of networks („Prehľad sietí“, `tools/prehlad/`, on hp :8100), which moved to `/prehlad/` and is linked nowhere else; an
   invited person opens Weft by „Mám pozvánku“; who has Weft there, the desktop app and an invitation link (`#weft-setup=`) go to `/app` by themselves
   (`GATE` in `page.ts`). The list is asus `~/matrix-spike/landing/waitlist.db`, read by `bun server/landing/list.ts`
   there; nobody is mailed by itself. Pictures: `tools/landing-shots.ts` (the demo's made-up people, only the networks a
   guest gets). Checks: `bun test server/landing`, `features/verejna-stranka`.
+- `tools/prehlad/` („Prehľad sietí“): about a thousand platforms with messages in them, each with the method its messages
+  come in and go out by through Matrix (Karchi, 2026-12-23): the methods in the order worth building in `metody.ts`,
+  the platforms in `metody-data.json` (added only by `bun tools/prehlad/metody-pridaj.ts <file>`, which refuses a wrong
+  record; `istota` `zdroj` only with a page somebody opened, else `odhad`), the ones written by hand in `siete.ts` and
+  `platformy.ts` win over it. Beeper's cloud is never a way there (Karchi, 2026-12-23); a bridge
+  somebody at Beeper wrote, run by us, is. Czech „datová schránka“ is never read by its API on its own: fetching the list
+  legally delivers every message. Logos: `bun tools/prehlad/znacky.ts <ids>` on asus; live: `tools/prehlad/deploy.sh` on
+  asus. Checks: `bun test tests/prehlad`, `features/prehlad-sieti`. The next step it points to, one connector for every
+  platform that writes mails: `docs/navrhy/2026-12-chat-z-mailu/`.
 - `desktop/` is the Electron shell, installed on x270 in `~/.local/share/spravy`. Its login windows go out through
   an `ssh -D` tunnel to asus and wait until Meta's checks are done.
   Checks: `overenie/ig-checkpoint/` (`window.cjs`, `tunnel.cjs`).

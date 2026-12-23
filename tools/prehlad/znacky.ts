@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KATALOG } from "./siete.ts";
-import { O_NAS, WEBY } from "./weby.ts";
+import { O_NAS } from "./weby.ts";
 
 export type OSebe = { text: string; kde: string; zdroj: string; jazyk?: string; cas: string; logo?: string };
 
@@ -65,6 +65,12 @@ async function stiahni(url: string, max = 3_000_000): Promise<{ url: string; typ
     const data = new Uint8Array(await r.arrayBuffer());
     return data.length > max ? null : { url: r.url, typ: r.headers.get("content-type") ?? "", data };
   } catch { return null; }
+}
+
+/** A page's text in the encoding it names (its header, else its own meta): old Czech sites still write windows-1250. */
+function textStrany(r: { typ: string; data: Uint8Array }): string {
+  const meno = /charset=["']?([\w-]+)/i.exec(r.typ)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(new TextDecoder("latin1").decode(r.data.slice(0, 4096)))?.[1] ?? "utf-8";
+  try { return new TextDecoder(meno as "utf-8").decode(r.data); } catch { return new TextDecoder().decode(r.data); }
 }
 
 /** The page as headless Chromium renders it, for sites that only answer a browser. */
@@ -162,7 +168,7 @@ async function uloz(id: string, d: Uint8Array): Promise<boolean> {
 async function jedna(id: string, domov: string): Promise<OSebe | null> {
   const web = O_NAS[id] ?? domov;
   const r = await stiahni(web);
-  let s = r ? await citaj(new TextDecoder().decode(r.data), r.url) : null;
+  let s = r ? await citaj(textStrany(r), r.url) : null;
   if ((!s || !popis(s)) && sDom) {
     const html = await dom(web);
     if (html) s = await citaj(html, web);
@@ -175,7 +181,7 @@ async function jedna(id: string, domov: string): Promise<OSebe | null> {
   if (!vlastne) {
     // The logo is the front page's, also when the words came from an about page (Mall's is now Allegro's).
     const doma = O_NAS[id] ? await stiahni(domov) : r;
-    const sd = doma ? await citaj(new TextDecoder().decode(doma.data), doma.url) : O_NAS[id] ? null : s;
+    const sd = doma ? await citaj(textStrany(doma), doma.url) : O_NAS[id] ? null : s;
     const zaklad = sd?.url ?? domov;
     const kandidati = [
       ...(BIELE.has(id) ? [`https://cdn.simpleicons.org/${SIMPLE[id] ?? id}`] : []),
@@ -196,13 +202,13 @@ async function jedna(id: string, domov: string): Promise<OSebe | null> {
   return { ...(o ?? { text: "", kde: "" }), zdroj: s?.url ?? web, jazyk, cas: dnes, logo };
 }
 
-const ciele = KATALOG.siete.filter((s) => WEBY[s.id] && (!len.length || len.includes(s.id)));
+const ciele = KATALOG.siete.filter((s) => s.web && (!len.length || len.includes(s.id)));
 const vysledok: Record<string, OSebe> = { ...stare };
 let i = 0;
 await Promise.all(Array.from({ length: sDom ? 2 : 6 }, async () => {
   while (i < ciele.length) {
     const s = ciele[i++]!;
-    const o = await jedna(s.id, WEBY[s.id]!);
+    const o = await jedna(s.id, s.web!);
     const pred = stare[s.id] && !smeti(stare[s.id]!.text, stare[s.id]!.kde) ? stare[s.id] : undefined;
     if (!o && !pred) delete vysledok[s.id];
     if (o) vysledok[s.id] = { ...o, text: o.text || pred?.text || "", kde: o.text ? o.kde : pred?.kde ?? "", logo: o.logo ?? pred?.logo };

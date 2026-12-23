@@ -100,12 +100,12 @@ form .btn { margin: 32px 0 12px; }
 #say button { padding: 0; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
 
 footer { padding-top: 56px; }
-.hem { position: relative; margin-top: 24px; }
-/* One thread of the hem is loose. Pulled, it opens the overview of networks. */
-.thread { position: absolute; top: 0; left: 81.8%; width: 24px; height: 120%; padding: 0; border: 0; background: none; cursor: pointer; }
-.thread::before { content: ''; position: absolute; left: 8px; top: 0; width: 8px; height: 100%; background: var(--line-strong); }
-.thread:hover::before, .thread:focus-visible::before { background: var(--weft); }
-.thread.pulled::before { height: 260%; background: var(--weft); transition: height .35s steps(8); }
+.hem { position: relative; margin-top: 24px; container-type: inline-size; }
+/* One thread of the hem is loose: the 82nd of 98, and nothing tells it from its neighbours (Karchi, 2026-12-23).
+   Pulled, it runs out in the same colour and opens the overview of networks. */
+.thread { position: absolute; top: 0; left: calc(100% * 81.5 / 98); width: 24px; height: 100%; padding: 0; border: 0; background: none; transform: translateX(-50%); cursor: pointer; }
+.thread::before { content: ''; position: absolute; left: 50%; top: 0; width: calc(100cqw / 98 * 2 / 3); height: 75%; transform: translateX(-50%); }
+.thread.pulled::before { height: 260%; background: var(--soft); transition: height .35s steps(8); }
 
 @media (max-width: 900px) {
   :root { --gap: 72px; }

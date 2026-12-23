@@ -106,6 +106,8 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: var(--bw) 
 .vek.zle { color: var(--error); }
 .vek .kat { margin-left: 12px; }
 @media (max-width: 1480px) { .vek .kat { display: none; } }
+/* Seven parts with their icons need 1600 px; the number and the name stay. */
+@media (max-width: 1620px) { .lista nav .karta svg { display: none; } .lista nav .karta { padding-right: 6px; } }
 .poplach { display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; padding: 4px 12px 4px 8px; border: var(--bw) solid var(--error); border-radius: var(--radius); color: var(--error); }
 .poplach span { color: var(--text); }
 .poplach b { color: var(--error); }
@@ -141,6 +143,7 @@ h4 { margin: 12px 0 4px; color: var(--text); }
 .st.pozor { color: var(--warning); }
 .st.zle { color: var(--error); }
 .stitok { display: inline-flex; align-items: center; gap: 6px; padding: 1px 7px; border-radius: var(--radius-s); background: var(--soft); white-space: nowrap; }
+.detail .stitok { white-space: normal; }
 .stitok.my { background: var(--accent); color: var(--accent-text); }
 .verzia.stable, .stitok.verzia.stable, .stitok.tos-bez-kontaktu, .stitok.tos-legalne { color: var(--notice); }
 .verzia.fringe, .stitok.verzia.fringe, .stitok.tos-siva-zona, .stitok.tos-porusuje-tolerovane { color: var(--warning); }
@@ -158,6 +161,9 @@ h4 { margin: 12px 0 4px; color: var(--text); }
 .cesta.nic { color: var(--muted); }
 .cesta.maily { color: var(--text); }
 .riz.T4 { color: var(--error); }
+.metoda-b.m-relacia { color: var(--error); }
+.metoda-b.m-zariadenie, .metoda-b.m-appka { color: var(--warning); }
+.metoda-b.m-nic, .metoda-b.m-okno { color: var(--muted); }
 .obr { flex: none; width: 16px; height: 16px; border-radius: 4px; }
 img.obr { background: var(--text); padding: 1px; box-sizing: border-box; }
 @media (prefers-color-scheme: light) { img.obr { background: none; padding: 0; } }
@@ -178,7 +184,23 @@ img.obr { background: var(--text); padding: 1px; box-sizing: border-box; }
 .zoznam dt { color: var(--text); }
 .zoznam dd { margin-bottom: 9px; color: var(--muted); }
 
-/* ——— 2 Siete: tools, filters and matrix ——— */
+/* ——— 2 Metódy ——— */
+.metody { margin-top: 12px; }
+.metoda { display: grid; grid-template-columns: 26ch minmax(0, 1fr) minmax(0, 1fr); gap: 4px 32px; max-width: 172ch; padding: 12px 0; }
+.metoda + .metoda { border-top: var(--bw) solid var(--line); }
+.metoda h3 { margin: 0 0 4px; }
+.metoda .riz { color: var(--muted); }
+.metoda .riz.T2, .metoda .riz.T3 { color: var(--warning); }
+.metoda .riz.T4 { color: var(--error); }
+.metoda .pocty { margin-top: 4px; color: var(--muted); }
+.prejst { grid-column: 2 / -1; }
+.prejst .viac { margin-top: 0; }
+.prejst-zoznam { margin-top: 8px; }
+.prejst-zoznam li { display: grid; grid-template-columns: 30ch minmax(0, 1fr); gap: 0 16px; padding: 4px 0; }
+.prejst-zoznam .m-odkaz { align-self: start; }
+.smery dt { display: flex; align-items: center; gap: 8px; }
+
+/* ——— 3 Siete: tools, filters and matrix ——— */
 .nastroje { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 4px; }
 .popis { color: var(--muted); white-space: nowrap; }
 .nastroje .seg + .popis { margin-left: 10px; }
@@ -219,7 +241,10 @@ img.obr { background: var(--text); padding: 1px; box-sizing: border-box; }
 em.zle { color: var(--error); }
 em.pozor { color: var(--warning); }
 .tkan td.verzia { padding-right: 12px; }
-.tkan td.cesta { padding-right: 12px; }
+.tkan td.metoda-b { padding-right: 12px; }
+.tkan th.nazov { vertical-align: bottom; padding: 0 12px 8px 0; color: var(--muted); }
+.tkan .dalsie td { padding: 6px 0 2px 6px; }
+.tkan .dalsie .viac { margin-top: 0; }
 .tkan td.riz { padding-right: 14px; }
 .tkan td.riz .stupne { margin-right: 5px; }
 .tkan .b { position: relative; width: var(--stlpec); height: var(--riadok); text-align: center; cursor: default; }
@@ -271,7 +296,7 @@ tr.s .medzera { position: relative; }
 .chyba li::before { content: ''; display: inline-block; width: 6px; height: 2px; margin: 0 6px 3px -12px; background: var(--line-strong); }
 .overene li { display: flex; align-items: center; gap: 6px; }
 
-/* ——— 3 ToS a bany ——— */
+/* ——— 4 ToS a bany ——— */
 .verzie { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 10px; }
 .verzia-karta { padding: 12px 14px; border: var(--bw) solid var(--line); border-radius: var(--radius-l); background: var(--panel); display: flex; flex-direction: column; gap: 8px; }
 .verzia-karta.stable { border-color: var(--line-strong); }
@@ -325,7 +350,7 @@ tr.s .medzera { position: relative; }
 .navod p { margin-top: 6px; }
 .kod { margin-top: 8px; padding: 8px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius-s); background: var(--page); overflow-x: auto; white-space: pre; color: var(--text); }
 
-/* ——— 4 Zdravie & 5 Trh ——— */
+/* ——— 5 Zdravie & 6 Trh ——— */
 .riadky { border-collapse: separate; border-spacing: 0; }
 .riadky th, .riadky td { padding: 3px 16px 3px 0; text-align: left; vertical-align: top; white-space: nowrap; }
 .riadky td.ticho { white-space: normal; max-width: 34ch; }
@@ -356,6 +381,9 @@ tr.s .medzera { position: relative; }
 
 @media (min-width: 1340px) and (max-width: 1620px) {
   .tkan .m > span { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
+  /* „Stone“, „Rope“: the detail beside the table needs the room */
+  .tkan td.verzia .cele { display: none; }
+  .tkan td.metoda-b { padding-right: 8px; }
 }
 
 @media (max-width: 1339px) {
@@ -370,11 +398,14 @@ tr.s .medzera { position: relative; }
   .klavesy { display: none; }
 }
 
-@media (max-width: 1179px) {
-  .protokol, .zdravie, .verzie, .ban-zoznam, .zivy-dvoj { grid-template-columns: minmax(0, 1fr); }
-  .hrac { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+@media (max-width: 1260px) {
   .lista { flex-wrap: wrap; }
   .hladaj-box { order: 4; flex: 1 1 100%; max-width: none; margin-left: 0; }
+}
+@media (max-width: 1179px) {
+  .protokol, .zdravie, .verzie, .ban-zoznam, .zivy-dvoj { grid-template-columns: minmax(0, 1fr); }
+  .hrac, .metoda { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .prejst { grid-column: 1; }
 }
 
 @media (max-width: 700px) {
@@ -423,6 +454,9 @@ tr.s .medzera { position: relative; }
   .tkan tr { display: flex; flex-wrap: wrap; align-items: center; }
   .schody .bod, .schody .medzera, .tkan .presah, .skup td { display: none; }
   .roh { padding: 8px 0 !important; }
+  .schody .nazov { display: none; }
+  .prejst-zoznam li { grid-template-columns: minmax(0, 1fr); padding: 6px 0; }
+  .tkan .dalsie td { padding: 4px 0; }
   .tkan .meno { position: static; flex: 1 1 0; min-width: 0; max-width: 100%; overflow: hidden; background: none; }
   .tkan .m { padding-left: 0; max-width: 100%; overflow: hidden; }
   .tkan .m > span { overflow: hidden; text-overflow: ellipsis; }
@@ -432,6 +466,11 @@ tr.s .medzera { position: relative; }
   .tkan .b::before { display: none; }
   .tkan td.medzera { order: 2; width: 8px; min-width: 8px; }
   .tkan td.verzia { padding-right: 8px; }
+  /* „číta: Mail   píše: Ich stránka“ on a line of its own between the name and the dots. */
+  .tkan td.metoda-b { order: 2; flex: 0 0 19ch; padding: 0 0 6px; }
+  .tkan td.metoda-b + td.metoda-b { flex: 0 0 calc(100% - 19ch); }
+  .tkan td.metoda-b::before { content: 'číta: '; color: var(--muted); }
+  .tkan td.metoda-b + td.metoda-b::before { content: 'píše: '; }
   .tkan td.verzia .cele { display: none; } /* „Stone“, „Rope“: the network's name needs the room */
   .tkan td.riz { padding-right: 0; }
   .tkan td.riz + td.b { margin-left: 22px; }

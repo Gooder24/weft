@@ -246,12 +246,13 @@ export function citajRoadmapu(md: string): Pick<Roadmapa, "hotove" | "chyba" | "
 
 async function mosty(): Promise<Roadmapa[]> {
   const repos = [...new Set(KATALOG.siete.flatMap((s) => (s.most ? [s.most] : [])))];
-  return (await cache("mosty", 6 * 3600_000, async () => Promise.all(repos.map(async (repo): Promise<Roadmapa> => {
+  return (await cache("mosty", 6 * 3600_000, async () => (await Promise.allSettled(repos.map(async (repo): Promise<Roadmapa> => {
     const info = (await (await get(`https://api.github.com/repos/${repo}`, ghHeaders())).json()) as { default_branch: string; pushed_at: string };
     const r = await fetch(`https://raw.githubusercontent.com/${repo}/${info.default_branch}/ROADMAP.md`, { signal: AbortSignal.timeout(15_000) });
     const rm = r.ok ? citajRoadmapu(await r.text()) : { hotove: 0, chyba: 0, chybajuce: [] };
     return { repo, ...rm, push: Date.parse(info.pushed_at) };
-  })))) ?? [];
+    // One repository gone or renamed leaves only its own row out.
+  }))).flatMap((v) => (v.status === "fulfilled" ? [v.value] : [])))) ?? [];
 }
 
 // ——— live ban / suspension discovery (GitHub issues) and live ToS change tracking (OpenTermsArchive) ———

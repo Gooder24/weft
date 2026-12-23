@@ -1,14 +1,14 @@
 // The page of weft.dvoriste.xyz („Prehľad sietí“): Weft's own protocol on top, every network against one checklist
-// (with multi-filter and global search), Terms of Service + Stonebridge vs Ropebridge + continuously updated pile of
+// (with multi-filter and global search), how each one's messages come in and go out through Matrix, Terms of Service + Stonebridge vs Ropebridge + continuously updated pile of
 // bans/suspensions, live health, the market, and goals. It reads two files from its own origin, siete.json (the
 // catalog, ../siete.ts) and stav.json (measured on asus, ../zber.ts), and nothing else; ../typy.ts is the contract.
 //
-// Keys: 1–6 jump to the parts, / searches everything, arrows (or hjkl) walk the table, Enter goes into the network's
+// Keys: 1–7 jump to the parts, / searches everything, arrows (or hjkl) walk the table, Enter goes into the network's
 // detail, Esc clears search or closes the detail, g regroups, f cycles version filter, r reads the state again. Every
 // text comes in through textContent; a link is followed only when it is http(s).
 import { icon, type IconName } from '../../../app/src/icons.ts';
 import type {
-  BanPripad, BanStavPriciny, BanZasah, Bod, BodId, Cesta, Ciel, Hodnota, Hrac, Kanal, Katalog, Odpoved,
+  BanPripad, BanStavPriciny, BanZasah, Bod, BodId, Cesta, Ciel, Hodnota, Hrac, Kanal, Katalog, MetodaId, MetodaPopis, Odpoved,
   OslovenieStav, Polozka, Riziko, Siet, Sluzba, Stav, StavVoWefte, TosVerdikt, TosZmena, Ucet, ZivyBan,
 } from '../typy.ts';
 
@@ -31,8 +31,14 @@ const STAV_VETA: Record<StavVoWefte, string> = {
   mozne: 'cesta existuje (most, maily alebo API), tu ju nikto neskúsil', nie: 'dnes sa nedá',
 };
 const DRUH: Record<Siet['skupina'], string> = {
-  chat: 'Chat', socialne: 'Sociálne', praca: 'Práca', mail: 'Mail', skola: 'Škola', zabavne: 'Zábavné', nakupy: 'Nákupy a doručenie',
+  chat: 'Chat', socialne: 'Sociálne', praca: 'Práca', mail: 'Mail', podpora: 'Podpora na weboch', skola: 'Škola',
+  urady: 'Úrady, banky a zdravie', komunity: 'Fóra, kluby a rodina', zabavne: 'Zábavné', nakupy: 'Nákupy, doručenie a cesty',
   matching: 'Matching a zoznamky', hry: 'Hry', otvorene: 'Otvorené', telefon: 'Telefón',
+};
+/** One method in the table's two columns; its full name and words are the catalog's (metody.ts). */
+const METODA: Record<MetodaId, string> = {
+  api: 'API', protokol: 'Protokol', imap: 'Schránka', mail: 'Mail', notifikacia: 'Notifikácia', sms: 'SMS', bot: 'Bot',
+  zariadenie: 'Zariadenie', appka: 'Appka u nás', relacia: 'Relácia', rss: 'RSS', export: 'Export', okno: 'Ich stránka', nic: 'nedá sa',
 };
 const CESTA: Record<Cesta, string> = { maily: 'Z mailov', oficialne: 'Oficiálne', zakon: 'Zákon', zariadenie: 'Zariadenie', neoficialne: 'Neoficiálne', nic: 'Žiadna' };
 const CESTA_VETA: Record<Cesta, string> = {
@@ -95,10 +101,11 @@ const BEEPER: Record<string, [slovo: string, vaha: Vaha]> = {
 const ucetStav = (u: Ucet) => UCET[u.stav.toUpperCase()] ?? ([u.stav.toLowerCase().replaceAll('_', ' '), 'pozor'] as [string, Vaha]);
 const beeperStav = (s: string) => BEEPER[s.toUpperCase()] ?? ([s.toLowerCase(), 'pozor'] as [string, Vaha]);
 
-const SEKCIE = ['protokol', 'siete', 'tos', 'zdravie', 'trh', 'ciel'] as const;
+const SEKCIE = ['protokol', 'metody', 'siete', 'tos', 'zdravie', 'trh', 'ciel'] as const;
 type Sekcia = (typeof SEKCIE)[number];
 const SEKCIA: Record<Sekcia, { meno: string; ikona: IconName }> = {
   protokol: { meno: 'Protokol', ikona: 'book-open' },
+  metody: { meno: 'Metódy', ikona: 'arrows-horizontal' },
   siete: { meno: 'Siete', ikona: 'link' },
   tos: { meno: 'ToS a bany', ikona: 'square-alert' },
   zdravie: { meno: 'Zdravie', ikona: 'bell' },
@@ -222,6 +229,7 @@ function citajLokalneBany(): LokalnyBan[] {
   } catch { return []; }
 }
 function ulozLokalneBany(list: LokalnyBan[]) {
+  textyKat = null;
   try { localStorage.setItem(LOKALNE_BANY_KLUC, JSON.stringify(list)); } catch { /* private window */ }
 }
 let lokalneBany: LokalnyBan[] = citajLokalneBany();
@@ -312,8 +320,10 @@ function nalezy(teraz = Date.now()): Nalez[] {
 const pamat = (k: string) => { try { return localStorage.getItem(`prehlad:${k}`); } catch { return null; } };
 const zapamataj = (k: string, v: string) => { try { localStorage.setItem(`prehlad:${k}`, v); } catch { /* private window */ } };
 
-type Zoskupenie = 'stav' | 'druh' | 'verzia' | 'riziko';
-const ZOSKUPENIA: Zoskupenie[] = ['stav', 'druh', 'verzia', 'riziko'];
+type Zoskupenie = 'stav' | 'metoda' | 'druh' | 'verzia' | 'riziko';
+const ZOSKUPENIA: Zoskupenie[] = ['stav', 'metoda', 'druh', 'verzia', 'riziko'];
+/** A group of the table shows this many networks until „Ukázať všetky“. */
+const PRVYCH = 30;
 const ulozeneZosk = pamat('zoskupit') as Zoskupenie | null;
 
 const ui = {
@@ -322,7 +332,8 @@ const ui = {
   kanal: null as Kanal | null,
   stavFilter: null as StavVoWefte | null,
   druhFilter: null as Siet['skupina'] | null,
-  cestaFilter: null as Cesta | null,
+  prijemFilter: null as MetodaId | null,
+  posielanieFilter: null as MetodaId | null,
   rizikoFilter: null as Riziko | null,
   tosFilter: null as TosVerdikt | null,
   bodFilter: null as BodId | null,
@@ -341,6 +352,9 @@ const ui = {
   list: false,
   hladaj: '',
   vsetky: new Set<string>(),
+  /** Groups of the table shown whole, and methods whose networks are listed. */
+  cele: new Set<string>(),
+  metody: new Set<MetodaId>(),
 };
 
 let stlpce: Bod[] = [];
@@ -381,6 +395,7 @@ hladajEl.addEventListener('keydown', (e) => {
     if (z.siete > 0) { skoc('siete'); otvorDetail(false); }
     else if (z.bany + z.ziveBany + z.tosZmeny > 0) skoc('tos');
     else if (z.trh > 0) skoc('trh');
+    else if (z.metody > 0) skoc('metody');
     else if (z.protokol > 0) skoc('protokol');
     else if (z.ciel > 0) skoc('ciel');
     e.preventDefault();
@@ -401,8 +416,19 @@ function pocetBanovSiete(id: string): number {
   return kur + nove;
 }
 
+/** Each network's words, made once per catalog: 400 of them are searched at every letter typed. */
+let textyKat: Katalog | null = null;
+let texty = new Map<string, string>();
+function sediSiet(s: Siet, slova: string[]): boolean {
+  if (textyKat !== kat) { textyKat = kat; texty = new Map(); }
+  let t = texty.get(s.id);
+  if (t === undefined) texty.set(s.id, t = bezDiakritiky(textSiete(s)));
+  return slova.every((w) => t.includes(w));
+}
+
 function textSiete(s: Siet): string {
   const t = s.tos;
+  const m = s.metoda;
   const body = Object.entries(s.body).map(([id, o]) => `${id} ${o?.h ?? ''} ${o?.pozn ?? ''}`).join(' ');
   const prob = s.problemy.map((p) => `${p.co} ${p.riesenie} ${p.kto}`).join(' ');
   const bany = banyPreSiet(s.id).map((b) => `${b.nastroj} ${b.autor} ${b.coSaStalo} ${b.pricina} ${b.zasah} ${b.oslovenie}`).join(' ');
@@ -410,6 +436,7 @@ function textSiete(s: Siet): string {
     s.meno, s.id, DRUH[s.skupina], STAV[s.stav], CESTA[s.cesta], s.riziko, RIZIKO[s.riziko],
     s.spojenie, s.oficialne, s.historia, s.preco, s.svoje ?? '', s.most ?? '', s.web ?? '', s.oSebe?.text ?? '',
     t ? `${KANAL[t.kanal]} ${t.kanal} ${TOS_VERDIKT[t.verdikt]} ${t.shadowban} ${t.docasnyBan} ${t.trvalyBan} ${t.pravidlo} ${t.dohoda} ${t.ochrana ?? ''}` : '',
+    m ? `${METODA[m.prijem.m]} ${m.prijem.ako} ${METODA[m.posielanie.m]} ${m.posielanie.ako} ${m.krok}` : '',
     body, prob, bany,
   ].join(' ');
 }
@@ -439,7 +466,8 @@ function filtrovaneSiete(k: Katalog): Siet[] {
     if (ui.kanal && (s.tos?.kanal ?? 'zatial-nie') !== ui.kanal) return false;
     if (ui.stavFilter && s.stav !== ui.stavFilter) return false;
     if (ui.druhFilter && s.skupina !== ui.druhFilter) return false;
-    if (ui.cestaFilter && s.cesta !== ui.cestaFilter) return false;
+    if (ui.prijemFilter && s.metoda?.prijem.m !== ui.prijemFilter) return false;
+    if (ui.posielanieFilter && s.metoda?.posielanie.m !== ui.posielanieFilter) return false;
     if (ui.rizikoFilter && s.riziko !== ui.rizikoFilter) return false;
     if (ui.tosFilter && s.tos?.verdikt !== ui.tosFilter) return false;
     if (ui.bodFilter) {
@@ -447,22 +475,23 @@ function filtrovaneSiete(k: Katalog): Siet[] {
       if (hVal !== 'ano' && hVal !== 'ciastocne') return false;
     }
     if (ui.lenBany && pocetBanovSiete(s.id) === 0) return false;
-    if (slova.length && !sediText(textSiete(s), slova)) return false;
+    if (slova.length && !sediSiet(s, slova)) return false;
     return true;
   });
 }
 
 function pocetAktivnychFiltrovSieti(): number {
-  return [ui.kanal, ui.stavFilter, ui.druhFilter, ui.cestaFilter, ui.rizikoFilter, ui.tosFilter, ui.bodFilter].filter(Boolean).length + (ui.lenBany ? 1 : 0);
+  return [ui.kanal, ui.stavFilter, ui.druhFilter, ui.prijemFilter, ui.posielanieFilter, ui.rizikoFilter, ui.tosFilter, ui.bodFilter].filter(Boolean).length + (ui.lenBany ? 1 : 0);
 }
 
 function spocitajZhody() {
   const slova = dotazSlova();
-  if (!kat || !slova.length) return { siete: 0, bany: 0, ziveBany: 0, tosZmeny: 0, protokol: 0, trh: 0, ciel: 0 };
+  if (!kat || !slova.length) return { siete: 0, bany: 0, ziveBany: 0, tosZmeny: 0, protokol: 0, metody: 0, trh: 0, ciel: 0 };
   const p = kat.protokol;
   const protokol = kat.body.filter((b) => sediText(`${b.meno} ${p.body[b.id].pozn ?? ''}`, slova)).length
     + p.navyse.filter((x) => sediText(`${x.meno} ${x.popis}`, slova)).length
     + p.buducnost.filter((x) => sediText(`${x.meno} ${x.popis}`, slova)).length;
+  const metody = (kat.metody ?? []).filter((x) => sediText(textMetody(x), slova)).length;
   const siete = filtrovaneSiete(kat).length;
   const bany = vsetkyKuratorskeBany().filter((b) => sediBan(b, slova)).length;
   const ziveBany = (stav?.noveBany ?? []).filter((z) => sediZivyBan(z, slova)).length;
@@ -471,7 +500,7 @@ function spocitajZhody() {
     + (stav?.trh ?? []).flatMap((z) => z.polozky).filter((x) => sediText(x.nazov, slova)).length;
   const ciel = (kat.ciel?.body ?? []).filter((b) => sediText(`${b.meno} ${b.teraz} ${b.dalej}`, slova)).length
     + (kat.ciel?.preco ?? []).filter((x) => sediText(`${x.meno} ${x.popis}`, slova)).length;
-  return { siete, bany, ziveBany, tosZmeny, protokol, trh, ciel };
+  return { siete, bany, ziveBany, tosZmeny, protokol, metody, trh, ciel };
 }
 
 // ——— redraw ———
@@ -487,6 +516,7 @@ function kresli() {
   }
   if (!sekcia.protokol.isConnected) app.replaceChildren(hlava, h('main', null, SEKCIE.map((s) => sekcia[s])));
   kresliProtokol(kat);
+  kresliMetody(kat);
   kresliSiete(kat);
   kresliTosABany(kat);
   kresliZdravie(kat);
@@ -532,6 +562,7 @@ function kresliHlavu() {
       h(`button.cip${zhody.siete ? '.on' : ''}`, { onclick: () => skoc('siete') }, `Siete: ${zhody.siete}`),
       h(`button.cip${zhody.bany + zhody.ziveBany + zhody.tosZmeny ? '.on' : ''}`, { onclick: () => skoc('tos') }, `ToS a bany: ${zhody.bany + zhody.ziveBany + zhody.tosZmeny}`),
       h(`button.cip${zhody.trh ? '.on' : ''}`, { onclick: () => skoc('trh') }, `Trh: ${zhody.trh}`),
+      h(`button.cip${zhody.metody ? '.on' : ''}`, { onclick: () => skoc('metody') }, `Metódy: ${zhody.metody}`),
       h(`button.cip${zhody.protokol ? '.on' : ''}`, { onclick: () => skoc('protokol') }, `Protokol: ${zhody.protokol}`),
       h(`button.cip${zhody.ciel ? '.on' : ''}`, { onclick: () => skoc('ciel') }, `Cieľ: ${zhody.ciel}`),
       h('button.cip', { onclick: () => { hladajEl.value = ui.hladaj = ''; kresli(); } }, 'Vyčistiť')) : null,
@@ -584,23 +615,78 @@ function skupinyBodov(k: Katalog): [Bod['skupina'], Bod[]][] {
   return (Object.keys(BOD_SKUPINA) as Bod['skupina'][]).map((sk) => [sk, k.body.filter((b) => b.skupina === sk)] as [Bod['skupina'], Bod[]]).filter(([, b]) => b.length);
 }
 
-// ——— 2 Siete ———
+// ——— 2 Metódy ———
 
-const ZOSKUPIT: Record<Zoskupenie, string> = { stav: 'Stav', druh: 'Druh', verzia: 'Verzia', riziko: 'Riziko' };
+const textMetody = (m: MetodaPopis) => `${m.meno} ${METODA[m.id]} ${m.prijem} ${m.posielanie} ${m.mame} ${m.dalej}`;
+const beziVoWefte = (s: Siet) => s.stav === 'vo-wefte' || s.stav === 'vo-feede';
+
+/** The table with one method only, whichever way it is counted. */
+function ukazMetodu(prijem: MetodaId | null, posielanie: MetodaId | null) {
+  if (!kat) return;
+  zrusFiltreSieti();
+  ui.prijemFilter = prijem;
+  ui.posielanieFilter = posielanie;
+  kresliSiete(kat);
+  skoc('siete');
+}
+
+function kresliMetody(k: Katalog) {
+  const slova = dotazSlova();
+  const metody = (k.metody ?? []).filter((m) => !slova.length || sediText(textMetody(m), slova));
+  const pocet = (f: (s: Siet) => boolean) => k.siete.filter(f).length;
+  const caka = (s: Siet) => !beziVoWefte(s) && s.stav !== 'nie';
+  /** What to take first: a way somebody saw on the network's own page, and one that also answers. */
+  const naRade = (s: Siet) => (s.metoda?.istota === 'zdroj' ? 2 : 0) + (s.metoda && !['okno', 'nic'].includes(s.metoda.posielanie.m) ? 1 : 0);
+  const PRVE: MetodaId[] = (k.metody ?? []).slice(0, 3).map((m) => m.id);
+  const riadok = (m: MetodaPopis) => {
+    const prijem = k.siete.filter((s) => s.metoda?.prijem.m === m.id);
+    const von = pocet((s) => s.metoda?.posielanie.m === m.id);
+    const cakaju = prijem.filter(caka).sort((a, b) => naRade(b) - naRade(a));
+    const otvorene = ui.metody.has(m.id);
+    return h('article.metoda', { id: `metoda-${m.id}` },
+      h('div.kto', null, h('h3', null, m.meno), h(`p.riz.${m.riziko}`, { title: `Riziko banu ${m.riziko}: ${RIZIKO[m.riziko]}` }, rizikoZnak(m.riziko), ` ${m.riziko}, ${RIZIKO[m.riziko]}`),
+        h('p.pocty', null,
+          prijem.length ? h('button.odkaz-btn', { onclick: () => ukazMetodu(m.id, null) }, `číta sa tak ${prijem.length}`) : null,
+          prijem.length && von ? ' · ' : null,
+          von ? h('button.odkaz-btn', { onclick: () => ukazMetodu(null, m.id) }, `píše sa tak ${von}`) : null)),
+      h('dl.zoznam', null, h('dt', null, 'Ako správa príde'), h('dd', null, m.prijem), h('dt', null, 'Ako odíde'), h('dd', null, m.posielanie)),
+      h('dl.zoznam', null, h('dt', null, 'Čo už vo Wefte je'), h('dd', null, m.mame), h('dt', null, 'Čo treba spraviť'), h('dd', null, m.dalej)),
+      cakaju.length ? h('div.prejst', null,
+        h('button.viac', { 'aria-expanded': String(otvorene), onclick: () => { if (otvorene) ui.metody.delete(m.id); else ui.metody.add(m.id); kresliMetody(k); } },
+          otvorene ? sIkonou('chevron-up', 'Skryť zoznam') : sIkonou('chevron-down', `Čo treba prejsť (${cakaju.length})`)),
+        otvorene ? h('ul.prejst-zoznam', null, cakaju.map((s) => h('li', null,
+          h('button.m-odkaz', { onclick: () => otvorSiet(s.id) }, obrazok(s.id, s.meno), s.meno),
+          h('span.ticho', null, s.metoda?.krok)))) : null) : null);
+  };
+  napln(sekcia.metody,
+    h('div.nadpis', null, h('h2.titul', null, 'Metódy'),
+      h('p', null, `${mnozne(k.siete.length, ['sieť', 'siete', 'sietí'])}: ${pocet(beziVoWefte)} už ide, ${pocet(caka)} čaká, ${pocet((s) => s.stav === 'nie')} sa nedá alebo skončilo.`)),
+    h('p.veta', null, 'Každá metóda končí rovnako: most na našom serveri spraví z človeka alebo vlákna miestnosť Matrixu a správu do nej zapíše. Líši sa len to, ako sa k správe dostane a ako ju pošle späť.'),
+    h('p.veta', null, `Zoradené podľa toho, čo sa oplatí spraviť skôr. Prvé tri sú tri veci na postavenie a otvoria ${pocet((s) => caka(s) && !!s.metoda && PRVE.includes(s.metoda.prijem.m))} z ${pocet(caka)} čakajúcich sietí.`),
+    h('p.veta', null, `Cestu sme videli na stránke siete alebo v kóde pri ${pocet((s) => s.metoda?.istota === 'zdroj')} sieťach, pri ${pocet((s) => s.metoda?.istota === 'odhad')} je to odhad, ktorý treba vyskúšať na skutočnej správe. V zoznamoch sú navrchu overené siete, kde sa dá aj odpísať.`),
+    metody.length ? h('div.metody', null, metody.map(riadok)) : h('p.ticho', null, 'V Metódach nič nesedí na hľadanie.'));
+}
+
+// ——— 3 Siete ———
+
+const ZOSKUPIT: Record<Zoskupenie, string> = { stav: 'Stav', metoda: 'Metóda', druh: 'Druh', verzia: 'Verzia', riziko: 'Riziko' };
 const kluc = (s: Siet, podla: Zoskupenie): string => {
   if (podla === 'stav') return s.stav;
+  if (podla === 'metoda') return s.metoda?.prijem.m ?? 'nic';
   if (podla === 'druh') return s.skupina;
   if (podla === 'verzia') return s.tos?.kanal ?? 'zatial-nie';
   return s.riziko;
 };
 const slovoSkupiny = (podla: Zoskupenie, k: string): string => {
   if (podla === 'stav') return STAV[k as StavVoWefte] ?? k;
+  if (podla === 'metoda') return kat?.metody?.find((m) => m.id === k)?.meno ?? k;
   if (podla === 'druh') return DRUH[k as Siet['skupina']] ?? k;
   if (podla === 'verzia') return KANAL[k as Kanal] ?? k;
-  return `${k} — ${RIZIKO[k as Riziko] ?? k}`;
+  return `${k}: ${RIZIKO[k as Riziko] ?? k}`;
 };
 const poradieSkupin = (podla: Zoskupenie): string[] => {
   if (podla === 'stav') return Object.keys(STAV);
+  if (podla === 'metoda') return Object.keys(METODA);
   if (podla === 'druh') return Object.keys(DRUH);
   if (podla === 'verzia') return ['stable', 'fringe', 'zatial-nie'];
   return ['T0', 'T1', 'T2', 'T3', 'T4'];
@@ -619,7 +705,8 @@ function zrusFiltreSieti() {
   ui.kanal = null;
   ui.stavFilter = null;
   ui.druhFilter = null;
-  ui.cestaFilter = null;
+  ui.prijemFilter = null;
+  ui.posielanieFilter = null;
   ui.rizikoFilter = null;
   ui.tosFilter = null;
   ui.bodFilter = null;
@@ -631,7 +718,12 @@ function kresliSiete(k: Katalog) {
   const skupiny = skupinyBodov(k);
   stlpce = skupiny.flatMap(([, b]) => b);
   const vidno = filtrovaneSiete(k);
-  const casti = poradieSkupin(ui.zoskupit).map((d) => [d, vidno.filter((s) => kluc(s, ui.zoskupit) === d)] as const).filter(([, s]) => s.length);
+  // A group longer than PRVYCH shows its first networks, the one picked among them, and a button for the rest.
+  const casti = poradieSkupin(ui.zoskupit).map((d) => {
+    const vsetky = vidno.filter((s) => kluc(s, ui.zoskupit) === d);
+    const cele = ui.cele.has(d) || vsetky.length <= PRVYCH + 5 || vsetky.findIndex((s) => s.id === ui.riadok) >= PRVYCH;
+    return [d, cele ? vsetky : vsetky.slice(0, PRVYCH), vsetky.length] as const;
+  }).filter(([, s]) => s.length);
   riadky = casti.flatMap(([, s]) => s);
   if (!riadky.some((s) => s.id === ui.riadok)) ui.riadok = riadky[0]?.id ?? null;
   ui.stlpec = Math.min(ui.stlpec, stlpce.length - 1);
@@ -667,12 +759,13 @@ function kresliSiete(k: Katalog) {
   riadokEl.clear();
   const tabulka = h('table.tkan', { style: `--stupnov:${stupnov}` },
     h('thead', null,
-      h('tr.schody', null, h('td.roh', { colspan: 4 }, legenda()), hlavicky, h('th.presah', { 'aria-hidden': 'true', style: `width:${presah}px;min-width:${presah}px` })),
+      h('tr.schody', null, h('td.roh', null, legenda()),
+        ['Verzia', 'Príjem', 'Odosielanie', 'Riziko'].map((x) => h('th.nazov', { scope: 'col' }, x)), hlavicky, h('th.presah', { 'aria-hidden': 'true', style: `width:${presah}px;min-width:${presah}px` })),
       h('tr.weft', { title: 'Weft protokol: s ním sa porovnáva každá sieť' },
         h('th.meno', { scope: 'row' }, h('span.m', null, h('img.obr', { src: ZNACKA, alt: '', width: 16, height: 16 }), 'Weft')),
-        h('td.verzia', null, 'Jadro'), h('td.cesta', null, 'Vlastný'), h('td.riz'), bunky((b) => k.protokol.body[b.id], 'Weft'), h('td.presah'))),
-    casti.map(([d, siete]) => h('tbody', null,
-      h('tr.skup', null, h('th', { colspan: 4, scope: 'rowgroup' }, slovoSkupiny(ui.zoskupit, d), h('span.n', null, siete.length)), h('td', { colspan: stlpce.length + skupiny.length })),
+        h('td.verzia', null, 'Jadro'), h('td.metoda-b', null, 'Matrix'), h('td.metoda-b', null, 'Matrix'), h('td.riz'), bunky((b) => k.protokol.body[b.id], 'Weft'), h('td.presah'))),
+    casti.map(([d, siete, vsetkych]) => h('tbody', null,
+      h('tr.skup', null, h('th', { colspan: 5, scope: 'rowgroup' }, slovoSkupiny(ui.zoskupit, d), h('span.n', null, vsetkych)), h('td', { colspan: stlpce.length + skupiny.length })),
       siete.map((s) => {
         const kn = s.tos?.kanal ?? 'zatial-nie';
         const banyN = pocetBanovSiete(s.id);
@@ -681,12 +774,14 @@ function kresliSiete(k: Katalog) {
             banyN ? h('em.bany-n', { title: `${mnozne(banyN, ['hlásený ban', 'hlásené bany', 'hlásených banov'])}` }, `${banyN}!`) : null,
             zle.has(s.id) ? h(`em.${zle.get(s.id)}`, null, zle.get(s.id) === 'zle' ? 'nejde' : 'pozor') : null)),
           h(`td.verzia.${kn}`, { title: `${KANAL[kn]}: ${KANAL_VETA[kn]}` }, KANAL_KRATKY[kn].replace('bridge', ''), kn === 'zatial-nie' ? null : h('span.cele', null, 'bridge')),
-          h(`td.cesta.${s.cesta}`, { title: `Cesta: ${CESTA_VETA[s.cesta]}` }, CESTA[s.cesta]),
+          metodaBunka('Príjem', s.metoda?.prijem), metodaBunka('Odosielanie', s.metoda?.posielanie),
           h(`td.riz.${s.riziko}`, { title: `Riziko banu ${s.riziko}: ${RIZIKO[s.riziko]}` }, rizikoZnak(s.riziko), s.riziko),
           bunky((b) => s.body[b.id] ?? { h: 'nevieme' }, s.meno), h('td.presah'));
         riadokEl.set(s.id, tr);
         return tr;
-      }))));
+      }),
+      siete.length < vsetkych ? h('tr.dalsie', null, h('td', { colspan: 5 }, h('button.viac', { onclick: () => { ui.cele.add(d); kresliSiete(k); } }, sIkonou('chevron-down', `Ukázať všetky (${vsetkych})`))),
+        h('td', { colspan: stlpce.length + skupiny.length })) : null)));
   tabulka.addEventListener('click', (e) => {
     const td = (e.target as Element).closest('td.b');
     const tr = td?.closest('tr.s');
@@ -702,7 +797,8 @@ function kresliSiete(k: Katalog) {
   const detailFiltre = h(`div.filtre-riadok${ui.viacFiltrov ? '.otvorene' : ''}`, null,
     selectEl('Stav', ui.stavFilter, (Object.entries(STAV) as [StavVoWefte, string][]), (v) => { ui.stavFilter = v; kresliSiete(k); }),
     selectEl('Druh', ui.druhFilter, (Object.entries(DRUH) as [Siet['skupina'], string][]), (v) => { ui.druhFilter = v; kresliSiete(k); }),
-    selectEl('Cesta', ui.cestaFilter, (Object.entries(CESTA) as [Cesta, string][]), (v) => { ui.cestaFilter = v; kresliSiete(k); }),
+    selectEl('Príjem', ui.prijemFilter, METODA_MOZNOSTI.filter(([m]) => m !== 'okno'), (v) => { ui.prijemFilter = v; kresliSiete(k); }),
+    selectEl('Odosielanie', ui.posielanieFilter, METODA_MOZNOSTI.filter(([m]) => m !== 'rss' && m !== 'export'), (v) => { ui.posielanieFilter = v; kresliSiete(k); }),
     selectEl('Riziko', ui.rizikoFilter, (['T0', 'T1', 'T2', 'T3', 'T4'] as Riziko[]).map((r) => [r, `${r} (${RIZIKO[r].split(',')[0]})`]), (v) => { ui.rizikoFilter = v; kresliSiete(k); }),
     selectEl('ToS', ui.tosFilter, (Object.entries(TOS_VERDIKT) as [TosVerdikt, string][]), (v) => { ui.tosFilter = v; kresliSiete(k); }),
     selectEl('Funguje bod', ui.bodFilter, stlpce.map((b) => [b.id, b.meno]), (v) => { ui.bodFilter = v; kresliSiete(k); }),
@@ -732,6 +828,10 @@ function kresliSiete(k: Katalog) {
     h('div.plocha', null, h('div.tkan-okno', null, tabulka), detail));
   kresliKurzor(true);
 }
+
+const METODA_MOZNOSTI = Object.entries(METODA) as [MetodaId, string][];
+const metodaBunka = (smer: string, x: { m: MetodaId; ako: string } | undefined) =>
+  h(`td.metoda-b.m-${x?.m ?? 'nic'}`, { title: x ? `${smer}: ${x.ako}` : `${smer}: nevieme` }, x ? METODA[x.m] : '?');
 
 function miery() {
   const sonda = h('span', { style: 'position:absolute;visibility:hidden;white-space:pre' }, '0'.repeat(20));
@@ -787,6 +887,20 @@ function posun(dr: number, dc: number): boolean {
   return true;
 }
 
+/** Goes to one network's row and detail from anywhere on the page, past a filter that hides it or a group shown short. */
+function otvorSiet(id: string) {
+  const s = kat?.siete.find((x) => x.id === id);
+  if (!kat || !s) return;
+  ui.riadok = id;
+  ui.stlpec = -1;
+  if (!filtrovaneSiete(kat).includes(s)) { hladajEl.value = ui.hladaj = ''; zrusFiltreSieti(); kresli(); } else if (!riadokEl.has(id)) kresliSiete(kat);
+  ui.riadok = id;
+  kresliKurzor(true);
+  skoc('siete');
+  riadokEl.get(id)?.scrollIntoView({ block: 'center' });
+  otvorDetail(false);
+}
+
 // ——— network detail beside the table ———
 
 function kresliDetail(odVrchu: boolean) {
@@ -802,6 +916,7 @@ function kresliDetail(odVrchu: boolean) {
   const beeper = s.beeper ? stav?.beeper[s.beeper] : undefined;
   const moje = zistene.filter((n) => n.siete.includes(s.id));
   const tos = s.tos;
+  const m = s.metoda;
   const kurBany = banyPreSiet(s.id);
   const ziveBany = ziveBanyPreSiet(s.id).filter((z) => !z.vZbierke);
 
@@ -813,7 +928,6 @@ function kresliDetail(odVrchu: boolean) {
       tos ? h(`span.stitok.tos-${tos.verdikt}`, null, TOS_VERDIKT[tos.verdikt]) : null,
       h('span.stitok', { title: STAV_VETA[s.stav] }, STAV[s.stav]),
       h('span.stitok', null, DRUH[s.skupina]),
-      h(`span.stitok.cesta.${s.cesta}`, { title: CESTA_VETA[s.cesta] }, `cesta: ${CESTA[s.cesta].toLowerCase()}`),
       h(`span.stitok.riz.${s.riziko}`, { title: RIZIKO[s.riziko] }, rizikoZnak(s.riziko), `riziko ${s.riziko}`)),
     h('p.ticho', null, `${STAV_VETA[s.stav]}; ${CESTA_VETA[s.cesta]}; ${RIZIKO[s.riziko]}.`),
     s.web || s.oSebe ? h('div.osebe', null,
@@ -825,6 +939,13 @@ function kresliDetail(odVrchu: boolean) {
     bod ? h('div.bodk', null, h('h3', null, bod.meno),
       h('p', null, znak((s.body[bod.id] ?? { h: 'nevieme' }).h), h('b', null, `${s.meno}: ${HODNOTA[(s.body[bod.id] ?? { h: 'nevieme' }).h]}`), s.body[bod.id]?.pozn ? `, ${s.body[bod.id]?.pozn}` : null),
       h('p', null, znak(k.protokol.body[bod.id].h), h('b', null, `Weft: ${HODNOTA[k.protokol.body[bod.id].h]}`), k.protokol.body[bod.id].pozn ? `, ${k.protokol.body[bod.id].pozn}` : null)) : null,
+    m ? cast('Ako idú správy cez Matrix',
+      h('dl.zoznam.smery', null,
+        h('dt', null, 'Príjem', h(`span.stitok.metoda-b.m-${m.prijem.m}`, null, METODA[m.prijem.m])), h('dd', null, m.prijem.ako),
+        h('dt', null, 'Odosielanie', h(`span.stitok.metoda-b.m-${m.posielanie.m}`, null, METODA[m.posielanie.m])), h('dd', null, m.posielanie.ako),
+        h('dt', null, 'Čo treba spraviť'), h('dd', null, m.krok)),
+      h('p.ticho', null, m.istota === 'odhad' ? `Odhad z ${datum(m.cas)}, na stránke siete sme to nenašli.` : `Overené ${datum(m.cas)}: `,
+        m.zdroje.map((z, i) => [i ? ', ' : m.istota === 'odhad' ? ' Čítali sme: ' : null, odkaz(z.co, z.url)]))) : null,
     tos ? cast('Terms of Service a riziko banu',
       h('dl.zoznam.tos-detail', null,
         h('dt', null, 'Pravidlo a ToS'), h('dd', null, tos.pravidlo, tos.tosUrl ? [' ', odkaz(`(${hostOf(tos.tosUrl)})`, tos.tosUrl)] : null),
@@ -847,7 +968,7 @@ function kresliDetail(odVrchu: boolean) {
           odkaz(`${z.repo}#${z.cislo}`, z.odkaz),
           h('p', null, z.nazov)))),
       h('button.viac', { onclick: () => { ui.banSiet = s.id; zavriDetail(); skoc('tos'); kresliTosABany(k); } }, 'Otvoriť všetky v ToS a bany')) : null,
-    cast('Ako je pripojená', veta(s.spojenie)),
+    cast('Ako je pripojená', s.spojenie === m?.prijem.ako ? null : veta(s.spojenie)),
     cast('Oficiálna cesta', veta(s.oficialne)),
     cast('Stiahnutie histórie', veta(s.historia)),
     cast('Prečo funguje inak', veta(s.preco)),
@@ -897,7 +1018,7 @@ function sluzbaEl(s: Sluzba | string) {
     h('td.cislo', null, s.restarty ? h('span.st.pozor', null, mnozne(s.restarty, ['reštart', 'reštarty', 'reštartov'])) : null));
 }
 
-// ——— 3 ToS a bany (Stonebridge vs Ropebridge, Pile of Bans, Reach-out & Continuous updates) ———
+// ——— 4 ToS a bany (Stonebridge vs Ropebridge, Pile of Bans, Reach-out & Continuous updates) ———
 
 function oslovenieSprava(b: BanPripad, sietMeno: string): string {
   const otazky = b.otazky?.length
@@ -1002,14 +1123,6 @@ function kresliTosABany(k: Katalog) {
     .map((id) => k.siete.find((s) => s.id === id))
     .filter((s): s is Siet => !!s && !!s.tos)
     .filter((s) => !slova.length || sediText(textSiete(s), slova));
-
-  const otvorSiet = (id: string) => {
-    ui.riadok = id;
-    ui.stlpec = -1;
-    skoc('siete');
-    kresliKurzor(true);
-    otvorDetail(false);
-  };
 
   const ukazKanalVSietiach = (kanal: Kanal) => {
     zrusFiltreSieti();
@@ -1189,7 +1302,7 @@ function kresliTosABany(k: Katalog) {
       ].join('\n'))));
 }
 
-// ——— 4 Zdravie ———
+// ——— 5 Zdravie ———
 
 function kresliZdravie(k: Katalog) {
   const s = stav;
@@ -1217,7 +1330,7 @@ function kresliZdravie(k: Katalog) {
         s.beeperIncidenty.length ? [h('h4', null, 'Posledné incidenty'), novinky(s.beeperIncidenty.map((p) => ({ ...p, zdroj: '' })))] : null)) : null);
 }
 
-// ——— 5 Trh ———
+// ——— 6 Trh ———
 
 type Novinka = Polozka & { zdroj: string };
 function novinky(polozky: Novinka[]) {
@@ -1253,7 +1366,7 @@ function kresliTrh(k: Katalog) {
     skupiny.length ? skupiny : h('p.ticho', null, 'V Trhu nič nesedí na hľadanie.'));
 }
 
-// ——— 6 Cieľ ———
+// ——— 7 Cieľ ———
 
 function kresliCiel(k: Katalog) {
   const c = k.ciel;

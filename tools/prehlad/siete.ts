@@ -2,6 +2,7 @@
 // market around it. Change it here, then `tools/prehlad/deploy.sh`. The live half (logins, services, Beeper's status,
 // bridge roadmaps, market news) comes from zber.ts. A cell left out means „nevieme“: nobody has tried it here.
 import { BANY } from "./bany.ts";
+import { dalsie, METODY, metodaPreSiet, mostZaznamu, webZaznamu } from "./metody.ts";
 import { PLATFORMY } from "./platformy.ts";
 import { tosPreSiet } from "./tos.ts";
 import type { Bod, BodId, Ciele, Hrac, Katalog, Odpoved, Protokol, Siet } from "./typy.ts";
@@ -204,7 +205,7 @@ export const SIETE: Siet[] = [
     sluzby: ["matrix-spike-microsoft"],
     body: {
       text: ano(), formatovanie: ano(), subory: ano(), odpovede: ano(), upravy: ano(), mazanie: ano(), reakcie: ano(),
-      precitane: ano("„videné“, až keď si dočítal"), skupiny: ano("skupinové chaty a schôdzky, bez kanálov tímov"), "nove-chaty": ano("adresár školy či práce"),
+      precitane: ano("„videné“, až keď si dočítal"), skupiny: ano("skupinové chaty, schôdzky a zapnuté kanály tímov"), "nove-chaty": ano("adresár školy či práce"),
       historia: ano("posledných 20 hneď, staršie stránkuje archív"), hovory: cast("hovor príde ako riadok s dĺžkou; schôdzku vie Weft vytvoriť"),
       pise: nie("Graph posiela zmeny každých 20 s"), poloha: neda(), terminy: cast("termín v správe áno; Teams stretnutie k videohovoru čaká na súhlas správcu, obsadené časy Weft nevidí"), sifrovanie: neda("dáta sú v Microsoft 365"),
     },
@@ -214,7 +215,7 @@ export const SIETE: Siet[] = [
     problemy: [
       { co: "Teams stretnutie sa naživo nevytvorí: účet nemá povolený kalendár a stretnutia.", kto: "my", riesenie: "správca Microsoftu 365 otvorí odkaz z `weft ms-consent`; dovtedy Weft ponúkne potvrdiť rezerváciu bez Teams" },
       { co: "Rezervácie nevidia, kedy si obsadený v Teams.", kto: "my", riesenie: "čítanie obsadenosti cez Graph v matrix-microsoft (to isté povolenie); dovtedy odber kalendára ako .ics" },
-      { co: "Kanály tímov chýbajú.", kto: "my", riesenie: "Graph ich vie s ďalším povolením; pridať, keď ich bude niekto potrebovať" },
+      { co: "Kanály tímov čakajú na súhlas správcu.", kto: "my", riesenie: "ten istý odkaz z `weft ms-consent`; potom sa zapínajú v Účty → Teams → Kanály" },
     ],
     overene: ["kalendar-sposob", "rezervacie"],
   },
@@ -271,7 +272,7 @@ export const SIETE: Siet[] = [
   },
   {
     id: "matrix", meno: "Matrix (iné servery)", skupina: "otvorene", stav: "vo-wefte", cesta: "oficialne", riziko: "T1",
-    spojenie: "vlastný most matrix-matrix (Go, bridgev2, šifrovanie goolm): jeden účet na inom serveri (matrix.org, beeper.com).",
+    spojenie: "vlastný most matrix-matrix (Go, bridgev2, šifrovanie goolm): jeden účet na inom serveri (napríklad matrix.org).",
     oficialne: "otvorený protokol", sluzby: ["matrix-spike-matrix"],
     body: {
       ...vsetko(ano()),
@@ -307,15 +308,16 @@ export const SIETE: Siet[] = [
   },
   zTelefonu({
     id: "snapchat", meno: "Snapchat", skupina: "zabavne",
-    preco: "Správy a snapy miznú: história z podstaty neexistuje. Snap zamyká účty za cudzie klienty, preto nikdy most.",
-    oficialne: "Snap Kit len na prihlásenie a Bitmoji, žiadne správy; Beeper Cloud má uzavretý konektor",
+    historia: "Žiadna z notifikácie; export údajov Snapchatu má len uložené správy.",
+    preco: "Správy a snapy miznú. Snap zamyká účty za cudzie klienty, preto nikdy most.",
+    oficialne: "Snap Kit len na prihlásenie a Bitmoji, žiadne správy",
     svoje: "Snapy, streaky, Bitmoji, Snap Map; Weft ukáže Bitmoji ako obrázok človeka.",
     beeper: undefined,
-    problemy: [{ co: "Snap naplno (fotky, reakcie) len cez Beeper Cloud.", kto: "my", riesenie: "most matrix-matrix na beeper.com: riziko nesie Beeper, ale Beeper vidí správy (rozhoduje Karchi)" }],
+    problemy: [{ co: "Fotky a reakcie sa cez notifikáciu nedajú preniesť.", kto: "siet", riesenie: "text a odpoveď cez Weft Telefón, zvyšok otvoriť na webe Snapchatu; iná bezpečná cesta dnes nie je" }],
   }),
-  zTelefonu({ id: "tiktok", meno: "TikTok", skupina: "zabavne", oficialne: "DM API len pre firemné účty a nie v EÚ", preco: "Správy sú hlavne zdieľané videá; odkazy už číta Weft (karty odkazov)." }),
+  zTelefonu({ id: "tiktok", meno: "TikTok", skupina: "zabavne", oficialne: "Data Portability API: vlastné správy na čítanie aj opakovane (EHP a UK), appku TikTok schvaľuje 3–4 týždne; DM API len pre firemné účty a nie v EÚ", historia: "Z notifikácie žiadna; Data Portability API vydá celú históriu správ (kto, kedy, čo).", preco: "Správy sú hlavne zdieľané videá; odkazy už číta Weft (karty odkazov)." }),
   zTelefonu({ id: "threads", meno: "Threads", skupina: "zabavne", oficialne: "Threads API bez správ", preco: "Správy od 7/2025, len medzi sledujúcimi, nešifrované; Meta → nikdy heslo cez most." }),
-  zTelefonu({ id: "bump", meno: "Bump", skupina: "zabavne", preco: "Takmer všetko je poloha (mapa, batéria, rýchlosť); patrí do Polohy ľudí, správy z notifikácií." }),
+  zTelefonu({ id: "bump", meno: "Bump", skupina: "zabavne", preco: "Hlavne poloha (mapa, batéria, rýchlosť), ale aj chat s textom, fotkami a videami; poloha patrí do Polohy ľudí, správy z notifikácií." }),
   zTelefonu({ id: "bereal", meno: "BeReal", skupina: "zabavne", preco: "Dvojitá fotka raz denne; podmienky zakazujú boty a automatický prístup." }),
   zTelefonu({ id: "locket", meno: "Locket", skupina: "zabavne", preco: "Fotka priamo vo widgete na ploche priateľov; žiadne API." }),
   zTelefonu({
@@ -326,14 +328,14 @@ export const SIETE: Siet[] = [
   }),
   zTelefonu({
     id: "line", meno: "LINE", skupina: "chat", stav: "mozne",
-    spojenie: "Zatiaľ nič; z notifikácií by išiel ako Viber.", preco: "Šifrované (Letter Sealing); udržiavaný most na vlastný server nie je.",
+    spojenie: "Zatiaľ nič; z notifikácií by išiel ako Viber.", preco: "Šifrované (Letter Sealing). Otvorený most beeper/line sa dá spustiť na vlastnom serveri, ale vydáva sa za rozšírenie LINE do Chromu a naraz smie bežať len jedno (T4).",
     oficialne: "Messaging API len pre oficiálne účty",
     problemy: [{ co: "Nie je v zozname appiek Weft Telefónu.", kto: "my", riesenie: "pridať do zoznamu sietí telefónu" }],
   }),
   zTelefonu({
     id: "wechat", meno: "WeChat", skupina: "chat", stav: "mozne",
     spojenie: "Zatiaľ nič; existuje len most cez agenta vo Windows s WeChatom (neudržiavaný), z notifikácií by išiel.",
-    preco: "Superappka s platbami a mini-appkami; účty zamyká prísne.", oficialne: "Official Account API len pre firmy",
+    preco: "Superappka s platbami a mini-appkami; účty zamyká prísne.", oficialne: "Official Account API len pre firmy; pre botov má Tencent vlastné prihlásenie QR kódom",
     problemy: [{ co: "Most cez Windows je krehký a riskantný.", kto: "siet", riesenie: "len notifikácie z telefónu" }],
   }),
 
@@ -384,7 +386,7 @@ export const SIETE: Siet[] = [
     spojenie: "Feed: RSS kanálov (oficiálne) a zvonček notifikácií cez tvoju reláciu YouTube (youtubei, len čítanie), aj neverejné streamy.",
     oficialne: "RSS kanálov; YouTube Data API bez správ",
     sluzby: ["matrix-spike-weft-api"],
-    body: { text: neda("správy YouTube nemá (zrušil ich v roku 2019, v roku 2025 len skúšal zdieľanie)"), historia: cast("Feed drží, čo prečítal, zvonček týždeň") },
+    body: { text: neda("nové priame správy (v Európe od 3/2026, od 18 rokov) nemajú žiadne API"), historia: cast("Feed drží, čo prečítal, zvonček týždeň") },
     historia: "Feed číta posledné videá kanálov z RSS a zvonček; staršie len na YouTube.",
     preco: "Nie je to chat, ale zdroj: Weft ho ukáže v okne na čítanie medzi ostatnými zdrojmi, nie kedykoľvek.",
     problemy: [{ co: "Zvonček stojí na neoficiálnom volaní webu YouTube.", kto: "siet", riesenie: "keď sa zmení, Feed ukáže chybu a nechá, čo už prečítal" }],
@@ -426,12 +428,12 @@ export const SIETE: Siet[] = [
     problemy: [{ co: "Nikto ho tu neskúšal.", kto: "my", riesenie: "nasadiť, ak Weft Telefón pri RCS nestačí" }],
   },
   {
-    id: "googlechat", meno: "Google Chat", skupina: "praca", stav: "mozne", cesta: "neoficialne", riziko: "T4",
-    spojenie: "mautrix-googlechat cez cookies prehliadača.", oficialne: "Chat API pre aplikácie a boty vo Workspace, nie pre osobné čítanie",
+    id: "googlechat", meno: "Google Chat", skupina: "praca", stav: "mozne", cesta: "oficialne", riziko: "T1",
+    spojenie: "Firemný účet (Workspace) cez oficiálne Chat API: číta aj píše za človeka. Osobný účet len cez mautrix-googlechat s cookies (T4).", oficialne: "Google Chat API s prihlásením človeka, len pre účty Google Workspace",
     most: "mautrix/googlechat", beeper: "Google Chat",
     body: { text: ano(), subory: cast("podľa roadmapy mostu nie všetky"), hlasovky: nie(), pise: nie(), skupiny: cast("pozvánky nevie"), poloha: nie() },
-    historia: "Podľa mostu; neskúšané.", preco: "Firemný chat Google Workspace; oficiálne API je pre boty, nie pre klienta človeka.",
-    problemy: [{ co: "Most sa posledné mesiace takmer nemení.", kto: "siet", riesenie: "sledovať roadmapu; prednosť má oficiálne API, ak ho firma povolí" }],
+    historia: "API stránkuje správy každého priestoru.", preco: "Firemný chat Google Workspace; osobné gmail účty oficiálne API nemajú.",
+    problemy: [{ co: "Osobný účet nemá oficiálnu cestu.", kto: "siet", riesenie: "most s cookies, ktorý sa takmer nemení; firemný účet cez oficiálne API" }],
   },
   {
     id: "gvoice", meno: "Google Voice", skupina: "telefon", stav: "mozne", cesta: "neoficialne", riziko: "T4",
@@ -440,27 +442,29 @@ export const SIETE: Siet[] = [
     historia: "Podľa mostu.", preco: "Americké číslo v cloude; pre slovenských ľudí bez významu.", problemy: [],
   },
   {
-    id: "slack", meno: "Slack", skupina: "praca", stav: "mozne", cesta: "neoficialne", riziko: "T4",
-    spojenie: "mautrix-slack s tokenom a cookie prehliadača (alebo bot token, ak ho firma dá).", oficialne: "Slack API s appkou, ktorú schváli admin firmy",
+    id: "slack", meno: "Slack", skupina: "praca", stav: "mozne", cesta: "oficialne", riziko: "T1",
+    spojenie: "Vlastná interná appka v danom Slacku s tokenom človeka: číta aj píše jeho správy oficiálne. Most mautrix-slack vie len token s cookie (T4) alebo písať ako bot.", oficialne: "Slack Web API s tokenom človeka; appku si člen pridá sám, kým firma nezapne schvaľovanie",
     most: "mautrix/slack", beeper: "Slack",
     body: { text: ano(), formatovanie: ano(), subory: ano(), odpovede: ano(), upravy: ano(), mazanie: ano(), reakcie: ano(), precitane: ano(), pise: ano(), skupiny: ano(), historia: ano("Slack drží históriu podľa plánu firmy") },
     historia: "Server drží všetko (bezplatný Slack len 90 dní); most ju vie stiahnuť.",
-    preco: "Pracovný priestor firmy: admin rozhoduje, či smieš appku; cookie cesta je proti pravidlám niektorých firiem.",
-    problemy: [{ co: "Pre firmy patrí oficiálna appka.", kto: "my", riesenie: "pri firemnom zákazníkovi Slack appka s oficiálnym API" }],
+    preco: "Pracovný priestor firmy: admin rozhoduje, či smieš appku.",
+    problemy: [{ co: "Hotový most oficiálny token človeka nevie.", kto: "my", riesenie: "doplniť do mautrix-slack prihlásenie vlastnou appkou alebo spraviť konektor" }],
   },
   {
-    id: "linkedin", meno: "LinkedIn", skupina: "praca", stav: "mozne", cesta: "neoficialne", riziko: "T4",
-    spojenie: "mautrix-linkedin cez cookies.", oficialne: "API na správy len pre partnerov LinkedInu", most: "mautrix/linkedin", beeper: "LinkedIn",
-    body: { text: ano(), subory: ano(), odpovede: nie(), hlasovky: nie(), formatovanie: neda(), reakcie: ano(), skupiny: cast("skupiny bez obrázka") },
-    historia: "Podľa mostu.", preco: "Pracovná sieť s prísnou ochranou pred automatizáciou.",
-    problemy: [{ co: "Odpovede a hlasovky most nevie.", kto: "siet", riesenie: "sledovať roadmapu" }],
+    id: "linkedin", meno: "LinkedIn", skupina: "praca", stav: "mozne", cesta: "oficialne", riziko: "T1",
+    spojenie: "Čítanie cez oficiálne API na prenos údajov (DMA, len EHP a Švajčiarsko): celá schránka naraz a potom nové správy. Písať sa ním nedá; most mautrix-linkedin cez cookies píše, ale hrozí zablokovaním (T4).", oficialne: "Member Data Portability API: vlastné správy s vlastnou appkou, len čítanie; API na písanie len pre partnerov LinkedInu", most: "mautrix/linkedin", beeper: "LinkedIn",
+    body: { text: cast("číta oficiálne API, písať sa ním nedá"), historia: ano("celá schránka naraz"), "nove-chaty": neda("API len číta") },
+    historia: "Celá: oficiálne API dá všetky prijaté aj odoslané správy naraz (doména INBOX), potom zmeny za posledných 28 dní.",
+    preco: "Pracovná sieť s prísnou ochranou pred automatizáciou, ale v EÚ musí človeku vydať jeho vlastné správy.",
+    problemy: [{ co: "Oficiálne API správy nepošle.", kto: "siet", riesenie: "odpoveď v okne LinkedInu; token platí 60 dní a treba ho obnoviť ručne" }],
   },
   {
     id: "x", meno: "X (Twitter)", skupina: "socialne", stav: "vo-wefte", cesta: "neoficialne", riziko: "T4",
-    spojenie: "Príspevky profilov sú vo Feede (verejné API FxTwitter, bez prihlásenia); správy idú cez mautrix-twitter s cookies v prihlasovacom okne desktopu cez asus (beta).", oficialne: "platené API, DM len vo vyšších plánoch", most: "mautrix/twitter", beeper: "X (Twitter)", sluzby: ["matrix-spike-twitter"],
+    spojenie: "Príspevky profilov sú vo Feede (verejné API FxTwitter, bez prihlásenia); správy idú cez mautrix-twitter s cookies v prihlasovacom okne desktopu cez asus (beta).", oficialne: "X Chat API v mene človeka, platí sa za správu (prijatá 0,010 $, odoslaná 0,015 $)", most: "mautrix/twitter", beeper: "X (Twitter)", sluzby: ["matrix-spike-twitter"],
     body: { text: ano(), formatovanie: neda(), subory: ano(), reakcie: ano(), pise: nie(), precitane: nie(), historia: nie("ani pri vytvorení chatu") },
-    historia: "Most nevie stiahnuť starú históriu.", preco: "Sieť príspevkov; správy sú vedľajšie a API je platené.",
-    problemy: [{ co: "Bez histórie a prečítaných.", kto: "siet", riesenie: "sledovať roadmapu" }],
+    historia: "Most nevie stiahnuť starú históriu; oficiálne X Chat API ju stránkuje.", preco: "Sieť príspevkov; správy sú vedľajšie. Od 1. 1. 2027 sa chaty jeden na jedného menia na šifrovaný X Chat, ktorý most vie od verzie 26.03.",
+    problemy: [{ co: "Bez histórie a prečítaných.", kto: "siet", riesenie: "sledovať roadmapu" },
+      { co: "Cookies sú proti podmienkam (T4).", kto: "my", riesenie: "konektor na X Chat API s vlastnou appkou a kreditom; zatiaľ len chaty jeden na jedného" }],
     overene: ["x-spravy"],
   },
   {
@@ -471,12 +475,12 @@ export const SIETE: Siet[] = [
     problemy: [{ co: "Nikto ho tu neskúšal; v okruhu sa nepoužíva.", kto: "my", riesenie: "nasadiť, keď ho bude niekto chcieť (oficiálne, bez rizika)" }],
   },
   {
-    id: "imessage", meno: "iMessage", skupina: "chat", stav: "nie", cesta: "neoficialne", riziko: "T4",
-    spojenie: "mautrix-imessage potrebuje Mac (alebo jailbreak), ktorý stále beží s tvojím Apple ID.", oficialne: "žiadne; Apple nie je pod DMA pre iMessage",
+    id: "imessage", meno: "iMessage", skupina: "chat", stav: "mozne", cesta: "neoficialne", riziko: "T4",
+    spojenie: "mautrix-imessage potrebuje Mac, ktorý stále beží s tvojím Apple ID; novšie mosty nad rustpush ho chcú len raz na kľúč a potom na obnovu registrácie.", oficialne: "žiadne; Apple nie je pod DMA pre iMessage",
     most: "mautrix/imessage", beeper: "iMessage",
     body: { historia: cast("z Macu") },
     historia: "Z databázy správ na Macu.", preco: "Len na zariadeniach Apple; Apple v roku 2023 odstavil Beeper Mini, keď to skúsil bez Macu.",
-    problemy: [{ co: "Treba Mac, ktorý stále beží.", kto: "siet", riesenie: "Mac mini u človeka doma; inak nič" }],
+    problemy: [{ co: "Bez Macu sa nezačne.", kto: "siet", riesenie: "raz požičaný Mac na kľúč (jasonlaguidice/imessage), alebo Mac mini u človeka doma" }],
   },
   {
     id: "irc", meno: "IRC", skupina: "otvorene", stav: "mozne", cesta: "oficialne", riziko: "T1",
@@ -491,7 +495,7 @@ export const SIETE: Siet[] = [
     historia: "Podľa mostu.", preco: "Otvorený pracovný chat s témami; API je verejné.", problemy: [],
   },
   {
-    id: "mail-imap", meno: "Iný mail (IMAP)", skupina: "mail", stav: "nie", cesta: "oficialne", riziko: "T1",
+    id: "mail-imap", meno: "Iný mail (IMAP)", skupina: "mail", stav: "mozne", cesta: "oficialne", riziko: "T1",
     spojenie: "Weft má dnes Gmail a Outlook; iné schránky (Seznam, Centrum, firemné) by išli tým istým IMAP kódom.",
     oficialne: "IMAP a SMTP", body: {},
     historia: "Celá schránka cez IMAP ako Gmail.", preco: "Mail je otvorený; chýba len prihlásenie pre iných poskytovateľov.",
@@ -583,7 +587,7 @@ export const CIEL: Ciele = {
     },
     {
       meno: "Dve verzie: Stonebridge (legálne) a Ropebridge (aj neoficiálne mosty)", stav: "rozpracovane",
-      teraz: "Každá zo 157 platforiem je rozdelená do Stonebridge (T0 maily a telefón, T1 oficiálne API, otvorené protokoly, DMA) alebo Ropebridge (mautrix mosty a sivá zóna). Stránka drží zbierku skutočných banov s príčinami aj zoznam prípadov na oslovenie a každých 6 h skenuje nové GitHub issues a zmeny ToS.",
+      teraz: "Každá platforma je rozdelená do Stonebridge (T0 maily a telefón, T1 oficiálne API, otvorené protokoly, DMA) alebo Ropebridge (mautrix mosty a sivá zóna). Stránka drží zbierku skutočných banov s príčinami aj zoznam prípadov na oslovenie a každých 6 h skenuje nové GitHub issues a zmeny ToS.",
       dalej: "Osloviť autorov prípadov s neznámou príčinou (Meta, WhatsApp, Discord, X), zapísať odpovede cez `bun tools/prehlad/bany-pridaj.ts odpoved` a oddeliť inštaláciu Stonebridge od Ropebridge v samotnom Wefte.",
     },
     {
@@ -611,7 +615,12 @@ const sKrokom = (s: Siet): Siet =>
 /** Its site, self-description and Terms of Service / Stonebridge-vs-Ropebridge classification. */
 const sWebom = (s: Siet): Siet => {
   const o = (O_SEBE as Record<string, { text: string; kde: string; zdroj: string; jazyk?: string; cas: string }>)[s.id];
-  return { ...s, web: WEBY[s.id], oSebe: o?.text ? { text: o.text, kde: o.kde, zdroj: o.zdroj, jazyk: o.jazyk, cas: o.cas } : undefined, tos: tosPreSiet(s) };
+  return { ...s, most: s.most ?? mostZaznamu(s.id), web: WEBY[s.id] ?? webZaznamu(s.id), oSebe: o?.text ? { text: o.text, kde: o.kde, zdroj: o.zdroj, jazyk: o.jazyk, cas: o.cas } : undefined, tos: tosPreSiet(s), metoda: metodaPreSiet(s.id) };
 };
 
-export const KATALOG: Katalog = { aktualne: "2026-12-20", body: BODY, protokol: PROTOKOL, siete: [...SIETE, ...PLATFORMY].map(sKrokom).map(sWebom), trh: TRH, ciel: CIEL, bany: BANY };
+const NAPISANE = [...SIETE, ...PLATFORMY];
+const VSETKY = [...NAPISANE, ...dalsie(new Set(NAPISANE.map((s) => s.id)))];
+
+export const KATALOG: Katalog = {
+  aktualne: "2026-12-23", body: BODY, protokol: PROTOKOL, siete: VSETKY.map(sKrokom).map(sWebom), metody: METODY, trh: TRH, ciel: CIEL, bany: BANY,
+};

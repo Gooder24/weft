@@ -40,6 +40,11 @@ export default async function ({ page: weft }: Weft) {
     await page.click('#say button');
     await until(page, () => !document.querySelector('#say button'), 'zápis sa nedá zrušiť');
 
+    // The loose thread looks like the others, also under the mouse: nothing of its own is drawn until it is pulled.
+    await page.hover('.thread');
+    const own = await page.evaluate(() => { const t = document.querySelector('.thread')!; return [getComputedStyle(t), getComputedStyle(t, '::before')].map((s) => `${s.backgroundColor} ${s.borderTopWidth}`); });
+    if (own.some((s) => s !== 'rgba(0, 0, 0, 0) 0px')) fail(`voľná niť vyčnieva medzi ostatnými: ${own.join(', ')}`);
+    await shot('03-nit');
     await page.click('.thread');
     await until(page, () => location.pathname === '/prehlad/', 'voľná niť neotvorila prehľad sietí');
     // Whoever has Weft here never stays on the page.

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { BANY } from "../../tools/prehlad/bany.ts";
+import metodyData from "../../tools/prehlad/metody-data.json";
+import { chybyZaznamu, METODY, type Zaznam } from "../../tools/prehlad/metody.ts";
 import { KATALOG } from "../../tools/prehlad/siete.ts";
 import { jeBanIssue, ocistiVerejne } from "../../tools/prehlad/zber.ts";
 
@@ -22,6 +24,22 @@ describe("prehlad: ToS, Stonebridge/Ropebridge and ban pile", () => {
     expect(byId.get("messenger")?.tos?.kanal).toBe("fringe");
     expect(byId.get("instagram")?.tos?.kanal).toBe("fringe");
     expect(byId.get("discord")?.tos?.kanal).toBe("fringe");
+  });
+
+  test("every network says how its messages come in and go out through Matrix, and Beeper is never the way", () => {
+    const videne = new Set<string>();
+    for (const z of metodyData as Zaznam[]) {
+      expect(chybyZaznamu(z), z.id).toEqual([]);
+      expect(videne.has(z.id), `${z.id} twice`).toBe(false);
+      videne.add(z.id);
+    }
+    expect(KATALOG.siete.filter((s) => !s.metoda).map((s) => s.id)).toEqual([]);
+    expect(new Set(KATALOG.siete.map((s) => s.id)).size).toBe(KATALOG.siete.length);
+    expect(new Set(KATALOG.siete.map((s) => s.meno.toLowerCase())).size, "one name twice").toBe(KATALOG.siete.length);
+    // What already runs in Weft has a method that runs in Weft.
+    for (const s of KATALOG.siete) if (s.stav === "vo-wefte") expect(["okno", "nic", "export"], s.id).not.toContain(s.metoda!.prijem.m);
+    for (const m of METODY) expect(m.dalej.length, m.id).toBeGreaterThan(5);
+    expect(chybyZaznamu({ ...(metodyData as Zaznam[])[0]!, krok: "cez Beeper Cloud" })).toEqual(["Beeper nie je cesta"]);
   });
 
   test("curated ban pile has valid network IDs, unique IDs, https URLs and reach-out cases", () => {

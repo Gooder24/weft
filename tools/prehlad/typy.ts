@@ -19,6 +19,46 @@ export type Odpoved = { h: Hodnota; pozn?: string };
  *  the person's account, against the network's terms), nic (no way yet). */
 export type Cesta = "maily" | "oficialne" | "zakon" | "zariadenie" | "neoficialne" | "nic";
 
+/** How one message gets from a network into a Matrix room, or back out of it. The words and what Weft has of each are
+ *  in metody.ts:
+ *  protokol (its open protocol), api (its official API as the person), bot (its official API, but only as a bot, a
+ *  company or a page), zariadenie (one more linked device), relacia (the web client's session and private API), appka
+ *  (its own app or daemon running at ours), imap (a whole mailbox), mail (the mails it sends, answered by mail),
+ *  notifikacia (Android's notification and its Reply button), sms, export (a one-time copy of the data), rss, okno
+ *  (only sending: Weft opens its page and the person writes there), nic. */
+export type MetodaId =
+  | "protokol" | "api" | "imap" | "mail" | "notifikacia" | "sms" | "bot" | "appka" | "zariadenie" | "relacia"
+  | "rss" | "export" | "okno" | "nic";
+
+export type Smer = { m: MetodaId; ako: string };
+
+/** How a network's messages are read and sent through Matrix (metody-data.json, researched platform by platform). */
+export type Metoda = {
+  prijem: Smer;
+  posielanie: Smer;
+  /** The easiest step that brings it into Weft by itself. */
+  krok: string;
+  /** zdroj: both directions stand on a page somebody opened (zdroje); odhad: nobody found one, it is a judgement. */
+  istota: "zdroj" | "odhad";
+  zdroje: { url: string; co: string }[];
+  /** The day it was looked up. */
+  cas: string;
+};
+
+/** One method on the page: what it is, what Weft already has of it and what to build next. */
+export type MetodaPopis = {
+  id: MetodaId;
+  meno: string;
+  /** How a message comes in and how it goes out this way. */
+  prijem: string;
+  posielanie: string;
+  riziko: Riziko;
+  /** What runs in Weft today. */
+  mame: string;
+  /** The next thing to build or do so that more networks come this way by themselves. */
+  dalej: string;
+};
+
 /** Where it is in Weft: vo-wefte (runs for Karchi), vo-feede (its posts are read in Feed, no messages),
  *  cez-telefon (only through Weft Telefón's notifications), pripravene (built or downloaded, switched off), mozne (a
  *  way exists: a bridge, its mails or an API, never tried here), nie (no way today). */
@@ -92,8 +132,10 @@ export type Siet = {
   id: string;
   meno: string;
   /** chat: messaging apps; socialne: networks of posts; zabavne: the circle's photo and location apps; nakupy:
-   *  shops, couriers, food and travel, mostly information; matching: co-founders, jobs, dating; hry: games' chats. */
-  skupina: "chat" | "socialne" | "praca" | "mail" | "skola" | "zabavne" | "nakupy" | "matching" | "hry" | "otvorene" | "telefon";
+   *  shops, couriers, food and travel, mostly information; matching: co-founders, jobs, dating; hry: games' chats;
+   *  podpora: the help chats and tickets of other people's web sites; urady: the state, banks and health; komunity:
+   *  forums, mailing lists, clubs and family. */
+  skupina: "chat" | "socialne" | "praca" | "mail" | "podpora" | "skola" | "urady" | "komunity" | "zabavne" | "nakupy" | "matching" | "hry" | "otvorene" | "telefon";
   stav: StavVoWefte;
   cesta: Cesta;
   /** How it is connected today (or would be), in one sentence. */
@@ -123,6 +165,8 @@ export type Siet = {
   oSebe?: { text: string; kde: string; zdroj: string; jazyk?: string; cas: string };
   /** Terms of Service posture and Stonebridge / Ropebridge track (tos.ts). */
   tos?: TosInfo;
+  /** How its messages come in and go out through Matrix. */
+  metoda?: Metoda;
 };
 
 export type Bod = { id: BodId; meno: string; skupina: "spravy" | "ludia" | "spojenie" };
@@ -165,6 +209,7 @@ export type Katalog = {
   body: Bod[];
   protokol: Protokol;
   siete: Siet[];
+  metody?: MetodaPopis[];
   trh: Hrac[];
   ciel?: Ciele;
   bany?: BanPripad[];
