@@ -275,6 +275,8 @@ tr.s .medzera { position: relative; }
   .detail .body th[scope=row] { width: auto; white-space: normal; }
   .detail .body .pozn { grid-column: 2; padding-top: 0; }
 }
+/* beside the table on a 1366 px screen: a name of one word stays in one piece */
+@container (max-width: 240px) { .detail .titul { font-size: var(--fs); line-height: 24px; } }
 .bodk { margin-top: 12px; padding: 0 12px 10px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); }
 .bodk h3 { margin-top: 8px; }
 .bodk p { padding-left: 18px; text-indent: -18px; color: var(--muted); }

@@ -62,6 +62,14 @@ export default async function ({ page: weft }: Weft) {
     for (const width of [1366, 1200, 800]) {
       await page.setViewport({ width, height: 768 });
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail(`pri šírke ${width} sa prehľad posúva do strany`);
+      const broken = await page.evaluate(() => {
+        const name = [...document.querySelector('.detail .titul')?.childNodes ?? []].find((n) => n.nodeType === Node.TEXT_NODE);
+        return [...(name?.textContent ?? '').matchAll(/\S+/g)].filter((w) => {
+          const r = document.createRange(); r.setStart(name!, w.index); r.setEnd(name!, w.index + w[0].length);
+          return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size > 1;
+        }).map((w) => w[0]);
+      });
+      if (broken.length) fail(`pri šírke ${width} sa v detaile láme názov siete: ${broken.join(', ')}`);
     }
 
     await page.setViewport({ width: 390, height: 844 });
