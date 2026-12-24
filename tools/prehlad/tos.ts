@@ -299,6 +299,7 @@ const OTA_EXTRA: Record<string, string[]> = {
   substack: ["Substack"],
   tumblr: ["Tumblr"],
   bolt: ["Bolt"],
+  proton: ["Proton Mail", "ProtonMail"],
   yahoo: ["Yahoo"],
   icloud: ["iCloud"],
   quora: ["Quora"],

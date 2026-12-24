@@ -3,7 +3,7 @@ import { BEACON, BEACON_INFO } from '../location.ts';
 import type { Child, Content, Ev, Member, Obj, Room } from '../types.ts';
 import type { RoomSync } from './05-sync.ts';
 import type { Sent } from './03-offline.ts';
-import { AGENTS, NETWORKS, POLL_TYPES, S, SEND_STATUS, h, isBot, isPriamo, leftOutbox, retryEchoed, typingSeen } from './all.ts';
+import { AGENTS, NETWORKS, POLL_TYPES, S, SEND_STATUS, call, h, isBot, isPriamo, leftOutbox, q, renderSoon, retryEchoed, typingSeen } from './all.ts';
 // ------------------------------------------------------------------ bridged chats
 
 /** A room nothing is known of yet. */
@@ -22,6 +22,7 @@ export const blankRoom = (id: string): Room => ({
   bridgebot: '', // the m.bridge state's bot, the only one whose SEND_STATUS counts
   readAt: 0, // when Karchi last read the room (his receipt's ts)
   readTo: 0, // the newest message known read (its ts), here or by a receipt
+  readId: '', // the message of his receipt whose ts is in readTo: it counts also when the message is not loaded
   typing: [], // mxids the bridge says are typing now (the homeserver ends it when they stop)
   unread: 0, // the server's notification count
   prevBatch: null,
@@ -205,7 +206,7 @@ export function updateRoom(r: Room, data: RoomSync) {
       for (const [user, receipt] of Object.entries(kinds['m.read'] || {})) {
         if (receipt?.thread_id && receipt.thread_id !== 'main') continue; // one thread's says nothing of the chat
         // An older message than the one before (a bridge's, history that came late) never takes back what was read.
-        if (user === S.userId) r.readTo = Math.max(r.readTo, r.events.get(eventId)?.origin_server_ts || 0);
+        if (user === S.userId) readUpToEvent(r, eventId, r.events.get(eventId)?.origin_server_ts);
         r.receipts.set(user, eventId);
         if (receipt?.ts) r.receiptAt.set(user, receipt.ts); else r.receiptAt.delete(user);
         if (user !== S.userId) r.receiptStale = true; // the archive's log of this chat has a newer one
@@ -214,6 +215,20 @@ export function updateRoom(r: Room, data: RoomSync) {
     }
   }
   r.version++;
+}
+
+/** His receipt is on message `id`, sent at `ts`. Without it the message came before what this sync brought (he read a
+ *  part on his phone while Weft slept): the server, whose count starts over at a receipt, says when it was sent. */
+function readUpToEvent(r: Room, id: string, ts?: number) {
+  if (ts) { r.readTo = Math.max(r.readTo, ts); r.readId = id; return; }
+  // What the server counts came after the receipt, and after his own last message nothing is unread.
+  if (r.unread || r.readId === id || [...r.events.values()].findLast((ev) => ev.type === 'm.room.message')?.sender === S.userId) return;
+  call<Ev>('GET', `/rooms/${q(r.id)}/event/${q(id)}`).then((ev) => {
+    if (!ev.origin_server_ts || ev.origin_server_ts < r.readTo) return; // a later receipt came meanwhile
+    readUpToEvent(r, id, ev.origin_server_ts);
+    r.version++;
+    renderSoon();
+  }).catch(() => {}); // it stays as the server counts it
 }
 
 export const isChat = (r: Room) => r.app && !r.space && !r.statusRoom;

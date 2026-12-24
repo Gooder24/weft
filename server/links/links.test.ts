@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../api/main.ts';
-import { bearer, json } from '../lib/http.ts';
+import { fakeWhoami, PEOPLE } from '../lib/fake-whoami.ts';
 import { type Answer, classify, type Connect, type Fetcher, fetchPage, limits, linksService, once, parseMeta, Reader, Refused, resolve, splitRefuses, Timeout, TooBig, vttText } from './index.ts';
 
 const page = (html: string, status = 200, ctype = 'text/html'): Answer => ({ status, headers: { 'content-type': ctype }, body: new TextEncoder().encode(html) });
@@ -149,23 +149,13 @@ describe('the service: every person of the server, each only about their own', (
   const dir = mkdtempSync(join(tmpdir(), 'weft-links-'));
   writeFileSync(join(dir, 'net.yaml'), "id: net\nsender_localpart: netbot\nnamespaces:\n  users:\n  - exclusive: true\n    regex: '@net_.*:weft\\.test'\n");
   process.env.APPSERVICE_DIR = dir;
-  const PEOPLE: Record<string, string> = { owner: '@owner:weft.test', anna: '@anna:weft.test', boris: '@boris:weft.test', ghost: '@net_ghost:weft.test' };
-  const hs = Bun.serve({
-    port: 0,
-    hostname: '127.0.0.1',
-    routes: {
-      '/_matrix/client/v3/account/whoami': (req) => {
-        const user = PEOPLE[bearer(req)];
-        return user ? json({ user_id: user }) : json({ errcode: 'M_UNKNOWN_TOKEN', error: 'nope' }, 401);
-      },
-    },
-  });
+  const hs = fakeWhoami();
   const fetched: string[] = [];
   const reader = new Reader(async (url) => {
     fetched.push(url);
     return [url, 200, 'text/html', new TextEncoder().encode('<meta property="og:title" content="Titulok"><meta property="og:image" content="https://example.org/a.png">')];
   });
-  const server = serve(linksService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner!, port: 0, reader, image: async (url) => [url, 200, 'image/png; x=1', new Uint8Array([1, 2])] }));
+  const server = serve(linksService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner, port: 0, reader, image: async (url) => [url, 200, 'image/png; x=1', new Uint8Array([1, 2])] }));
   afterAll(() => {
     server.stop(true);
     hs.stop(true);

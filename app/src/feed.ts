@@ -595,7 +595,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
   let presses = 0; // of start and pause
   async function askHour(what: 'status' | 'start' | 'pause' | 'seen') {
     const pressed = what === 'start' || what === 'pause';
-    if (pressed) presses++;
+    if (pressed) { presses++; yt.busy = true; }
     const press = presses;
     const shows = () => JSON.stringify([yt.hour?.open, yt.hour?.broken, yt.hour?.error, minutesLeft(), yt.busy]);
     const was = shows();
@@ -621,7 +621,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
     };
     yt.timer = window.setTimeout(look, 0);
   }
-  function startHour() { if (yt.busy) return; yt.busy = true; redraw(); void askHour('start'); }
+  function startHour() { if (yt.busy) return; void askHour('start'); redraw(); }
   window.addEventListener('message', (e) => {
     const frame = player();
     if (!frame || e.source !== frame.contentWindow) return;

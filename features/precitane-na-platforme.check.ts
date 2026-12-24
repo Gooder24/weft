@@ -45,6 +45,18 @@ export default async function ({ page, base, key, openChat }: Weft) {
   if ((await demo('seen', { chat: 'krivan', text: 'Berieme aj stan?' })).taken) fail('falošný server prijal staršie prečítanie');
   await expect(group, 0, 'po staršom údaji zo siete');
 
+  // Weft closed for long: a real homeserver brings only the newest messages, the one he read up to is before them.
+  await page.goto('about:blank');
+  for (const text of ['Vlak ide o ôsmej.', 'Alebo až o deviatej.', 'Kúpim lístky.']) await demo('say', { chat: 'krivan', who: 'peter', text });
+  await seen('krivan', 'Vlak ide o ôsmej.');
+  await demo('paged', { n: '2' });
+  await page.goto(base);
+  await page.waitForSelector('.side .item', { timeout: 10000 });
+  await expect(group, 2, 'zatvorený Weft, na mobile prečítaná prvá z troch');
+  await demo('paged', { n: '0' });
+  await seen('krivan', 'Kúpim lístky.');
+  await expect(group, 0, 'na mobile dočítané');
+
   // His own „neprečítané“ is his: reading elsewhere does not take it off.
   await openChat(group);
   await page.waitForFunction((n) => document.querySelector('.side .item.sel .who > span')?.textContent === n, { timeout: 8000 }, group).catch(() => fail(`${group} sa neotvoril`));

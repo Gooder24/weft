@@ -473,7 +473,8 @@ export function roomUnread(r: Room, m: RoomModel, muted: Set<string>) {
   const quiet = muted.has(r.id);
   // How far he read is the receipt's own message, not when it was sent (readAt): one sent at 16:00 may stop at 14:00.
   // A connector's chat has no other place to be read in, and its mails may come out of order.
-  const at = isConnector(r) ? 0 : r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts || 0;
+  const on = r.receipts.get(S.userId!);
+  const at = isConnector(r) || !on ? 0 : r.events.get(on)?.origin_server_ts || (r.readId === on ? r.readTo : 0);
   if (!mirrored && !at && (r.unread || !quiet)) return served;
   const read = Math.max(at || (m.cut === Infinity ? r.readAt : 0), r.readTo);
   let here = 0;

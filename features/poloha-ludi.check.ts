@@ -12,9 +12,6 @@ const openList = async ({ page, key }: Weft) => {
   await page.waitForSelector('.cmd.poloha', { timeout: 5000 }).catch(() => fail('„Poloha ľudí“ sa neotvorí'));
 };
 const rows = (w: Weft) => w.texts('.cmd.poloha .res');
-const auth = { 'content-type': 'application/json' };
-const put = (w: Weft, type: string, body: unknown) => w.page.evaluate(async (type, body, auth) => (await fetch(`/_matrix/client/v3/user/me/account_data/${type}`,
-  { method: 'PUT', headers: { ...auth, authorization: `Bearer ${localStorage.getItem('ep_token')}` }, body: JSON.stringify(body) })).status, type, body, auth);
 
 export default async function (w: Weft) {
   const { page, openChat } = w;
@@ -62,8 +59,6 @@ export default async function (w: Weft) {
   await openList(w);
   if ((await rows(w)).some((t) => t.includes('Kaviareň'))) fail('poloha, ktorá čaká na okno na čítanie, je v zozname');
   await page.keyboard.press('Escape');
-  const start = Date.now() - 60e3;
-  await put(w, 'sk.karchi.window', { day: new Date().toLocaleDateString('sv'), start, end: start + 8 * 3600e3, used: 2, count: 3, minutes: 480 }); // later checks share this server
 
   // Off in Settings → Správy: the list says so; on again.
   await openSettings(w, 'messages');
@@ -75,8 +70,7 @@ export default async function (w: Weft) {
   await openList(w);
   await until(page, () => /Poloha ľudí je vypnutá/.test(document.querySelector<HTMLElement>('.cmd.poloha')?.innerText || ''), 'vypnutý zoznam nepovie, že je vypnutý');
   await page.keyboard.press('Escape');
-  await w.key('Control+,');
-  await page.$eval('.setnav [data-tab="messages"]', (e) => (e as HTMLElement).click());
+  await openSettings(w, 'messages');
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.setpane .set-toggle')].some((e) => e.innerText.includes('Ukázať, kde sú ľudia')), 'Nastavenia sa znova neotvorili');
   await toggle();
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.setpane .set-row')].some((e) => e.innerText.includes('Ako dlho')), 'po zapnutí nie je riadok „Ako dlho“');

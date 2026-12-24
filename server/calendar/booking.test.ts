@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../api/main.ts';
+import { fakeWhoami, PEOPLE } from '../lib/fake-whoami.ts';
 import { bearer, json } from '../lib/http.ts';
 import { answer, bookType, busySpans, freeTimes, request, slots, status, type Booking, type BookingStore } from './booking.ts';
 import { calendarService, read } from './index.ts';
@@ -154,9 +155,8 @@ describe('over HTTP', () => {
   mkdirSync(apps);
   writeFileSync(join(apps, 'net.yaml'), "id: net\nsender_localpart: netbot\nnamespaces:\n  users:\n  - exclusive: true\n    regex: '@net_.*:weft\\.test'\n");
   process.env.APPSERVICE_DIR = apps;
-  const PEOPLE: Record<string, string> = { owner: '@owner:weft.test', anna: '@anna:weft.test' };
-  const hs = Bun.serve({ port: 0, hostname: '127.0.0.1', routes: { '/_matrix/client/v3/account/whoami': (req) => (PEOPLE[bearer(req)] ? json({ user_id: PEOPLE[bearer(req)] }) : json({ errcode: 'M_UNKNOWN_TOKEN' }, 401)) } });
-  const svc = calendarService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner!, port: 0, data, bookingUrl: 'https://weft.example.org' });
+  const hs = fakeWhoami();
+  const svc = calendarService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner, port: 0, data, bookingUrl: 'https://weft.example.org' });
   const server = serve(svc);
   afterAll(() => {
     svc.stop?.();

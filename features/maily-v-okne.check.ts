@@ -1,4 +1,4 @@
-import { account } from './pomoc.ts';
+import { account, openSettings } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 // The two mail threads by their subjects, as their inbox rows show them.
@@ -6,7 +6,8 @@ const CODE = 'Overenie prihlásenia';
 const KURZ = 'Fotky z kurzu';
 const inInbox = (subject: string) => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].some((e) => e.innerText.includes(subject));
 
-export default async function ({ page, key }: Weft) {
+export default async function (w: Weft) {
+  const { page, key } = w;
   const { put, get } = account(page);
   // A reading window runs (an earlier check may have ended it): from a moment ago, for an hour.
   const now = Date.now();
@@ -19,9 +20,7 @@ export default async function ({ page, key }: Weft) {
   if (await page.evaluate(inInbox, CODE)) fail('mail s overovacím kódom je v inboxe, hoci ho Labs nepustili');
 
   // Settings → Labs lets code mails in.
-  await key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="labs"]', { timeout: 5000 }).catch(() => fail('Nastavenia nemajú Labs'));
-  await page.$eval('.setnav [data-tab="labs"]', (e) => (e as HTMLElement).click());
+  await openSettings(w, 'labs');
   await page.waitForSelector('[data-root="labs:codes"]', { timeout: 5000 }).catch(() => fail('Labs nemajú „Ukázať maily s kódom aj v inboxe“'));
   await page.$eval('[data-root="labs:codes"]', (e) => (e as HTMLElement).click());
   await key('Escape');

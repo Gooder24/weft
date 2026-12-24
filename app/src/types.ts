@@ -68,7 +68,7 @@ export interface Room {
   people?: { me: string | null; list: [string, Member][] } | null;
   receipts: Map<string, string>; receiptAt: Map<string, number>;
   sent: Map<string, { ok: boolean; to: string[]; fail?: { reason: string; sure: boolean } }>;
-  bridgebot: string; readAt: number; readTo: number; typing: string[]; unread: number; prevBatch: string | null;
+  bridgebot: string; readAt: number; readTo: number; readId: string; typing: string[]; unread: number; prevBatch: string | null;
   matrixDone: boolean; historyDone: boolean; archiveUntil: number; loading: boolean; version: number;
   readSent: string; readCheck: string;
   /** The newest event a receipt may stand on (readUpTo), for the state it was looked for in. */

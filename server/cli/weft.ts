@@ -313,7 +313,7 @@ export function summary(c: unknown): string {
 const bare = (name: unknown) => str(or(name, '')).replace(new RegExp(`[${PY_SPACE}]+\\(WA\\)$`), '');
 const localOf = (u: string) => u.slice(1).split(':')[0]!;
 
-type Last = { ts: number; sender: string; text: string; edit?: true };
+type Last = { ts: number; sender: string; text: string; edit?: true; notice?: true | undefined };
 type Room = { id: string; name: unknown; net: string; bridge: string; members: Map<string, string>; last: Last | null; count?: number;
   timeline?: Map<string, unknown>; receipt?: string; receipt_ts?: number; server?: string; server_id?: unknown; dm?: boolean };
 type Row = Json & { room: string; title: string; network: string; ts: number };
@@ -433,12 +433,15 @@ export class Rooms {
     const last = it.last!;
     if (last.sender === this.mx.user) return false;
     if (it.count) return true;
-    if (!(await this.muted()).has(rid)) return false;
+    // The server counts nothing in a muted chat, and any receipt starts its count over, also one on an older message.
     const receipt = it.receipt;
+    const muted = (await this.muted()).has(rid);
+    const connector = READ_ONLY.has(it.net) || PHONE.has(it.net) || it.net === 'discordbot'; // read in Weft alone, its mails out of order
+    if (!muted && (connector || !receipt || last.notice)) return false; // no notice is ever counted
     if (!receipt) return true;
-    // Read up to the receipt's message, or up to when it was sent if later (Weft's readAt). Messages Weft still holds
+    // Read up to the receipt's message; when it is gone, up to when the receipt was sent. Messages Weft still holds
     // for a reading window count here as unread.
-    let at = it.timeline!.get(receipt);
+    let at = connector ? 0 : it.timeline!.get(receipt);
     if (at === undefined || at === null) {
       try {
         at = or(get(await this.mx.call('GET', `/rooms/${q(rid)}/event/${q(receipt)}`), 'origin_server_ts'), 0);
@@ -447,7 +450,7 @@ export class Rooms {
         at = 0;
       }
     }
-    return last.ts > Math.max(Number(at), it.receipt_ts ?? 0);
+    return last.ts > (Number(at) || (it.receipt_ts ?? 0));
   }
 
   apply(it: Room, ev: Json) {
@@ -481,7 +484,7 @@ export class Rooms {
         if (!it.last) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(or(c['m.new_content'], c)), 300), edit: true };
         return;
       }
-      if (!it.last || it.last.edit || ts >= it.last.ts) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(c), 300) };
+      if (!it.last || it.last.edit || ts >= it.last.ts) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(c), 300), notice: c.msgtype === 'm.notice' || undefined };
     }
   }
 

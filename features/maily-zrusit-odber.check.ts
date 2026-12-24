@@ -1,7 +1,8 @@
-import { readingWindow } from './pomoc.ts';
+import { openSettings, readingWindow } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
-export default async function ({ page, key, texts }: Weft) {
+export default async function (w: Weft) {
+  const { page, key, texts } = w;
   // The Maily row is there only in a reading window (an earlier check may have ended it): one from a moment ago.
   await readingWindow(page, 3600e3);
   await page.waitForSelector('.mailbtn', { timeout: 10000 }).catch(() => fail('nad inboxom nie je riadok Maily'));
@@ -17,10 +18,8 @@ export default async function ({ page, key, texts }: Weft) {
   await key('o');
   await until(page, () => !document.querySelector('.mailunsub') && !document.querySelector('[data-key="sender:kniznica@mesto.example"]'), 'O už nie je Nechcem: otvorilo okno alebo nechalo odosielateľa');
   await key('Escape');
-  await key('Control+,');
   // Settings → Účty → Maily, a page of its own.
-  await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 5000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  await page.$eval('.setnav [data-tab="accounts"]', (e) => (e as HTMLElement).click());
+  await openSettings(w, 'accounts');
   await page.waitForSelector('[data-root="page:mail"]', { timeout: 5000 }).catch(() => fail('Nastavenia → Účty nemajú Maily'));
   await page.$eval('[data-root="page:mail"]', (e) => (e as HTMLElement).click());
   await page.waitForSelector('.mailset .chip[data-f="hide"]', { timeout: 5000 }).catch(() => fail('v Nastaveniach → Maily nie je filter Nechcem'));

@@ -1,7 +1,7 @@
 // Tests: a homeserver that only says whose access token it is, for a few made-up people (the token is the key).
 import { bearer, json } from './http.ts';
 
-export const PEOPLE = { owner: '@owner:weft.test', anna: '@anna:weft.test', boris: '@boris:weft.test' };
+export const PEOPLE = { owner: '@owner:weft.test', anna: '@anna:weft.test', boris: '@boris:weft.test', ghost: '@net_ghost:weft.test' };
 
 export const fakeWhoami = () => Bun.serve({
   port: 0,

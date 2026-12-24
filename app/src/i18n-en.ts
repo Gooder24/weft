@@ -2098,6 +2098,8 @@ export default {
   "Odhlásenie jedným klikom neprešlo, dokonči ho na ich stránke.": "One-click unsubscribe did not go through, finish it on their page.",
   "Mail s odhlásením neodišiel.": "The unsubscribe mail did not go out.",
   "Gmail tento mail už nemá.": "Gmail no longer has this mail.",
+  "Outlook tento mail už nemá.": "Outlook no longer has this mail.",
+  "Tento účet tu už nie je.": "This account is no longer here.",
   "Gmail teraz neodpovedá.": "Gmail is not answering now.",
   "Prihlásenie vypršalo.": "The sign-in expired.",
   "{} Weft im nič nepošle.": "{} Weft sends them nothing.",

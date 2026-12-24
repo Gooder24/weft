@@ -1,9 +1,10 @@
-import { account } from './pomoc.ts';
+import { account, openSettings } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 type Rule = { from: string; words: string; to: string[]; since: number; off?: boolean };
 
-export default async function ({ page, key, texts }: Weft) {
+export default async function (w: Weft) {
+  const { page, key, texts } = w;
   const { get } = account(page);
   const rules = async () => Object.values((await get('sk.karchi.mail.forward')) as Record<string, Rule>);
   /** Waits until the account data are as wanted (Weft saves them a moment later). */
@@ -14,9 +15,7 @@ export default async function ({ page, key, texts }: Weft) {
   // Found and clicked in one step: Settings are drawn whole, and an element found before a render is no longer there after it.
   const click = async (sel: string, what: string) => { if (!(await page.evaluate((q) => { const e = document.querySelector<HTMLElement>(q); e?.click(); return !!e; }, sel))) fail(what || `na stránke nie je ${sel}`); };
 
-  await key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 5000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  await click('.setnav [data-tab="accounts"]', 'Nastavenia nemajú Účty');
+  await openSettings(w, 'accounts');
   await page.waitForSelector('[data-root="page:mail"]', { timeout: 5000 }).catch(() => fail('Nastavenia → Účty nemajú Maily'));
   await click('[data-root="page:mail"]', 'Maily sa neotvoria');
 

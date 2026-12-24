@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../api/main.ts';
-import { bearer, json } from '../lib/http.ts';
+import { fakeWhoami, PEOPLE } from '../lib/fake-whoami.ts';
 import { feedService, HTTPError, type Net, type Reply } from './index.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'weft-feed-'));
@@ -15,17 +15,7 @@ const apps = join(dir, 'appservices');
 mkdirSync(apps);
 writeFileSync(join(apps, 'net.yaml'), "id: net\nsender_localpart: netbot\nnamespaces:\n  users:\n  - exclusive: true\n    regex: '@net_.*:weft\\.test'\n");
 process.env.APPSERVICE_DIR = apps;
-const PEOPLE: Record<string, string> = { owner: '@owner:weft.test', anna: '@anna:weft.test', ghost: '@net_ghost:weft.test' };
-const hs = Bun.serve({
-  port: 0,
-  hostname: '127.0.0.1',
-  routes: {
-    '/_matrix/client/v3/account/whoami': (req) => {
-      const user = PEOPLE[bearer(req)];
-      return user ? json({ user_id: user }) : json({ errcode: 'M_UNKNOWN_TOKEN' }, 401);
-    },
-  },
-});
+const hs = fakeWhoami();
 
 // ------------------------------------------------------------------ the fake world
 
@@ -66,7 +56,7 @@ const net: Net = {
 let soon = new Promise<void>(() => {});
 
 const svc = feedService({
-  hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner!, port: 0, data, igSession: join(data, 'instagram-session.json'), igPaused: false,
+  hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner, port: 0, data, igSession: join(data, 'instagram-session.json'), igPaused: false,
   windowMinutes: 10, windowCount: 3, webEvery: 600, xApi: 'https://api.fxtwitter.com/2/profile/', igApi: 'https://ig.test/', xPause: 0, net,
   soon: () => soon, now: () => clock,
 });

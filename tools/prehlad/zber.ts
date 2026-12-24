@@ -42,8 +42,6 @@ const GH_TOKEN = (() => {
 const ghHeaders = (): Record<string, string> => (GH_TOKEN ? { authorization: `Bearer ${GH_TOKEN}` } : {});
 
 /** Strips emails, phone-like digits, private IPs and bearer/session strings before writing public stav.json. */
-export function ocistiVerejne(text: string): string;
-export function ocistiVerejne(text?: string): string | undefined;
 export function ocistiVerejne(text?: string): string | undefined {
   if (!text) return undefined;
   return text
@@ -381,7 +379,7 @@ if (import.meta.main) {
     beeperIncidenty: inc ?? [],
     mosty: m,
     trh: t,
-    chyby: chyby.map((c) => ocistiVerejne(c)),
+    chyby: chyby.map((c) => ocistiVerejne(c) ?? c),
     noveBany: nb,
     tosZmeny: tz,
     banyZberCas: teraz,

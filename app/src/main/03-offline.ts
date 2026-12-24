@@ -21,7 +21,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
  *  (the older ones are in hist:<id>, read when the chat is scrolled up offline). */
 export interface SnapRoom {
   id: string; app: string | null; created: number; bridgeName?: string; server?: string; serverId?: string; archiveOnly: boolean;
-  readAt: number; readTo?: number; unread: number; state: Map<string, Content>; members: Map<string, Member>; receipts: Map<string, string>;
+  readAt: number; readTo?: number; readId?: string; unread: number; state: Map<string, Content>; members: Map<string, Member>; receipts: Map<string, string>;
   receiptAt: Map<string, number>; events: Ev[]; bridgebot: string; sent: [string, Sent][]; talk: number[] | null;
   /** Where the homeserver's older messages go on below `events`, and the newest message sync had brought. */
   prev?: string | null; tip?: string;
@@ -264,7 +264,7 @@ async function keepPieces() {
     if (chat && r.events.size > 80) void keepHistory(r.id, loadedOf(r), r.sent);
     const has = new Set(events.map((ev) => ev.event_id));
     await write(`snap:${r.id}`, { id: r.id, app: r.app, created: r.created, bridgeName: r.bridgeName, server: r.server, serverId: r.serverId, archiveOnly: false,
-      readAt: r.readAt, readTo: r.readTo, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events, prev, tip: r.tip,
+      readAt: r.readAt, readTo: r.readTo, readId: r.readId, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events, prev, tip: r.tip,
       bridgebot: r.bridgebot, sent: [...r.sent].filter(([id]) => has.has(id)), talk: talkOf(r) } satisfies SnapRoom);
     snapKept.set(r.id, version);
   }
@@ -619,7 +619,7 @@ export function hydrate(snap: Snapshot) {
   for (const x of snap.rooms || []) {
     const r = roomOf(x.id);
     Object.assign(r, { app: x.app, created: x.created || 0, bridgeName: x.bridgeName, server: x.server || '', serverId: x.serverId || '', archiveOnly: x.archiveOnly,
-      readAt: x.readAt, readTo: x.readTo || 0, unread: x.unread || 0, state: x.state || new Map<string, Content>(), members: x.members || new Map<string, Member>(), receipts: x.receipts || new Map<string, string>(), receiptAt: x.receiptAt || new Map<string, number>(),
+      readAt: x.readAt, readTo: x.readTo || 0, readId: x.readId || '', unread: x.unread || 0, state: x.state || new Map<string, Content>(), members: x.members || new Map<string, Member>(), receipts: x.receipts || new Map<string, string>(), receiptAt: x.receiptAt || new Map<string, number>(),
       bridgebot: x.bridgebot || '', sent: new Map(x.sent || []), talkKept: x.talk || [], tip: x.tip || undefined, prevBatch: x.prev || null,
       runs: [{ prev: x.prev || null, ids: x.events.map((ev) => ev.event_id) }], space: r.state.get('m.room.create|')?.type === 'm.space' });
     for (const [key, c] of x.state || []) if (key.startsWith('m.bridge|')) roomState(r, { type: 'm.bridge', state_key: key.slice(9), content: c } as Ev);

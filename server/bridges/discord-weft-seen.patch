@@ -6,7 +6,7 @@ index c7768fb..acb6bb5 100644
  
  	recentMessages *exsync.RingBuffer[string, *discordgo.Message]
  
-+	weftSeenTo string // Weft (weft_seen.go): the newest Discord message a read was passed on for, used by messageLoop only
++	weftSeenTo map[id.UserID]string // Weft (weft_seen.go): the newest Discord message each user's read was passed on for, used by messageLoop only
 +
  	commands     map[string]*discordgo.ApplicationCommand
  	commandsLock sync.RWMutex
@@ -79,13 +79,14 @@ new file mode 100644
 index 0000000..576bff6
 --- /dev/null
 +++ b/weft_seen.go
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,56 @@
 +package main
 +
 +import (
 +	"time"
 +
 +	"github.com/bwmarrin/discordgo"
++	"maunium.net/go/mautrix/id"
 +)
 +
 +// Weft: what Karchi reads in Discord itself is read in Weft too. Upstream looked an ack's message up beside the queue
@@ -122,14 +123,17 @@ index 0000000..576bff6
 +		log.Debug().Msg("Dropping message ack event, nothing before it was bridged")
 +		return
 +	}
-+	if compareMessageIDs(msg.DiscordID, portal.weftSeenTo) <= 0 {
++	if compareMessageIDs(msg.DiscordID, portal.weftSeenTo[user.MXID]) <= 0 {
 +		return
 +	}
 +	if err := dp.CustomIntent().SetReadMarkers(portal.MXID, user.makeReadMarkerContent(msg.MXID)); err != nil {
 +		log.Err(err).Stringer("event_id", msg.MXID).Msg("Failed to mark event as read")
 +		return
 +	}
-+	portal.weftSeenTo = msg.DiscordID
++	if portal.weftSeenTo == nil { // a server's channel is one portal for everyone in it
++		portal.weftSeenTo = map[id.UserID]string{}
++	}
++	portal.weftSeenTo[user.MXID] = msg.DiscordID
 +	log.Debug().Stringer("event_id", msg.MXID).Str("read_message_id", msg.DiscordID).Msg("Marked event as read after Discord message ack")
 +}
 diff --git a/weft_seen_test.go b/weft_seen_test.go
@@ -137,7 +141,7 @@ new file mode 100644
 index 0000000..321dcaa
 --- /dev/null
 +++ b/weft_seen_test.go
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,198 @@
 +package main
 +
 +import (
@@ -316,5 +320,23 @@ index 0000000..321dcaa
 +	settle(t, portal)
 +	if got := w.list(); got != "" {
 +		t.Fatalf("nothing before it was bridged, yet %q was read", got)
++	}
++}
++
++func TestWeftSeenEachPersonOfAServerForThemselves(t *testing.T) {
++	f := newWeftFake(t)
++	w := newWeftReads(t, f)
++	f.portalRow("200", "", discordgo.ChannelTypeGuildText, "!channel")
++	portal := f.br.GetExistingPortalByID(database.NewPortalKey("200", ""))
++	f.bridged(portal, flake(t0), "$one", t0)
++	f.bridged(portal, flake(t0+1000), "$two", t0+1000)
++	friend := id.UserID("@friend:example")
++	f.br.puppetsByCustomMXID[friend] = &Puppet{Puppet: f.br.DB.Puppet.New(), bridge: f.br, customIntent: f.br.AS.Intent(friend)}
++	other := &User{User: f.br.DB.User.New(), bridge: f.br, log: f.user.log}
++	other.MXID = friend
++	portal.weftSeen(f.user, &discordgo.MessageAck{ChannelID: "200", MessageID: flake(t0 + 1000)})
++	portal.weftSeen(other, &discordgo.MessageAck{ChannelID: "200", MessageID: flake(t0)})
++	if got := w.list(); got != "$two $one" {
++		t.Fatalf("want both people's reads, got %q", got)
 +	}
 +}
