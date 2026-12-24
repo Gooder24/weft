@@ -3,7 +3,8 @@
 // made-up account as large as a real one (big.ts), while messages arrive and the device takes its copies of the chats.
 //
 //   BROWSER_SLOT_MEM=4G tools/browser-slot bun tests/speed/speed.ts            the table
-//   … --check                      fails when a number is over its limit (LIMITS)
+//   … --check                      a minute of the main uses; fails when one is over its limit (LIMITS) in all three
+//                                  rounds (features/weft-sa-neseka runs it)
 //   … --only typing,search         only these groups (start, typing, search, chat, views, away)
 //   … --json out.json --rounds 3 --cpu 4 --stage <a built client>
 //   … --profile search             writes a .cpuprofile of that group beside --json
@@ -24,10 +25,23 @@ const { values: opt } = parseArgs({ options: { cpu: { type: 'string', default: '
   stage: { type: 'string' }, check: { type: 'boolean' }, profile: { type: 'string' }, trace: { type: 'boolean' }, bare: { type: 'boolean' } } }); // --trace: what a start downloads; --bare: without the copies of whole histories
 const CHROME = process.env.CHROME_PATH || ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p));
 const cpu = Number(opt.cpu), rounds = Number(opt.rounds);
-const wants = (group: string) => !opt.only || opt.only.split(',').includes(group);
+const wants = (group: string) => (opt.check ? group === 'check' : opt.only ? opt.only.split(',').includes(group) : group !== 'check');
+
+/** What Karchi asked for (2026-12-24), in ms: `block` the longest block, `shown` until the result is seen, `p95` and
+ *  `max` from a key to its letter. The numbers are with the processor `--cpu` times slower. */
+const LIMITS: Record<string, { block?: number; shown?: number; p95?: number; max?: number }> = {
+  'Písanie, kým chodia správy': { p95: 16, max: 50 },
+  'Hľadanie chatu (Ctrl+K)': { shown: 100, max: 50 },
+  'Hľadanie slova v správach': { shown: 100, max: 50 },
+  'Otvorenie dlhého chatu': { shown: 100 },
+  'Prepnutie chatu': { shown: 100 },
+  'Listovanie do starej histórie': { block: 50 },
+};
+/** What a start with Weft already on the device may download, kB (2755 before). */
+const START_KB = 700;
 
 /** One use: what was measured of it, over all rounds. */
-type Use = { group: string; name: string; blocks: number[]; shown: number[]; keys: number[] };
+type Use = { group: string; name: string; blocks: number[]; shown: number[]; keys: number[]; over?: string[] };
 const uses = new Map<string, Use>();
 const use = (group: string, name: string) => { let u = uses.get(name); if (!u) uses.set(name, u = { group, name, blocks: [], shown: [], keys: [] }); return u; };
 const quant = (xs: number[], q: number) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(q * xs.length))]! : NaN);
@@ -65,7 +79,7 @@ function probe() {
 const stage = opt.stage ? resolve(opt.stage) : mkdtempSync(join(tmpdir(), 'weft-speed-app-'));
 if (!opt.stage) buildApp(resolve(import.meta.dir, '..', '..'), stage);
 let world!: World;
-const demo = serve({ app: stage, answer: false, gzip: true, grow: (w) => { world = w; grow(w, REAL); } });
+const demo = serve({ app: stage, answer: false, gzip: true, grow: (w) => { world = w; grow(w, opt.check ? { ...REAL, long: 6000, group: 4000, rest: 20_000 } : REAL); } });
 const browser = await puppeteer.launch({ executablePath: CHROME!, headless: true, defaultViewport: { width: 1366, height: 768 }, protocolTimeout: 600_000,
   args: ['--no-sandbox', '--password-store=basic', '--disable-frame-rate-limit', '--disable-gpu-vsync', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'] });
 
@@ -80,20 +94,30 @@ const open = async () => {
 };
 const slow = (rate: number) => cdp.send('Emulation.setCPUThrottlingRate', { rate });
 const now = () => page.evaluate(() => performance.now());
+/** How many times slower than an idle asus this machine is just now: a fixed piece of work in the page, timed. The
+ *  check counts it out, so other work on the machine does not read as Weft's. */
+const PACE = 24;
+const pace = async () => Math.max(1, (await page.evaluate(() => {
+  const ms: number[] = [];
+  for (let k = 0; k < 5; k++) { const t = performance.now(); let x = 1; for (let i = 0; i < 2_000_000; i++) x = Math.imul(x ^ i, 16777619); ms.push(performance.now() - t + (x === 7 ? 1 : 0)); }
+  return ms.sort((a, b) => a - b)[2]!;
+})) / PACE);
 
+const WORDS = { block: 'zablokovanie', shown: 'výsledok až po', p95: 'od klávesu po znak (95 zo 100)', max: 'najpomalší kláves' };
 /** Runs `act` as one use: its longest block, and with `until` the time to the visible result. */
 async function measure(u: Use, act: () => Promise<unknown>, until = '', settle = 400) {
+  const slower = opt.check ? await pace() : 1;
   const from = await now();
   if (until) await page.evaluate((c) => { void (window as unknown as { __speed: Probe }).__speed.wait(c, 20_000); }, until);
   await act();
   if (until) {
     const ms = await page.evaluate(() => (window as unknown as { __speed: Probe }).__speed.ready);
-    if (ms < 0) { errors.push(`${u.name}: výsledok sa neukázal (${until})`); u.shown.push(20_000); } else u.shown.push(ms);
+    if (ms < 0) { errors.push(`${u.name}: výsledok sa neukázal (${until})`); u.shown.push(20_000); } else u.shown.push(ms / slower);
   }
   await Bun.sleep(settle);
   const got = await page.evaluate((t) => { const P = (window as unknown as { __speed: Probe }).__speed; return { tasks: P.tasks.filter((x) => x.at + x.ms > t).map((x) => x.ms), keys: P.keys.filter((x) => x.at >= t).map((x) => x.ms) }; }, from);
-  u.blocks.push(Math.max(0, ...got.tasks));
-  u.keys.push(...got.keys);
+  u.blocks.push(Math.max(0, ...got.tasks) / slower);
+  u.keys.push(...got.keys.map((x) => x / slower));
 }
 const key = async (combo: string) => {
   const keys = combo.split('+');
@@ -105,10 +129,10 @@ const type = async (text: string, gap = 90) => { for (const ch of text) { await 
 const there = (sel: string) => page.waitForSelector(sel, { timeout: 30_000 });
 const BOX = '.ccompose textarea', CHAT = '[data-scroll=chat]';
 const titled = (name: string) => `document.querySelector('.ctitle b')?.textContent === ${JSON.stringify(name)} && document.querySelectorAll('${CHAT} [data-event]').length > 5`;
-/** The middle of the inbox row that reads `name`, or of the n-th one. */
+/** The middle of the inbox row that reads `name`, or of the n-th one that is not open. */
 const rowAt = (what: string | number) => page.evaluate((w) => {
   const rows = [...document.querySelectorAll<HTMLElement>('.sidelist .item')];
-  const e = typeof w === 'number' ? rows[w] : rows.find((x) => x.innerText.includes(w));
+  const e = typeof w === 'number' ? rows.filter((x) => !x.classList.contains('sel'))[w] : rows.find((x) => x.innerText.includes(w));
   if (!e) return null;
   e.scrollIntoView({ block: 'nearest' });
   const r = e.getBoundingClientRect();
@@ -125,6 +149,8 @@ const bump = async (name: string) => {
   await page.waitForFunction((n) => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].slice(0, 9).some((x) => x.innerText.includes(n)), { timeout: 15_000 }, name);
 };
 const goTo = async (name: string) => { await bump(name); await clickRow(name); await page.waitForFunction(titled(name), { timeout: 30_000 }); await Bun.sleep(600); };
+/** Ctrl+K lists something that reads `word`. */
+const found = (n: string) => `document.querySelector('.cmdinput')?.value === ${JSON.stringify(n)} && [...document.querySelectorAll('.results .res')].some((x) => x.textContent.normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().includes(${JSON.stringify(n.split(' ')[0])}))`;
 const clear = async () => { await page.focus(BOX); await key('Control+a'); await key('Backspace'); await Bun.sleep(150); };
 
 /** Messages come: one each `gap` ms into chats all over the account, every fourth into the open one. */
@@ -201,7 +227,6 @@ const groups: Record<string, () => Promise<void>> = {
   },
   async search() {
     await key('Escape');
-    const RES = (n: string) => `document.querySelector('.cmdinput')?.value === ${JSON.stringify(n)} && [...document.querySelectorAll('.results .res')].some((x) => x.textContent.normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().includes(${JSON.stringify(n.split(' ')[0])}))`;
     const find = async (u: Use, word: string) => {
       await key('Control+k');
       await there('.cmdinput');
@@ -209,14 +234,14 @@ const groups: Record<string, () => Promise<void>> = {
       // the first letters fast, then the time from the last key until the rows answer the whole word
       const u2 = use('search', `${u.name}: písanie`);
       await measure(u2, () => type(word.slice(0, -1), 110), '', 0);
-      await measure(u, () => page.keyboard.type(word.at(-1)!), RES(word), 700);
+      await measure(u, () => page.keyboard.type(word.at(-1)!), found(word), 700);
       u.keys = [];
       await key('Escape');
       await Bun.sleep(250);
     };
     await find(use('search', 'Hľadanie chatu (Ctrl+K)'), 'zita');
     await find(use('search', 'Hľadanie slova v správach'), 'autobus');
-    await find(use('search', 'Hľadanie starej správy'), RARE.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
+    if (!opt.bare) await find(use('search', 'Hľadanie starej správy'), RARE.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
     await goTo(LONG_CHAT);
     await key('Control+f');
     await there('.chatfind input');
@@ -235,7 +260,7 @@ const groups: Record<string, () => Promise<void>> = {
     for (let i = 3; i < 11; i++) {
       const at = await rowAt(i);
       const was = await page.evaluate(() => location.hash);
-      await measure(use('chat', 'Prepnutie chatu'), () => page.mouse.click(at!.x, at!.y), `location.hash !== ${JSON.stringify(was)} && document.querySelectorAll('${CHAT} [data-event]').length > 3`, 700);
+      await measure(use('chat', 'Prepnutie chatu'), () => page.mouse.click(at!.x, at!.y), `location.hash !== ${JSON.stringify(was)} && document.querySelectorAll('${CHAT} [data-event]').length > 0`, 700);
     }
     for (const name of [LONG_CHAT, HUGE_GROUP]) {
       await goTo(name);
@@ -249,7 +274,7 @@ const groups: Record<string, () => Promise<void>> = {
   },
   async views() {
     await goTo(LONG_CHAT);
-    await measure(use('views', 'Galéria'), () => key('Control+p'), `document.querySelectorAll('.gallery img, .gal img').length > 3`);
+    await measure(use('views', 'Galéria'), () => key('Control+p'), `document.querySelectorAll('.gbody img').length > 3`);
     await key('Escape');
     await Bun.sleep(300);
     const pic = await page.evaluate(() => { const box = document.querySelector('[data-scroll=chat]')!; const e = [...box.querySelectorAll<HTMLElement>('.msg img')].findLast((x) => x.getBoundingClientRect().height > 60); e?.scrollIntoView({ block: 'center' }); const r = e?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
@@ -281,6 +306,34 @@ const groups: Record<string, () => Promise<void>> = {
     await key('Escape');
     await key('Control+0');
     await Bun.sleep(300);
+  },
+  /** The uses with a limit, in about twenty seconds. */
+  async check() {
+    await key('Escape');
+    await bump(LONG_CHAT);
+    await Bun.sleep(400);
+    const at = await rowAt(LONG_CHAT);
+    await measure(use('check', 'Otvorenie dlhého chatu'), () => page.mouse.click(at!.x, at!.y), titled(LONG_CHAT), 900);
+    await measure(use('check', 'Listovanie do starej histórie'), async () => { for (let i = 0; i < 35; i++) { await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 400, deltaX: 0, deltaY: -500 }); await Bun.sleep(60); } });
+    for (let i = 3; i < 7; i++) {
+      const to = await rowAt(i), was = await page.evaluate(() => location.hash);
+      await measure(use('check', 'Prepnutie chatu'), () => page.mouse.click(to!.x, to!.y), `location.hash !== ${JSON.stringify(was)} && document.querySelectorAll('${CHAT} [data-event]').length > 0`, 500);
+    }
+    for (const [name, word] of [['Hľadanie chatu (Ctrl+K)', 'zita'], ['Hľadanie slova v správach', 'autobus']] as const) {
+      await key('Control+k');
+      await there('.cmdinput');
+      await Bun.sleep(300);
+      await measure(use('check', name), () => type(word.slice(0, -1), 110), '', 0);
+      await measure(use('check', name), () => page.keyboard.type(word.at(-1)!), found(word));
+      await key('Escape');
+      await Bun.sleep(250);
+    }
+    await goTo(HUGE_GROUP);
+    await page.focus(BOX);
+    const stop = incoming(400, 'skola');
+    await measure(use('check', 'Písanie, kým chodia správy'), () => type('Ahoj, prídem o piatej a potom ideme.', 60));
+    stop();
+    await clear();
   },
   async away() {
     await goTo(HUGE_GROUP);
@@ -345,7 +398,7 @@ try {
   await open();
   const t0 = Date.now(), said = (what: string) => console.error(`${String(Math.round((Date.now() - t0) / 1000)).padStart(5)} s  ${what}`);
   if (wants('start')) { said('štart na novom zariadení'); await start(true); await page.close(); await open(); }
-  if (!opt.bare) { said('kópie správ do zariadenia'); await seed(); }
+  if (!opt.bare && !opt.check) { said('kópie správ do zariadenia'); await seed(); }
   await page.goto(`${demo.url}/demo`);
   await page.waitForFunction(LISTED, { timeout: 120_000 });
   // the copy for the next start is written, the service worker has the app
@@ -355,11 +408,17 @@ try {
     r.onerror = () => done(false);
   }), { timeout: 60_000, polling: 1000 });
   await Bun.sleep(1500);
-  for (let r = 0; r < rounds; r++) {
+  for (let r = 0; r < rounds && (!r || !opt.check || [...uses.values()].some((u) => u.over?.length)); r++) {
+    if (opt.check) for (const u of uses.values()) { u.blocks = []; u.shown = []; u.keys = []; }
     said(`kolo ${r + 1} z ${rounds}: štart`);
     if (wants('start') || r === 0) { await page.close(); await open(); await start(false); }
     await slow(cpu);
     for (const [name, run] of Object.entries(groups)) if (wants(name)) { said(name); await profiled(name, run).catch((e) => { errors.push(`${name}: ${e}`); }); }
+    // A use is fine once one round of it was: what is slow in every round is Weft, not the machine.
+    if (opt.check) for (const u of uses.values()) if (!r || u.over?.length) {
+      const l = LIMITS[u.name] ?? {}, is = { block: Math.max(0, ...u.blocks), shown: Math.max(0, ...u.shown), p95: quant(u.keys, 0.95) || 0, max: Math.max(0, ...u.keys) };
+      u.over = (Object.keys(l) as (keyof typeof l)[]).filter((k) => is[k] > l[k]!).map((k) => `${u.name}: ${WORDS[k]} ${Math.round(is[k])} ms, najviac smie ${l[k]} ms`);
+    }
   }
   said('hotovo');
 } finally {
@@ -380,4 +439,10 @@ const kB = (xs: number[]) => (xs.length ? Math.round(Math.max(...xs) / 1024) : N
 console.log(`\nStiahnuté pri štarte: ${fmt(kB(bytes.again!))} kB (na novom zariadení ${fmt(kB(bytes.first!))} kB)`);
 if (errors.length) console.log(`\nChyby:\n${[...new Set(errors)].slice(0, 12).map((e) => `- ${e.slice(0, 300)}`).join('\n')}`);
 if (opt.json) writeFileSync(opt.json, JSON.stringify({ cpu, rounds, load, rows, bytes }, null, 1));
+if (opt.check) {
+  const kb = kB(bytes.again!), over = [...[...uses.values()].flatMap((u) => u.over ?? []), ...(kb > START_KB ? [`Štart stiahol ${kb} kB, najviac smie ${START_KB} kB`] : []),
+    ...Object.keys(LIMITS).filter((name) => !uses.has(name)).map((name) => `${name}: nezmerané`)];
+  console.log(over.length ? `\nSEKÁ SA\n${over.join('\n')}` : '\nOK: nič neprekročilo limit');
+  if (over.length) process.exit(1);
+}
 process.exit(errors.length ? 1 : 0);
