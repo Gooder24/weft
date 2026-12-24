@@ -156,7 +156,7 @@ export interface Overlay {
   /** Ctrl+N's bridge contacts and search results (main/35-search-new-chat-menus.ts contactList), and the network its list is narrowed to (main/35 ONLY_ASK). */
   contacts?: BridgeContact[]; found?: BridgeContact[]; only?: string | null;
   /** Ctrl+K's search (main/35-search-new-chat-menus.ts): what it gathered, what a longer query reuses, the server's, the archive's and the device's messages, the rows still to draw. */
-  base?: SearchBase | null; narrow?: SearchNarrow | null; scan?: SearchScan;
+  base?: SearchBase | null; narrow?: SearchNarrow | null; scan?: SearchScan; sections?: [string, SearchRow[]][];
   /** When its field was typed into last. */
   typed?: number; server?: Ev[]; archive?: Ev[]; device?: { ev: Ev; text: string; by?: string }[];
   /** results of `server` (by their id) whose message is not loaded -> that message as the device's copy holds it (main/52-search-in-the-device.ts DeviceSaid) */
@@ -193,7 +193,9 @@ export type SearchBase = { sig: unknown[]; user: string | null | undefined; all:
 /** What a longer query reuses of the shorter one's results (main/35 searchResults). */
 export type SearchNarrow = { base: SearchBase | null | undefined; tokens: string[]; pool: { it: SearchItem; rows?: SearchHit[] }[] };
 /** The search of the messages for one query (main/35 searchMessages): what it found so far, and the rest of the work. */
-export type SearchScan = { base: SearchBase; query: string; found: (SearchRow & { ev: Ev; text: string })[]; ids: Set<string>; done: boolean; work: Generator<void, void, void> };
+/** A name read for search: without diacritics and case, and its words. */
+export type NameParts = { name: string; plain: string; words: string[] };
+export type SearchScan = { base: SearchBase; query: string; chats: SearchRow[]; groups: SearchRow[]; named: boolean; /** Its next step waits (searchOn). */ going?: boolean; found: (SearchRow & { ev: Ev; text: string })[]; ids: Set<string>; done: boolean; work: Generator<void, void, void> };
 /** A row of Ctrl+K's results (main/35 searchResults): a chat (`e`, with the name a person matched as `person`), a group
  *  found by a member (`who`), or a message (`ev`, `text`, and its `sender`). */
 export type SearchRow = { e: Entry; ev?: Ev; text?: string; sender?: string; who?: string; person?: string; rank?: number };

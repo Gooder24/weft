@@ -2,7 +2,7 @@ import { T } from '../i18n.ts';
 import { plain, stemOf, wordsIn } from '../words.ts';
 import { APPS, BOXES, LINKS, S, archivedEvent, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryListSteps, entryPreview, finished, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads } from './all.ts';
 import type { Archived } from './all.ts';
-import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow, SearchScan } from '../types.ts';
+import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow, NameParts, SearchScan } from '../types.ts';
 // ------------------------------------------------------------------ search, new chat, menus
 
 /** A section of Ctrl+K's results: its title and its rows. */
@@ -40,6 +40,10 @@ export function tokenIn(text: string, tok: string): boolean {
   if (text.includes(tok)) return true;
   const m = tok.length;
   if (m < 5) return false;
+  // One typo leaves the word's first or second half as it is, or swaps the two letters where they meet: a name with
+  // none of the three needs no closer look.
+  const half = m >> 1;
+  if (!text.includes(tok.slice(0, half)) && !text.includes(tok.slice(half)) && !text.includes(tok.slice(0, half - 1) + tok[half] + tok[half - 1] + tok.slice(half + 1))) return false;
   if (m >= typoRows[0].length) for (let k = 0; k < 3; k++) typoRows[k] = new Int32Array(m + 1);
   let [before, prev, cur] = typoRows; // rows for the name's letters i-2, i-1 and i
   for (let j = 0; j <= m; j++) prev[j] = j; // the word against nothing of the name
@@ -57,7 +61,6 @@ export function tokenIn(text: string, tok: string): boolean {
   }
   return false;
 }
-export const nameMatches = (name: string, tokens: string[]): boolean => { const t = norm(name); return tokens.every((tok) => tokenIn(t, tok)); };
 
 export let searchTimer: ReturnType<typeof setTimeout> | undefined;
 /** The words old messages are asked for, as the archive reads them: each word of the query stemmed, then cut where
@@ -138,7 +141,7 @@ function* searchRows(m: RoomModel): Generator<void, SearchHit[], void> {
   return rows;
 }
 /** Goes on with work cut into steps for `ms` at most: whether it is done. */
-const runFor = (work: Generator<void, unknown, void>, ms: number): boolean => {
+export const runFor = (work: Generator<void, unknown, void>, ms: number): boolean => {
   const end = performance.now() + ms;
   while (!work.next().done) if (performance.now() > end) return false;
   return true;
@@ -182,6 +185,18 @@ function* searchBaseSteps(): Generator<void, SearchBase, void> {
   for (const e of list) { items.push(searchItem(e)); if (!(items.length % 50)) yield; }
   return { sig, user, all: true, list, merged: new Map(both.merged.map((e): [string, Entry] => [e.merged!.id, e])), items };
 }
+/** A name as search compares it: plain, and its words. The names of thousands of chats are read once, not at each letter. */
+const nameParts = new Map<string, NameParts>();
+function partsOf(name: string): NameParts {
+  let x = nameParts.get(name);
+  if (!x) {
+    if (nameParts.size > 50_000) nameParts.clear();
+    nameParts.set(name, x = { name, plain: norm(name), words: wordsIn(name) });
+  }
+  return x;
+}
+/** nameScore of a name read before. */
+const partsScore = (x: NameParts, query: string, tokens: string[]) => (x.plain.startsWith(query) ? 0 : tokens.every((t) => x.words.some((w) => w.startsWith(t))) ? 1 : x.plain.includes(query) ? 2 : -1);
 /** Per chat: its names, a group's members and how its messages are gathered. */
 function searchItem(e: Entry): SearchItem {
   const partner = e.kind === 'room' ? dmPartner(e.room) : null;
@@ -265,73 +280,21 @@ export function searchResults(o: Overlay): Section[] {
     const rows = shownPart(o, onePerPerson([...recent, ...rest].map((e) => ({ e })), base.merged).filter((x) => !open(x)), 5, 20);
     // A grown list is drawn whole: a tall window shows all of it with nothing to scroll that would draw the rest.
     if (o.grow) { const grow = o.grow; o.grow = () => grow() && (overlayRedraw(o), searchDrawRest(Infinity), true); }
+    o.sections = undefined;
     return [[T('Nedávne'), rows]];
   }
   o.grow = null;
-  const tokens = query ? query.split(/\s+/) : [];
-  const stems = tokens.map(stemOf);
   // Chats whose name matches, then chats with someone whose name matches, then messages. Among the chats a person
   // (a one-to-one chat) comes first, then EduPage messages by their sender (a teacher is a person too), then groups
   // (Karchi, 20. 11.: the teacher above a group named after her); within each the closer
   // name match (the name starts with it, a word does, it is inside) and then the newest. Names that match only with
   // a typo come after all of them ("anna" finds Anna first, Jana and Zuzana last), in the same order of kinds.
-  const chats: SearchRow[] = [];
-  const groups: SearchRow[] = [];
-  // People are matched on the words of the query only; a lone bracket or dash says nothing about a name.
-  const wordTokens = tokens.filter((t) => /[\p{L}\p{N}]/u.test(t));
-  const names = new Map<string, boolean>();
-  const matchName = (name: string, ts: string[]) => {
-    const key = `${ts === tokens ? 'query' : 'words'}:${name}`;
-    if (!names.has(key)) names.set(key, nameMatches(name, ts));
-    return names.get(key);
-  };
-  // Typing on narrows: what matches the longer query matched the shorter one too, so only the chats and messages
-  // that matched it are looked at again. Not across four to five letters, where a typo starts to be forgiven.
-  const last = o.narrow;
-  // Every earlier word must hold a letter or digit: a lone "(" leaves names unchecked against a chat's person.
-  const narrower = last && last.base === o.base && tokens.length >= last.tokens.length
-    && last.tokens.every((t, i) => /[\p{L}\p{N}]/u.test(t) && tokens[i]!.startsWith(t) && (t.length >= 5 || tokens[i]!.length < 5));
-  const from: SearchNarrow['pool'] = narrower ? last!.pool : base.items.map((it) => ({ it }));
-  const named = new Set<SearchItem>();
-  for (const { it } of from) {
-    const { e, partner, name: title, partnerName, groupName, members } = it;
-    let hit = false;
-    // An EduPage message is found by who wrote it, not by whom it went to ("→ Ján" matched every one).
-    // A one-to-one chat is its person, also when the chat is named otherwise (a Discord display name), and a merged
-    // person is found by the name the inbox shows; the closest of these names counts (a title matching only with a
-    // typo loses to the person's exact name).
-    const closeness = (n: string): number => { const sc = nameScore(n, query); return sc < 0 ? 3 : sc; };
-    let name = title;
-    let best = matchName(title, tokens) ? closeness(title) : 4;
-    for (const alt of [partner && partnerName, groupName]) {
-      if (best === 0 || !alt || !wordTokens.length || !matchName(alt, wordTokens)) continue;
-      const c = closeness(alt);
-      if (c < best) { name = alt; best = c; }
-    }
-    if (best < 4) {
-      hit = true;
-      const score = best === 3 ? -1 : best;
-      const kind = e.kind === 'thread' ? 1 : partner ? 0 : 2;
-      // `person`: the name that matched when it is not the chat's title, shown under it (a mail's account shows anyway).
-      chats.push({ e, rank: score < 0 ? 9 + kind : kind * 3 + score, person: name !== e.title && e.kind === 'room' && !e.room!.mailAddress ? name : '' });
-    }
-    if (e.kind === 'room' && !partner) {
-      // A member is found by the words as typed, never by a typo: a forgiven letter matched half the groups.
-      const who = wordTokens.length ? members.find((member) => wordTokens.every((tok) => norm(member).includes(tok))) : undefined;
-      if (who) hit = true;
-      // A group already found by its name is not shown a second time.
-      if (who && chats.at(-1)?.e !== e) groups.push({ e, who });
-    }
-    if (hit) named.add(it);
-  }
-  // The messages: at once when there is little to go through, else the names show first and the messages follow, looked
-  // through a few milliseconds at a time (searchOn), so the next key never waits for them.
-  if (o.scan?.base !== base || o.scan.query !== query) {
-    const scan: SearchScan = { base, query, found: [], ids: new Set(), done: false, work: searchMessages(from, stems, named, (pool) => { o.narrow = { base, tokens, pool }; }, () => scan) };
-    o.scan = scan;
-    if (runFor(scan.work, 8)) scan.done = true; else searchOn(o, scan);
-  }
-  const scan = o.scan, seen = new Set<string>();
+  // The names and then the messages are looked through a few milliseconds at a time, so the next key never waits for
+  // them; until the names are, what was found before stays.
+  const scan = searchStart(o, base, query);
+  if (!scan.named && !runFor(scan.work, 8)) searchOn(o, scan);
+  if (!scan.named) return o.sections || [];
+  const seen = new Set<string>(), chats = [...scan.chats], groups = scan.groups;
   const messages: MsgRow[] = newest(scan.found, 30);
   // The sender's name is looked up only for the messages shown: a single letter matches thousands.
   const add = (e: Entry, ev: Ev, text: string) => { if (!scan.ids.has(ev.event_id) && !seen.has(ev.event_id)) { seen.add(ev.event_id); messages.push({ e, ev, text }); } };
@@ -375,8 +338,77 @@ export function searchResults(o: Overlay): Section[] {
   for (const x of shown) x.sender = x.e.kind === 'room' ? memberName(x.e.room, x.ev.sender) : nameOf(x.ev.sender);
   // Names that match only with a typo come last and few: they are guesses, the messages are not.
   const sure = chats.filter((x) => x.rank! < 9), typo = chats.filter((x) => x.rank! >= 9);
-  return [[T('Chaty'), onePerPerson(sure, base.merged, query).slice(0, 30)], [T('V skupinách'), groups.slice(0, 30)], [T('Správy'), shown],
+  return o.sections = [[T('Chaty'), onePerPerson(sure, base.merged, query).slice(0, 30)], [T('V skupinách'), groups.slice(0, 30)], [T('Správy'), shown],
     [T('Podobné mená'), onePerPerson(typo, base.merged, query).slice(0, 5)]];
+}
+
+/** The search of `query`: the one under way, or a new one not yet begun. */
+function searchStart(o: Overlay, base: SearchBase, query: string): SearchScan {
+  if (o.scan?.base === base && o.scan.query === query) return o.scan;
+  const scan: SearchScan = { base, query, chats: [], groups: [], named: false, found: [], ids: new Set(), done: false, work: null! };
+  scan.work = searchSteps(o, base, query, scan);
+  return (o.scan = scan);
+}
+/** A letter was typed: it is on the screen first, then its search begins. */
+export function searchTyped(o: Overlay) {
+  const query = norm(o.query).trim();
+  if (!query || !o.base?.all) return overlayRedraw(o); // what is searched is gathered with the first letter
+  const scan = searchStart(o, searchBase(o), query);
+  requestAnimationFrame(() => searchOn(o, scan));
+}
+/** The chats and people whose names match, then the messages. */
+function* searchSteps(o: Overlay, base: SearchBase, query: string, scan: SearchScan): Generator<void, void, void> {
+  const { chats, groups } = scan;
+  const tokens = query.split(/\s+/), stems = tokens.map(stemOf);
+  // People are matched on the words of the query only; a lone bracket or dash says nothing about a name.
+  const wordTokens = tokens.filter((t) => /[\p{L}\p{N}]/u.test(t));
+  const matchName = (x: NameParts, ts: string[]) => ts.every((tok) => tokenIn(x.plain, tok));
+  // Typing on narrows: what matches the longer query matched the shorter one too, so only the chats and messages
+  // that matched it are looked at again. Not across four to five letters, where a typo starts to be forgiven.
+  const last = o.narrow;
+  // Every earlier word must hold a letter or digit: a lone "(" leaves names unchecked against a chat's person.
+  const narrower = last && last.base === base && tokens.length >= last.tokens.length
+    && last.tokens.every((t, i) => /[\p{L}\p{N}]/u.test(t) && tokens[i]!.startsWith(t) && (t.length >= 5 || tokens[i]!.length < 5));
+  const from: SearchNarrow['pool'] = narrower ? last!.pool : base.items.map((it) => ({ it }));
+  const named = new Set<SearchItem>();
+  let n = 0;
+  for (const { it } of from) {
+    if (!(++n % 100)) yield;
+    const { e, partner, name: title, partnerName, groupName, members } = it;
+    let hit = false;
+    // An EduPage message is found by who wrote it, not by whom it went to ("→ Ján" matched every one).
+    // A one-to-one chat is its person, also when the chat is named otherwise (a Discord display name), and a merged
+    // person is found by the name the inbox shows; the closest of these names counts (a title matching only with a
+    // typo loses to the person's exact name).
+    const closeness = (x: NameParts): number => { const sc = partsScore(x, query, tokens); return sc < 0 ? 3 : sc; };
+    const own = partsOf(title);
+    let name = title;
+    let best = matchName(own, tokens) ? closeness(own) : 4;
+    for (const alt of [partner && partnerName, groupName]) {
+      if (best === 0 || !alt || !wordTokens.length || !matchName(partsOf(alt), wordTokens)) continue;
+      const c = closeness(partsOf(alt));
+      if (c < best) { name = alt; best = c; }
+    }
+    if (best < 4) {
+      hit = true;
+      const score = best === 3 ? -1 : best;
+      const kind = e.kind === 'thread' ? 1 : partner ? 0 : 2;
+      // `person`: the name that matched when it is not the chat's title, shown under it (a mail's account shows anyway).
+      chats.push({ e, rank: score < 0 ? 9 + kind : kind * 3 + score, person: name !== e.title && e.kind === 'room' && !e.room!.mailAddress ? name : '' });
+    }
+    if (e.kind === 'room' && !partner) {
+      // A member is found by the words as typed, never by a typo: a forgiven letter matched half the groups.
+      const who = wordTokens.length ? members.find((member) => wordTokens.every((tok) => partsOf(member).plain.includes(tok))) : undefined;
+      if (who) hit = true;
+      // A group already found by its name is not shown a second time.
+      if (who && chats.at(-1)?.e !== e) groups.push({ e, who });
+    }
+    if (hit) named.add(it);
+  }
+  scan.named = true;
+  yield;
+  yield* searchMessages(from, stems, named, (pool) => { o.narrow = { base, tokens, pool }; }, () => scan);
+  scan.done = true;
 }
 
 /** The messages of `from` in which every stem starts a word, chat by chat, and the pool a longer query goes on from. */
@@ -397,18 +429,20 @@ function* searchMessages(from: SearchNarrow['pool'], stems: string[], named: Set
 }
 /** The rest of a search, between keys and frames; the results are drawn again once it is through. */
 function searchOn(o: Overlay, scan: SearchScan) {
+  if (scan.going) return;
+  scan.going = true;
   setTimeout(() => {
+    scan.going = false;
     if (S.overlay !== o || o.scan !== scan || scan.done) return;
-    if (!runFor(scan.work, 8)) return searchOn(o, scan);
-    scan.done = true;
-    overlayRedraw(o);
+    const named = scan.named;
+    if (!runFor(scan.work, 8)) searchOn(o, scan);
+    if (scan.done || (scan.named && !named)) overlayRedraw(o); // the names first, the messages once all are looked through
   });
 }
 /** Enter opens the first result, so what is still being looked through is finished first. */
 export function searchFinish(o: Overlay) {
   if (!o.scan || o.scan.done) return;
   runFor(o.scan.work, Infinity);
-  o.scan.done = true;
   overlayRedraw(o);
 }
 /** The `n` newest of the found messages (more when some share a time). */
@@ -537,7 +571,7 @@ export function cmdInput(o: Overlay, placeholder: string) {
     value: o.query,
     'data-root': '__overlay',
     // Typing in Ctrl+N only filters what Weft has; the network mode asks its network on Enter alone.
-    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.typed = performance.now(); o.index = 0; o.navigated = false; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') overlayRedraw(o); else render(); },
+    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.typed = performance.now(); o.index = 0; o.navigated = false; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') searchTyped(o); else render(); },
     onkeydown: (e: KeyboardEvent) => {
       const opt = o.kind === 'relay' && e.altKey && !e.ctrlKey && relayOpts.find(([, keys]) => e.code === `Key${keys.at(-1)}`);
       if (opt) { e.preventDefault(); return relayToggle(o, opt[0]); }
