@@ -174,9 +174,10 @@ const CESTA: Record<MetodaId, Cesta> = {
   relacia: "neoficialne", okno: "nic", nic: "nic",
 };
 
-const ano = (pozn?: string): Odpoved => ({ h: "ano", pozn });
-const cast = (pozn: string): Odpoved => ({ h: "ciastocne", pozn });
-const neda = (pozn?: string): Odpoved => ({ h: "neda-sa", pozn });
+export const ano = (pozn?: string): Odpoved => ({ h: "ano", pozn });
+export const cast = (pozn: string): Odpoved => ({ h: "ciastocne", pozn });
+export const nie = (pozn?: string): Odpoved => ({ h: "nie", pozn });
+export const neda = (pozn?: string): Odpoved => ({ h: "neda-sa", pozn });
 
 /** What a method itself decides on the checklist, for a network nobody has tried: the rest stays „nevieme“. */
 function body(z: Zaznam): Partial<Record<BodId, Odpoved>> {

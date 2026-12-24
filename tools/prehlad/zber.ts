@@ -4,7 +4,7 @@
 // stav.json and copies it to hp, where the page lives, so a silent asus shows there as stale data. With the single
 // page beside it (prehlad.html, build.ts --jeden) it also fills that in and copies it to x270, where it opens from the
 // disk without a network; a sleeping x270 only waits for the next round.
-//   bun tools/prehlad/zber.ts [--out <dir>] [--no-copy]
+//   bun tools/prehlad/zber.ts [--no-copy]
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -13,11 +13,10 @@ import { BANY } from "./bany.ts";
 import { KATALOG } from "./siete.ts";
 import type { Polozka, Roadmapa, Sluzba, Stav, TosZmena, Ucet, Zdroj, ZivyBan } from "./typy.ts";
 
-const argv = process.argv.slice(2);
-const OUT = argv.includes("--out") ? argv[argv.indexOf("--out") + 1]! : join(homedir(), ".cache/weft-prehlad");
-const SPIKE = process.env.SPIKE ?? join(homedir(), "matrix-spike");
-const HP = process.env.PREHLAD_HP ?? "hp:weft-prehlad/data/";
-const X270 = process.env.PREHLAD_X270 ?? "x270:osobné/Weft prehľad/Prehľad sietí.html";
+const OUT = join(homedir(), ".cache/weft-prehlad");
+const SPIKE = join(homedir(), "matrix-spike");
+const HP = "hp:weft-prehlad/data/";
+const X270 = "x270:osobné/Weft prehľad/Prehľad sietí.html";
 const SABLONA = join(import.meta.dir, "prehlad.html");
 const chyby: string[] = [];
 mkdirSync(OUT, { recursive: true });
@@ -43,6 +42,8 @@ const GH_TOKEN = (() => {
 const ghHeaders = (): Record<string, string> => (GH_TOKEN ? { authorization: `Bearer ${GH_TOKEN}` } : {});
 
 /** Strips emails, phone-like digits, private IPs and bearer/session strings before writing public stav.json. */
+export function ocistiVerejne(text: string): string;
+export function ocistiVerejne(text?: string): string | undefined;
 export function ocistiVerejne(text?: string): string | undefined {
   if (!text) return undefined;
   return text
@@ -380,21 +381,21 @@ if (import.meta.main) {
     beeperIncidenty: inc ?? [],
     mosty: m,
     trh: t,
-    chyby: chyby.map((c) => ocistiVerejne(c) ?? c),
+    chyby: chyby.map((c) => ocistiVerejne(c)),
     noveBany: nb,
     tosZmeny: tz,
     banyZberCas: teraz,
   };
   const file = join(OUT, "stav.json");
   writeFileSync(file, JSON.stringify(stav));
-  if (!argv.includes("--no-copy")) {
+  if (!process.argv.includes("--no-copy")) {
     const r = Bun.spawnSync(["rsync", "-q", "--chmod=F644", file, HP]);
     if (r.exitCode) { console.error(`rsync na hp: ${r.stderr.toString().trim()}`); process.exit(1); }
   }
   if (existsSync(SABLONA)) {
     const strana = join(OUT, "prehlad.html");
     writeFileSync(strana, readFileSync(SABLONA, "utf8").replace("__STAV__", () => JSON.stringify(stav).replaceAll("<", "\\u003c")));
-    if (!argv.includes("--no-copy")) {
+    if (!process.argv.includes("--no-copy")) {
       const r = Bun.spawnSync(["rsync", "-qs", "--mkpath", "--chmod=D700,F600", "--timeout=20", "-e", "ssh -o ConnectTimeout=5 -o BatchMode=yes", strana, X270], { timeout: 60_000 });
       if (r.exitCode) console.error(`x270 nedostupný, kópia počká: ${r.stderr.toString().trim().split("\n").pop()}`);
     }

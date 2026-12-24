@@ -1,8 +1,8 @@
 {"cas": 1766016000000,
  "sluzby": [{"unit":"matrix-spike-whatsapp","aktivna":true,"od":1765170000000,"pamatMB":41,"restarty":0},{"unit":"matrix-spike-meta","aktivna":false,"restarty":3}],
- "ucty": [{"siet":"whatsapp","kto":"karchi","vlastnik":true,"stav":"CONNECTED","meno":"+421 900 000 000"},{"siet":"instagram","kto":"karchi","vlastnik":true,"stav":"BAD_CREDENTIALS","chyba":"Odhlásený, treba sa prihlásiť znova"},{"siet":"whatsapp","kto":"hostka","vlastnik":false,"stav":"CONNECTED"}],
+ "ucty": [{"siet":"whatsapp","kto":"karchi","vlastnik":true,"stav":"CONNECTED"},{"siet":"instagram","kto":"karchi","vlastnik":true,"stav":"BAD_CREDENTIALS","chyba":"Odhlásený, treba sa prihlásiť znova"},{"siet":"whatsapp","kto":"hostka","vlastnik":false,"stav":"CONNECTED"}],
  "beeper": {"WhatsApp":"OPERATIONAL","Instagram":"PARTIALOUTAGE","Facebook":"OPERATIONAL"},
  "beeperIncidenty": [{"nazov":"Instagram messages delayed","odkaz":"https://beeperstatus.com/","cas":1765990000000}],
- "mosty": [{"repo":"mautrix/whatsapp","hotove":59,"chyba":9,"chybajuce":["Power level","Room metadata changes","Presence"],"zmena":1765900000000,"push":1765990000000}],
+ "mosty": [{"repo":"mautrix/whatsapp","hotove":59,"chyba":9,"chybajuce":["Power level","Room metadata changes","Presence"],"push":1765990000000}],
  "trh": [{"id":"mautrix-meta","meno":"mautrix-meta: vydania","skupina":"mosty","odkaz":"https://github.com/mautrix/meta/releases","polozky":[{"nazov":"v26.12","odkaz":"https://github.com/mautrix/meta/releases","cas":1765800000000}]},{"id":"umbrel","meno":"Umbrel: vydania","skupina":"domace","odkaz":"https://github.com/getumbrel/umbrel/releases","polozky":[],"chyba":"HTTP 503"}],
  "chyby": []}

@@ -2,17 +2,12 @@
 // market around it. Change it here, then `tools/prehlad/deploy.sh`. The live half (logins, services, Beeper's status,
 // bridge roadmaps, market news) comes from zber.ts. A cell left out means „nevieme“: nobody has tried it here.
 import { BANY } from "./bany.ts";
-import { dalsie, METODY, metodaPreSiet, mostZaznamu, webZaznamu } from "./metody.ts";
+import { ano, cast, dalsie, METODY, metodaPreSiet, mostZaznamu, neda, nie, webZaznamu } from "./metody.ts";
 import { PLATFORMY } from "./platformy.ts";
 import { tosPreSiet } from "./tos.ts";
 import type { Bod, BodId, Ciele, Hrac, Katalog, Odpoved, Protokol, Siet } from "./typy.ts";
 import { WEBY } from "./weby.ts";
 import O_SEBE from "./znacky/o-sebe.json";
-
-const ano = (pozn?: string): Odpoved => ({ h: "ano", pozn });
-const cast = (pozn: string): Odpoved => ({ h: "ciastocne", pozn });
-const nie = (pozn?: string): Odpoved => ({ h: "nie", pozn });
-const neda = (pozn?: string): Odpoved => ({ h: "neda-sa", pozn });
 
 export const BODY: Bod[] = [
   { id: "text", meno: "Text", skupina: "spravy" },
@@ -312,7 +307,6 @@ export const SIETE: Siet[] = [
     preco: "Správy a snapy miznú. Snap zamyká účty za cudzie klienty, preto nikdy most.",
     oficialne: "Snap Kit len na prihlásenie a Bitmoji, žiadne správy",
     svoje: "Snapy, streaky, Bitmoji, Snap Map; Weft ukáže Bitmoji ako obrázok človeka.",
-    beeper: undefined,
     problemy: [{ co: "Fotky a reakcie sa cez notifikáciu nedajú preniesť.", kto: "siet", riesenie: "text a odpoveď cez Weft Telefón, zvyšok otvoriť na webe Snapchatu; iná bezpečná cesta dnes nie je" }],
   }),
   zTelefonu({ id: "tiktok", meno: "TikTok", skupina: "zabavne", oficialne: "Data Portability API: vlastné správy na čítanie aj opakovane (EHP a UK), appku TikTok schvaľuje 3–4 týždne; DM API len pre firemné účty a nie v EÚ", historia: "Z notifikácie žiadna; Data Portability API vydá celú históriu správ (kto, kedy, čo).", preco: "Správy sú hlavne zdieľané videá; odkazy už číta Weft (karty odkazov)." }),

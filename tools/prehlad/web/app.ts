@@ -196,9 +196,9 @@ function pred(t: number, teraz = Date.now()): string {
   return `pred ${dni} dňami`;
 }
 const dve = (n: number) => String(n).padStart(2, '0');
-function den(t: number, teraz = Date.now()): string {
+function den(t: number): string {
   const d = new Date(t);
-  return `${d.getDate()}. ${d.getMonth() + 1}.${d.getFullYear() === new Date(teraz).getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+  return `${d.getDate()}. ${d.getMonth() + 1}.${d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`}`;
 }
 const kedy = (t: number) => `${den(t)} ${dve(new Date(t).getHours())}:${dve(new Date(t).getMinutes())}`;
 
@@ -621,11 +621,12 @@ const textMetody = (m: MetodaPopis) => `${m.meno} ${METODA[m.id]} ${m.prijem} ${
 const beziVoWefte = (s: Siet) => s.stav === 'vo-wefte' || s.stav === 'vo-feede';
 
 /** The table with one method only, whichever way it is counted. */
-function ukazMetodu(prijem: MetodaId | null, posielanie: MetodaId | null) {
+const ukazMetodu = (prijem: MetodaId | null, posielanie: MetodaId | null) => ukazSiete(() => { ui.prijemFilter = prijem; ui.posielanieFilter = posielanie; });
+/** The networks with only the filters `nastav` sets. */
+function ukazSiete(nastav: () => void) {
   if (!kat) return;
   zrusFiltreSieti();
-  ui.prijemFilter = prijem;
-  ui.posielanieFilter = posielanie;
+  nastav();
   kresliSiete(kat);
   skoc('siete');
 }
@@ -817,7 +818,7 @@ function kresliSiete(k: Katalog) {
       h('div.cipy', null,
         ([null, 'stable', 'fringe', 'zatial-nie'] as (Kanal | null)[]).map((v) =>
           h(`button.cip${ui.kanal === v ? '.on' : ''}${v ? `.${v}` : ''}`, { 'aria-pressed': String(ui.kanal === v), onclick: () => { ui.kanal = v; kresliSiete(k); } },
-            v ? `${KANAL_KRATKY[v] === '—' ? 'Bez cesty' : KANAL[v]}` : 'Všetko')),
+            v ? KANAL[v] : 'Všetko')),
         h(`button.cip${ui.lenBany ? '.on' : ''}`, { 'aria-pressed': String(ui.lenBany), onclick: () => { ui.lenBany = !ui.lenBany; kresliSiete(k); } }, `S banmi (${pocetSietiSBanmi})`),
         h('button.cip.mobil-filtre', { 'aria-expanded': String(ui.viacFiltrov), onclick: () => { ui.viacFiltrov = !ui.viacFiltrov; kresliSiete(k); } },
           icon('sliders', 16), aktivnych ? `Filtre (${aktivnych})` : 'Viac filtrov')),
@@ -983,7 +984,7 @@ function kresliDetail(odVrchu: boolean) {
         h('p.pomer', null, h('span.pruh', { 'aria-hidden': 'true' }, h('i', { style: `width:${Math.round((100 * most.hotove) / Math.max(1, most.hotove + most.chyba))}%` })),
           `${most.hotove} hotových, ${most.chyba} chýba`),
         most.chybajuce.length ? h('ul.chyba', null, most.chybajuce.map((x) => h('li', null, x))) : null,
-        h('p.ticho', null, [most.zmena ? `roadmapa sa zmenila ${pred(most.zmena)}` : null, most.push ? `posledný push ${pred(most.push)}` : null].filter(Boolean).join(', ')),
+        h('p.ticho', null, most.push ? `posledný push ${pred(most.push)}` : ''),
       ] : s.most ? h('p.ticho', null, 'Roadmapa mosta sa ešte nenačítala.') : null),
     cast('Beeper', s.beeper ? h('p', null, beeper ? h(`span.st.${beeperStav(beeper)[1]}`, null, beeperStav(beeper)[0]) : h('span.ticho', null, 'stav nepoznáme'), ` (${s.beeper} na beeperstatus.com)`) : null),
     cast('Prihlásenia', ucty.length ? h('table.riadky', null, h('tbody', null, ucty.map(ucetEl(false)))) : s.stav === 'vo-wefte' && stav ? h('p.ticho', null, 'Žiadne prihlásenie.') : null),
@@ -1007,7 +1008,7 @@ const ucetEl = (sSietou: boolean) => (u: Ucet) => {
   const siet = kat?.siete.find((x) => x.id === u.siet);
   return h('tr', null,
     h('th', { scope: 'row' }, sSietou ? h('span.m', null, obrazok(u.siet, siet?.meno ?? u.siet), siet?.meno ?? u.siet) : [u.kto, u.vlastnik ? null : h('span.ticho', null, ' hosť')]),
-    h('td', null, h(`span.st.${vaha}`, null, slovo)), h('td.ticho', null, u.chyba ?? u.meno));
+    h('td', null, h(`span.st.${vaha}`, null, slovo)), h('td.ticho', null, u.chyba));
 };
 const unitMeno = (unit: string) => { const m = /^(matrix-spike-|weft-)(.+)$/.exec(unit); return m ? [h('span.ticho', null, m[1]), m[2]] : unit; };
 function sluzbaEl(s: Sluzba | string) {
@@ -1124,12 +1125,7 @@ function kresliTosABany(k: Katalog) {
     .filter((s): s is Siet => !!s && !!s.tos)
     .filter((s) => !slova.length || sediText(textSiete(s), slova));
 
-  const ukazKanalVSietiach = (kanal: Kanal) => {
-    zrusFiltreSieti();
-    ui.kanal = kanal;
-    kresliSiete(k);
-    skoc('siete');
-  };
+  const ukazKanalVSietiach = (kanal: Kanal) => ukazSiete(() => { ui.kanal = kanal; });
 
   napln(sekcia.tos,
     h('div.nadpis', null,

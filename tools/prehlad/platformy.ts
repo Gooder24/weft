@@ -1,12 +1,8 @@
 // The rest of the platforms beside siete.ts's 33: what research found on 18. 12. 2026 about each one's way into
 // Weft (its API, its mails, the phone's notifications, a bridge), none tried here yet unless it says so. A cell left
 // out means „nevieme“. Order: chats, social networks, work, matching, school, games, mail, shops and delivery.
-import type { Odpoved, Siet } from "./typy.ts";
-
-const ano = (pozn?: string): Odpoved => ({ h: "ano", pozn });
-const cast = (pozn: string): Odpoved => ({ h: "ciastocne", pozn });
-const nie = (pozn?: string): Odpoved => ({ h: "nie", pozn });
-const neda = (pozn?: string): Odpoved => ({ h: "neda-sa", pozn });
+import { ano, cast, neda, nie } from "./metody.ts";
+import type { Siet } from "./typy.ts";
 
 type Zaklad = Pick<Siet, "id" | "meno" | "skupina" | "spojenie" | "oficialne" | "historia" | "preco"> & Partial<Siet>;
 

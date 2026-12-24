@@ -223,9 +223,9 @@ export type Polozka = { nazov: string; odkaz: string; cas: number };
 export type Sluzba = { unit: string; aktivna: boolean; od?: number; pamatMB?: number; restarty?: number };
 
 /** One login of one person in one bridge, as the bridge itself reports it. Guests are anonymised on the public page. */
-export type Ucet = { siet: string; kto: string; vlastnik: boolean; stav: string; chyba?: string; meno?: string };
+export type Ucet = { siet: string; kto: string; vlastnik: boolean; stav: string; chyba?: string };
 
-export type Roadmapa = { repo: string; hotove: number; chyba: number; chybajuce: string[]; zmena?: number; push?: number };
+export type Roadmapa = { repo: string; hotove: number; chyba: number; chybajuce: string[]; push?: number };
 
 export type Zdroj = { id: string; meno: string; skupina: Hrac["skupina"]; odkaz: string; polozky: Polozka[]; chyba?: string };
 
