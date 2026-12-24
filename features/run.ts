@@ -5,6 +5,7 @@
 //   bun features/run.ts ctrl-k chat      only these ids
 //   bun features/run.ts --zmenene A..B   the features whose Oblasť the commits A..B touch (the pre-push hook)
 //   bun features/run.ts --naozaj [ids]   the features marked `Naozaj: áno` against the real Weft on asus, as Karchi
+//   bun features/run.ts --dielo 0/2      the first of two parts (every second feature in order); features.yml runs one per job
 //
 // --naozaj runs this checkout's client (built here, its files answered by Chromium) on the real data of Weft on asus.
 // It signs in to Karchi's account as its own device „Weft: overenie“ (a one-time token from asus's minter,
@@ -14,7 +15,7 @@
 //
 // It builds the client from app/src, serves it with the pretend server of tests/fixtures (made-up chats, one of them
 // 200 messages long; not one request leaves 127.0.0.1) and drives Chromium. On Karchi's machines run it inside
-// tools/browser-slot. Several features run at once, each with a server and a browser window of its own: a third of the
+// tools/browser-slot. Several features run at once, each with a server and a browser window of its own: half the
 // machine's cores, at most 4 (WEFT_FEATURES_NARAZ=1 one by one, as --naozaj always does); what fails there is checked
 // once more alone. Screenshots go to features/out/<id>.png (ignored by git).
 // Exit 1 when a feature marked `Stav: funguje` fails. A feature marked `Stav: chýba` is reported, never fails the run,
@@ -55,9 +56,17 @@ function changed(range: string) {
 }
 
 const naozaj = process.argv.includes('--naozaj');
-const args = process.argv.slice(2).filter((a) => a !== '--naozaj');
+const raw = process.argv.slice(2).filter((a) => a !== '--naozaj');
+const dielIdx = raw.indexOf('--dielo');
+const spec = dielIdx >= 0 ? (raw[dielIdx + 1] ?? '').split('/').map(Number) : [0, 1];
+const part = spec[0] ?? NaN;
+const parts = spec[1] ?? NaN;
+if (dielIdx >= 0 && !(Number.isInteger(part) && Number.isInteger(parts) && parts > 0 && part >= 0 && part < parts)) {
+  console.error('features: --dielo má byť i/N, napríklad 0/2'); process.exit(2);
+}
+const args = dielIdx >= 0 ? raw.filter((_, k) => k !== dielIdx && k !== dielIdx + 1) : raw;
 const at = args.indexOf('--zmenene');
-let list = features();
+let list = features().filter((_, k) => k % parts === part);
 if (naozaj) list = list.filter((f) => f.naozaj);
 if (at >= 0) {
   const files = changed(args[at + 1] ?? 'HEAD~1..HEAD');
@@ -81,7 +90,7 @@ if (naozaj) {
   real = realBase();
   login = await realLogin(real);
 }
-const atOnce = naozaj ? 1 : Number(process.env.WEFT_FEATURES_NARAZ) || Math.max(1, Math.min(4, Math.floor(availableParallelism() / 3)));
+const atOnce = naozaj ? 1 : Number(process.env.WEFT_FEATURES_NARAZ) || Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 // Each feature gets a pretend server of its own, as made: what one check read, archived or sent never changes the next
 // one's chats (a check after others that read its chat failed on 2026-12-17).
 const browser = await puppeteer.launch({

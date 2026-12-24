@@ -9,6 +9,11 @@ permissions:
   contents: read
 jobs:
   features:
+    # Two parts on two machines (features/run.ts --dielo): each part runs its half of the list, two checks at a time.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1]
     runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'dvor' }}
     timeout-minutes: 20
     steps:
@@ -39,4 +44,4 @@ jobs:
           if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then BEFORE=HEAD~1; fi
           bun features/strazca.ts "$BEFORE..$GITHUB_SHA"
       - name: Every feature, checked the way Karchi uses it
-        run: bun features/run.ts
+        run: bun features/run.ts --dielo ${{ matrix.part }}/2

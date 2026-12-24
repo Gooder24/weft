@@ -4,7 +4,7 @@ type Op = { part?: string; op?: string; id?: string; list?: string; task?: Recor
 
 export default async function ({ page, base }: Weft) {
   const said = async (what: string, ok: (o: Op) => boolean) => {
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 150; i++) { // 15 s: a save that waits behind the other checks of the run still counts
       const o = (await page.evaluate(async (u) => await (await fetch(u)).json() as Op[], `${base}/_demo/mscal`)).filter((x) => x.part === 'tasks').at(-1);
       if (o && ok(o)) return;
       await Bun.sleep(100);
