@@ -46,6 +46,7 @@ export default async function (w: Weft) {
   const answer = (await sent(COPY)).findLast((x) => x.startsWith('Videli: '))!;
   if (!/Videli: \S+ Zuzana/.test(answer) || !answer.includes('Či videli, nevidno: Tomáš') || answer.includes('Peter')) fail(`/videli odpovedalo zle: ${answer}`);
   if ((await sent(GROUP)).some((x) => x.includes('/videli'))) fail('/videli prišlo do skupiny');
+  await until(page, () => [...document.querySelectorAll<HTMLElement>('.side .item')].some((e) => e.innerText.includes('/videli')), 'v zozname nie je riadok kópie s /videli');
   await click('.side .item', '/videli');
   await until(page, () => !!document.querySelector('.mirrorhint')?.textContent?.includes('Kópia skupiny'), 'kópia sa neotvorila');
   await shown('Či videli, nevidno');

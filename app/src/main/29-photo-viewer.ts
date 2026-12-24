@@ -99,7 +99,7 @@ export function closeViewer() {
   was.remove();
   if (S.focusComposer) focusBox();
   if (copyNote) under = 'all';
-  if (under) { const chatOnly = under === 'chat'; requestAnimationFrame(() => setTimeout(() => refreshNews(chatOnly))); }
+  if (under) { const chatOnly = under === 'chat'; requestAnimationFrame(() => setTimeout(() => refreshNews(chatOnly ? 'chat' : 'all'))); }
   under = '';
 }
 /** Pictures a teacher pinned to an EduPage homework, as the viewer's picture events `<notice id>#<n>`. */

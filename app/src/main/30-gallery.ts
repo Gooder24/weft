@@ -819,7 +819,7 @@ export function receiptLogFor(r: Room, oldest: number) {
       r.receiptLog = ((await res.json()) as { receipts: Obj[] }).receipts;
       r.receiptSince = oldest;
       receiptSeq++;
-      refreshNews(true);
+      refreshNews('chat');
     } catch { r.receiptRetry = Date.now() + 60e3; }
     r.receiptAsk = false;
   }, wait);

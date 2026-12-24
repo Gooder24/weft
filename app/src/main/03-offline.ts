@@ -562,7 +562,7 @@ export async function readKept(r: Room, need?: string) {
     r.version++;
   }
   r.loading = false;
-  refreshNews(alone());
+  refreshNews(alone() ? 'chat' : 'all');
   return !!page?.taken;
 }
 /** The copy's next page into the room; null when the copy cannot be read (or the room was emptied meanwhile). */

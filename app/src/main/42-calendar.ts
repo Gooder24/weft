@@ -1919,7 +1919,7 @@ function readWhens() {
   const until = performance.now() + 8;
   let found = false;
   while (whenUnread.length && performance.now() < until) found = !!messageWhen(...whenUnread.shift()!) || found;
-  if (found) refreshNews(true);
+  if (found) refreshNews('chat');
   if (whenUnread.length) setTimeout(readWhens); else whenReading = false;
 }
 
@@ -2003,12 +2003,12 @@ export async function judgeNext() {
       judgeDownUntil = Date.now() + ((e as CallError).status === 503 ? 60e3 : 10 * 60e3);
       judgeMemo.delete(id);
     }
-    refreshNews(true);
+    refreshNews('chat');
   }
   // Suggestions switched off, the chat closed, or no judge for a while: nothing waits to be asked.
   for (const [id] of judgeQueue.splice(0)) if (judgeMemo.get(id)?.said === undefined) judgeMemo.delete(id);
   judgeBusy = false;
-  refreshNews(true);
+  refreshNews('chat');
 }
 
 export const calHasMemo: { seq: number; until: number; map: Map<string, boolean>; days: Map<number, Cal.Item[]>; notes: string } = { seq: -1, until: 0, map: new Map(), days: new Map(), notes: '' };

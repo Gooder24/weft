@@ -263,7 +263,7 @@ export function loadRoomHistory(r: Room) {
   if (!r.loading) {
     r.historyPage = historyPage(r);
     const open = r.loading && S.rooms.get(S.selected!);
-    if (open && timelineOf(open).parts.includes(r)) setTimeout(() => { if (r.loading) refreshNews(true); }, 150); // the rail's arrow shows it is loading
+    if (open && timelineOf(open).parts.includes(r)) setTimeout(() => { if (r.loading) refreshNews('chat'); }, 150); // the rail's arrow shows it is loading
   }
   return r.historyPage;
 }
@@ -318,7 +318,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   // What the chat now holds is worked out apart from drawing it, so neither holds up a key or the wheel for long.
   if (!stored) { await pause(); roomModel(r); await pause(); }
   r.loading = false;
-  if (!stored) refreshNews(alone!());
+  if (!stored) refreshNews(alone!() ? 'chat' : 'all');
   return ok;
 }
 
@@ -633,7 +633,7 @@ export async function typingAsk(out: TypingOut) {
     out.shown = got.state;
     out.error = got.error || '';
     if (got.state === 'shown') dotsRun(true);
-    refreshNews(true);
+    refreshNews('chat');
   } catch { /* no answer: the line stays away */ }
 }
 // The one thing in Weft that moves on its own (Karchi, 2026-11-25: „musí vidno že sa hýbu“): the dots of his own

@@ -1,7 +1,7 @@
 import { BEACON_INFO } from '../location.ts';
 import type { CallError, Ev, Inbox, InboxEntry, Obj, Room } from '../types.ts';
 import { nameOfSender, normAddr } from '../mail-senders.ts';
-import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews, keepArchive, recheckCalendar } from './all.ts';
+import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews, keepArchive, recheckCalendar, groupOf } from './all.ts';
 // ------------------------------------------------------------------ sync
 
 export const FILTER = JSON.stringify({
@@ -166,7 +166,11 @@ export function applySync(data: SyncData, first: boolean = false, resumed: boole
   helloIfWaiting();
   autoMergeSoon();
   keepSoon();
-  refreshNews();
+  // What came into other chats changes only the list; the open chat beside it stays as it is on the screen.
+  const open = S.selected ? S.rooms.get(S.selected) : null, came = data.rooms?.join || {};
+  const others = !first && !!open && !data.account_data?.events?.length && !Object.keys(data.rooms?.leave || {}).length
+    && !(groupOf(open.id)?.rooms || [open.id]).some((id) => id in came);
+  refreshNews(others ? 'list' : 'all');
 }
 
 /** Exports also contain old conversations without a current bridge room. Keep them searchable and read-only. */

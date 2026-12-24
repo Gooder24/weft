@@ -588,7 +588,7 @@ export function renderChat(): boolean {
 }
 /** Something of his own in the open chat (a message sent, a reaction, an edit): the chat shows it at once, its row in
  *  the list follows like news. */
-export function renderOwn() { if (renderChat()) refreshNews(); }
+export function renderOwn() { if (renderChat()) refreshNews('list'); }
 /** Draws the open panel again (or for the first time) and nothing under it: another tab, a row that opens, an answer
  *  only the panel shows. When what is under it changed as well, everything is drawn. */
 export function renderPanel() {
@@ -622,7 +622,7 @@ export function renderOpened() {
     for (const x of document.querySelectorAll('.sidelist > .item.sel')) x.classList.remove('sel');
     row.classList.add('sel');
   }
-  requestAnimationFrame(() => setTimeout(() => { listWaits = false; refreshNews(); }));
+  requestAnimationFrame(() => setTimeout(() => { listWaits = false; refreshNews('list'); }));
 }
 /** The calendar moved, opened something or takes letters: it is drawn alone where it stands at home, the chats beside
  *  it stay as they are on the screen. With a chat, a panel, a window or Feed there everything is drawn. */

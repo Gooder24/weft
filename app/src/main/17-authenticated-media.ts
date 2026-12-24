@@ -50,6 +50,7 @@ export function afterEvents(run: () => void) {
   c.port2.postMessage(0);
 }
 let newsWhole = false; // something but the open chat's older messages waits too
+let newsBeside = false; // … and it may show in what stands beside the chats
 /** The chats were drawn, what stands beside them (the open chat, the calendar) not yet: it comes next, before any newer
  *  news, in the next gap between the keys or after the next letter. */
 let besideOwed = false;
@@ -83,21 +84,23 @@ function newsDraw() {
   if (S.view !== 'main' || S.panel === 'link') return newsDrawn();
   const owed = besideOwed || !newsWhole, list = owed ? null : gathered();
   if (!owed && !list) return;
-  const due = newsDue, more = (newsWhole && besideOwed) || !!gather?.again;
+  const due = newsDue, more = (newsWhole && besideOwed) || !!gather?.again, beside = newsBeside;
   newsDrawn();
   if (owed && S.overlay?.kind === 'image') return viewerNews(); // older messages: the chat under the viewer waits for its end
   if (owed) renderBeside();
-  else if (renderList(list)) besideOwed = true;
+  else if (renderList(list)) besideOwed = beside;
   if (!besideOwed && !more) return;
   newsWhole = more;
+  newsBeside = beside;
   newsDue = due;
   newsTimer = setTimeout(newsTick);
 }
-/** Redraws for news: at once, or in the next gap between the keys. `chatOnly`: older messages of a chat came, which
- *  only the open chat shows. */
-export function refreshNews(chatOnly = false) {
-  newsWhole ||= !chatOnly;
-  if (gather) { gather.again ||= !chatOnly; return; } // the open chat is drawn after the list anyway
+/** Redraws for news: at once, or in the next gap between the keys. `chat`: older messages of a chat came, which only
+ *  the open chat shows; `list`: messages of the other chats, which only the list shows. */
+export function refreshNews(shows: 'all' | 'chat' | 'list' = 'all') {
+  newsWhole ||= shows !== 'chat';
+  newsBeside ||= shows !== 'list';
+  if (gather) { gather.again ||= shows !== 'chat'; return; } // the open chat is drawn after the list
   if (newsTimer) return;
   const gap = performance.now() - lastKey;
   if (gap >= KEY_GAP) return newsDraw();
@@ -105,6 +108,7 @@ export function refreshNews(chatOnly = false) {
   newsTimer = setTimeout(newsTick, KEY_GAP - gap);
 }
 function newsTick() {
+  newsTimer = 0; // a draw that fails does not hold back the next news
   const now = performance.now(), gap = now - lastKey;
   if (gap >= KEY_GAP) return newsDraw();
   newsDue ||= now - newsFrom >= NEWS_WAIT;
@@ -115,15 +119,23 @@ function newsTick() {
 let typedTimer: ReturnType<typeof setTimeout> | 0 = 0;
 export function typedSoon() {
   clearTimeout(typedTimer);
-  typedTimer = setTimeout(refreshNews, 400);
+  typedTimer = setTimeout(() => refreshNews('list'), 400);
 }
-/** render() drew everything: what waited is on the screen. */
 /** He types or searches just now: what can wait (the copies of old chats) waits. */
 export const atKeys = () => S.overlay?.kind === 'search' || performance.now() - lastKey < 1500;
 /** News came that is not drawn yet. */
 export const newsWaits = () => !!newsTimer || newsDue || !!gather;
 /** Drawn: nothing waits any more, but the chat drawn alone does not stand in for the list beside it. */
-export function newsDrawn(chatOnly = false) { if (chatOnly && newsWhole && newsWaits()) return; clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; newsDue = newsWhole = besideOwed = false; gather = null; }
+export function newsDrawn(chatOnly = false) {
+  if (chatOnly && newsWhole && newsWaits()) return;
+  clearTimeout(newsTimer);
+  newsTimer = 0;
+  newsDue = newsWhole = newsBeside = besideOwed = false;
+  gather = null;
+  if (chatOnly) return; // the row of the letters just typed is still to be drawn
+  clearTimeout(typedTimer);
+  typedTimer = 0;
+}
 // A file that arrives re-renders the window only when something drawn without it asked for it plainly.
 // Avatars and message pictures leave a placeholder instead and take the file in place: rebuilding the
 // whole window for each of the hundreds of thumbnails at start kept Weft busy for tens of seconds.
