@@ -1,39 +1,62 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import type { Ev, Room } from '../types.ts';
-import { S, contentOf, h, loadRoomHistory, norm, render, roomModel, stemOf, timelineOf } from './all.ts';
+import type { Content, Ev, Room } from '../types.ts';
+import { S, contentOf, finished, h, loadRoomHistory, norm, render, renderChat, roomModel, runFor, stemOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ Ctrl+F: find in the open chat
 
 /* Ctrl+F in an open chat opens a bar above its messages: what Karchi types marks the newest message that has every
  * word (as Ctrl+K matches them: without diacritics, a word's start), the chat jumps there and the words are marked.
  * Enter goes to an older one, Shift+Enter (or ↑ ↓) between them; past the oldest loaded one Enter loads older history
  * and goes on. Esc closes the bar and gives the message box back. Without an open chat Ctrl+F is not Weft's. */
-export const chatFind = { room: null as string | null, query: '', hits: [] as string[], at: 0, seeking: false, msgs: null as Ev[] | null };
+export const chatFind = { room: null as string | null, query: '', hits: [] as string[], at: 0, seeking: false, msgs: null as Ev[] | null,
+  /** The search of the chat for what is typed, still going (find). */ work: null as Generator<void, void, void> | null };
 
-/** Every word of the query starts a word of the text. */
-function matches(text: string, tokens: string[]) {
-  const words = norm(text).match(/[\p{L}\p{N}]+/gu) || [];
-  return tokens.every((t) => words.some((w) => w.startsWith(t)));
+const wordsOf = new WeakMap<Content, string[]>(); // a message's words, read once
+/** Every word of the query starts a word of the message. */
+function matches(c: Content, tokens: string[]) {
+  let words = wordsOf.get(c);
+  if (!words) wordsOf.set(c, (words = norm(String(c.body || '')).match(/[\p{L}\p{N}]+/gu) || []));
+  return tokens.every((t) => words!.some((w) => w.startsWith(t)));
 }
 
-/** The open chat's messages that have every word, newest first. */
-function hitsIn(r: Room) {
+/** The open chat's messages that have every word, newest first; at each `yield` a key or a frame may come between. */
+function* hitSteps(r: Room): Generator<void, string[], void> {
   const tokens = norm(chatFind.query).split(/\s+/).filter(Boolean).map(stemOf);
   if (!tokens.length) return [];
   const t = timelineOf(r);
   const out: string[] = [];
   for (let i = t.msgs.length - 1; i >= 0; i--) {
+    if (!(i % 50)) yield;
     const ev = t.msgs[i]! as Ev;
     const c = contentOf(roomModel(t.roomOf(ev)), ev);
-    if (!ev.pending && matches(String(c.body || ''), tokens)) out.push(ev.event_id);
+    if (!ev.pending && matches(c, tokens)) out.push(ev.event_id);
   }
   return out;
+}
+const hitsIn = (r: Room) => finished(hitSteps(r));
+
+/** What was typed is looked for right after the letter is on the screen, in steps a next letter never waits for. */
+function find(r: Room) {
+  let hits: string[] = [];
+  const work = chatFind.work = (function* () { hits = yield* hitSteps(r); })();
+  chatFind.msgs = timelineOf(r).msgs;
+  const on = () => {
+    if (chatFind.work !== work) return; // another letter came, or Enter finished it (found)
+    if (runFor(work, 8)) found(hits); else setTimeout(on);
+  };
+  requestAnimationFrame(() => setTimeout(on));
+}
+function found(hits: string[]) {
+  chatFind.work = null;
+  chatFind.hits = hits;
+  chatFind.at = 0;
+  show();
 }
 
 /** The matches again when the chat's messages changed (history loaded meanwhile, by scrolling or a jump), on the same one. */
 function fresh(r: Room) {
   const msgs = timelineOf(r).msgs;
-  if (msgs === chatFind.msgs) return;
+  if (msgs === chatFind.msgs || chatFind.work) return;
   chatFind.msgs = msgs;
   const cur = chatFind.hits[chatFind.at];
   chatFind.hits = hitsIn(r);
@@ -46,7 +69,7 @@ function show() {
   S.findQuery = id ? chatFind.query : '';
   S.focusEvent = id || null;
   S.focusScrolled = null;
-  render();
+  renderChat();
 }
 
 /** Esc closes the bar wherever the keys are (its arrows, the messages), before it would close the chat. */
@@ -56,7 +79,7 @@ export const chatFindOpen = () => !!chatFind.room && chatFind.room === S.selecte
 export const chatFindable = () => !!S.selected && S.rooms.has(S.selected) && !S.overlay && !S.panel;
 
 export function openChatFind() {
-  if (chatFind.room !== S.selected) Object.assign(chatFind, { room: S.selected, query: '', hits: [], at: 0, seeking: false, msgs: null });
+  if (chatFind.room !== S.selected) Object.assign(chatFind, { room: S.selected, query: '', hits: [], at: 0, seeking: false, msgs: null, work: null });
   render();
   const box = document.querySelector<HTMLInputElement>('.chatfind input');
   box?.focus();
@@ -65,6 +88,7 @@ export function openChatFind() {
 
 export function closeChatFind() {
   chatFind.room = null;
+  chatFind.work = null;
   S.findQuery = '';
   S.focusEvent = null;
   S.focusComposer = true;
@@ -73,6 +97,7 @@ export function closeChatFind() {
 
 /** One step: +1 to an older match, -1 to a newer one; past the oldest, older history is loaded until one comes. */
 async function step(r: Room, dir: 1 | -1) {
+  if (chatFind.work) return found(hitsIn(r)); // Enter right after a letter: to the first match
   fresh(r);
   if (dir < 0 || chatFind.at + 1 < chatFind.hits.length) {
     chatFind.at = Math.max(0, Math.min(chatFind.hits.length - 1, chatFind.at + dir)); // from „0 z N“ both go to the first
@@ -117,7 +142,7 @@ export function chatFindBar(r: Room) {
   return h('div', { class: 'chatfind', role: 'search', 'aria-label': T('Hľadať v tomto chate') },
     icon('search'),
     h('input', { type: 'text', value: chatFind.query, placeholder: T('Hľadať v tomto chate'), 'aria-label': T('Hľadať v tomto chate'), 'data-root': '__chatFind',
-      oninput: (e: Event & { target: HTMLInputElement }) => { chatFind.query = e.target.value; chatFind.hits = hitsIn(r); chatFind.msgs = timelineOf(r).msgs; chatFind.at = 0; show(); },
+      oninput: (e: Event & { target: HTMLInputElement }) => { chatFind.query = e.target.value; find(r); },
       onkeydown: (e: KeyboardEvent) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeChatFind(); }
         else if (e.key === 'Enter' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
