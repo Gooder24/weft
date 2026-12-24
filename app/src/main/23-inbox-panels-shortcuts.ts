@@ -3,7 +3,7 @@ import type { SideSections } from './53-sidebar.ts';
 import type { Child, Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { closeViewer, renderViewer, ref, copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle, newsWaits, refreshNews } from './all.ts';
+import { closeViewer, renderViewer, ref, copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle, newsWaits, refreshNews, recount } from './all.ts';
 import { loadBot } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
@@ -581,10 +581,14 @@ let lastDrawn: { list: Entry[]; open: Entry | null; box: unknown } | null = null
 export let chatAlone = false;
 /** Draws the open chat again and nothing else: more of its older messages came or are to be drawn. The chats beside it
  *  stay as they are on the screen; with a window over them, or another chat on the screen, everything is drawn. */
-export function renderChat() {
+export function renderChat(): boolean {
   chatAlone = !S.panel && !S.overlay && S.surface !== 'feed' && lastDrawn?.open?.kind === 'room' && lastDrawn.open.key === selKey() && lastDrawn.box === S.box;
-  try { render(); } finally { chatAlone = false; }
+  const alone = chatAlone;
+  try { render(); return alone; } finally { chatAlone = false; }
 }
+/** Something of his own in the open chat (a message sent, a reaction, an edit): the chat shows it at once, its row in
+ *  the list follows like news. */
+export function renderOwn() { if (renderChat()) refreshNews(); }
 /** Draws the open panel again (or for the first time) and nothing under it: another tab, a row that opens, an answer
  *  only the panel shows. When what is under it changed as well, everything is drawn. */
 export function renderPanel() {
@@ -638,11 +642,13 @@ function homeAgain(): Child[] | null {
  *  open chat, or the calendar at home) left as it is on the screen, then that beside alone (renderBeside). Says whether
  *  only the first half was drawn. */
 export let listAlone = false;
-export function renderList(): boolean {
+let listGiven: Entry[] | null = null;
+export function renderList(list: Entry[] | null = null): boolean {
   const open = lastDrawn?.open;
   listAlone = S.view === 'main' && !S.panel && !S.overlay && S.surface !== 'feed' && !!lastDrawn && lastDrawn.box === S.box && S.box !== 'mail' && !S.newFrom?.short
     && S.shownKey === (S.selected ? selKey() : null) && (S.selected ? open?.kind === 'room' && open.key === selKey() : !open);
-  try { render(); return listAlone; } finally { listAlone = false; }
+  listGiven = list;
+  try { render(); return listAlone; } finally { listAlone = false; listGiven = null; }
 }
 export const renderBeside = () => (S.selected ? renderChat() : renderHome());
 /** What stands beside the chats now, when it is still what `open` needs. */
@@ -696,8 +702,8 @@ export function mainView(): Child[] {
   if (again) return again;
   if (panelAlone) return [ref(document.querySelector('#app > .shell')!), ...panels()];
   opening = false;
-  let list = entries(mailBox());
-  let open = list.find((e) => e.key === selKey()) || null;
+  const list = listGiven || entries(mailBox());
+  const open = list.find((e) => e.key === selKey()) || null;
   if (open?.kind !== 'room') S.newFor = null;
   // The new-messages line and the read marks wait for the first sync (the kept copy may be old).
   if (open && !preview()) {
@@ -706,10 +712,7 @@ export function mainView(): Child[] {
     else for (const r of (open.rooms || [open.room]) as Room[]) markRoomRead(r);
     setTimeout(() => clearOnOpen(open as Entry));
     // Reading it changes the list: the chat leaves Unread on this same render, not on the next sync.
-    if (open.unread) {
-      list = entries(mailBox());
-      open = list.find((e) => e.key === open!.key) || open;
-    }
+    if (open.unread) recount(open);
   }
   keepDraw('entries', list);
   lastDrawn = { list, open, box: S.box };

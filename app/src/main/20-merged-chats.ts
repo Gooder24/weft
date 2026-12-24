@@ -1,5 +1,5 @@
 import { keptFor, perDraw } from '../keep.ts';
-import type { Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomModel } from '../types.ts';
+import type { Ev, Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomModel } from '../types.ts';
 import type { InboxPatch } from './19-inbox.ts';
 import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
@@ -498,6 +498,14 @@ export function entries(all = false, flat = false): Entry[] {
   const list = chatEntries(all);
   return withState(flat ? list : mergeParts(list, mergeIndex()));
 }
+/** `entries(all)` in steps, for a redraw that can let the keys go first. */
+export function* entrySteps(all: boolean): Generator<void, Entry[], void> {
+  const list = yield* chatEntrySteps(all, null);
+  yield;
+  const parts = mergeParts(list, mergeIndex());
+  yield;
+  return yield* stateSteps(parts);
+}
 /** Search wants both lists: each chat on its own, and the merged people's entries; one pass over the chats. */
 export const entryLists = (all: boolean, extra: Set<string> | null = null) => finished(entryListSteps(all, extra));
 /** The same in steps: at each `yield` a key or a frame may come between. */
@@ -540,15 +548,28 @@ function* chatEntrySteps(all: boolean, extra: Set<string> | null): Generator<voi
       continue;
     }
     const lastMsg = inboxLast(m);
-    // A bubble still sending or that failed is shown last; whether someone else wrote last is the server's order.
-    const lastIn = lastMsg?.pending || mirrorMark(lastMsg) ? m.messages.findLast((ev) => !ev.pending && !isRedacted(m, ev) && !mirrorMark(ev)) : lastMsg;
-    list.push({
-      key: r.id, kind: 'room', app: r.app, room: r, title: roomTitle(r), lastMsg,
-      last: lastMsg?.origin_server_ts || 0,
-      count: lastIn && lastIn.sender !== S.userId ? roomUnread(r, m, muted) : 0,
-    });
+    list.push({ key: r.id, kind: 'room', app: r.app, room: r, title: roomTitle(r), lastMsg, last: lastMsg?.origin_server_ts || 0, count: chatUnread(r, m, lastMsg, muted) });
   }
   return list;
+}
+function chatUnread(r: Room, m: RoomModel, lastMsg: Ev | undefined, muted: ReturnType<typeof mutedRooms>) {
+  // A bubble still sending or that failed is shown last; whether someone else wrote last is the server's order.
+  const lastIn = lastMsg?.pending || mirrorMark(lastMsg) ? m.messages.findLast((ev) => !ev.pending && !isRedacted(m, ev) && !mirrorMark(ev)) : lastMsg;
+  return lastIn && lastIn.sender !== S.userId ? roomUnread(r, m, muted) : 0;
+}
+/** The entry was read a moment ago: only its own count changed, the rest of the list stands. */
+export function recount(e: Entry) {
+  if (e.kind === 'thread') e.count = isUnread(e.thread!) ? 1 : 0;
+  else if (e.kind === 'room') {
+    const muted = mutedRooms();
+    const counts = ((e.rooms || [e.room]) as Room[]).map((r): [Room, number] => {
+      const m = roomModel(r);
+      return [r, r.archiveOnly ? (r.mailKey && workMailUnread(r) ? 1 : 0) : chatUnread(r, m, inboxLast(m), muted)];
+    });
+    e.count = counts.reduce((n, [, c]) => n + c, 0);
+    if (e.counts) e.counts = counts;
+  }
+  e.unread = e.count > 0 || !!e.flag;
 }
 /** A merged person's chats are one entry. */
 export function mergeParts(list: Entry[], groups: Map<string, MergeGroup>): Entry[] {

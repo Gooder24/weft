@@ -1,6 +1,6 @@
-import type { Ev } from '../types.ts';
+import type { Entry, Ev } from '../types.ts';
 import { settleTies } from '../page-order.ts';
-import { viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, viewerNews } from './all.ts';
+import { viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, viewerNews, renderChat, entrySteps, mailBox } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -24,6 +24,13 @@ export function renderSoon() {
   renderQueued = true;
   requestAnimationFrame(() => { renderQueued = false; refresh(); });
 }
+let chatQueued = false;
+/** The same when only the open chat shows it: its messages, its message box, the lists over it. */
+export function renderChatSoon() {
+  if (chatQueued) return;
+  chatQueued = true;
+  requestAnimationFrame(() => { chatQueued = false; if (!renderQueued && S.view === 'main' && S.panel !== 'link') renderChat(); });
+}
 // News nobody asked for (a sync, a history page, a link's card) waits for a gap between the keys while Karchi types;
 // when the keys never rest, it is drawn right after a letter, so drawing it never stands between a key and its letter.
 const KEY_GAP = 350, NEWS_WAIT = 800;
@@ -34,19 +41,53 @@ addEventListener('keydown', () => { lastKey = performance.now(); }, true);
 /** News waited long enough while the keys never rested: it is drawn right after the next letter is on the screen. */
 let newsDue = false;
 addEventListener('input', () => {
-  if (newsDue) requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { if (newsDue) newsDraw(); }; c.port2.postMessage(0); });
+  if (newsDue) requestAnimationFrame(() => afterEvents(() => { if (newsDue) newsDraw(); }));
 }, true);
+/** As soon as the page can, but after the keys and frames that wait (a timer would come 4 ms later, a hidden page's a second). */
+export function afterEvents(run: () => void) {
+  const c = new MessageChannel();
+  c.port1.onmessage = run;
+  c.port2.postMessage(0);
+}
 let newsWhole = false; // something but the open chat's older messages waits too
 /** The chats were drawn, what stands beside them (the open chat, the calendar) not yet: it comes next, before any newer
  *  news, in the next gap between the keys or after the next letter. */
 let besideOwed = false;
+/** The chats of the list, gathered for the next draw 8 ms at a time so a key never waits for them; `again`: news came
+ *  meanwhile, which may not be in it. */
+let gather: { of: string; steps: Generator<void, Entry[], void>; list: Entry[] | null; again: boolean } | null = null;
+let gatherNext = false;
+/** The gathered list once it is whole, else null and it goes on by itself. */
+function gathered(): Entry[] | null {
+  const of = `${S.selected}|${S.box}`;
+  if (gather?.of !== of) gather = { of, steps: entrySteps(mailBox()), list: null, again: false };
+  try {
+    for (const end = performance.now() + 8; !gather.list && performance.now() < end;) {
+      const x = gather.steps.next();
+      if (x.done) gather.list = x.value;
+    }
+  } catch (err) { gather = null; throw err; }
+  if (!gather.list && !gatherNext) {
+    gatherNext = true;
+    afterEvents(() => {
+      gatherNext = false;
+      if (!gather || gather.list || !gathered()) return;
+      if (!newsDue || performance.now() - lastKey >= KEY_GAP) return newsDraw();
+      clearTimeout(newsTimer); // after the next letter, or once the keys rest
+      newsTimer = setTimeout(newsTick, KEY_GAP);
+    });
+  }
+  return gather.list;
+}
 function newsDraw() {
   if (S.view !== 'main' || S.panel === 'link') return newsDrawn();
-  const due = newsDue, owed = besideOwed || !newsWhole, more = newsWhole && besideOwed;
+  const owed = besideOwed || !newsWhole, list = owed ? null : gathered();
+  if (!owed && !list) return;
+  const due = newsDue, more = (newsWhole && besideOwed) || !!gather?.again;
   newsDrawn();
   if (owed && S.overlay?.kind === 'image') return viewerNews(); // older messages: the chat under the viewer waits for its end
   if (owed) renderBeside();
-  else if (renderList()) besideOwed = true;
+  else if (renderList(list)) besideOwed = true;
   if (!besideOwed && !more) return;
   newsWhole = more;
   newsDue = due;
@@ -56,6 +97,7 @@ function newsDraw() {
  *  only the open chat shows. */
 export function refreshNews(chatOnly = false) {
   newsWhole ||= !chatOnly;
+  if (gather) { gather.again ||= !chatOnly; return; } // the open chat is drawn after the list anyway
   if (newsTimer) return;
   const gap = performance.now() - lastKey;
   if (gap >= KEY_GAP) return newsDraw();
@@ -79,9 +121,9 @@ export function typedSoon() {
 /** He types or searches just now: what can wait (the copies of old chats) waits. */
 export const atKeys = () => S.overlay?.kind === 'search' || performance.now() - lastKey < 1500;
 /** News came that is not drawn yet. */
-export const newsWaits = () => !!newsTimer || newsDue;
+export const newsWaits = () => !!newsTimer || newsDue || !!gather;
 /** Drawn: nothing waits any more, but the chat drawn alone does not stand in for the list beside it. */
-export function newsDrawn(chatOnly = false) { if (chatOnly && newsWhole && (newsTimer || newsDue)) return; clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; newsDue = newsWhole = besideOwed = false; }
+export function newsDrawn(chatOnly = false) { if (chatOnly && newsWhole && newsWaits()) return; clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; newsDue = newsWhole = besideOwed = false; gather = null; }
 // A file that arrives re-renders the window only when something drawn without it asked for it plainly.
 // Avatars and message pictures leave a placeholder instead and take the file in place: rebuilding the
 // whole window for each of the hundreds of thumbnails at start kept Weft busy for tens of seconds.
