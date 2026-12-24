@@ -3,7 +3,7 @@ import type { Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomMode
 import type { InboxPatch } from './19-inbox.ts';
 import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
-import { mirrorMark, shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomPic, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl, unsentIn, draftAt, entryRooms, stashFor, MAIL, EDU_NEW } from './all.ts';
+import { inIdle, renderChat, mirrorMark, shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomPic, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl, unsentIn, draftAt, entryRooms, stashFor, MAIL, EDU_NEW } from './all.ts';
 // ------------------------------------------------------------------ merged chats
 /** Account data sk.karchi.merges (the header below): `groups` is missing until the first merge. */
 type MergeData = { groups?: MergeGroup[]; dismissed?: string[]; auto?: boolean };
@@ -208,7 +208,20 @@ const nameOf = new WeakMap<Room, { version: number; sig: string; words: { exact:
 export const nameIndex = () => perDraw('names', () => finished(nameSteps()));
 const nameKey = () => { let key = S.rooms.size; for (const r of S.rooms.values()) key += r.version || 0; return key; };
 let nameNew = false; // a name in `nameOf` that nameMemo does not know yet
-/** The same worked out in steps, so it is ready before the first chat is opened (69-first-chat.ts). */
+/** The first time names and chats are compared takes long, so it is done in idle moments; `then` is called after it. */
+export function warmNames(then?: () => void) {
+  if (then) nameWaits.push(then);
+  if (nameMemo.key !== -1) return nameWaits.splice(0).forEach((f) => f());
+  if (nameWarm) return;
+  nameWarm = true;
+  inIdle((function* () {
+    while (nameMemo.key === -1) yield* nameSteps(); // again when a chat changed meanwhile
+    nameWaits.splice(0).forEach((f) => f());
+  })());
+}
+let nameWarm = false;
+const nameWaits: (() => void)[] = [];
+/** The same worked out in steps. */
 export function* nameSteps(): Generator<void, NameIndex> {
   const key = nameKey(), was = nameMemo;
   if (nameMemo.key === key) return nameMemo;
@@ -304,7 +317,7 @@ let nonePlanned: unknown[] | null = null;
 export let autoTimer: ReturnType<typeof setTimeout> | 0 = 0;
 /** After a sync: merge what has become clear, a moment later and once for many syncs. */
 export function autoMergeSoon() {
-  if (!autoTimer && S.homeSynced && mergeData().auto !== false) autoTimer = setTimeout(autoMerge, 2000);
+  if (!autoTimer && S.homeSynced && mergeData().auto !== false) autoTimer = setTimeout(() => warmNames(autoMerge), 2000);
 }
 export function autoMerge() {
   autoTimer = 0;
@@ -396,6 +409,8 @@ export function mergeHints(r: Room): Room[] {
   // Chats of several people of the map: the first of them there, as the map lists them.
   const person = whose.length < 2 ? whose[0] : ((S.account[FRIENDS]?.people || []) as Person[]).find((p) => whose.includes(p));
   for (const id of person?.rooms || []) consider(S.rooms.get(id) as Room);
+  // A chat opened before the names were compared: the suggestion, if any, comes under its name once they were.
+  if (nameMemo.key === -1) { warmNames(() => { if (S.selected === r.id && mergeHints(r).length) renderChat(); }); return [...found.values()]; }
   const { likely } = nameIndex();
   for (const id of mine) for (const x of likely.get(S.rooms.get(id) as Room) || []) consider(x);
   hintMemo = { key: memoKey, data: mergeData(), friends: S.account[FRIENDS], hints: [...found.values()] };

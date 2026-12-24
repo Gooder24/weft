@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { S, h, putAccount, render, runFor, select } from './all.ts';
+import { S, h, inIdle, putAccount, render, runFor, select } from './all.ts';
 
 /** A sub-group of a branch (a class's choir, a family's branch), as server/people names it. */
 export type MapSub = { id: string; name: string };
@@ -269,9 +269,7 @@ export function warmMap() {
   const key = mapKey(data);
   if (key === pm.key || key === ahead?.key) return;
   const it = ahead = drawMap(data, key);
-  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 } as IdleDeadline), 50));
-  const step = (deadline: IdleDeadline) => { if (ahead === it && !runFor(it.work, Math.min(8, deadline.timeRemaining() - 2))) idle(step); };
-  idle(step);
+  inIdle((function* () { while (ahead === it && !it.work.next().done) yield; })());
 }
 /** A person's name on the map, there from the first time it shows, under the name `before`. */
 const nameOf = (n: MapNode, before: SVGTextElement | null = null): SVGTextElement => {

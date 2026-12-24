@@ -150,6 +150,18 @@ export const runFor = (work: Generator<void, unknown, void>, ms: number): boolea
   while (!work.next().done) if (performance.now() > end) return false;
   return true;
 };
+const idleWork: Generator<void, unknown, void>[] = [];
+/** Works something out ahead in the page's idle moments, 8 ms at a time; what was asked for first is done first. */
+export function inIdle(work: Generator<void, unknown, void>) {
+  if (idleWork.push(work) > 1) return;
+  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 } as IdleDeadline), 50));
+  const step = (deadline: IdleDeadline) => {
+    try { if (runFor(idleWork[0]!, Math.min(8, deadline.timeRemaining() - 2))) idleWork.shift(); }
+    catch (err) { idleWork.shift(); console.error(err); }
+    if (idleWork.length) idle(step);
+  };
+  idle(step);
+}
 
 /** What search reads of Weft's data: when none of it changed, a render (a picture loaded, the list scrolled) leaves
  *  search what it gathered. Rooms change their version, account data is replaced, never changed in place. */
@@ -228,14 +240,12 @@ export let warmQueued = false;
 export function warmSearch() {
   if (warmQueued) return;
   warmQueued = true;
-  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 } as IdleDeadline), 50));
-  const work = (function* () {
+  inIdle((function* () {
     // the chats' names for the first Ctrl+K; later ones start from what the one before gathered
     if (lastBase?.user !== S.userId) lastBase = yield* searchBaseSteps();
     for (const r of [...S.rooms.values()]) if (isChat(r) && !previewOnly(r)) { yield; yield* searchRows(roomModel(r)); }
-  })();
-  const step = (deadline: IdleDeadline) => { if (runFor(work, Math.min(8, deadline.timeRemaining() - 2))) warmQueued = false; else idle(step); };
-  idle(step);
+    warmQueued = false;
+  })());
 }
 
 const tidy = (body: string) => body.replace(/^(> .*\n)+\n/, '').replace(/\s+/g, ' ').trim();

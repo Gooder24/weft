@@ -1,5 +1,5 @@
 import type { Ev, Room } from '../types.ts';
-import { S, blankRoom, bubbleMemo, bubbleView, chatView, h, nameSteps, roomModel, runFor } from './all.ts';
+import { S, blankRoom, bubbleMemo, bubbleView, chatView, h, inIdle, lookIndex, roomModel, warmNames } from './all.ts';
 // ------------------------------------------------------------------ the first chat after a start
 
 // The browser makes a view's code ready the first time it runs and a font's letters the first time they are laid out,
@@ -33,8 +33,9 @@ function layOut(el: HTMLElement) {
 }
 
 function* drawIt() {
-  yield* nameSteps(); // whose chat this may be on another network
   const r = madeUp(), m = roomModel(r);
+  yield;
+  lookIndex(); // who wears whose colours
   yield;
   for (const ev of m.messages) { bubbleView(r, m, ev, false, true); yield; }
   const chat = chatView(r);
@@ -53,9 +54,8 @@ let begun = false;
 export function warmChat() {
   if (begun || !S.homeReady) return;
   begun = true;
-  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 } as IdleDeadline), 50));
   const work = drawIt();
   // A chat already open made it all ready itself.
-  const step = (deadline: IdleDeadline) => { if (S.view === 'main' && !S.selected && !runFor(work, Math.min(8, deadline.timeRemaining() - 2))) idle(step); };
-  idle(step);
+  inIdle((function* () { while (S.view === 'main' && !S.selected && !work.next().done) yield; })());
+  warmNames();
 }
