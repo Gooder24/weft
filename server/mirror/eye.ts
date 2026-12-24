@@ -11,12 +11,12 @@
 // - Each reaction is written down before it goes out (eye_put without an event). When the answer is lost, the group itself
 //   says whether it came (`placed`), so none stays behind.
 // - They pick their sign in the copy: „/znak 🦊“ (readers.ts commandOf reads it). One the group often reacts with is taken too, with a better one offered.
-import { type MirrorItem, MIRROR, SAY, eyeText } from '../../app/src/mirror-text.ts';
+import { type MirrorItem, MIRROR, SAY, cleanName, eyeText } from '../../app/src/mirror-text.ts';
 import { HttpError, q } from '../lib/hs.ts';
+import { arr, obj, str } from '../lib/py.ts';
 import type { Mirror } from './index.ts';
 import { Stopped } from './past.ts';
 
-type Json = Record<string, unknown>;
 export const EYE = 15e3;
 const SHARED = '👀';
 const SIGNS = ['👁️', '🦊', '🦉', '🐢', '🐼', '🦔', '🐙', '🐝', '🦁', '🐧', '🐸', '🦄', '🐬', '🦋', '🍀', '🌵', '🍄', '🌻', '🚲', '🎈'];
@@ -31,10 +31,7 @@ export const EYE_SCHEMA = `
   CREATE TABLE IF NOT EXISTS eye_own (event TEXT PRIMARY KEY, room TEXT NOT NULL, target TEXT NOT NULL, sign TEXT NOT NULL);
 `;
 
-const obj = (v: unknown): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Json : {});
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const arr = (v: unknown) => (Array.isArray(v) ? v : []);
-const bare = (sign: string) => sign.replace(/\uFE0F/g, '');
+export const bare = (sign: string) => sign.replace(/\uFE0F/g, '');
 const oneOnly = (net: string) => !['discord', 'matrix', 'priamo'].includes(net);
 const letters = new Intl.Segmenter('sk', { granularity: 'grapheme' });
 /** The first emoji of `text` as the networks write it, or ''. */
@@ -236,7 +233,7 @@ export class Eye {
     for (const item of new Map(guests.map((g) => [g.item.id, g.item])).values()) {
       if (this.m.meta(`eye-noted:${item.id}`)) continue;
       const here = guests.filter((g) => g.item.id === item.id).map((g) => ({ name: g.name, sign: signs.get(g.who)! }));
-      this.m.note(item, SAY.signs(here, item.kind === 'dm' ? this.m.clean(item.name) : ''), '', `eye-noted:${item.id}`);
+      this.m.note(item, SAY.signs(here, item.kind === 'dm' ? cleanName(item.name) : ''), '', `eye-noted:${item.id}`);
       this.m.setMeta(`eye-noted:${item.id}`, '1');
     }
     // Nothing new to say when somebody's copy ended or is paused: what was said still holds for the others.
@@ -253,4 +250,4 @@ export class Eye {
     this.m.setMeta(`eye-told:${it.room}`, JSON.stringify({ list, event, at, n }));
   }
 }
-const refused = (e: unknown) => e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 401;
+export const refused = (e: unknown) => e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 401;

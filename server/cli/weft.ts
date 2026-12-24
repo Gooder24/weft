@@ -11,6 +11,7 @@ import { basename, dirname, join } from 'node:path';
 import { domainToASCII } from 'node:url';
 import { isoMs, isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pyRepr, pySlice, pyStr, pyStrip, truthy, unquote, urlsplit, urlunsplit } from '../lib/py.ts';
 import { decodeHTML } from 'entities';
+import { DISCORD_CDN, mediaName } from '../archive/core.ts';
 import { guessType } from '../lib/mimetypes.ts';
 import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
 import { MINT, mintCommand } from '../lib/hs.ts';
@@ -1112,18 +1113,6 @@ const NATIVE_DUPLICATE = `EXISTS (SELECT 1 FROM messages n JOIN chats nc ON nc.i
       AND (n.ts=m.ts OR n.body=m.body))`;
 const HISTORY_VISIBLE = `(c.source!='history' OR c.room LIKE 'archive:%' OR NOT EXISTS (
     SELECT 1 FROM history_native hn JOIN messages n ON n.id=hn.native_id WHERE hn.message=m.id))`;
-const DISCORD_CDN = /^https:\/\/cdn\.discordapp\.com\/attachments\/\d+\/\d+\/[^?#/\s]+$/;
-
-/** The name a downloaded attachment gets: Discord's own, else what the export or the bridge called it (server/archive/core.ts). */
-function mediaName(uri: string, path: string | null) {
-  if (uri.startsWith('gmail-attachment/')) return unquote(uri.split('/').slice(1).join('/'));
-  if (DISCORD_CDN.test(uri)) return unquote(uri.slice(uri.lastIndexOf('/') + 1));
-  const name = !uri.startsWith('mxc://') ? basename(uri.split('?')[0]!) : '';
-  if (name.includes('.')) return name;
-  const base = basename(path ?? '');
-  const dot = base.lastIndexOf('.');
-  return `subor${dot > 0 && /[^.]/.test(base.slice(0, dot)) ? base.slice(dot) : ''}`;
-}
 
 type FileRow = { id: number; name: string; kind: string; mime: string; size: number; here: boolean; w?: number; h?: number; dur?: number };
 

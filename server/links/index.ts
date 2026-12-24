@@ -24,7 +24,7 @@ import type { Service } from '../api/service.ts';
 import { env, envInt } from '../lib/config.ts';
 import { bearer } from '../lib/http.ts';
 import { isGlobal, nat64 } from '../lib/public-net.ts';
-import { PY_SPACE, pyStrip, urlsplit } from '../lib/py.ts';
+import { PY_SPACE, pyStrip, urlsplit, isRecord, obj, pySlice, truthy as t } from '../lib/py.ts';
 import { Users } from '../lib/users.ts';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) WeftLinkReader/1.0';
@@ -46,11 +46,6 @@ export class Timeout extends Error {}
 
 // Python's whitespace (str.isspace, \s in str patterns), which the cards were cut with.
 const SPACES = new RegExp(`[${PY_SPACE}]+`, 'g');
-const strip = pyStrip;
-const clip = (s: string, n: number) => [...s].slice(0, n).join('');
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const obj = (v: unknown) => (isRecord(v) ? v : {});
-const t = (v: unknown) => (Array.isArray(v) ? v.length > 0 : isRecord(v) ? Object.keys(v).length > 0 : Boolean(v));
 const str = (v: unknown) => (t(v) ? String(v) : '');
 /** Python's urllib.parse.quote(s, safe=""). */
 const quote = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -71,7 +66,7 @@ const parse = (url: string) => {
 function checkUrl(url: string) {
   const u = parse(url);
   // An address no browser could open ("http://[::1") is refused as such, anything else not http(s) by its scheme.
-  if (!u && /^https?:\/\/[^/?#]/i.test(strip(url))) throw new Refused('neplatná adresa');
+  if (!u && /^https?:\/\/[^/?#]/i.test(pyStrip(url))) throw new Refused('neplatná adresa');
   if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname) throw new Refused('iba odkazy http a https');
   if (u.username || u.password) throw new Refused('odkaz s menom a heslom');
   const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
@@ -255,15 +250,15 @@ export function parseMeta(text: string) {
     const attrs: Record<string, string> = {};
     for (const m of tag.matchAll(ATTR)) attrs[m[1]!.toLowerCase()] = decodeHTML(m[3] || m[4] || m[5] || '');
     const key = (attrs.property || attrs.name || '').toLowerCase();
-    if (key && 'content' in attrs && !(key in out)) out[key] = strip(attrs.content!);
+    if (key && 'content' in attrs && !(key in out)) out[key] = pyStrip(attrs.content!);
   }
   const title = TITLE.exec(head);
-  if (title && !('title' in out)) out.title = strip(decodeHTML(title[1]!.replace(SPACES, ' ')));
+  if (title && !('title' in out)) out.title = pyStrip(decodeHTML(title[1]!.replace(SPACES, ' ')));
   return out;
 }
 
 const clean = (text: unknown, most = 2000) =>
-  clip(strip(str(text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')), most);
+  pySlice(pyStrip(str(text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')), most);
 
 function safeLink(url: string) {
   try {
@@ -367,7 +362,7 @@ async function youtube(url: string, fetcher: Fetcher) {
 export function vttText(raw: Uint8Array, most = 4000) {
   const lines: string[] = [];
   for (let line of new TextDecoder().decode(raw).split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/)) {
-    line = strip(line);
+    line = pyStrip(line);
     if (!line || line === 'WEBVTT' || line.includes('-->') || /^\p{Nd}+$/u.test(line) || /^(NOTE|Kind:|Language:)/.test(line)) continue;
     line = line.replace(/<[^>]+>/g, '');
     if (!lines.length || lines.at(-1) !== line) lines.push(line);
@@ -440,7 +435,7 @@ async function xPost(url: string, fetcher: Fetcher) {
   if (!data || !t(data)) return result(url, { status: 'unavailable', reason: 'X neodpovedal.', source: 'oembed' });
   const text = (str(data.html).split('&mdash;')[0] ?? '').replace(/<[^>]+>/g, ' ');
   return result(url, {
-    title: strip(`Príspevok od ${String(data.author_name ?? '')}`), description: decodeHTML(text).replace(SPACES, ' '),
+    title: pyStrip(`Príspevok od ${String(data.author_name ?? '')}`), description: decodeHTML(text).replace(SPACES, ' '),
     author: { name: data.author_name, url: data.author_url }, source: 'oembed',
   });
 }
@@ -473,7 +468,6 @@ export class Reader {
   private flying = new Map<string, Promise<unknown>>();
   private starts: { at: number; host: string; person: string }[] = [];
   private images = new Map<string, number>(); // only images a result named may be proxied
-  fetches = 0;
 
   constructor(readonly fetcher: Fetcher = (u, cap, accept) => fetchPage(u, cap, accept), readonly clock = () => Date.now() / 1000) {}
 
@@ -488,7 +482,7 @@ export class Reader {
   }
 
   async get(url: string, person = ''): Promise<Card> {
-    url = strip(url);
+    url = pyStrip(url);
     const key = JSON.stringify([person, url]);
     for (;;) {
       const hit = this.cache.get(key);
@@ -502,7 +496,6 @@ export class Reader {
     const host = parse(url)?.hostname.toLowerCase() ?? '';
     if (!this.allowed(host, person)) return result(url, { status: 'limited', reason: 'Weft teraz číta priveľa odkazov naraz; skús o minútu.' });
     const run = (async () => {
-      this.fetches++;
       const out = await resolve(url, this.fetcher);
       const ok = ['ok', 'partial', 'not_found', 'private', 'unsupported', 'blocked'].includes(out.status);
       this.cache.set(key, { expires: this.clock() + (ok ? TTL_OK : TTL_FAIL), card: out });
@@ -568,7 +561,7 @@ export function linksService(opts: { hs: string; owner: string; port: number; re
         return send(502, { error: 'image unavailable' });
       }
       const [, status, ctype, body] = got;
-      const type = strip(ctype.split(';')[0] ?? '');
+      const type = pyStrip(ctype.split(';')[0] ?? '');
       if (status !== 200 || !/^image\/(jpeg|png|webp|gif|avif)$/.test(type.toLowerCase())) return send(502, { error: 'not an image' });
       return new Response(body.slice(), { status: 200, headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=86400', ...HEADERS } });
     },

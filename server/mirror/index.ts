@@ -31,6 +31,7 @@ import {
 import { logger, type Service } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
 import { type Call, HttpError, homeserver, homeserverRaw, MINT, q, tokenLogin } from '../lib/hs.ts';
+import { arr, obj, str } from '../lib/py.ts';
 import { openDb } from '../lib/sqlite.ts';
 import { EYE_SCHEMA, Eye, type Read } from './eye.ts';
 import { PAST_SCHEMA, PastSender, type PastSource, Stopped } from './past.ts';
@@ -53,9 +54,6 @@ const KEEP = 100;
 const FILES = ['file', 'pastfile']; // kinds of a sent copy that is a file: its words cannot change
 const log = logger('mirror'); // counts and ids only, never what anyone wrote
 
-const obj = (v: unknown): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Json : {});
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const arr = (v: unknown) => (Array.isArray(v) ? v : []);
 const isItem = (v: unknown): v is MirrorItem => { const o = obj(v); return ['id', 'room', 'to_room', 'net', 'to_net'].every((k) => str(o[k])) && typeof o.at === 'number' && o.room !== o.to_room; };
 const replyTo = (c: Json) => str(obj(obj(c['m.relates_to'])['m.in_reply_to']).event_id);
 const relOf = (c: Json) => obj(c['m.relates_to']);
@@ -97,7 +95,7 @@ const SCHEMA = `
 
 export type MirrorOptions = { gap?: number; reacts?: number; now?: () => number; wait?: (ms: number) => Promise<void>;
   /** Where older messages and their files come from; without it no history is sent. */
-  past?: PastSource; pastGap?: number; pastDay?: number;
+  past?: PastSource; pastGap?: number;
   /** How long a sign of who read the group stays before it moves on. */
   eye?: number;
   /** How long the reactions of who of the group read a copy stay before they change. */
@@ -129,7 +127,7 @@ export class Mirror {
     this.wait = opts.wait ?? ((ms) => Bun.sleep(ms));
     this.gap = opts.gap ?? 1500;
     this.reacts = opts.reacts ?? REACTS;
-    this.past = opts.past ? new PastSender(this, opts.past, this.now, opts.pastGap, opts.pastDay) : null;
+    this.past = opts.past ? new PastSender(this, opts.past, this.now, opts.pastGap) : null;
     this.eye = new Eye(this, this.now, opts.eye);
     this.readers = new Readers(this, this.now, opts.readers);
     for (const { json } of this.all<{ json: string }>('SELECT json FROM item')) { const it: unknown = JSON.parse(json); if (isItem(it)) this.items.set(it.id, it); }
@@ -169,8 +167,6 @@ export class Mirror {
   }
   /** Its people by their whole names, without the bridges' bots. */
   async fullNames(it: MirrorItem) { await this.names(it); return this.members.get(it.room)!.names; }
-  clean(name: string) { return cleanName(name); }
-  short(people: [string, string][]) { return shortNames(people); }
   /** The whole name of one who wrote there, also once they left. */
   async fullName(it: MirrorItem, user: string) {
     const m = obj(await this.api('GET', `/rooms/${q(it.room)}/state/m.room.member/${q(user)}`).catch((e) => { if (e instanceof HttpError) return {}; throw e; }));

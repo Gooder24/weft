@@ -18,6 +18,7 @@ import type { Database } from 'bun:sqlite';
 import type { Service } from '../api/service.ts';
 import { env, envInt } from '../lib/config.ts';
 import { bearer, fail, json } from '../lib/http.ts';
+import { isRecord, pySlice, truthy } from '../lib/py.ts';
 import { openDb } from '../lib/sqlite.ts';
 import { Limit, Users } from '../lib/users.ts';
 
@@ -45,10 +46,6 @@ const SCHEMA = {
 };
 
 type Verdict = { plan: boolean; title: string | null };
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const clip = (s: string, n: number) => [...s].slice(0, n).join('');
-/** Python's truth: an empty list or object is false too. */
-const truthy = (v: unknown) => (Array.isArray(v) ? v.length > 0 : isRecord(v) ? Object.keys(v).length > 0 : Boolean(v));
 
 /** The model's answer; throws when it cannot answer now. */
 export async function ask(llm: string, text: string, when: string, timeoutMs: number): Promise<Verdict> {
@@ -67,7 +64,7 @@ export async function ask(llm: string, text: string, when: string, timeoutMs: nu
   const content = (data as { choices?: { message?: { content?: unknown } }[] }).choices?.[0]?.message?.content;
   const out: unknown = JSON.parse(String(content));
   if (!isRecord(out)) throw new Error('model answered no object');
-  const title = clip(String(truthy(out.title) ? out.title : '').split(/\s+/).filter(Boolean).join(' '), 60);
+  const title = pySlice(String(truthy(out.title) ? out.title : '').split(/\s+/).filter(Boolean).join(' '), 60);
   return { plan: truthy(out.plan), title: title || null };
 }
 
@@ -204,7 +201,7 @@ export function whenService(opts: { hs: string; owner: string; port: number; llm
 export default function when() {
   return whenService({
     hs: env('WHEN_HS', 'http://127.0.0.1:8008'),
-    owner: process.env.WHEN_OWNER || env('OWNER'), // the owner's Matrix ID, ~/.config/weft/weft.env
+    owner: env('OWNER'), // the owner's Matrix ID, ~/.config/weft/weft.env
     port: envInt('WHEN_PORT', 29331),
     llm: env('WHEN_LLM', 'http://127.0.0.1:29332'),
     state: env('WHEN_STATE', join(homedir(), 'matrix-spike', 'when', 'state')),

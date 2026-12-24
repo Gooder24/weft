@@ -25,13 +25,13 @@ export const linkOf = (m: Message, guild = m.guild_id) => `https://discord.com/c
 const card = (e: Embed) => (e.type ?? 'rich') !== 'rich' ? '' : [e.author?.name, e.title, e.description, ...(e.fields ?? []).map((f) => `${f.name}: ${f.value}`), e.url].filter(Boolean).join('\n');
 
 /** Discord's marks as a person reads them: <@id> a name, <:smile:1> :smile:, <t:…> a date. */
-function words(m: Message, zone = 'Europe/Bratislava') {
+function words(m: Message) {
   const name = new Map((m.mentions ?? []).map((u) => [u.id, nameOf(u)]));
   const all = [m, ...(m.message_snapshots ?? []).map((s) => s.message)];
   return all.flatMap((x) => [x.content, ...(x.embeds ?? []).map(card)]).filter(Boolean).join('\n')
     .replace(/<@!?(\d+)>/g, (_, id: string) => `@${name.get(id) ?? 'niekto'}`)
     .replace(/<a?(:\w+:)\d+>/g, '$1')
-    .replace(/<t:(\d+)(?::\w)?>/g, (_, s: string) => new Date(Number(s) * 1000).toLocaleString('sk', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }))
+    .replace(/<t:(\d+)(?::\w)?>/g, (_, s: string) => new Date(Number(s) * 1000).toLocaleString('sk', { timeZone: 'Europe/Bratislava', dateStyle: 'medium', timeStyle: 'short' }))
     .trim();
 }
 

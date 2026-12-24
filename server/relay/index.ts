@@ -23,7 +23,7 @@ import { logger, type Service } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
 import { type Call, HttpError, homeserver, homeserverRaw, MINT, q, type Raw, tokenLogin } from '../lib/hs.ts';
 import { colours, crop, decode, encode, type Image, pixel } from './png.ts';
-import { pyRepr, pyStrip } from '../lib/py.ts';
+import { pyRepr, pyStrip, isRecord, obj, pySlice, truthy as t } from '../lib/py.ts';
 
 const KEY = 'sk.karchi.relay';
 const DRAFTS = 'sk.karchi.drafts';
@@ -49,18 +49,13 @@ type Event = Json & { event_id: string; sender: string; origin_server_ts: number
 type Info = { name: string; net: string; bridge: string; members: Record<string, { name: string; avatar: unknown }> };
 export type Item = Json & { id: string };
 
-const isRecord = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-/** Python's truth, which the lists were written for: 0, "", [], {} and null are false. */
-const t = (v: unknown) => (Array.isArray(v) ? v.length > 0 : isRecord(v) ? Object.keys(v).length > 0 : Boolean(v));
-const obj = (v: unknown): Json => (isRecord(v) ? v : {});
+// `t`: Python's truth, which the lists were written for: 0, "", [], {} and null are false.
 const str = (v: unknown) => (t(v) ? String(v) : '');
-const clip = (s: string, n: number) => [...s].slice(0, n).join('');
 /** Python's round(): halves go to the even number. */
 const pyRound = (x: number) => {
   const r = Math.round(x);
   return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
 };
-const strip = pyStrip;
 const status = (it: Json) => ('status' in it ? it.status : 'waiting');
 
 /** An answer no window holds: drawing it again cannot help, so the item fails at once with this reason. */
@@ -243,14 +238,14 @@ async function bubble(mx: Mx, ev: Event): Promise<Bubble> {
   if (ev.type === 'm.sticker' || kind === 'm.image') {
     const info = obj(c.info);
     const src = await mx.media(c.url, info.mimetype === 'image/gif' ? 0 : 640);
-    if (src) return { kind: 'image', src, ...size(info, ev.type === 'm.sticker' ? 180 : 300), caption: clip(caption, 1500) };
-    return { kind: 'label', text: '[Obrázok]', caption: clip(caption, 1500) };
+    if (src) return { kind: 'image', src, ...size(info, ev.type === 'm.sticker' ? 180 : 300), caption: pySlice(caption, 1500) };
+    return { kind: 'label', text: '[Obrázok]', caption: pySlice(caption, 1500) };
   }
   if (kind === 'm.video') {
     const info = obj(c.info);
     const src = await mx.media(info.thumbnail_url, 640);
-    if (src) return { kind: 'image', src, ...size(info, 300), caption: clip(`▶ Video${caption ? ` · ${caption}` : ''}`, 1500) };
-    return { kind: 'label', text: '▶ Video', caption: clip(caption, 1500) };
+    if (src) return { kind: 'image', src, ...size(info, 300), caption: pySlice(`▶ Video${caption ? ` · ${caption}` : ''}`, 1500) };
+    return { kind: 'label', text: '▶ Video', caption: pySlice(caption, 1500) };
   }
   if (kind === 'm.audio') {
     const secs = pyRound(Number(obj(c.info).duration || 0) / 1000);
@@ -262,7 +257,7 @@ async function bubble(mx: Mx, ev: Event): Promise<Bubble> {
     const question = t(obj(poll).question) ? obj(poll).question : {};
     return { kind: 'label', text: `Anketa: ${isRecord(question) ? str(question.body) || str(question['org.matrix.msc1767.text']) : String(question)}` };
   }
-  return { kind: 'text', text: strip(kind === 'm.emote' ? `* ${body}` : body) };
+  return { kind: 'text', text: pyStrip(kind === 'm.emote' ? `* ${body}` : body) };
 }
 
 /** snap.html's JSON: the chat's head and its messages, grouped and dated as Weft's chatView does. `hide` leaves out the
@@ -429,7 +424,7 @@ export async function render(html: string, draw: Draw): Promise<[Uint8Array, num
 export function slug(text: string) {
   const plain = text.normalize('NFD').replace(/\p{M}/gu, '');
   const s = plain.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
-  return clip(s, 40) || 'chat';
+  return pySlice(s, 40) || 'chat';
 }
 
 // ------------------------------------------------------------------ the list

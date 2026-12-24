@@ -7,6 +7,7 @@
 import type { Database } from 'bun:sqlite';
 import type { Matrix } from './matrix.ts';
 import { MARK, plain, say } from './outbox.ts';
+import { same } from './connectors/phone.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -24,9 +25,6 @@ export type Sent = { ok: true } | { ok: false; error: string; unsure?: boolean }
 
 type Ev = { type?: unknown; event_id?: unknown; room_id?: unknown; sender?: unknown; origin_server_ts?: unknown; content?: unknown };
 type Content = { msgtype?: unknown; body?: unknown; 'm.relates_to'?: { rel_type?: unknown } } & Record<string, unknown>;
-
-/** Spaces and line ends as the platform's mail prints a message back: compared, never shown. */
-const same = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export class Answers {
   private sending: Promise<void> | null = null;
@@ -128,7 +126,7 @@ export class Answers {
   /** Karchi's message a later mail shows among the past ones: his message in the chat that went out with these words
    *  and was not matched yet, or null (then it was written on the site and the host posts it). */
   echo(room: string, text: string) {
-    const want = same(text);
+    const want = same(text); // spaces and line ends as the platform's mail prints them back: compared, never shown
     const rows = this.db.query<{ event: string; text: string }, [string]>("SELECT event, text FROM answers WHERE room = ? AND state IN ('sent', 'unknown') AND echoed = 0 ORDER BY created").all(room);
     // Past messages may cut a long message short, so a long one also matches by its start; a short one only whole
     // („Super“ on the site is not „Super, môžeme zajtra?“ from Weft).

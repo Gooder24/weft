@@ -13,6 +13,7 @@ import type { Service } from '../api/service.ts';
 import { logger } from '../api/service.ts';
 import { env, envInt } from '../lib/config.ts';
 import { bearer, fail, json } from '../lib/http.ts';
+import { isRecord, pySlice } from '../lib/py.ts';
 import { Users } from '../lib/users.ts';
 
 export const UNITS: Record<string, string> = {
@@ -83,8 +84,6 @@ export class Reports {
   }
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** One line of `journalctl -o json` into reports. */
 export function record(raw: string, reports: Reports) {
   let rec: unknown;
@@ -116,8 +115,6 @@ async function* lines(stream: ReadableStream<Uint8Array>) {
   if (rest) yield rest;
 }
 
-const clip = (s: string, n: number) => [...s].slice(0, n).join('');
-
 export function typingService(opts: { hs: string; owner: string; port: number; reports?: Reports; follow?: boolean }): Service {
   const reports = opts.reports ?? new Reports();
   const users = new Users({ hs: opts.hs, owner: opts.owner, ttl: 300 });
@@ -135,7 +132,7 @@ export function typingService(opts: { hs: string; owner: string; port: number; r
       if (!room.startsWith('!') || [...room].length > 255) return fail(400, 'room missing');
       const x = await reports.wait(user, room, started);
       if (!x) return json({ state: 'unknown' });
-      if (x.error) return json({ state: 'failed', net: x.net, error: clip(x.error, 300) });
+      if (x.error) return json({ state: 'failed', net: x.net, error: pySlice(x.error, 300) });
       return json({ state: 'shown', net: x.net });
     },
     start: opts.follow === false ? undefined : async () => {
@@ -153,7 +150,7 @@ export function typingService(opts: { hs: string; owner: string; port: number; r
 export default function typing() {
   return typingService({
     hs: env('TYPING_HS', 'http://127.0.0.1:8008'),
-    owner: process.env.TYPING_OWNER || env('OWNER'), // Karchi's Matrix ID, ~/.config/weft/weft.env
+    owner: env('OWNER'), // Karchi's Matrix ID, ~/.config/weft/weft.env
     port: envInt('TYPING_PORT', 29334),
   });
 }

@@ -12,6 +12,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isRecord } from './py.ts';
 
 // What a homeserver may register (the spec's historical user id grammar: printable ASCII without a colon).
 const LOCALPART = /^[\x21-\x39\x3b-\x7e]+$/;
@@ -144,8 +145,6 @@ export function pythonRegex(source: string) {
     throw new UnreadablePattern(source);
   }
 }
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** The exclusive user patterns and bot ids of every appservice registration in folder. */
 export function namespaces(folder: string) {

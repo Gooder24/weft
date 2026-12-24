@@ -20,6 +20,7 @@ import { logger } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
 import { bearer, json } from '../lib/http.ts';
 import { type Call, HttpError, homeserver, MINT, q, type Token, tokenLogin } from '../lib/hs.ts';
+import { isRecord, obj, truthy as t } from '../lib/py.ts';
 import { Users } from '../lib/users.ts';
 
 export const KEY = 'sk.karchi.sendlater';
@@ -31,11 +32,7 @@ type Json = Record<string, unknown>;
 export type Item = Json & { id: string; room: string };
 type Results = Record<string, Json>;
 
-const isRecord = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-/** Python's truth, which the list was written for: 0, "", [], {} and null are false. */
-const t = (v: unknown) => (Array.isArray(v) ? v.length > 0 : isRecord(v) ? Object.keys(v).length > 0 : Boolean(v));
-/** `(v or {})` for a value that is an object or nothing. */
-const obj = (v: unknown): Json => (isRecord(v) ? v : {});
+// `t`: Python's truth, which the list was written for: 0, "", [], {} and null are false.
 const num = (v: unknown) => (typeof v === 'number' ? v : 0);
 const isNum = (v: unknown) => v === undefined || v === null || typeof v === 'number';
 /** An item Weft could have written: its content an object, `at` a number, `gap` and `seq` numbers when given. Any

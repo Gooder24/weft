@@ -4,7 +4,7 @@
 // Speaks revision 2026-07-28 (no handshake, everything in the request) and the ones with `initialize` before it.
 //   claude mcp add weft -- weft mcp        codex mcp add weft -- weft mcp
 type Json = Record<string, unknown>;
-type Prop = { type: 'string' | 'integer' | 'boolean'; description?: string; enum?: string[] };
+type Prop = { type: 'string' | 'integer' | 'boolean'; description?: string };
 type Tool = { name: string; description: string; props: Record<string, Prop>; required?: string[]; writes?: boolean; argv: (a: Json, by: string) => string[] };
 
 const NETS = 'messenger, instagram, whatsapp, discord, teams, telegram, x, matrix';

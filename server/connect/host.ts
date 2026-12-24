@@ -11,6 +11,7 @@ import { MARK, Outbox } from './outbox.ts';
 import { Answers, INVITE, REPLY, type Sent, type Target } from './answer.ts';
 import type { Connector, Item, Mail, PhoneItem } from './types.ts';
 import { publicGet, publicPost } from '../lib/public-net.ts';
+import { str } from '../lib/py.ts';
 import { addrOf, offer, OPTOUT_GRACE, OPTOUT_PER_ROUND, OPTOUT_STUCK, OPTOUT_TRIES, SENDERS, unwanted, type Offer, type Optout, type OptState } from './unsubscribe.ts';
 import { FORWARD, forwardFits, forwards } from '../../app/src/mail-forward.ts';
 import { isToken, TOKEN_KEEP } from './token-mail.ts';
@@ -222,7 +223,6 @@ export class Host {
     const theirs = rows.filter((r) => addrOf(r.sender) === want && TRASHABLE.test(r.id));
     const mails = theirs.filter((r) => !r.gone).slice(0, UNSUB_TRIES);
     if (!mails.length) return { error: theirs.length ? GONE : NO_MAIL };
-    const str = (v: unknown) => (typeof v === 'string' ? v : '');
     let none: { offer: Offer; net: string; login: string } | null = null;
     let error = '';
     for (const mail of mails) {

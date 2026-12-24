@@ -8,8 +8,9 @@
 // - It never stands in the way of what is written now: it goes only while nothing new waits, slowly (PAST_GAP), at
 //   most PAST_DAY messages a day, as the networks block accounts that send a lot at once.
 // - What was removed or rewritten in the group while it waited goes out as it is there now.
-import { type MirrorItem, type MirrorState, type Part, type Rich, MIRROR, SAY, escapeHtml, isMedia, kindOf, named, partsOf, pieces, plain, stacked, styleOf, wordsOf } from '../../app/src/mirror-text.ts';
+import { type MirrorItem, type MirrorState, type Part, type Rich, MIRROR, SAY, cleanName, escapeHtml, isMedia, kindOf, named, partsOf, pieces, plain, shortNames, stacked, styleOf, wordsOf } from '../../app/src/mirror-text.ts';
 import { HttpError, q } from '../lib/hs.ts';
+import { arr, obj, str } from '../lib/py.ts';
 import { type Event, type Mirror, rewritten, unsigned } from './index.ts';
 
 type Json = Record<string, unknown>;
@@ -42,9 +43,6 @@ export const PAST_SCHEMA = `
   CREATE INDEX IF NOT EXISTS past_order ON past (item, ts, seq);
 `;
 
-const obj = (v: unknown): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Json : {});
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const arr = (v: unknown) => (Array.isArray(v) ? v : []);
 const DAY = new Intl.DateTimeFormat('sk', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric', timeZone: ZONE });
 const DATE = new Intl.DateTimeFormat('sk', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: ZONE });
 const HOUR = new Intl.DateTimeFormat('sk', { hour: 'numeric', minute: '2-digit', hour12: false, timeZone: ZONE });
@@ -223,11 +221,11 @@ export class PastSender {
     const members = await this.m.fullNames(it);
     const left: [string, string][] = [];
     for (const key of keys) if (!key.startsWith('name:') && !members.has(key)) left.push([key, await this.m.fullName(it, key)]);
-    const byName = new Map([...left, ...members].map(([id, name]) => [this.m.clean(name).toLowerCase(), id]));
-    const person = (key: string) => (key.startsWith('name:') ? byName.get(this.m.clean(key.slice(5)).toLowerCase()) : key) || key;
+    const byName = new Map([...left, ...members].map(([id, name]) => [cleanName(name).toLowerCase(), id]));
+    const person = (key: string) => (key.startsWith('name:') ? byName.get(cleanName(key.slice(5)).toLowerCase()) : key) || key;
     const strangers = [...keys].filter((key) => person(key) === key && key.startsWith('name:')).map((key): [string, string] => [key, key.slice(5)]);
-    const short = this.m.short([...members, ...left, ...strangers, ...it.people.map((p): [string, string] => [`guest:${p.id}`, p.name])]);
-    return Object.fromEntries([...keys].map((key) => [key, this.m.clean(it.names?.[person(key)] || '') || short.get(person(key)) || 'Niekto']));
+    const short = shortNames([...members, ...left, ...strangers, ...it.people.map((p): [string, string] => [`guest:${p.id}`, p.name])]);
+    return Object.fromEntries([...keys].map((key) => [key, cleanName(it.names?.[person(key)] || '') || short.get(person(key)) || 'Niekto']));
   }
 
   // ---------------------------------------------------------------- sending
@@ -353,8 +351,8 @@ export class PastSender {
     this.m.db.transaction(() => { for (const p of rows) this.m.run('DELETE FROM past WHERE item = ? AND id = ?', it.id, p.id); })();
     this.m.setMeta(`last:${it.to_room}`, JSON.stringify({ item: '', at: this.now() })); // in a one-to-one chat the next copy names its group again
   }
-  private who(it: MirrorItem, p: Past) { return this.m.clean(it.names?.[p.who] || '') || str(obj(JSON.parse(this.m.meta(`past-names:${it.id}`) || '{}'))[p.who]) || 'Niekto'; }
-  private head(it: MirrorItem, ts: number) { return ['História', it.kind === 'dm' ? this.m.clean(it.name) : '', dayOf(ts)].filter(Boolean).join(' · '); }
+  private who(it: MirrorItem, p: Past) { return cleanName(it.names?.[p.who] || '') || str(obj(JSON.parse(this.m.meta(`past-names:${it.id}`) || '{}'))[p.who]) || 'Niekto'; }
+  private head(it: MirrorItem, ts: number) { return ['História', it.kind === 'dm' ? cleanName(it.name) : '', dayOf(ts)].filter(Boolean).join(' · '); }
 
   /** The next messages that go as one: a file alone, else a day's lines as many as fit. */
   private together(it: MirrorItem, file: boolean) {
@@ -385,7 +383,7 @@ export class PastSender {
   }
   private fileParts(it: MirrorItem, p: Past): { parts: Part[]; label: string } {
     const file = JSON.parse(p.file!) as Extract<File, { type: string }>;
-    const label = [`${said(DATE, p.ts)} ${said(HOUR, p.ts)}`, it.kind === 'dm' ? `(${this.m.clean(it.name)})` : '', author(p, this.who(it, p))].filter(Boolean).join(' ');
+    const label = [`${said(DATE, p.ts)} ${said(HOUR, p.ts)}`, it.kind === 'dm' ? `(${cleanName(it.name)})` : '', author(p, this.who(it, p))].filter(Boolean).join(' ');
     return { parts: partsOf(file.type, file.content, label, styleOf(it.to_net)), label };
   }
   /** Whether its file is on the homeserver, where the bridges take files from; one of the archive is put there first. */

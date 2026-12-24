@@ -10,9 +10,10 @@
 //   ring at them) and never over Karchi's own reaction there.
 // - It changes at most once in PAUSE, at most CHANGES reactions a round, and only on the newest LAST copies.
 // - „/znak Jana 🦊“ gives a member another sign.
-import { type MirrorItem, MIRROR, READ_POLL, SAY, readersText, seenText, settingsText } from '../../app/src/mirror-text.ts';
-import { HttpError, q } from '../lib/hs.ts';
-import { emojiOf } from './eye.ts';
+import { type MirrorItem, MIRROR, READ_POLL, SAY, cleanName, readersText, seenText, settingsText } from '../../app/src/mirror-text.ts';
+import { q } from '../lib/hs.ts';
+import { arr, obj, str } from '../lib/py.ts';
+import { bare, emojiOf, refused } from './eye.ts';
 import type { Event, Mirror } from './index.ts';
 import { Stopped } from './past.ts';
 
@@ -37,13 +38,8 @@ export const READERS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS rd_poll (event TEXT PRIMARY KEY, item TEXT NOT NULL);
 `;
 
-const obj = (v: unknown): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Json : {});
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const arr = (v: unknown) => (Array.isArray(v) ? v : []);
-const bare = (sign: string) => sign.replace(/\uFE0F/g, '');
 const keycap = (n: number) => (n >= 10 ? '🔟' : `${n}\uFE0F\u20E3`);
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const refused = (e: unknown) => e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 401;
 
 export type Command = { cmd: 'seen' | 'settings' | 'react' | 'sign'; arg: string };
 /** A command written in the copy, or undefined. An answer's quote of what it answers is no part of it. */
@@ -68,7 +64,6 @@ export class Readers {
   /** They want a reaction on each copy. */
   reacts(it: MirrorItem) { return this.m.meta(`rd-react:${it.id}`) === '1'; }
   watches(room: string) { return this.m.active().some((it) => it.room === room && this.counts(it)); }
-  any() { return this.m.active().some((it) => this.counts(it)); }
 
   // ---------------------------------------------------------------- what the group reads
 
@@ -117,7 +112,7 @@ export class Readers {
   /** The group's members (not Karchi, not the bridges) by their short names, and how far each one is known to have read. */
   private async people(it: MirrorItem): Promise<People> {
     const full = await this.m.fullNames(it), short = await this.m.names(it);
-    const names = new Map([...full.keys()].filter((id) => this.m.person(id)).map((id) => [id, short.get(id) || this.m.clean(full.get(id)!)]));
+    const names = new Map([...full.keys()].filter((id) => this.m.person(id)).map((id) => [id, short.get(id) || cleanName(full.get(id)!)]));
     const known = new Map(this.m.all<{ who: string; ts: number }>('SELECT who, ts FROM rd_read WHERE room = ?', it.room).filter((r) => names.has(r.who)).map((r) => [r.who, r.ts]));
     return { names, known };
   }
