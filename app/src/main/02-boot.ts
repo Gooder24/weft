@@ -72,13 +72,13 @@ export async function boot() {
     }
   }
   await refreshLogins();
+  // With a copy the inbox comes with its chats, never empty before them; sync goes on from it, and replaces a bad one.
+  await shown.catch((err) => console.error(err));
   if (run !== bootRun) return;
   S.waiting = null;
   // Shown from the kept copy already, the window stays: a bridge that did not answer is no reason to leave it.
   if (!(S.fromSnapshot && S.view === 'main')) show(S.logins.length || S.edupage === false ? 'main' : 'connect');
   refreshLinks().then(renderSoon); // chat accounts' states, for the disconnected bar
-  await shown.catch((err) => console.error(err)); // sync goes on from the copy when there is one, and replaces a bad one
-  if (run !== bootRun) return;
   syncLoop();
   codesLoop();
 }

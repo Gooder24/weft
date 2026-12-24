@@ -198,17 +198,20 @@ export async function readSnapshot(): Promise<Snapshot | null | undefined> {
     const rooms: SnapRoom[] = [];
     await kvDo('readonly', (st) => {
       const a = st.get('snap-head'), b = st.get('snap-account'), c = st.get('snap-edu'), d = st.get('snapshot');
-      a.onsuccess = () => { head = a.result; };
+      a.onsuccess = () => {
+        head = a.result;
+        // A few chats at a time, as unpacking them all at once held the window for a second; all asked for at once, so
+        // no lot waits for the one before it to come.
+        const keys = (head?.rooms || []).map((id) => `snap:${id}`).sort();
+        for (let i = 0; i < keys.length; i += 12) {
+          const some = st.getAll(IDBKeyRange.bound(keys[i], keys[Math.min(i + 11, keys.length - 1)])) as IDBRequest<SnapRoom[]>;
+          some.onsuccess = () => { rooms.push(...some.result); };
+        }
+      };
       d.onsuccess = () => { old = d.result; };
       b.onsuccess = () => { account = b.result; };
       c.onsuccess = () => { edu = c.result; };
-      // a few chats at a time: unpacking them all at once held the window for a second
-      const next = (from: string) => {
-        const some = st.getAll(IDBKeyRange.bound(from, 'snap:\uffff', from !== 'snap:'), 12) as IDBRequest<SnapRoom[]>;
-        some.onsuccess = () => { rooms.push(...some.result); if (some.result.length === 12) next(`snap:${some.result.at(-1)!.id}`); };
-        return some;
-      };
-      return next('snap:');
+      return a;
     });
     if (!head) return old?.user ? old : undefined;
     const ids = new Set((head as SnapHead).rooms);
