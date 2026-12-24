@@ -328,12 +328,12 @@ export function warmAvatars() {
   if (!todo.length) return;
   warming = true;
   const idle: (cb: (d: IdleDeadline) => void, o?: IdleRequestOptions) => unknown = globalThis.requestIdleCallback || ((fn: (d: IdleDeadline) => void) => setTimeout(() => fn({ timeRemaining: () => 8 } as IdleDeadline), 50));
-  // A busy start gets no idle time: every 50 ms a batch of 40 is decoded anyway, so Ctrl+K soon after start (whose
+  // A busy start gets no idle time: every 25 ms some are decoded for 12 ms anyway, so Ctrl+K soon after start (whose
   // results may be any chat) has them too. All at once would hold Ctrl+K back ~250 ms on a slow computer, and it
   // begins after the next frame, never holding the first one back.
   const step = (deadline: IdleDeadline) => {
-    let forced = deadline.didTimeout ? 40 : 0;
-    while (todo.length && (deadline.timeRemaining() > 2 || forced-- > 0) && gen === avatarGen) {
+    const until = deadline.didTimeout ? performance.now() + 12 : 0;
+    while (todo.length && (deadline.timeRemaining() > 2 || performance.now() < until) && gen === avatarGen) {
       const key = todo.shift()!;
       if (!avatarRecs.get(key)?.blob) continue;
       if (!mediaCache.get(key)) {
@@ -345,11 +345,11 @@ export function warmAvatars() {
       img.decode().catch(() => {});
       avatarImgs.set(key, img);
     }
-    if (todo.length && gen === avatarGen) return void idle(step, { timeout: 50 });
+    if (todo.length && gen === avatarGen) return void idle(step, { timeout: 25 });
     warming = false;
     if (warmAgain && gen === avatarGen) { warmAgain = false; warmAvatars(); }
   };
-  requestAnimationFrame(() => idle(step, { timeout: 50 }));
+  requestAnimationFrame(() => idle(step, { timeout: 25 }));
 }
 /** Every sync may bring a new or changed picture (a new mxc): the prefetch runs again, at most once a minute. */
 export let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
