@@ -392,6 +392,7 @@ export function calMove(dir: number) {
   cal.cursor = cal.view === 'month' ? Cal.startOfMonth(Cal.addMonths(c, dir)) : cal.view === 'year' ? new Date(c.getFullYear() + dir, 0, 1)
     : Cal.addDays(c, dir * ({ day: 1, week: 7, list: 14 }[cal.view]));
   renderHome();
+  calKeysBack();
 }
 export function calSetView(view: CalView) {
   cal.view = view;
@@ -495,6 +496,10 @@ export function calendarView() {
   head, body, cal.edit ? calEditor() : cal.detail ? calDetail() : cal.search ? calSearchBox() : cal.tasks ? msTasksBox() : null);
 }
 
+/** A day is a node of its own: another week, month or year comes in new, which costs less than making each event that
+ *  went over into one that came (every attribute of it), and a redraw of the same days still patches them. */
+const dayKey = (n: number) => `day:${n}`;
+
 /** Day and week: whole-day events in a strip, the rest at their hours. */
 export function calGrid(days: Date[]) {
   const from = days[0]!.getTime();
@@ -507,7 +512,7 @@ export function calGrid(days: Date[]) {
       `${DAYS_SHORT[d.getDay()]} `, h('b', {}, String(d.getDate())))));
   const bars = all.filter(Cal.isBar);
   const strip = h('div', { class: 'calrow calbars', style: { gridTemplateColumns: cols } }, h('span', { class: 'calgut' }, T('celý deň')),
-    days.map((d) => { const n = Cal.dayNumber(d); return h('div', { class: 'calbarday', ...calDropTarget(calOnDay(d)) }, bars.filter((i) => i.firstDay <= n && i.lastDay >= n).map((i) => calChip(i, i.event.title, n)), msTaskChips(n)); }));
+    days.map((d) => { const n = Cal.dayNumber(d); return h('div', { class: 'calbarday', 'data-key': dayKey(n), ...calDropTarget(calOnDay(d)) }, bars.filter((i) => i.firstDay <= n && i.lastDay >= n).map((i) => calChip(i, i.event.title, n)), msTaskChips(n)); }));
   const hours = h('div', { class: 'calhours' }, Array.from({ length: CAL_HOURS + 1 }, (_, i) => h('span', { style: { top: `${i / CAL_HOURS * 100}%` } }, `${pad(CAL_START_HOUR + i)}:00`)));
   const cols2 = days.map((d) => {
     const atHour = (hour: number) => { const at = new Date(d); at.setHours(hour, 0, 0, 0); return at.getTime(); };
@@ -519,7 +524,7 @@ export function calGrid(days: Date[]) {
     const now = Date.now();
     // Dropped at the half hour under the pointer, less where the event was taken hold of; quarters snap.
     const dropAt = (e: On<DragEvent>, drag: CalDrag) => { const box = e.currentTarget.getBoundingClientRect(); const t = start + (e.clientY - box.top) / box.height * span - drag.ms; return Math.round(t / 9e5) * 9e5; };
-    return h('div', { class: 'calday', ...calDropTarget(dropAt), onclick: (e: On<MouseEvent>) => { const slot = Math.max(0, Math.min(CAL_HOURS * 2 - 1, Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top) / e.currentTarget.clientHeight * CAL_HOURS * 2))); const at = start + slot * 18e5; calNew(new Date(at)); } },
+    return h('div', { class: 'calday', 'data-key': dayKey(Cal.dayNumber(d)), ...calDropTarget(dropAt), onclick: (e: On<MouseEvent>) => { const slot = Math.max(0, Math.min(CAL_HOURS * 2 - 1, Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top) / e.currentTarget.clientHeight * CAL_HOURS * 2))); const at = start + slot * 18e5; calNew(new Date(at)); } },
       items.map((it) => {
         const top = (it.start - start) / span * 100;
         const height = Math.max(0, (it.end - it.start) / span * 100);
@@ -576,7 +581,7 @@ export function calMonth() {
     const items = calFold(all.filter((i) => i.firstDay <= n && i.lastDay >= n).sort((a, b) => ((Cal.isBar(b) as unknown as number) - (Cal.isBar(a) as unknown as number)) || a.start - b.start));
     // The change mark leads: a narrow chip cuts its end off.
     const label = (i: Occ) => (i.parts?.length! > 1 ? `${calRunChanged(i) ? `${T('Zmena')} · ` : ''}${i.cal.name} ${calHm(i.start)}–${calHm(i.end)}` : Cal.isBar(i) ? i.event.title : `${calHm(i.start)} ${i.event.title}`);
-    return h('div', { class: `calcell${d.getMonth() !== first.getMonth() ? ' other' : ''}${n === today ? ' today' : ''}`, onclick: () => { cal.cursor = d; calSetView('day'); },
+    return h('div', { class: `calcell${d.getMonth() !== first.getMonth() ? ' other' : ''}${n === today ? ' today' : ''}`, 'data-key': `${first.getMonth()}:${dayKey(n)}`, onclick: () => { cal.cursor = d; calSetView('day'); },
       ondblclick: () => { const at = new Date(d); at.setHours(9, 0, 0, 0); calNew(at); }, ...calDropTarget(calOnDay(d)) },
     h('span', { class: 'calnum' }, String(d.getDate())),
     items.slice(0, 4).map((i) => calChip(i, label(i), n)),
@@ -596,10 +601,10 @@ export function calList() {
     const n = Cal.dayNumber(d);
     const items = calFold(all.filter((i) => i.firstDay <= n && i.lastDay >= n));
     if (!items.length) continue;
-    rows.push(h('h3', { class: `calday-h${n === Cal.dayNumber(Date.now()) ? ' today' : ''}` }, `${DAYS[d.getDay()]} ${d.getDate()}. ${MONTHS[d.getMonth()]}`));
+    rows.push(h('h3', { class: `calday-h${n === Cal.dayNumber(Date.now()) ? ' today' : ''}`, 'data-key': dayKey(n) }, `${DAYS[d.getDay()]} ${d.getDate()}. ${MONTHS[d.getMonth()]}`));
     for (const i of items) {
       const run = i.parts?.length! > 1;
-      rows.push(h('button', { class: 'calline', onclick: () => (run ? (cal.cursor = d, calSetView('day')) : calShow(i)) },
+      rows.push(h('button', { class: 'calline', 'data-key': `${dayKey(n)}|${i.key}`, onclick: () => (run ? (cal.cursor = d, calSetView('day')) : calShow(i)) },
         h('i', { style: { background: calFill(i) } }),
         h('span', { class: 'calt' }, Cal.isBar(i) ? T('celý deň') : `${calHm(i.start)} – ${calHm(i.end)}`),
         h('span', {}, run ? `${i.cal.name}: ${lessonsCount(i.parts!.length)}` : i.event.title, i.event.location && !run ? h('small', {}, ` · ${i.event.location}`) : null,
@@ -626,7 +631,7 @@ export function calYear() {
   const today = Cal.dayNumber(Date.now());
   return h('div', { class: 'calyear', 'data-scroll': 'calyear' }, Array.from({ length: 12 }, (_, m) => {
     const start = new Date(year, m, 1);
-    return h('section', { class: 'calym' },
+    return h('section', { class: 'calym', 'data-key': `${year}-${m}` },
       h('button', { class: 'calym-name', title: T('Otvoriť mesiac'), onclick: () => { cal.cursor = start; calSetView('month'); } }, MONTH_NAMES[m]),
       h('div', { class: 'calym-grid' },
         WD_SHORT.map((d) => h('span', { class: 'calym-dow', 'aria-hidden': 'true' }, d)),
