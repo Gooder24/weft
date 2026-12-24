@@ -51,7 +51,8 @@ async function add(id: string, sent: [string, unknown][]) {
   });
 }
 
-/** The chat read last, so one scrolled up reads its copy once. */
+/** The chat read last, so one scrolled up reads its copy once; forgotten once nobody asked for a minute, as a long
+ *  chat's copy takes tens of MB. */
 let last: { id: string; events: KeptMsg[]; sent: [string, unknown][] } | null = null;
 async function page(id: string, have: Set<string>, need: string | undefined, limit: number): Promise<KeptPage> {
   if (last?.id !== id) {
@@ -84,10 +85,18 @@ async function page(id: string, have: Set<string>, need: string | undefined, lim
 // The window gets only the rows it does not have as they are, some at a time.
 interface OldChat { id: string; network?: string; title?: string; last?: { body?: unknown; me?: boolean; code?: boolean; [k: string]: unknown } | null; [k: string]: unknown }
 interface OldChats { user: string; chats: OldChat[]; mark?: string; etag?: string }
-let old: { user: string; rows: Map<string, { chat: OldChat; sig: string }>; mark: string; etag: string } | null = null;
+let old: { user: string; rows: Map<string, { chat: OldChat; sig: number }>; mark: string; etag: string } | null = null;
 /** As kept: a preview cut short (the archive has the rest, read once the chat is opened). */
 const slim = (c: OldChat): OldChat => ({ ...c, last: c.last && { ...c.last, body: String(c.last.body || '').slice(0, 200) } });
-const row = (c: OldChat) => { const chat = slim(c); return { chat, sig: JSON.stringify(chat) }; };
+/** A text as a number of 53 bits (cyrb53): enough to say whether a chat changed, without keeping its text twice. */
+const hashOf = (s: string) => {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return 4294967296 * (2097151 & b) + (a >>> 0);
+};
+const row = (c: OldChat) => { const chat = slim(c); return { chat, sig: hashOf(JSON.stringify(chat)) }; };
 /** Whether a mail thread's newest mail carries a one-time code: the archive's word (it read the whole mail), else read
  *  here from the preview. Never written into the kept list, so newer rules hold for the old mails too. */
 const coded = (c: OldChat): OldChat => {
@@ -124,9 +133,11 @@ async function archive(n: number, user: string, token: string | undefined) {
   await kv('readwrite', (st) => st.put({ user, chats: [...old!.rows.values()].map((r) => r.chat), mark: old!.mark, etag: old!.etag } satisfies OldChats, 'archive')).catch(() => {});
 }
 
-let queue: Promise<unknown> = Promise.resolve();
+let queue: Promise<unknown> = Promise.resolve(), resting: ReturnType<typeof setTimeout> | undefined;
 self.onmessage = (e: MessageEvent<Ask>) => {
   const m = e.data;
+  clearTimeout(resting);
+  resting = setTimeout(() => { last = null; }, 60_000);
   if (m.op === 'part') { parts.set(m.id, [...(parts.get(m.id) || []), ...m.events]); return; }
   queue = queue.then(async () => {
     if (m.op === 'add') { await add(m.id, m.sent); say({ n: m.n, ok: true }); }

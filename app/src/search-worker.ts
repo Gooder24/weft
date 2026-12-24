@@ -20,7 +20,8 @@ const store = async () => (await (db ||= new Promise<IDBDatabase>((resolve, reje
 const ask = <T>(req: IDBRequest<T>) => new Promise<T>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
 
 const chunks = new Map<string, Chunk>();
-/** The copies last read for their found messages (the small chats': a big one's are in its index): at most this many events. */
+/** The copies last read for their found messages (the small chats': a big one's are in its index): at most this many
+ *  events, and none once nobody asked for a minute. */
 const HELD = 20000;
 const held = new Map<string, { events: KeptEv[]; edits: Map<string, KeptEv>; gone: Set<string> }>();
 
@@ -99,9 +100,11 @@ async function said(ids: [string, string][]) {
   return out;
 }
 
-let queue: Promise<unknown> = Promise.resolve();
+let queue: Promise<unknown> = Promise.resolve(), resting: ReturnType<typeof setTimeout> | undefined;
 self.onmessage = (e: MessageEvent<Ask>) => {
   const m = e.data;
+  clearTimeout(resting);
+  resting = setTimeout(() => held.clear(), 60_000);
   queue = queue.then(async () => {
     if (m.op === 'load') { await load(); say(counts()); }
     else if (m.op === 'room') { held.delete(m.id); put(m.id, (await ask((await store()).get(`hist:${m.id}`) as IDBRequest<KeptEv[] | undefined>)) || []); say(counts()); }

@@ -110,6 +110,8 @@ let pass: Promise<void> = Promise.resolve();
 /** Takes the files of every chat the device keeps, newest chat first; after the pass that runs now, if one does. A
  *  chat is looked through again only when its copy changed. */
 export const keepAllFiles = () => (pass = pass.then(takeAll, takeAll));
+/** The files of a chat's copy. The copy itself (tens of MB in a long chat) is let go before they are downloaded. */
+const keptFiles = async (id: string) => new Set(((await kvDo<Ev[] | undefined>('readonly', (st) => st.get(`hist:${id}`)).catch(() => undefined)) || []).flatMap(filesOf));
 async function takeAll() {
   if (!filesOn() || !globalThis.caches || !S.token || S.offline) return;
   if ((navigator as { connection?: { type?: string } }).connection?.type === 'cellular') return; // a phone's data
@@ -126,8 +128,7 @@ async function takeAll() {
       if (stop()) return;
       const upTo = kept.whole.get(r.id);
       if (upTo !== undefined && files.done.get(r.id) === upTo) continue;
-      const events = (await kvDo<Ev[] | undefined>('readonly', (st) => st.get(`hist:${r.id}`)).catch(() => undefined)) || [];
-      const all = await take(cache, new Set(events.flatMap(filesOf)), token, stop);
+      const all = await take(cache, await keptFiles(r.id), token, stop);
       if (all === null) return;
       // only a chat held whole is marked, and only if no message came into its copy meanwhile
       if (all && upTo !== undefined && kept.whole.get(r.id) === upTo && at === epoch) {
