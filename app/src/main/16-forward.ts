@@ -1,7 +1,7 @@
 import type { Content, Ev, Overlay, Room, RoomModel } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened, type RelayItem } from './all.ts';
+import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened, type RelayItem, renderViewer } from './all.ts';
 // ------------------------------------------------------------------ forward: a message again, in another chat
 /** The content a forwarded copy carries: its text (msgtype m.text) or its file, as Matrix keeps it. */
 type FwdContent = { msgtype: string; body: string; [k: string]: unknown };
@@ -126,11 +126,12 @@ function copyText(m: RoomModel, ev: Ev) {
 /** The note „Skopírované“ (or why not) in the open chat's status line, for a moment. */
 export let copyNote: string | null = null;
 let copyNoteGone: ReturnType<typeof setTimeout> | undefined;
+const noteDraw = () => (S.overlay?.kind === 'image' ? renderViewer() : render());
 function noteCopy(text: string) {
   copyNote = text;
   clearTimeout(copyNoteGone);
-  copyNoteGone = setTimeout(() => { copyNote = null; render(); }, 2500);
-  render();
+  copyNoteGone = setTimeout(() => { copyNote = null; noteDraw(); }, 2500);
+  noteDraw();
 }
 /** A picture as PNG, the one picture type every clipboard takes. */
 async function asPng(blob: Blob) {

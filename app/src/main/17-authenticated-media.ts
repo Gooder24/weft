@@ -1,6 +1,6 @@
 import type { Ev } from '../types.ts';
 import { settleTies } from '../page-order.ts';
-import { renderChat, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen } from './all.ts';
+import { viewerArrived, renderChat, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -122,6 +122,7 @@ export function mediaArrived(key: string, url: string | null) {
   mediaSpots.delete(key);
   if (!url) return void mediaRedraw.delete(key); // failed: nothing new to draw
   for (const [el, make] of spots) if (el.isConnected) el.replaceWith(make(url));
+  viewerArrived(key);
   if (mediaRedraw.delete(key)) renderSoon();
 }
 export function pumpMedia() {

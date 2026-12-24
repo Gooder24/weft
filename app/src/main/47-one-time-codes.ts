@@ -4,7 +4,7 @@ import type { ChatSpot } from './all.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone } from './all.ts';
+import { missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -394,6 +394,16 @@ export function show(view: string) {
   render();
 }
 
+/** The open chat's message box takes the keys it was asked to (S.focusComposer), at S.caret. */
+export function focusBox() {
+  const box = document.querySelector<HTMLTextAreaElement>('#app .ccompose textarea, #app .compose textarea');
+  if (!box) return;
+  box.focus({ preventScroll: true });
+  if (S.caret != null) box.setSelectionRange(S.caret, S.caret);
+  S.focusComposer = false;
+  S.caret = null;
+}
+
 /** True while render() swaps the DOM (hmInput reads it). */
 export let patching = false;
 export function render() {
@@ -402,7 +412,7 @@ export function render() {
   if (S.overlay?.kind !== 'search') setSearchRest(null); // rows not drawn yet belong to a closed search
   if (S.view === 'main') warmSearch();
   // The gallery covers the whole window: what changes under it is drawn once it closes.
-  if (S.overlay?.kind === 'gallery' && gal?.el.isConnected) return galDraw();
+  if (S.overlay?.kind === 'gallery' && gal?.el.isConnected) { missedUnder(); return galDraw(); }
   // Another window took its place; Ctrl+J over it keeps it for Esc to come back to.
   const galUnder = (o: Overlay | null | undefined) => o?.kind === 'gallery' || o?.gallery;
   if (gal && !galUnder(S.overlay) && !galUnder(S.overlay?.back)) { gal.epoch++; setGal(null); }
@@ -559,15 +569,7 @@ export function render() {
     target?.focus({ preventScroll: true });
   } else if (setFocus && !S.overlay) {
     root.querySelector<HTMLElement>(setFocus)?.focus({ preventScroll: true });
-  } else if (S.focusComposer) {
-    const box = root.querySelector<HTMLTextAreaElement>('.ccompose textarea, .compose textarea');
-    if (box) {
-      box.focus({ preventScroll: true });
-      if (S.caret != null) box.setSelectionRange(S.caret, S.caret);
-      S.focusComposer = false;
-      S.caret = null;
-    }
-  }
+  } else if (S.focusComposer) focusBox();
   focusLate();
   if (calendarFocus && !S.panel && !S.overlay && !cal.edit && !cal.detail && !cal.search && !cal.tasks) root.querySelector<HTMLElement>('.home-calendar')?.focus({ preventScroll: true });
   else if (inCalendar && !S.panel && !S.overlay && (!document.activeElement || document.activeElement === document.body)) root.querySelector<HTMLElement>('.home-calendar')?.focus({ preventScroll: true });

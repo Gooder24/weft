@@ -10,7 +10,7 @@ type Source = { list: Pic[]; content: (ev: Pic) => Content; who: (ev: Pic) => Wh
 /** A Space held over a video: the viewer it belongs to, the video, its timer, and the speed it goes back to once the fast play began. */
 type SpaceHold = { o: Overlay; video: HTMLVideoElement; timer: ReturnType<typeof setTimeout>; rate?: number };
 import { icon } from '../icons.ts';
-import { S, avatar, contentOf, copyFile, copyNote, fileOf, dayLabel, download, eduParts, eduTimeline, fullDate, gal, galFiles, galKey, galleryViewerView, h, isRedacted, loadContext, loadRoomHistory, media, mediaInPlace, memberName, nameOf, openForward, openOverlay, render, roomModel, shareLink, statusPosts, timeLabel } from './all.ts';
+import { S, closeMembers, focusBox, galDraw, mediaLoading, membersPop, opaque, overlayView, pointerAt, refreshNews, typingOut, typingStop, avatar, contentOf, copyFile, copyNote, fileOf, dayLabel, download, eduParts, eduTimeline, fullDate, gal, galFiles, galKey, galleryViewerView, h, isRedacted, loadContext, loadRoomHistory, media, mediaInPlace, memberName, nameOf, openForward, openOverlay, render, roomModel, shareLink, statusPosts, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ photo viewer
 
 /** The chat's pictures and videos, oldest first: what the viewer pages through. A shared post's photos each count,
@@ -58,7 +58,43 @@ export function carouselStrip(r: Room, ev: Ev, c: Content) {
     : mediaInPlace(it.content.msgtype === 'm.video' ? it.content.info!.thumbnail_url! : it.content.url!, 96, (url) => h('img', { src: url, alt: '' }), () => h('span', { class: 'mwait' })),
   it.content.msgtype === 'm.video' ? h('span', { class: 'play' }, icon('play')) : null)));
 }
-export const openViewer = (r: Room, eventId: string) => openOverlay('image', { room: r.id, event: eventId, zoom: 1, x: 0, y: 0 });
+export function openViewer(r: Room, eventId: string) {
+  const root = document.getElementById('app')!;
+  if (S.view !== 'main' || S.panel || S.overlay || S.menu || !root.querySelector(':scope > .shell')) return openOverlay('image', { room: r.id, event: eventId, zoom: 1, x: 0, y: 0 });
+  S.overlay = { kind: 'image', query: '', index: 0, from: pointerAt, room: r.id, event: eventId, zoom: 1, x: 0, y: 0 };
+  if (membersPop) closeMembers();
+  if (typingOut) typingStop();
+  root.append(opaque(overlayView()!));
+}
+/** The window under the viewer or the gallery missed something: it is drawn once they close. */
+let under = false;
+export const missedUnder = () => { under = true; };
+const cover = () => document.querySelector<HTMLElement>('#app > .veil.viewer');
+/** Draws the viewer or the gallery alone. Either covers the whole window, so opening a picture, paging, its file
+ *  coming and going back to the grid leave the chat and the list under it as they are. */
+export function renderViewer() {
+  const o = S.overlay, was = cover();
+  if (!was || S.view !== 'main' || (o?.kind !== 'image' && o?.kind !== 'gallery') || (o.gallery && !gal)) return render();
+  if (o.kind !== 'image') viewerVideo = null;
+  const box = (o.zoom || 1) > 1 ? was.querySelector<HTMLElement>('.vzoom') : null;
+  const at = box && [box.scrollLeft, box.scrollTop];
+  const now = opaque(overlayView()!);
+  if (now !== was) was.replaceWith(now);
+  const zoomed = at && now.querySelector<HTMLElement>('.vzoom');
+  if (zoomed) [zoomed.scrollLeft, zoomed.scrollTop] = at as [number, number];
+  if (o.kind === 'gallery') galDraw();
+}
+/** The viewer or the gallery goes and the window under it is there at once; what it missed is drawn after that frame. */
+export function closeViewer() {
+  const was = cover();
+  S.overlay = null;
+  if (!was || S.view !== 'main' || S.panel || S.menu) { under = false; return render(); }
+  viewerVideo = null;
+  was.remove();
+  if (S.focusComposer) focusBox();
+  if (under || copyNote) requestAnimationFrame(() => setTimeout(refreshNews));
+  under = false;
+}
 /** Pictures a teacher pinned to an EduPage homework, as the viewer's picture events `<notice id>#<n>`. */
 export function eduPictures(ev: Ev | null | undefined) {
   if (!ev) return [];
@@ -96,20 +132,29 @@ export function stepViewer(d: number) {
     if (!gal?.items[o.index! + d]) return;
     Object.assign(o, { index: o.index! + d, zoom: 1, x: 0, y: 0 });
     gal!.sel = o.index!;
-    return render();
+    return renderViewer();
   }
   const { list } = viewerSource(o);
   const next = list[list.findIndex((ev) => ev.event_id === o.event) + d];
   if (!next) return;
   Object.assign(o, { event: next.event_id, zoom: 1, x: 0, y: 0 });
-  render();
+  renderViewer();
 }
 export let viewerVideo: { src: string; el: HTMLElement } | null = null; // { src, el }: kept across renders so a playing video does not restart
+
+/** The files the picture in front waits for (mediaCache's keys): the viewer alone is drawn when one comes. */
+const awaited = new Set<string>();
+const viewerMedia = (url: string, size = 0) => {
+  const got = media(url, size, false), key = `${url}|${size}`;
+  if (!got && mediaLoading.has(key)) awaited.add(key);
+  return got;
+};
+export const viewerArrived = (key: string) => { if (awaited.delete(key) && S.overlay?.kind === 'image') renderViewer(); };
 
 /** Full screen picture: arrows or the wheel page through the chat; a click, Ctrl+wheel, Enter or + - 0 zoom (zoomStage). */
 export function viewerView(o: Overlay) {
   if (o.gallery) return galleryViewerView(o as Overlay & { index: number; zoom: number });
-  const close = () => { S.overlay = null; render(); };
+  const close = closeViewer;
   const src = viewerSource(o);
   const { list } = src;
   const i = list.findIndex((ev) => ev.event_id === o.event);
@@ -120,15 +165,15 @@ export function viewerView(o: Overlay) {
   const c = src.content(ev);
   const who = src.who(ev);
   const video = c.msgtype === 'm.video';
-  for (const n of [list[i - 1], list[i + 1]]) if (n && src.content(n).msgtype !== 'm.video') media(src.content(n).url!);
-  const full = media(c.url!);
+  for (const n of [list[i - 1], list[i + 1]]) if (n && src.content(n).msgtype !== 'm.video') media(src.content(n).url!, 0, false);
+  const full = viewerMedia(c.url!);
   let stage: HTMLElement;
   if (video) {
     if (full && viewerVideo?.src !== full) viewerVideo = { src: full, el: playerVideo(full) };
     stage = full ? viewerVideo!.el : h('div', { class: 'empty' }, T('Načítavam…'));
   } else {
     // The chat's small picture stands in, at full size, until the whole one arrives.
-    const shown = full || media(c.url!, 480);
+    const shown = full || viewerMedia(c.url!, 480);
     stage = shown ? zoomStage(o, shown, !!full, c.info || {}, c.body || '') : h('div', { class: 'empty' }, T('Načítavam…'));
   }
   const ts = ev.origin_server_ts;
@@ -221,7 +266,7 @@ export function zoomStage(o: Overlay, src: string, full: boolean, info: { w?: nu
       const img = e.currentTarget as HTMLImageElement;
       if (dims || !full || !img.naturalWidth) return;
       natural.set(src, { w: img.naturalWidth, h: img.naturalHeight });
-      render();
+      renderViewer();
     },
   }));
 }

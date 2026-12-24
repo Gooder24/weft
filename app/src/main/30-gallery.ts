@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews } from './all.ts';
+import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -70,7 +70,7 @@ export function closeGallery(draw = true) {
   gal = null;
   galQueue = [];
   if (S.overlay?.kind === 'gallery' || S.overlay?.gallery) S.overlay = null;
-  if (draw) { if (!S.rooms.get(S.selected!)?.archiveOnly) S.focusComposer = true; render(); }
+  if (draw) { if (!S.rooms.get(S.selected!)?.archiveOnly) S.focusComposer = true; closeViewer(); }
 }
 
 /** The list from the archive: the first page with every month's count lays the whole gallery out at once, the rest
@@ -412,7 +412,7 @@ export function galOpen(i = gal!.sel) {
   if (!gal!.items[i]) return;
   galSelect(i);
   S.overlay = { kind: 'image', gallery: true, index: i, zoom: 1, x: 0, y: 0 };
-  render();
+  renderViewer();
 }
 /** J: the gallery closes and the chat goes to that message. */
 export function galJump() {
@@ -461,7 +461,7 @@ export function galFile(it: GalItem) {
         if (!blob) { galFiles.delete(key); return; }
         galFiles.set(key, URL.createObjectURL(blob));
         for (const [k, url] of galFiles) { if (galFiles.size <= 12) break; if (k !== key && url) URL.revokeObjectURL(url); galFiles.delete(k); }
-        if (S.overlay?.gallery) render();
+        if (S.overlay?.gallery && gal?.items[S.overlay.index!] === it) renderViewer(); // a neighbour's file waits for its turn
       })
       .catch(() => galFiles.delete(key));
   }
@@ -472,7 +472,7 @@ export function galFile(it: GalItem) {
 export function galleryViewerView(o: Overlay & { index: number; zoom: number }) {
   const g = gal!;
   const it = g?.items[o.index];
-  const back = () => { S.overlay = { kind: 'gallery' }; render(); galDraw(true); };
+  const back = () => { S.overlay = { kind: 'gallery' }; renderViewer(); galDraw(true); };
   if (!it) return h('div', { class: 'veil dark', onclick: back }, h('div', { class: 'empty' }, T('Načítavam…')));
   for (const n of [g.items[o.index - 1], g.items[o.index + 1]]) if (n && n.kind === 'image') galFile(n);
   const full = galFile(it);
