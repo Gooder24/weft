@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer } from './all.ts';
+import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -906,7 +906,7 @@ export function quickReacts() {
   if (quickMemo.epoch === renderEpoch) return quickMemo.list; // every message's hover bar asks during one render
   const used = new Map<string, number>();
   for (const r of S.rooms.values()) {
-    if (!isChat(r) || !r.model) continue;
+    if (r.archiveOnly || !isChat(r) || !r.model) continue;
     for (const id of r.model.ownReacts.keys()) { const key = id.slice(id.indexOf('|') + 1); used.set(key, (used.get(key) || 0) + 1); }
   }
   const top = [...used].sort((a, b) => b[1] - a[1]).map(([key]) => key);
@@ -927,7 +927,7 @@ export async function toggleReact(r: Room, ev: Ev, key: string) {
     : { event_id: txn, type: 'm.reaction', content: { 'm.relates_to': { rel_type: 'm.annotation', event_id: ev.event_id, key } }, sender: S.userId!, origin_server_ts: Date.now() };
   r.events.set(txn, local);
   r.version++;
-  render();
+  renderOwn();
   try {
     const res = (own
       ? await call('PUT', `/rooms/${q(r.id)}/redact/${q(own)}/${txn}`, {})
@@ -938,7 +938,7 @@ export async function toggleReact(r: Room, ev: Ev, key: string) {
     alert(own ? T('Reakciu sa nepodarilo zobrať späť.') : T('Reakcia sa neodoslala.'));
   }
   r.version++;
-  render();
+  renderOwn();
 }
 
 
