@@ -54,9 +54,11 @@ export function dms(b: Database, owner: string, titles: Map<string, Title> = new
 export function archiveTitles(c: Database, account: string) {
   const out = new Map<string, Title>();
   if (!hasHistory(c)) return out;
-  for (const [channel, chat, title, ts] of c.query(`SELECT h.chat, m.chat, c.title, max(m.ts) FROM history_data h
-      JOIN messages m ON m.id = h.message JOIN chats c ON c.id = m.chat
-      WHERE h.network = 'discord' AND h.account = ? GROUP BY h.chat, m.chat`).values(account)) {
+  // By each chat's newest message only: every Discord message there is would be hundreds of MB read for this list.
+  for (const [channel, chat, title, ts] of c.query(`SELECT h.chat, c.id, c.title, m.ts FROM chats c
+      JOIN messages m ON m.id = (SELECT id FROM messages WHERE chat = c.id ORDER BY ts DESC LIMIT 1)
+      JOIN history_data h ON h.message = m.id
+      WHERE c.network = 'discord' AND h.network = 'discord' AND h.account = ?`).values(account)) {
     if (Number(ts) >= (out.get(String(channel))?.ts ?? -1)) out.set(String(channel), { chat: String(chat), title: String(title || ''), ts: Number(ts) });
   }
   return out;

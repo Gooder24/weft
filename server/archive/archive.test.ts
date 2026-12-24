@@ -11,6 +11,7 @@ import { BRIDGES, bridgeState, fetchMore } from './bridges.ts';
 import { acceptsGzip, conversations, etagMatches, historyPage, linkChat, roomStats, search, unlinkChat } from './core.ts';
 import { open, write } from './db.ts';
 import { Archive, config } from './index.ts';
+import { archiveTitles } from './discord.ts';
 import { exportText } from './local.ts';
 import { draft, jpegOrientation, pillowFormat } from './media.ts';
 import { mirrorRoom } from './mirror.ts';
@@ -55,6 +56,28 @@ describe('the chat list', () => {
     conversations(spy);
     const plan = (table: string) => asked.flatMap((sql) => c.query(`EXPLAIN QUERY PLAN ${sql}`).values().map((r) => String(r[3]))).filter((l) => l.split(' ')[1] === table);
     expect(plan('h')).toEqual(['SEARCH h USING COVERING INDEX history_data_network (network=?)']);
+    c.close();
+  });
+});
+
+describe('the old Discord chats', () => {
+  test('each by its newest message, never by a walk over all of them', () => {
+    const c = archive('discord-titles');
+    c.exec(`CREATE TABLE history_data (message TEXT PRIMARY KEY, network TEXT NOT NULL, account TEXT NOT NULL,
+      chat TEXT NOT NULL, remote_id TEXT NOT NULL, raw TEXT NOT NULL)`);
+    for (const [chat, channel, account] of [['d1', 'ch1', 'me'], ['d2', 'ch2', 'me'], ['d3', 'ch3', 'other']] as const) {
+      c.run("INSERT INTO chats VALUES (?, 'discord', ?, NULL, 'history')", [chat, `chat ${chat}`]);
+      for (const n of [2, 3, 1]) {
+        c.run('INSERT INTO messages VALUES (?, ?, ?, ?, 0, ?)', [`${chat}:${n}`, chat, n * 1000, 'Fero', 'ahoj']);
+        c.run("INSERT INTO history_data VALUES (?, 'discord', ?, ?, ?, '{}')", [`${chat}:${n}`, account, channel, String(n)]);
+      }
+    }
+    const asked: string[] = [];
+    const spy = new Proxy(c, { get: (t, k) => k === 'query' ? (sql: string) => (asked.push(sql), t.query(sql)) : Reflect.get(t, k).bind?.(t) ?? Reflect.get(t, k) });
+    expect([...archiveTitles(spy, 'me')].sort()).toEqual([
+      ['ch1', { chat: 'd1', title: 'chat d1', ts: 3000 }], ['ch2', { chat: 'd2', title: 'chat d2', ts: 3000 }]]);
+    const plan = c.query(`EXPLAIN QUERY PLAN ${asked.at(-1)}`).values('me').map((r) => String(r[3]));
+    expect(plan.filter((l) => l.split(' ')[1] === 'h')).toEqual(['SEARCH h USING INDEX sqlite_autoindex_history_data_1 (message=?)']);
     c.close();
   });
 });
