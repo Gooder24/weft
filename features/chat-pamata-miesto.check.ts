@@ -21,6 +21,14 @@ export default async function (w: Weft) {
   await Bun.sleep(400);
   const was = await page.evaluate(place);
   if (was.n < 130) fail(`po rolovaní hore ukazuje chat len ${was.n} správ`);
+  // Older messages are drawn over those on the screen alone: the chat reads as when all of it is drawn.
+  const lines = () => page.$eval('[data-scroll=chat]', (e) => [...e.children].map((x) => x.outerHTML.replace(/ data-near=""/g, '')));
+  const parts = await lines();
+  await key('Control+k');
+  await key('Escape');
+  await until(page, () => !document.querySelector('.cmdinput'), 'Ctrl+K sa nezavrelo');
+  const whole = await lines(), other = parts.findIndex((x, i) => x !== whole[i]);
+  if (other >= 0 || parts.length !== whole.length) fail(`po rolovaní hore je v chate niečo iné ako po celom prekreslení (riadok ${other} z ${parts.length})`);
   const same = (now: typeof was, when: string) => { if (now.id !== was.id || Math.abs(now.y - was.y) > 3) fail(`${when} je hore iná správa alebo inde (posun ${now.id === was.id ? now.y - was.y : 'na inú správu'})`); };
 
   await openChat(OTHER);

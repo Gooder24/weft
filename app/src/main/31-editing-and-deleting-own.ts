@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import type { ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
 export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
 import { icon } from '../icons.ts';
-import { atKeys, renderChat, ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn, renderOwn } from './all.ts';
+import { atKeys, drawOlder, renderChat, ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ editing and deleting own messages
 
 /** How long, and how many times, a network lets a sent message be edited or deleted (seconds), for a room
@@ -319,7 +319,7 @@ export function chatNearTop(r: Room) {
       if (at <= 0) return;
       v.holder.drawFrom = v.msgs[Math.max(0, at - moreNow)]!.event_id;
       const began = performance.now();
-      renderChat();
+      if (!drawOlder(r)) renderChat();
       const took = performance.now() - began;
       moreNow = took > 12 ? Math.max(4, moreNow >> 1) : took < 6 ? Math.min(CHAT_MORE, moreNow + 2) : moreNow;
     }));

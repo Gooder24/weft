@@ -382,7 +382,8 @@ const groups: Record<string, () => Promise<void>> = {
     await Bun.sleep(300);
     const qr = await page.evaluate((sel) => { const r = [...[...document.querySelectorAll(`${sel} [data-event]`)].at(-1)!.querySelectorAll<HTMLElement>('.qr')].find((x) => x.offsetWidth)?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, CHAT);
     if (!qr) throw new Error('no reaction button on the last message');
-    await measure(use('chat', 'Reakcia'), () => page.mouse.click(qr.x, qr.y), `[...document.querySelectorAll('${CHAT} [data-event]')].at(-1)?.querySelector('.react')`, 900);
+    const reacts = await page.evaluate((sel) => [...document.querySelectorAll(`${sel} [data-event]`)].at(-1)!.querySelector('.reacts')?.innerHTML, CHAT); // the next round takes the reaction back
+    await measure(use('chat', 'Reakcia'), () => page.mouse.click(qr.x, qr.y), `[...document.querySelectorAll('${CHAT} [data-event]')].at(-1)?.querySelector('.reacts')?.innerHTML !== ${JSON.stringify(reacts)}`, 900);
     for (const name of [LONG_CHAT, HUGE_GROUP]) {
       await goTo(name);
       const wheel = async (n: number, dy: number) => { for (let i = 0; i < n; i++) { await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 400, deltaX: 0, deltaY: dy }); await Bun.sleep(60); } };

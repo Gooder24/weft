@@ -476,22 +476,10 @@ export function chatKey(e: KeyboardEvent, key: string, typing: boolean) {
   return true;
 }
 
-/** `e`: the open chat's inbox entry; a merged one shows all of its chats and writes to `r`. */
-export function chatView(r: Room, e: Entry | null = null) {
-  const t = timelineOf(r);
-  const merged = !!t.g;
-  const m = roomModel(r);
-  msChannelLook(r);
-  const partner = dmPartner(r);
-  const app = APPS.find((a) => a.id === r.app);
-  for (const x of t.parts) {
-    const mx = roomModel(x);
-    if (!x.historyDone && !x.loading && (mx.messages.length < 30 || mx.messages.some((ev) => ev.archivePreview))) setTimeout(() => loadRoomHistory(x));
-    if (mx.messages.length) receiptLogFor(x, mx.messages[0]!.origin_server_ts);
-  }
-  const msgs = t.msgs;
-  const from = chatFrom(t.holder, msgs);
-  const to = chatTo(t.holder, msgs), cut = to < msgs.length;
+/** The lines of a chat from its message `from` to the one before `to`: the messages and what stands between them.
+ *  `joins`: the message at `to` is on the screen already and only says whether the run of messages goes on into it. */
+export function chatLines(r: Room, t: ChatTimeline, from: number, to: number, joins = false): Child[] {
+  const msgs = t.msgs, merged = !!t.g, m = roomModel(r), partner = dmPartner(r);
   const items: Child[] = [];
   let day = '';
   let dayLine = null as HTMLElement | null; // the day's separator, a note's when a note opened the day
@@ -520,50 +508,70 @@ export function chatView(r: Room, e: Entry | null = null) {
     items[at] = bubbleKept(room, roomModel(room), ev, grouped, !partner, sugs.get(ev.event_id), read, more);
     open = null;
   };
+  let drawn = false; // the message now read is on the screen already, with the lines over it
+  /** A line between the messages: a run of one person's messages ends at it. */
+  const put = (line: () => Child) => { if (!drawn) items.push(line()); prev = null; };
   const notesUntil = (ts: number) => {
     for (; n < notes.length && notes[n]!.ts <= ts; n++) {
       const note = notes[n]!;
-      if (titleOf(note.ts) !== day) { day = titleOf(note.ts); items.push((dayLine = h('div', { class: 'cday', 'data-key': `noted:${note.id}` }, day))); }
-      items.push(h('div', { class: 'cnote', 'data-key': `note:${note.id}` }, note.text));
-      prev = null;
+      if (titleOf(note.ts) !== day) { day = titleOf(note.ts); put(() => (dayLine = h('div', { class: 'cday', 'data-key': `noted:${note.id}` }, day))); }
+      put(() => h('div', { class: 'cnote', 'data-key': `note:${note.id}` }, note.text));
     }
   };
-  for (let i = from; i < to; i++) {
+  for (let i = from; i < to || (joins && i === to); i++) {
+    drawn = i === to;
     const ev = msgs[i]!;
     const er = t.roomOf(ev);
     notesUntil(ev.origin_server_ts);
     // Between the end of the exports and the bridge's first message nobody has the messages: say so.
     if (last?.archived && !ev.archived && lastRoom === er && er.archiveUntil && ev.origin_server_ts - er.archiveUntil > 6 * 3600e3) {
-      items.push(h('div', { class: 'cnote' }, T`Tu chýbajú správy od ${fullDate(er.archiveUntil)} do ${fullDate(ev.origin_server_ts)}`));
-      prev = null;
+      put(() => h('div', { class: 'cnote' }, T`Tu chýbajú správy od ${fullDate(er.archiveUntil!)} do ${fullDate(ev.origin_server_ts)}`));
       day = '';
     }
     const label = titleOf(ev.origin_server_ts);
     // A block (blocksOf) starts under its separator: the day, or after an hour of silence its time. railMark finds them.
     const block = startsBlock(msgs, i) ? ev.event_id : null;
-    if (label !== day) { items.push(lineKept(ev.event_id, block, label)); prev = null; }
-    else if (block && i > 0 && dayOf(msgs[i - 1]!.origin_server_ts) === dayOf(ev.origin_server_ts)) { items.push(lineKept(ev.event_id, block, timeLabel(ev.origin_server_ts))); prev = null; }
-    else if (block && dayLine) dayLine.setAttribute('data-block', block); // a note's day line heads this day's block
+    if (label !== day) put(() => lineKept(ev.event_id, block, label));
+    else if (block && i > 0 && dayOf(msgs[i - 1]!.origin_server_ts) === dayOf(ev.origin_server_ts)) put(() => lineKept(ev.event_id, block, timeLabel(ev.origin_server_ts)));
+    else if (block && dayLine && !drawn) dayLine.setAttribute('data-block', block); // a note's day line heads this day's block
     day = label;
     // A merged chat says where the conversation goes on whenever the network changes, and where it starts.
-    if (merged && er !== lastRoom) {
-      items.push(h('div', { class: 'cnote via', 'data-key': `via:${ev.event_id}` }, h('img', { src: appOf(er.app)?.icon, alt: '' }), T`cez ${appOf(er.app)?.name}`));
-      prev = null;
-    }
+    if (merged && er !== lastRoom) put(() => h('div', { class: 'cnote via', 'data-key': `via:${ev.event_id}` }, h('img', { src: appOf(er.app)?.icon, alt: '' }), T`cez ${appOf(er.app)?.name}`));
     // The chat opened with unread messages: they start below this line, and the chat opens on it.
-    if (S.newFrom?.room === er.id && S.newFrom.event === ev.event_id) { items.push(h('div', { class: 'cnew' }, T('Nové správy'))); prev = null; }
+    if (S.newFrom?.room === er.id && S.newFrom.event === ev.event_id) put(() => h('div', { class: 'cnew' }, T('Nové správy')));
     const grouped = !!prev && prev.sender === ev.sender && ev.origin_server_ts - prev.origin_server_ts < 5 * 60e3;
     // A run of one person's messages wears their picture at its last message, as Messenger does: a bubble is built
     // once the next message says whether the run goes on.
     finish(grouped);
+    if (drawn) return items;
     open = { at: items.length, room: er, ev, grouped };
     items.push(null);
     prev = last = ev;
     lastRoom = er;
   }
   finish(false);
+  if (to === msgs.length) notesUntil(Infinity);
+  return items;
+}
+
+/** `e`: the open chat's inbox entry; a merged one shows all of its chats and writes to `r`. */
+export function chatView(r: Room, e: Entry | null = null) {
+  const t = timelineOf(r);
+  const merged = !!t.g;
+  const m = roomModel(r);
+  msChannelLook(r);
+  const partner = dmPartner(r);
+  const app = APPS.find((a) => a.id === r.app);
+  for (const x of t.parts) {
+    const mx = roomModel(x);
+    if (!x.historyDone && !x.loading && (mx.messages.length < 30 || mx.messages.some((ev) => ev.archivePreview))) setTimeout(() => loadRoomHistory(x));
+    if (mx.messages.length) receiptLogFor(x, mx.messages[0]!.origin_server_ts);
+  }
+  const msgs = t.msgs;
+  const from = chatFrom(t.holder, msgs);
+  const to = chatTo(t.holder, msgs), cut = to < msgs.length;
+  const items = chatLines(r, t, from, to);
   if (!cut) {
-    notesUntil(Infinity);
     for (const x of t.parts) items.push(...laterBubbles(x, roomModel(x)));
     items.push(...relayBar(t.parts));
   }

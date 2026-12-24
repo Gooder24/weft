@@ -579,10 +579,12 @@ export function findNewStart(open: Entry) {
 /** What the window drew last: the list of chats, and which of them is open. */
 let lastDrawn: { list: Entry[]; open: Entry | null; box: unknown } | null = null;
 export let chatAlone = false;
+/** The open chat is what the window drew last, with nothing over it. */
+export const chatShown = () => !S.panel && !S.overlay && S.surface !== 'feed' && lastDrawn?.open?.kind === 'room' && lastDrawn.open.key === selKey() && lastDrawn.box === S.box;
 /** Draws the open chat again and nothing else: more of its older messages came or are to be drawn. The chats beside it
  *  stay as they are on the screen; with a window over them, or another chat on the screen, everything is drawn. */
 export function renderChat(): boolean {
-  chatAlone = !S.panel && !S.overlay && S.surface !== 'feed' && lastDrawn?.open?.kind === 'room' && lastDrawn.open.key === selKey() && lastDrawn.box === S.box;
+  chatAlone = chatShown();
   const alone = chatAlone;
   try { render(); return alone; } finally { chatAlone = false; }
 }

@@ -1,10 +1,10 @@
 import { endDraw, startDraw } from '../keep.ts';
-import type { CallError, Child, LinkField, LinkStep, Login, Overlay, ViewNode } from '../types.ts';
+import type { CallError, Child, LinkField, LinkStep, Login, Overlay, Room, ViewNode } from '../types.ts';
 import type { ChatSpot } from './all.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { warmAvatars, laidOut, chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
+import { chatFrom, chatLines, chatShown, chatTo, warmAvatars, laidOut, chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -405,6 +405,46 @@ export function focusBox() {
   S.caret = null;
 }
 
+/** The message at the top of the open chat's window, and how far below the top it is. */
+function spotOf(chat: HTMLElement): ChatSpot | null {
+  const top = chat.getBoundingClientRect().top;
+  // They stand one under another: the first one in sight is found by halves.
+  const rows = chat.querySelectorAll<HTMLElement>('[data-event]');
+  let a = 0, b = rows.length;
+  while (a < b) { const mid = (a + b) >> 1; if (rows[mid]!.getBoundingClientRect().bottom > top) b = mid; else a = mid + 1; }
+  const first = rows[a];
+  return first ? { id: first.dataset.event!, offset: first.getBoundingClientRect().top - top, drawFrom: rows[Math.max(0, a - 3)]!.dataset.event } : null; // not all that was scrolled through above it
+}
+
+/** Draws the open chat's older messages (from `drawFrom`) over those on the screen and nothing else, so it takes the
+ *  same however many are drawn already. False when the whole chat is to be drawn: at its beginning, with something over
+ *  it, or while it is still going to a place. What changed in the messages on the screen waits for the draw it asked for. */
+export function drawOlder(r: Room): boolean {
+  const chat = document.querySelector<HTMLElement>('#app > .shell > .workarea > .workspace-message [data-scroll=chat]'), start = chat?.firstElementChild;
+  if (!chat || !start?.matches('.cstart:empty') || S.view !== 'main' || !chatShown() || S.shownThread !== S.selected || S.shownKey !== selKey()
+    || spotWant || S.scrollNew || S.newFrom?.short || S.pickScroll || (S.focusEvent && S.focusScrolled !== S.focusEvent)
+    || (!chat.hasAttribute('data-cut') && chat.scrollHeight - chat.scrollTop - chat.clientHeight <= 40)) return false;
+  const t = timelineOf(r), from = chatFrom(t.holder, t.msgs), first = chat.querySelector<HTMLElement>('[data-event]');
+  let at = from; // where the first one on the screen stands
+  while (at < t.msgs.length && t.msgs[at]!.event_id !== first?.dataset.event) at++;
+  if (!from || at === from || at + 1 >= chatTo(t.holder, t.msgs) || first!.parentNode !== chat) return false;
+  const spot = spotOf(chat), under: Node[] = [];
+  for (let n = first!.nextSibling; n; n = n.nextSibling) under.push(n);
+  setRenderEpoch(renderEpoch + 1);
+  startDraw();
+  let lines: Node[];
+  // The first one on the screen anew too: there was a day's line over it, and maybe it goes on in somebody's run.
+  try { lines = chatLines(r, t, from, at + 1, true).filter(Boolean) as Node[]; } finally { endDraw(); }
+  patching = true;
+  try { patchChildren(chat, [start, ...lines, ...under]); } finally { patching = false; }
+  const kept = spot && chat.querySelector(`[data-event="${CSS.escape(spot.id)}"]`);
+  if (kept) chat.scrollTop += kept.getBoundingClientRect().top - chat.getBoundingClientRect().top - spot.offset;
+  railMark(chat);
+  watchLinks(chat);
+  watchReels(chat);
+  return true;
+}
+
 /** True while render() swaps the DOM (hmInput reads it). */
 export let patching = false;
 export function render() {
@@ -455,16 +495,7 @@ export function render() {
   const gap = chat ? chat.scrollHeight - chat.scrollTop - chat.clientHeight : 0;
   const cut = !!chat?.hasAttribute('data-cut'); // its end is not drawn yet (chatBelow): this is not it
   if (gap <= 1 && !cut) S.onLine = false;
-  let spot: ChatSpot | null = null;
-  if (chat && (gap > 40 || cut || (S.onLine && gap > 1))) {
-    const top = chat.getBoundingClientRect().top;
-    // They stand one under another: the first one in sight is found by halves.
-    const rows = chat.querySelectorAll<HTMLElement>('[data-event]');
-    let a = 0, b = rows.length;
-    while (a < b) { const mid = (a + b) >> 1; if (rows[mid]!.getBoundingClientRect().bottom > top) b = mid; else a = mid + 1; }
-    const first = rows[a];
-    if (first) spot = { id: first.dataset.event!, offset: first.getBoundingClientRect().top - top, drawFrom: rows[Math.max(0, a - 3)]!.dataset.event }; // not all that was scrolled through above it
-  }
+  const spot = chat && (gap > 40 || cut || (S.onLine && gap > 1)) ? spotOf(chat) : null;
   if (same) anchor = spot;
   // Leaving a chat (or merging it) remembers where it was; another chat opens where it was left.
   const key = S.selected ? selKey() : null;
