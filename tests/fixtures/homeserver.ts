@@ -1313,9 +1313,9 @@ location.replace('/');
 
   // An outage (`cut(true)`): asus's Caddy answers for a service that is down, also what waits for one at that moment.
   const gone = () => new Response('', { status: 502 });
-  let isCut = false, endOutage: (r: Response) => void = () => {};
-  let outage = new Promise<Response>((done) => { endOutage = done; });
-  const cut = (on: boolean) => { isCut = on; if (on) { endOutage(gone()); outage = new Promise((done) => { endOutage = done; }); } };
+  let isCut = false, endOutage: () => void = () => {};
+  let outage = new Promise<void>((done) => { endOutage = done; });
+  const cut = (on: boolean) => { isCut = on; if (on) { endOutage(); outage = new Promise((done) => { endOutage = done; }); } };
   const sent = new Map<string, number>();
   async function packed(req: Request, path: string, res: Response): Promise<Response> {
     if (!res.body || res.status === 304) return res;
@@ -1336,7 +1336,7 @@ location.replace('/');
     idleTimeout: 60,
     async fetch(req): Promise<Response> {
       const u = new URL(req.url);
-      const got = isCut && u.pathname.startsWith('/_') ? gone() : await Promise.race([route(req), outage]);
+      const got = isCut && u.pathname.startsWith('/_') ? gone() : await Promise.race([route(req), outage]) ?? gone();
       return o.gzip ? packed(req, u.pathname, got) : got;
     },
   });

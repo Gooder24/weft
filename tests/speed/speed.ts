@@ -163,9 +163,11 @@ type Traced = { name: string; ph: string; pid: number; tid: number; ts: number; 
 async function traced(run: () => Promise<unknown>) {
   await page.tracing.start({ categories: ['-*', 'disabled-by-default-devtools.timeline', 'blink.user_timing'] });
   let raw: Uint8Array | undefined;
-  try { await sample(5); await run(); await sample(5); } finally { raw = await page.tracing.stop(); }
+  try { await sample(5); await run(); await sample(5); await page.evaluate(() => { performance.mark('speed:own'); }); } finally { raw = await page.tracing.stop(); }
   const events = (JSON.parse(new TextDecoder().decode(raw)) as { traceEvents: Traced[] }).traceEvents;
-  const main = new Set(events.filter((e) => e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map((e) => `${e.pid}/${e.tid}`));
+  // only Weft's own page (its marks say which): a browser's built-in extension has a thread of the same name
+  const own = new Set(events.filter((e) => e.name.startsWith('speed:')).map((e) => e.pid));
+  const main = new Set(events.filter((e) => e.name === 'thread_name' && e.args?.name === 'CrRendererMain' && own.has(e.pid)).map((e) => `${e.pid}/${e.tid}`));
   let tasks = events.filter((e) => e.name === 'RunTask' && e.ph === 'X' && main.has(`${e.pid}/${e.tid}`)).map((e) => ({ from: e.ts, to: e.ts + (e.dur ?? 0), ms: (e.tdur ?? e.dur ?? 0) / 1000 }));
   const marks = events.filter((e) => e.name.startsWith('speed:')).sort((a, b) => a.ts - b.ts);
   /** Pairs of marks `speed:<what>:<n>:a` and `…:b`: the thread's work from one to the other, a key's and a click's to the end of
@@ -343,6 +345,18 @@ const groups: Record<string, () => Promise<void>> = {
     await find(use('search', 'Hľadanie chatu (Ctrl+K)'), 'zita');
     await find(use('search', 'Hľadanie slova v správach'), 'autobus');
     if (!opt.bare) await find(use('search', 'Hľadanie starej správy'), RARE.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
+    for (const name of [HUGE_GROUP, LONG_CHAT]) {
+      await key('Control+k');
+      await there('.cmdinput');
+      await type(name, 60);
+      await page.waitForFunction((n) => document.querySelector('.results .res.on')?.textContent?.includes(n), { timeout: 15_000 }, name);
+      await Bun.sleep(500);
+      await measure(use('search', 'Otvorenie chatu z hľadania'), () => key('Enter'), titled(name), 900);
+    }
+    await measure(use('search', 'Nová správa (Ctrl+N)'), () => key('Control+n'), `document.querySelectorAll('.cmd.new .res').length > 5`);
+    await measure(use('search', 'Nová správa: písanie'), async () => { await type('zita', 110); for (let i = 0; i < 6; i++) { await key('ArrowDown'); await Bun.sleep(90); } }, '', 0);
+    await key('Escape');
+    await Bun.sleep(300);
     await goTo(LONG_CHAT);
     await key('Control+f');
     await there('.chatfind input');
@@ -363,6 +377,11 @@ const groups: Record<string, () => Promise<void>> = {
       const was = await page.evaluate(() => location.hash);
       await measure(use('chat', 'Prepnutie chatu'), () => page.mouse.click(at!.x, at!.y), `location.hash !== ${JSON.stringify(was)} && document.querySelectorAll('${CHAT} [data-event]').length > 0`, 700);
     }
+    const react = await page.evaluate((sel) => { const r = [...document.querySelectorAll(`${sel} [data-event]`)].at(-1)!.querySelector('.bubble')!.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, CHAT);
+    await page.mouse.move(react.x, react.y);
+    await Bun.sleep(300);
+    const qr = await page.evaluate((sel) => { const r = [...[...document.querySelectorAll(`${sel} [data-event]`)].at(-1)!.querySelectorAll<HTMLElement>('.qr')].find((x) => x.offsetWidth)?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, CHAT);
+    if (qr) await measure(use('chat', 'Reakcia'), () => page.mouse.click(qr.x, qr.y), `[...document.querySelectorAll('${CHAT} [data-event]')].at(-1)?.querySelector('.react')`, 900);
     for (const name of [LONG_CHAT, HUGE_GROUP]) {
       await goTo(name);
       const wheel = async (n: number, dy: number) => { for (let i = 0; i < n; i++) { await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 400, deltaX: 0, deltaY: dy }); await Bun.sleep(60); } };
@@ -516,6 +535,20 @@ try {
     await Bun.sleep(1500);
   };
   if (!opt.check) await kept();
+  if (!opt.check && !opt.bare && wants('search')) {
+    // the first Ctrl+K of all makes the index of old messages and keeps it on the device; it is read there from then on
+    said('index starých správ');
+    await key('Control+k');
+    await page.waitForFunction(() => new Promise<boolean>((done) => {
+      const r = indexedDB.open('weft-offline', 1);
+      r.onsuccess = () => {
+        const st = r.result.transaction('kv').objectStore('kv'), n = (kind: string) => st.count(IDBKeyRange.bound(`${kind}:`, `${kind}:\uffff`)), hist = n('hist'), words = n('words');
+        words.onsuccess = () => { r.result.close(); done(words.result >= hist.result); };
+      };
+      r.onerror = () => done(false);
+    }), { timeout: 30_000, polling: 500 }).catch(() => said('klient index neukladá'));
+    await key('Escape');
+  }
   // The check goes on to another round only while something is over its limit: what is slow in every round is Weft, not the machine.
   for (; round < rounds && (!round || !opt.check || (Date.now() - t0 < 60_000 && Object.keys(LIMITS).some((n) => overOf(n).length))); round++) {
     said(`kolo ${round + 1} z ${rounds}: štart`);
