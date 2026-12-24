@@ -122,6 +122,7 @@ export function serverSearch(o: Overlay): void {
 // instead of summarising and splitting every message again. A new message costs one row, the others stay as they are.
 const searchRowsOf = new WeakMap<RoomModel, SearchHit[]>();
 const rowOf = new WeakMap<Ev, SearchHit>();
+const rowWords = (text: string) => wordsIn(text).map((w) => ` ${w}`).join('');
 /** One chat's rows, gathered some messages at a time: at each `yield` a key or a frame may come between. */
 function* searchRows(m: RoomModel): Generator<void, SearchHit[], void> {
   const had = searchRowsOf.get(m);
@@ -136,7 +137,7 @@ function* searchRows(m: RoomModel): Generator<void, SearchHit[], void> {
     // a voice message's length is known once its player measured it
     if (!row || row.content !== content || content.msgtype === 'm.audio') {
       const text = messageSummary(m, ev);
-      rowOf.set(ev, row = { ev, text, words: wordsOf(text), content });
+      rowOf.set(ev, row = { ev, text, words: rowWords(text), content });
       done += 7;
     }
     rows.push(row);
@@ -229,7 +230,7 @@ function searchItem(e: Entry): SearchItem {
       || (e.room?.archiveOnly && e.room.bridgeName && e.room.bridgeName !== e.title ? e.room.bridgeName : ''),
     members: e.kind === 'room' && !partner ? joinedPeople(e.room!).map(([id]) => memberName(e.room, id)) : [],
     rows: e.kind === 'room' ? function* () { return previewOnly(e.room!) ? [] : yield* searchRows(roomModel(e.room!)); }
-      : function* () { return [e.thread!.root, ...e.thread!.replies].filter((ev) => !ev.pending).map((ev) => { const text = bodyOf(ev); return { ev, text, words: wordsOf(text), content: ev.content }; }); },
+      : function* () { return [e.thread!.root, ...e.thread!.replies].filter((ev) => !ev.pending).map((ev) => { const text = bodyOf(ev); return { ev, text, words: rowWords(text), content: ev.content }; }); },
   };
 }
 
@@ -434,14 +435,14 @@ function* searchSteps(o: Overlay, base: SearchBase, query: string, scan: SearchS
 
 /** The messages of `from` in which every stem starts a word, chat by chat, and the pool a longer query goes on from. */
 function* searchMessages(from: SearchNarrow['pool'], stems: string[], named: Set<SearchItem>, { found, ids }: SearchScan): Generator<void, SearchNarrow['pool'], void> {
-  const pool: SearchNarrow['pool'] = [];
+  const pool: SearchNarrow['pool'] = [], starts = stems.map((s) => ` ${s}`);
   let n = 0;
   for (const { it, rows: had } of from) {
     if (!(++n % 100)) yield; // thousands of old chats have no rows here
     const rows: SearchHit[] = [];
     for (const row of had || (yield* it.rows())) {
       if (!(++n % 100)) yield;
-      if (!stems.every((tok) => row.words.some((w) => w.startsWith(tok)))) continue;
+      if (!starts.every((s) => row.words.includes(s))) continue;
       rows.push(row);
       if (!ids.has(row.ev.event_id)) { ids.add(row.ev.event_id); found.push({ e: it.e, ev: row.ev, text: row.text }); }
     }

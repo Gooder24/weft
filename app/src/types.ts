@@ -195,8 +195,9 @@ export type RemoteState = {
   /** Why the network tells nothing more about the people found, once it refused ('' when it simply cannot). */
   infoDown?: string;
 };
-/** Ctrl+K's search over a chat's messages (main/35-search-new-chat-menus.ts searchRows): the message, its words and content. */
-export type SearchHit = { ev: Ev; text: string; words: string[]; content?: Content };
+/** Ctrl+K's search over a chat's messages (main/35-search-new-chat-menus.ts searchRows): the message, its words in one
+ *  text, a space before each (a list of them takes four times the memory), and its content. */
+export type SearchHit = { ev: Ev; text: string; words: string; content?: Content };
 /** One chat as Ctrl+K's search reads it (main/35 searchItems): its names, its members' names and its message rows. */
 export type SearchItem = { e: Entry; partner: [string, Member] | false | null | undefined; name: string; partnerName: string; groupName: string | undefined; members: string[]; rows: () => Generator<void, SearchHit[], void> };
 /** What search gathered of every chat while Weft's data stayed the same (main/35 searchBase). */
