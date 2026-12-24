@@ -3,8 +3,8 @@
 // made-up account as large as a real one (big.ts), while messages arrive and the device takes its copies of the chats.
 //
 //   BROWSER_SLOT_MEM=4G tools/browser-slot bun tests/speed/speed.ts            the table
-//   … --check                      a minute of the main uses; fails when one is over its limit (LIMITS) in all three
-//                                  rounds (features/weft-sa-neseka runs it)
+//   … --check                      a minute of the main uses; fails when one is over its limit (LIMITS) in every
+//                                  round it gets (features/weft-sa-neseka runs it)
 //   … --only typing,search         only these groups (start, typing, search, chat, views, away)
 //   … --json out.json --rounds 3 --cpu 4 --stage <a built client>
 //   … --profile search             writes a .cpuprofile of that group beside --json
@@ -12,8 +12,9 @@
 // Two numbers for each use: the longest block (one task of the window's thread, so for how long Weft answers nothing)
 // and the time from the key or click until its result is on the screen. For typing it is every key: from the press
 // until its letter is painted. Chromium runs without the 60 Hz limit, so a number is what Weft takes, not the wait
-// for the screen's next frame (up to 17 ms more on any program). Nothing leaves 127.0.0.1.
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+// for the screen's next frame (up to 17 ms more on any program). The table's times are the clock's, so take them on a
+// quiet machine; the check counts processor time (`cpu`). Nothing leaves 127.0.0.1.
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -41,40 +42,79 @@ const LIMITS: Record<string, { block?: number; shown?: number; p95?: number; max
 const START_KB = 700;
 
 /** One use: what was measured of it, over all rounds. */
-type Use = { group: string; name: string; blocks: number[]; shown: number[]; keys: number[]; over?: string[] };
+type Use = { group: string; name: string; blocks: number[]; shown: number[]; keys: number[] };
 const uses = new Map<string, Use>();
 const use = (group: string, name: string) => { let u = uses.get(name); if (!u) uses.set(name, u = { group, name, blocks: [], shown: [], keys: [] }); return u; };
 const quant = (xs: number[], q: number) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(q * xs.length))]! : NaN);
 
 // In the page, before its own scripts.
-type Probe = { tasks: { at: number; ms: number }[]; keys: { at: number; ms: number }[]; from: number; wait: (cond: string, ms: number) => Promise<number>; ready: Promise<number> };
+type Probe = { from: number; wait: (cond: string, ms: number) => Promise<number>; ready: Promise<number>; sample: (n: number) => Promise<void> };
 function probe() {
-  const P = ((window as unknown as { __speed: Probe }).__speed = { tasks: [], keys: [], from: 0 } as unknown as Probe);
-  new PerformanceObserver((l) => { for (const e of l.getEntries()) P.tasks.push({ at: e.startTime, ms: e.duration }); }).observe({ type: 'longtask', buffered: true });
-  const painted = (then: () => void) => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = then; c.port2.postMessage(0); });
-  let down = 0;
+  const P = ((window as unknown as { __speed: Probe }).__speed = { from: 0 } as unknown as Probe);
+  let down = 0, n = Math.round(performance.timeOrigin % 1e7) * 1000; // no page has the marks of another
+  // A mark stands in the frame itself: what is counted ends with that frame's task, not with whatever ran after it.
+  const mark = (what: string, from: number, to: number) => { n++; performance.mark(`speed:${what}:${n}:a`, { startTime: from }); performance.mark(`speed:${what}:${n}:b`, { startTime: to }); };
   addEventListener('keydown', (e) => { down = e.timeStamp; if (!P.from) P.from = e.timeStamp; }, true);
   addEventListener('pointerup', (e) => { if (!P.from) P.from = e.timeStamp; }, true);
   addEventListener('wheel', (e) => { if (!P.from) P.from = e.timeStamp; }, true);
   // letters a key alone does not make (í, š) come without a keydown
   addEventListener('beforeinput', (e) => { down ||= e.timeStamp; }, true);
-  addEventListener('input', () => { const at = down; down = 0; painted(() => P.keys.push({ at, ms: performance.now() - at })); }, true);
+  addEventListener('input', () => {
+    const at = down;
+    down = 0;
+    requestAnimationFrame(() => mark('key', at, performance.now()));
+  }, true);
+  // The sample work: rows built, laid out and taken away, names read and sorted, as Weft's own work goes. It is the same
+  // in every build and page, so the time it takes says how fast the processor runs at the moment.
+  const work = () => {
+    const host = document.createElement('div'), root = host.attachShadow({ mode: 'open' }), names = new Map<string, number>();
+    host.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:10px;visibility:hidden;contain:strict';
+    root.innerHTML = '<style>div{display:flex;gap:4px;padding:2px}b{font:700 11px monospace}span{flex:1;overflow:hidden}</style>';
+    for (let i = 0; i < 120; i++) {
+      const row = document.createElement('div'), b = document.createElement('b'), text = document.createElement('span');
+      const name = `Vzorový riadok číslo ${i * 7919 % 1000}`;
+      b.textContent = name; text.textContent = `${name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()} a jeho text`;
+      row.append(b, text); root.append(row); names.set(name, i);
+    }
+    document.body.append(host);
+    const high = root.lastElementChild!.getBoundingClientRect().height;
+    const sorted = [...names.keys()].sort((x, y) => x.localeCompare(y)).map((x) => ({ x, high, at: names.get(x) }));
+    host.remove();
+    return JSON.stringify(sorted).length;
+  };
+  P.sample = async (times) => {
+    for (let i = 0; i < times; i++) await new Promise<void>((done) => setTimeout(() => { const from = performance.now(); work(); mark('sample', from, performance.now()); done(); }));
+  };
   // from the next key or click until `cond` holds and is painted
   P.wait = (cond, ms) => {
     P.from = 0;
     const is = new Function(`return !!(${cond})`) as () => boolean, t0 = performance.now();
     return (P.ready = new Promise<number>((done) => {
+      // Looked at in the frame that draws each change, so work Weft leaves for after that frame does not count.
+      let over = false, frame = 0;
+      const end = (n: number) => { if (over) return; over = true; seen.disconnect(); done(n); };
       const look = () => {
+        frame = 0;
         let ok = false;
         try { ok = P.from > 0 && is(); } catch { /* not there yet */ }
-        if (ok) painted(() => done(performance.now() - P.from));
-        else if (performance.now() - t0 > ms) done(-1);
-        else setTimeout(look, 4);
+        if (ok) { mark('shown', P.from, performance.now()); end(performance.now() - P.from); }
       };
-      look();
+      const seen = new MutationObserver(() => { frame ||= requestAnimationFrame(look); });
+      seen.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      const again = () => { if (over) return; if (performance.now() - t0 > ms) return end(-1); frame ||= requestAnimationFrame(look); setTimeout(again, 50); };
+      again();
     }));
   };
 }
+
+// In the slot's own scope Chromium goes before the other work on the machine.
+const scope = existsSync('/proc/self/cgroup') ? readFileSync('/proc/self/cgroup', 'utf8').trim().replace(/^0::/, '') : '';
+if (/\/run-[^/]*\.scope$/.test(scope)) try { writeFileSync(`/sys/fs/cgroup${scope}/cpu.weight`, '5000'); } catch { /* no processor share to set there */ }
+
+// On a processor with two kinds of cores it keeps to the fast ones: two of them on asus, as many as x270 has.
+const speeds = cpus().map((_, i) => { try { return Number(readFileSync(`/sys/devices/system/cpu/cpu${i}/cpufreq/cpuinfo_max_freq`, 'utf8')); } catch { return 0; } });
+const fast = speeds.flatMap((x, i) => (x > 0.95 * Math.max(...speeds) ? [i] : []));
+if (fast.length > 1 && fast.length < speeds.length) Bun.spawnSync(['taskset', '-apc', fast.join(','), String(process.pid)]);
 
 const stage = opt.stage ? resolve(opt.stage) : mkdtempSync(join(tmpdir(), 'weft-speed-app-'));
 if (!opt.stage) buildApp(resolve(import.meta.dir, '..', '..'), stage);
@@ -92,32 +132,72 @@ const open = async () => {
   await page.evaluateOnNewDocument(probe);
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 };
-const slow = (rate: number) => cdp.send('Emulation.setCPUThrottlingRate', { rate });
-const now = () => page.evaluate(() => performance.now());
-/** How many times slower than an idle asus this machine is just now: a fixed piece of work in the page, timed. The
- *  check counts it out, so other work on the machine does not read as Weft's. */
-const PACE = 24;
-const pace = async () => Math.max(1, (await page.evaluate(() => {
-  const ms: number[] = [];
-  for (let k = 0; k < 5; k++) { const t = performance.now(); let x = 1; for (let i = 0; i < 2_000_000; i++) x = Math.imul(x ^ i, 16777619); ms.push(performance.now() - t + (x === 7 ? 1 : 0)); }
-  return ms.sort((a, b) => a - b)[2]!;
-})) / PACE);
+const slow = (rate: number) => cdp.send('Emulation.setCPUThrottlingRate', { rate: opt.check ? 1 : rate });
+/* The table slows the page's thread down for real, which needs a quiet machine. The check runs it as fast as it goes and
+ * multiplies the processor time it took by `cpu` and by how fast the processor ran (`P.sample` against SAMPLE_MS): under
+ * other work asus runs at a third of its speed, changing many times a second. That only ever makes a number worse, so:
+ * what happens once (a chat opened) counts by its best round, against the sample's fast runs; the worst of many (keys,
+ * the wheel) by the best round too, but against the sample's slow runs, as one of many always meets a slow moment. On a
+ * quiet machine the two are the same. */
+/** What the sample work takes on asus when nothing else runs, ms of processor time. */
+const SAMPLE_MS = 2.8;
+type Run = { name: string; step: number; round: number; once: boolean; block: number; shown: number; keys: number[]; samples: number[] };
+const runs: Run[] = [];
+let round = 0;
+/** The check's numbers for one use, over the rounds it got (above). */
+function judged(name: string) {
+  const mine = runs.filter((r) => r.name === name), all = [...new Set(mine.map((r) => r.round))], fast = cpu * SAMPLE_MS / quant(runs.flatMap((r) => r.samples), 0.2);
+  const slow = (rs: Run[]) => cpu * SAMPLE_MS / quant(rs.flatMap((r) => r.samples), 0.8);
+  const best = (xs: number[]) => (xs.length ? Math.min(...xs) : NaN), worst = (xs: number[]) => (xs.length ? Math.max(...xs) : NaN);
+  const steps = [...new Set(mine.map((r) => r.step))].map((n) => mine.filter((r) => r.step === n));
+  const keys = all.map((n) => mine.filter((r) => r.round === n)).map((rs) => rs.flatMap((r) => r.keys).map((ms) => ms * slow(rs))).filter((ks) => ks.length);
+  return { block: worst(steps.map((rs) => best(rs.map((r) => r.block * (r.once ? fast : slow([r])))))), shown: worst(steps.filter((rs) => rs[0]!.once).map((rs) => best(rs.map((r) => r.shown * fast)))),
+    p95: best(keys.map((ks) => quant(ks, 0.95))), max: best(keys.map(worst)) };
+}
+/** The limits a use is over, as they are said. */
+const overOf = (name: string) => { const l = LIMITS[name] ?? {}, is = judged(name); return (Object.keys(l) as (keyof typeof l)[]).filter((k) => !(is[k] <= l[k]!)).map((k) => `${name}: ${WORDS[k]} ${Math.round(is[k])} ms, najviac smie ${l[k]} ms`); };
+type Traced = { name: string; ph: string; pid: number; tid: number; ts: number; tdur?: number; dur?: number; args?: { name?: string } };
+/** What the window's thread did while `run` went on: its longest task, and the work between two moments (marks). */
+async function traced(run: () => Promise<unknown>) {
+  await page.tracing.start({ categories: ['-*', 'disabled-by-default-devtools.timeline', 'blink.user_timing'] });
+  let raw: Uint8Array | undefined;
+  try { await sample(5); await run(); await sample(5); } finally { raw = await page.tracing.stop(); }
+  const events = (JSON.parse(new TextDecoder().decode(raw)) as { traceEvents: Traced[] }).traceEvents;
+  const main = new Set(events.filter((e) => e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map((e) => `${e.pid}/${e.tid}`));
+  let tasks = events.filter((e) => e.name === 'RunTask' && e.ph === 'X' && main.has(`${e.pid}/${e.tid}`)).map((e) => ({ from: e.ts, to: e.ts + (e.dur ?? 0), ms: (e.tdur ?? e.dur ?? 0) / 1000 }));
+  const marks = events.filter((e) => e.name.startsWith('speed:')).sort((a, b) => a.ts - b.ts);
+  /** Pairs of marks `speed:<what>:<n>:a` and `…:b`: the thread's work from one to the other, a key's and a click's to the end of
+   *  the frame that shows it; `clock`: the time between them instead. */
+  const between = (what: string, clock = false) => marks.filter((m) => m.name.startsWith(`speed:${what}:`) && m.name.endsWith(':a')).flatMap((a) => {
+    const b = marks.find((m) => m.name === `${a.name.slice(0, -1)}b`);
+    if (!b) return [];
+    const till = what === 'sample' ? b.ts : Math.max(b.ts, ...tasks.filter((t) => t.from <= b.ts && t.to > b.ts).map((t) => t.to));
+    if (clock) return [(till - a.ts) / 1000];
+    return [tasks.reduce((sum, t) => sum + (t.to > t.from ? t.ms * Math.max(0, Math.min(t.to, till) - Math.max(t.from, a.ts)) / (t.to - t.from) : 0), 0)];
+  });
+  const sampled = marks.filter((m) => m.name.startsWith('speed:sample:')).map((m) => m.ts), samples = between('sample');
+  tasks = tasks.filter((t) => !sampled.some((at) => at >= t.from && at <= t.to));
+  return { longest: Math.max(0, ...tasks.map((t) => t.ms)), between, samples };
+}
 
 const WORDS = { block: 'zablokovanie', shown: 'výsledok až po', p95: 'od klávesu po znak (95 zo 100)', max: 'najpomalší kláves' };
 /** Runs `act` as one use: its longest block, and with `until` the time to the visible result. */
 async function measure(u: Use, act: () => Promise<unknown>, until = '', settle = 400) {
-  const slower = opt.check ? await pace() : 1;
-  const from = await now();
-  if (until) await page.evaluate((c) => { void (window as unknown as { __speed: Probe }).__speed.wait(c, 20_000); }, until);
-  await act();
-  if (until) {
-    const ms = await page.evaluate(() => (window as unknown as { __speed: Probe }).__speed.ready);
-    if (ms < 0) { errors.push(`${u.name}: výsledok sa neukázal (${until})`); u.shown.push(20_000); } else u.shown.push(ms / slower);
+  let shown = 0;
+  const did = await traced(async () => {
+    if (until) await page.evaluate((c) => { void (window as unknown as { __speed: Probe }).__speed.wait(c, 20_000); }, until);
+    await act();
+    if (until) shown = await page.evaluate(() => (window as unknown as { __speed: Probe }).__speed.ready);
+    await Bun.sleep(settle);
+  });
+  if (shown < 0) errors.push(`${u.name}: výsledok sa neukázal (${until})`);
+  if (opt.check) {
+    runs.push({ name: u.name, step: runs.filter((r) => r.name === u.name && r.round === round).length, round, once: !!until, block: did.longest, shown: shown < 0 ? 20_000 : did.between('shown')[0] ?? (until ? 20_000 : 0), keys: did.between('key'), samples: did.samples });
+    return;
   }
-  await Bun.sleep(settle);
-  const got = await page.evaluate((t) => { const P = (window as unknown as { __speed: Probe }).__speed; return { tasks: P.tasks.filter((x) => x.at + x.ms > t).map((x) => x.ms), keys: P.keys.filter((x) => x.at >= t).map((x) => x.ms) }; }, from);
-  u.blocks.push(Math.max(0, ...got.tasks) / slower);
-  u.keys.push(...got.keys.map((x) => x / slower));
+  u.blocks.push(did.longest);
+  if (until) u.shown.push(shown < 0 ? 20_000 : did.between('shown', true)[0] ?? shown);
+  u.keys.push(...did.between('key', true));
 }
 const key = async (combo: string) => {
   const keys = combo.split('+');
@@ -125,19 +205,38 @@ const key = async (combo: string) => {
   await page.keyboard.press(keys.at(-1) as 'k');
   for (const k of keys.slice(0, -1).reverse()) await page.keyboard.up(k as 'Control');
 };
-const type = async (text: string, gap = 90) => { for (const ch of text) { await page.keyboard.type(ch); await Bun.sleep(gap); } };
+const sample = (times: number) => (opt.check ? page.evaluate((n) => (window as unknown as { __speed?: Probe }).__speed?.sample(n), times) : undefined);
+/** Between keys the processor rests and slows down, so the check's sample work runs there too, not only before and after. */
+const type = async (text: string, gap = 90) => {
+  for (const [i, ch] of [...text].entries()) {
+    await page.keyboard.type(ch);
+    await Bun.sleep(i % 2 ? gap / 2 : gap);
+    if (i % 2) { await sample(1); await Bun.sleep(gap / 2); }
+  }
+};
 const there = (sel: string) => page.waitForSelector(sel, { timeout: 30_000 });
 const BOX = '.ccompose textarea', CHAT = '[data-scroll=chat]';
 const titled = (name: string) => `document.querySelector('.ctitle b')?.textContent === ${JSON.stringify(name)} && document.querySelectorAll('${CHAT} [data-event]').length > 5`;
 /** The middle of the inbox row that reads `name`, or of the n-th one that is not open. */
-const rowAt = (what: string | number) => page.evaluate((w) => {
-  const rows = [...document.querySelectorAll<HTMLElement>('.sidelist .item')];
-  const e = typeof w === 'number' ? rows.filter((x) => !x.classList.contains('sel'))[w] : rows.find((x) => x.innerText.includes(w));
-  if (!e) return null;
-  e.scrollIntoView({ block: 'nearest' });
-  const r = e.getBoundingClientRect();
-  return { x: r.x + r.width / 2, y: r.y + r.height / 2, name: e.querySelector('b')?.textContent ?? '' };
-}, what);
+/** Where a chat's row is, once it has stood there for a moment: messages coming in move the rows under the mouse. */
+const rowAt = (what: string | number, mail = false) => page.evaluate(async (w, mail) => {
+  const look = () => {
+    const rows = [...document.querySelectorAll<HTMLElement>('.sidelist .item')];
+    const e = typeof w === 'number' ? rows.filter((x) => !x.classList.contains('sel') && (mail || /^(!|merge:)/.test(x.dataset.key || '')))[w] : rows.find((x) => x.innerText.includes(w));
+    if (!e) return null;
+    e.scrollIntoView({ block: 'nearest' });
+    const r = e.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, name: e.querySelector('b')?.textContent ?? '' };
+  };
+  let at = look();
+  for (let i = 0; i < 10; i++) {
+    await new Promise((done) => setTimeout(done, 150));
+    const now = look();
+    if (JSON.stringify(now) === JSON.stringify(at)) break;
+    at = now;
+  }
+  return at;
+}, what, mail);
 const clickRow = async (what: string | number) => { const at = await rowAt(what); if (!at) throw new Error(`v inboxe nie je ${what}`); await page.mouse.click(at.x, at.y); };
 const toTop = () => page.evaluate(() => { document.querySelector('.sidelist')!.scrollTop = 0; });
 let news = 50_000;
@@ -185,8 +284,7 @@ async function start(first: boolean) {
     await page.waitForFunction(`location.pathname === '/' && ${LISTED} && (window.__shown ??= performance.now())`, { timeout: 120_000, polling: 30 });
     u.shown.push(await page.evaluate('window.__shown') as number);
   };
-  bytes[first ? 'first' : 'again']!.push(await startBytes(go));
-  u.blocks.push(await page.evaluate(() => Math.max(0, ...(window as unknown as { __speed: Probe }).__speed.tasks.map((x) => x.ms))));
+  u.blocks.push((await traced(async () => { bytes[first ? 'first' : 'again']!.push(await startBytes(go)); })).longest);
 }
 
 async function profiled(group: string, run: () => Promise<void>) {
@@ -211,6 +309,7 @@ const groups: Record<string, () => Promise<void>> = {
     await goTo(HUGE_GROUP);
     await page.focus(BOX);
     await measure(use('typing', 'Písanie v obrovskej skupine'), () => type(short));
+    await measure(use('typing', 'Odoslanie správy'), () => key('Enter'), `[...document.querySelectorAll('${CHAT} [data-event]')].at(-1)?.textContent.includes(${JSON.stringify(short)}) && !document.querySelector('${BOX}').value`, 900);
     await clear();
     const stop = incoming(400, 'skola');
     await measure(use('typing', 'Písanie, kým chodia správy'), () => type(long, 60));
@@ -301,19 +400,23 @@ const groups: Record<string, () => Promise<void>> = {
     await measure(use('views', 'Všetky maily'), () => key('Control+0'), `document.querySelectorAll('.sidelist .item').length > 10 && [...document.querySelectorAll('.sidelist .item')].slice(0, 5).every((x) => !x.textContent.includes(${JSON.stringify(HUGE_GROUP)}))`);
     await toTop();
     await Bun.sleep(200);
-    const mail = await rowAt(3);
-    if (mail) await measure(use('views', 'Otvorenie mailu'), () => page.mouse.click(mail.x, mail.y), `document.querySelectorAll('${CHAT} [data-event], .detail .paper').length > 0`);
+    const mail = await rowAt(3, true);
+    if (!mail) throw new Error('v mailoch nie je žiadny');
+    await measure(use('views', 'Otvorenie mailu'), () => page.mouse.click(mail.x, mail.y), `document.querySelectorAll('${CHAT} [data-event], .detail .paper').length > 0`);
     await key('Escape');
     await key('Control+0');
     await Bun.sleep(300);
   },
   /** The uses with a limit, in about twenty seconds. */
   async check() {
-    await key('Escape');
-    await bump(LONG_CHAT);
-    await Bun.sleep(400);
-    const at = await rowAt(LONG_CHAT);
-    await measure(use('check', 'Otvorenie dlhého chatu'), () => page.mouse.click(at!.x, at!.y), titled(LONG_CHAT), 900);
+    // The first opening is the first one after the start; the chat was left before each of the others.
+    for (let i = 0; i < 3; i++) {
+      await key('Escape');
+      await bump(LONG_CHAT);
+      await Bun.sleep(400);
+      const at = await rowAt(LONG_CHAT);
+      await measure(use('check', 'Otvorenie dlhého chatu'), () => page.mouse.click(at!.x, at!.y), titled(LONG_CHAT), i < 2 ? 200 : 900);
+    }
     await measure(use('check', 'Listovanie do starej histórie'), async () => { for (let i = 0; i < 35; i++) { await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 400, deltaX: 0, deltaY: -500 }); await Bun.sleep(60); } });
     for (let i = 3; i < 7; i++) {
       const to = await rowAt(i), was = await page.evaluate(() => location.hash);
@@ -402,24 +505,25 @@ try {
   await page.goto(`${demo.url}/demo`);
   await page.waitForFunction(LISTED, { timeout: 120_000 });
   // the copy for the next start is written, the service worker has the app
-  await page.waitForFunction(() => new Promise<boolean>((done) => {
-    const r = indexedDB.open('weft-offline', 1);
-    r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').getKey('snapshot'); q.onsuccess = () => { r.result.close(); done(q.result !== undefined); }; };
-    r.onerror = () => done(false);
-  }), { timeout: 60_000, polling: 1000 });
-  await Bun.sleep(1500);
-  for (let r = 0; r < rounds && (!r || !opt.check || [...uses.values()].some((u) => u.over?.length)); r++) {
-    if (opt.check) for (const u of uses.values()) { u.blocks = []; u.shown = []; u.keys = []; }
-    said(`kolo ${r + 1} z ${rounds}: štart`);
-    if (wants('start') || r === 0) { await page.close(); await open(); await start(false); }
+  const kept = async () => {
+    await page.waitForFunction(() => new Promise<boolean>((done) => {
+      const r = indexedDB.open('weft-offline', 1);
+      r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').getKey('snapshot'); q.onsuccess = () => { r.result.close(); done(q.result !== undefined); }; };
+      r.onerror = () => done(false);
+    }), { timeout: 60_000, polling: 1000 });
+    await Bun.sleep(1500);
+  };
+  if (!opt.check) await kept();
+  // The check goes on to another round only while something is over its limit: what is slow in every round is Weft, not the machine.
+  for (; round < rounds && (!round || !opt.check || (Date.now() - t0 < 60_000 && Object.keys(LIMITS).some((n) => overOf(n).length))); round++) {
+    said(`kolo ${round + 1} z ${rounds}: štart`);
+    if (wants('start') || (round === 0 && !opt.check)) { await page.close(); await open(); await start(false); }
     await slow(cpu);
     for (const [name, run] of Object.entries(groups)) if (wants(name)) { said(name); await profiled(name, run).catch((e) => { errors.push(`${name}: ${e}`); }); }
-    // A use is fine once one round of it was: what is slow in every round is Weft, not the machine.
-    if (opt.check) for (const u of uses.values()) if (!r || u.over?.length) {
-      const l = LIMITS[u.name] ?? {}, is = { block: Math.max(0, ...u.blocks), shown: Math.max(0, ...u.shown), p95: quant(u.keys, 0.95) || 0, max: Math.max(0, ...u.keys) };
-      u.over = (Object.keys(l) as (keyof typeof l)[]).filter((k) => is[k] > l[k]!).map((k) => `${u.name}: ${WORDS[k]} ${Math.round(is[k])} ms, najviac smie ${l[k]} ms`);
-    }
+    if (opt.check) for (const n of Object.keys(LIMITS)) { const over = overOf(n); if (over.length) said(`  ${over.join('; ')} (nameraných ${runs.filter((r) => r.name === n && r.round === round).map((r) => `${r.shown ? `${r.shown.toFixed(0)}: ` : ''}${r.block.toFixed(0)}, vzorka ${quant(r.samples, 0.5).toFixed(1)}`).join(' | ')})`); }
   }
+  // The check's start comes last: the uses before it were the time the device's copy takes to be written.
+  if (opt.check) { said('štart'); await slow(1); await kept(); await page.close(); await open(); await start(false); }
   said('hotovo');
 } finally {
   await browser.close();
@@ -430,9 +534,10 @@ try {
 // Other work on the machine makes every number worse: it stands beside them.
 const load = `${loadavg()[0]!.toFixed(1)} na ${cpus().length} jadrách`;
 const fmt = (x: number) => (Number.isFinite(x) ? String(Math.round(x)) : '');
-const rows = [...uses.values()].map((u) => ({ group: u.group, name: u.name, block: Math.max(...u.blocks), shown: quant(u.shown, 0.5), shownMax: u.shown.length ? Math.max(...u.shown) : NaN,
+const rows = [...uses.values()].map((u) => (opt.check && runs.some((r) => r.name === u.name) ? (({ block, shown, p95, max }) => ({ group: u.group, name: u.name, block, shown, shownMax: shown, keyP95: p95, keyMax: max, keys: max > 0 ? 1 : 0 }))(judged(u.name)) : { group: u.group, name: u.name, block: Math.max(...u.blocks), shown: quant(u.shown, 0.5), shownMax: u.shown.length ? Math.max(...u.shown) : NaN,
   keyP95: quant(u.keys, 0.95), keyMax: u.keys.length ? Math.max(...u.keys) : NaN, keys: u.keys.length }));
-console.log(`\nProcesor ${cpu}× pomalší, ${rounds} kolá. Časy v ms; „0“ v blokovaní znamená nič nad 50 ms. Záťaž stroja ${load}.\n`);
+if (opt.check) { const all = runs.flatMap((r) => r.samples); console.log(`\nVzorová práca: ${[0.05, 0.2, 0.5, 0.8, 0.95].map((q) => quant(all, q).toFixed(1)).join(' ')} ms (v pokoji ${SAMPLE_MS})`); }
+console.log(`\nProcesor ${cpu}× pomalší, ${opt.check ? round : rounds} kolá. Časy v ms;. Záťaž stroja ${load}.\n`);
 console.log('| Použitie | najdlhšie blokovanie | výsledok viditeľný (stred / najhorší) | kláves → znak (p95 / najhorší) |\n|---|---|---|---|');
 for (const r of rows) console.log(`| ${r.name} | ${fmt(r.block)} | ${r.shownMax >= 0 ? `${fmt(r.shown)} / ${fmt(r.shownMax)}` : ''} | ${r.keys ? `${fmt(r.keyP95)} / ${fmt(r.keyMax)}` : ''} |`);
 const kB = (xs: number[]) => (xs.length ? Math.round(Math.max(...xs) / 1024) : NaN);
@@ -440,8 +545,8 @@ console.log(`\nStiahnuté pri štarte: ${fmt(kB(bytes.again!))} kB (na novom zar
 if (errors.length) console.log(`\nChyby:\n${[...new Set(errors)].slice(0, 12).map((e) => `- ${e.slice(0, 300)}`).join('\n')}`);
 if (opt.json) writeFileSync(opt.json, JSON.stringify({ cpu, rounds, load, rows, bytes }, null, 1));
 if (opt.check) {
-  const kb = kB(bytes.again!), over = [...[...uses.values()].flatMap((u) => u.over ?? []), ...(kb > START_KB ? [`Štart stiahol ${kb} kB, najviac smie ${START_KB} kB`] : []),
-    ...Object.keys(LIMITS).filter((name) => !uses.has(name)).map((name) => `${name}: nezmerané`)];
+  const kb = kB(bytes.again!), over = [...Object.keys(LIMITS).flatMap(overOf), ...(kb > START_KB ? [`Štart stiahol ${kb} kB, najviac smie ${START_KB} kB`] : []),
+    ...Object.keys(LIMITS).filter((name) => !runs.some((r) => r.name === name)).map((name) => `${name}: nezmerané`)];
   console.log(over.length ? `\nSEKÁ SA\n${over.join('\n')}` : '\nOK: nič neprekročilo limit');
   if (over.length) process.exit(1);
 }

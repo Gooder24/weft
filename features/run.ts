@@ -33,9 +33,10 @@ const OUT = join(DIR, 'out');
 const NOT_FEATURES = new Set(['README.md', 'KANDIDATI.md']);
 const CHROME = process.env.CHROME_PATH || ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p));
 
-type Feature = { id: string; nazov: string; stav: 'funguje' | 'chýba'; oblast: string[]; kontrola: string; naozaj: boolean };
+type Feature = { id: string; nazov: string; stav: 'funguje' | 'chýba'; oblast: string[]; kontrola: string; naozaj: boolean; sama: boolean };
 
-/** Every features/<id>.md: its first `# ` line, and the lines `Stav:`, `Oblasť:` and `Kontrola:`. */
+/** Every features/<id>.md: its first `# ` line, and the lines `Stav:`, `Oblasť:`, `Kontrola:` and `Sama:` (`áno`: it measures
+ *  time, so it runs before the others, alone). */
 function features(): Feature[] {
   return readdirSync(DIR).filter((f) => f.endsWith('.md') && !NOT_FEATURES.has(f)).sort().map((f) => {
     const text = readFileSync(join(DIR, f), 'utf8');
@@ -44,7 +45,7 @@ function features(): Feature[] {
     const stav = line('Stav');
     if (stav !== 'funguje' && stav !== 'chýba') throw new Error(`features/${f}: Stav je „${stav}“, má byť funguje alebo chýba`);
     return { id, stav, nazov: /^# (.+)$/m.exec(text)?.[1] ?? id, oblast: line('Oblasť').split(',').map((s) => s.trim()).filter(Boolean),
-      kontrola: line('Kontrola') || `${id}.check.ts`, naozaj: line('Naozaj') === 'áno' };
+      kontrola: line('Kontrola') || `${id}.check.ts`, naozaj: line('Naozaj') === 'áno', sama: line('Sama') === 'áno' };
   });
 }
 
@@ -106,9 +107,10 @@ const browser = await puppeteer.launch({
     ...(naozaj ? ['--ignore-certificate-errors'] : ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost'])],
 });
 let broken = 0;
-const queue = [...list];
+const queue = list.filter((f) => !f.sama);
 const again: Feature[] = []; // failed beside others: on a busy machine a check can miss its few seconds
 try {
+  for (const f of list) if (f.sama) await checkOne(f, list.length > 1);
   await Promise.all(Array.from({ length: Math.min(atOnce, list.length) }, async () => {
     for (let f = queue.shift(); f; f = queue.shift()) await checkOne(f, atOnce > 1 && list.length > 1);
   }));
@@ -166,7 +168,7 @@ async function checkOne(f: Feature, more: boolean) {
       await page.waitForSelector('.side .item', { timeout: naozaj ? 120000 : 20000 });
       await Bun.sleep(1000);
       const check = (await import(join(DIR, f.kontrola))).default as (w: Weft) => Promise<void>;
-      const limit = naozaj ? 600 : 90;
+      const limit = naozaj ? 600 : f.sama ? 180 : 90;
       await Promise.race([check(weft(page, base, cut, naozaj)), Bun.sleep(limit * 1000).then(() => { throw new Error(`kontrola nedobehla do ${limit} s`); })]);
       if (outside.length) error = `požiadavka mimo ${naozaj ? 'Weftu na asuse' : '127.0.0.1'}: ${outside[0]}`;
     } catch (e) {

@@ -47,6 +47,20 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`patchChildren`), keeping focus, caret and scroll. A handler must not use an element built in the same render
   (the patch may keep the old one): find it from the event (`e.currentTarget`, `closest`). Views that wire
   elements by hand are wrapped in `opaque()` and replaced whole. Lists pair children by `data-key`/`data-event`.
+  Weft must never stutter, also on x270 with his whole history (Karchi, 2026-12-24): what is long is a generator run
+  in steps of 8 ms (`runFor`: Ctrl+K, Ctrl+F), a key in the message box redraws the box alone, news waits for a gap
+  between keys (`refreshNews`), older messages and Ctrl+F redraw the chat alone (`renderChat`), a bubble is kept until
+  something it shows changes (`bubbleReads`), what several views work out is worked out once a draw (`app/src/keep.ts`),
+  the device's copies are written by `app/src/keep-worker.ts`, their pages never enter the chat's own room (`pageRoom`).
+  A picked chat is drawn before the list beside it
+  (`renderOpened`), the first one after a start as fast as the next, as a made-up chat is drawn out of sight in idle
+  moments (`69-first-chat.ts`), news is drawn in two halves (`renderList`, `renderBeside`), a chat's model takes a new
+  message without being built again (`modelWithAdded`), messages out of sight are not laid out (`content-visibility` in `app.css`), older ones are added a few
+  after each frame (`chatNearTop`), a chat left deep in its history opens there with a screenful drawn and the rest below
+  it in idle moments (`chatBelow`, `data-cut`; check `features/chat-pamata-miesto`), and what only decorates a chat (a
+  time to put in the calendar) is read after it is shown. A start takes only what changed: the archive's chat list `?since=`, minified releases; sync asks again at once
+  when the network is back or the computer wakes (`05-sync.ts`). Numbers and their limits: `tests/speed/speed.ts` (an
+  account as large as his, `big.ts`, processor 4× slower; `--check` is `features/weft-sa-neseka`).
   The inbox draws only rows in sight. Every scrolling list and pane carries a `data-scroll` key (overlay lists
   `listScroll(o)`, Settings `settings:<tab>`), so a render keeps its place; the mouse marking a row never scrolls,
   the keyboard's choice comes into sight, a new query starts at the top. Opening a chat or thread (any way: a shortcut, a click, a link or reload,

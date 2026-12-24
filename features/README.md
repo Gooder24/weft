@@ -30,6 +30,8 @@ overenie“, na konci odhlásené). Von pustí len GET, každú inú požiadavku
 neprečíta ani nezmení. Riadok `Naozaj: áno` dostane len kontrola, ktorá funguje aj na jeho chatoch, nie len na
 vymyslených.
 
+Riadok `Sama: áno` má kontrola, ktorá meria čas: beží pred ostatnými, sama.
+
 ## Pravidlá
 
 - Nová funkcia, ktorú Karchi schválil (KANDIDATI.md), dostane súbor aj kontrolu; kým kód nie je, `Stav: chýba`.
