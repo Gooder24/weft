@@ -1,6 +1,7 @@
 import type { Room } from '../types.ts';
 import { LANG, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
+import { keptFor } from '../keep.ts';
 import { codesInInbox, inboxState, batchWindow, sk, MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, renderMaily, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
 import { MAIL_PREFS, SEEN_MAIL, SENDERS, decideRule, forgetSeen, groupSenders, isFresh, markSeen, newSince, rawCount, rawSenders, wanted } from '../mail-senders.ts';
 import { FORWARD, MAX_TO, readForward } from '../mail-forward.ts';
@@ -16,8 +17,8 @@ import type { Kind, Prefs, Rule, Rules, Seen, Sender, Thread } from '../mail-sen
 // whose mail was in sight makes it seen, and so does opening a mail anywhere. Settings → Maily lists every sender and changes the word. The rules are
 // in ../mail-senders.ts.
 
-export const mailRules = () => (S.account[SENDERS] || {}) as Rules;
 const NONE = {}; // the same one each time: the lists below are made again only when one of these changes
+export const mailRules = () => (S.account[SENDERS] || NONE) as Rules;
 export const mailSeen = () => (S.account[SEEN_MAIL] || NONE) as Seen;
 export const mailPrefs = () => (S.account[MAIL_PREFS] || NONE) as Prefs;
 /** A mail thread's sender as the archive names it (its newest mail of someone else), kept by takeArchiveChats. */
@@ -60,7 +61,11 @@ export function mailSenders(): Sender[] {
 }
 export const senderBy = (addr: string | null | undefined) => (addr ? mailSenders().find((s) => s.addr === addr) : undefined);
 /** The senders Maily lists now. */
-export const mailRows = () => rawSenders(mailSenders(), mailRules(), mailPrefs().show, S.mailKeep || null);
+export function mailRows() {
+  const all = mailSenders(), rules = mailRules(), show = mailPrefs().show, keep = S.mailKeep || null;
+  return rowsKept([all, rules, show, keep], () => rawSenders(all, rules, show, keep));
+}
+const rowsKept = keptFor<Sender[]>();
 /** With no sender open while the list has some (Všetky turned on, new mail came), the first one opens. */
 export function settleSel() {
   if (S.box !== 'mail' || S.mailSel) return;
