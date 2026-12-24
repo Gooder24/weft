@@ -3,7 +3,7 @@ import * as Cal from '../calendar.ts';
 import type { IconName } from '../icons.ts';
 import { msRecurrence, msTime, msZone } from '../ms-calendar.ts';
 import type { CallError, Child } from '../types.ts';
-import { sk, LINKS, S, cal, calDate, calKeepFocus, calRemindCheck, calRemindOn, calRuleOf, calSetShown, calShown, h, kvDo, prov, refresh, render } from './all.ts';
+import { sk, LINKS, S, cal, calDate, calKeepFocus, calRemindCheck, calRemindOn, calRuleOf, calSetShown, calShown, h, kvDo, prov, refreshHome, renderHome } from './all.ts';
 // ------------------------------------------------------------------ the Outlook and Teams calendar
 
 /* Microsoft's calendar (Outlook and Teams show the same one) laid beside the file's calendars, the way booking requests
@@ -91,7 +91,7 @@ const msKeep = () => { if (msCal.kept) kvDo('readwrite', (st) => st.put(msCal.ke
 export async function msLoadKept() {
   if (msCal.kept) return;
   const kept = await kvDo<MsKept | undefined>('readonly', (st) => st.get('ms-calendar')).catch(() => undefined);
-  if (kept?.user === S.userId && !msCal.kept) { msTook({ ...kept, at: 0 }); refresh(); }
+  if (kept?.user === S.userId && !msCal.kept) { msTook({ ...kept, at: 0 }); refreshHome(); }
 }
 /** Reads the calendar when what is here is old or lacks days in sight. */
 export async function msEnsure(force = false) {
@@ -119,7 +119,7 @@ export async function msEnsure(force = false) {
       });
       const kept = { user: S.userId as string, from: +from, to: +to, at: Date.now(), accounts };
       const changed = !before || before.from !== kept.from || before.to !== kept.to || JSON.stringify(before.accounts) !== JSON.stringify(accounts);
-      if (changed) { msTook(kept); msKeep(); calRemindCheck(); refresh(); } else before.at = kept.at;
+      if (changed) { msTook(kept); msKeep(); calRemindCheck(); refreshHome(); } else before.at = kept.at;
       msCal.failedAt = 0;
     }
   } catch (err) {
@@ -127,7 +127,7 @@ export async function msEnsure(force = false) {
     if (token !== S.token) return;
     msCal.failedAt = Date.now();
     if (status === 404) msCal.absent = true; // a bridge from before the calendar
-    else if (status === 403 && msCal.kept) { msTook(null); kvDo('readwrite', (st) => st.delete('ms-calendar')).catch(() => {}); refresh(); } // turned off in Settings
+    else if (status === 403 && msCal.kept) { msTook(null); kvDo('readwrite', (st) => st.delete('ms-calendar')).catch(() => {}); refreshHome(); } // turned off in Settings
   } finally {
     msCal.busy = false;
   }
@@ -152,7 +152,7 @@ function msPut(calId: string, id: string | null, event: MsEvent | null) {
   const swap = (c: MsCalendar): MsCalendar => ({ ...c, events: [...c.events.filter((e) => e.id !== id && e.id !== event?.id && !(id && !event && e.series === id)), ...(event ? [event] : [])] });
   const k = msCal.kept;
   if (k) msTook({ ...k, accounts: k.accounts.map((a) => ({ ...a, calendars: a.calendars.map((c) => (placeId(a, c) === calId ? swap(c) : c)) })) });
-  render();
+  renderHome();
   void msEnsure(true);
 }
 export const msPeople = (ev: Cal.CalEvent) => (msEventOf(ev)?.attendees || []).map((p) => p.address).filter(Boolean).join(', ');
@@ -219,13 +219,13 @@ async function msAnswer(calId: string, ev: Cal.CalEvent, answer: 'yes' | 'maybe'
   const p = placeOf(calId), e = msEventOf(ev);
   if (!p || !e || msCal.answering) return;
   msCal.answering = e.id;
-  render();
+  renderHome();
   try {
     // Coming is said to the whole series, not coming only to the day shown.
     await msOp(p, 'answer', { id: (answer !== 'no' && e.series) || e.id, answer });
     msPut(calId, e.id, answer === 'no' ? null : { ...e, answer: answer === 'yes' ? 'accepted' : 'tentativelyAccepted' });
   } catch (err) { alert(T`Odpoveď neodišla: ${(err as Error).message}`); }
-  finally { msCal.answering = ''; render(); }
+  finally { msCal.answering = ''; renderHome(); }
 }
 
 // ---- drawing

@@ -3,7 +3,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import { dueDay, msZone } from '../ms-calendar.ts';
 import type { CallError, Child } from '../types.ts';
-import { S, cal, calKept, calDate, calYmd, calCloseBox, dayInput, h, kvDo, msApp, prov, refresh, render, showDay, togglePanel } from './all.ts';
+import { S, cal, calKept, calDate, calYmd, calCloseBox, dayInput, h, kvDo, msApp, prov, refreshHome, renderHome, showDay, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ Microsoft To Do beside the calendar
 
 /* Tasks of Microsoft To Do (Outlook's and Teams' Tasks show the same ones, with mail flagged in Outlook as a list of its
@@ -31,7 +31,7 @@ export const msTasksOn = () => !!msApp() && !msTasks.off && !!msTasks.kept?.acco
 const keep = () => { if (msTasks.kept) kvDo('readwrite', (st) => st.put(msTasks.kept, 'ms-tasks')).catch(() => {}); };
 export async function msTasksLoadKept() {
   const kept = await kvDo<Kept | undefined>('readonly', (st) => st.get('ms-tasks')).catch(() => undefined);
-  if (kept?.user === S.userId && !msTasks.kept) { msTasks.kept = { ...kept, at: 0 }; refresh(); }
+  if (kept?.user === S.userId && !msTasks.kept) { msTasks.kept = { ...kept, at: 0 }; refreshHome(); }
 }
 export async function msTasksEnsure(force = false) {
   const app = msApp();
@@ -53,14 +53,14 @@ export async function msTasksEnsure(force = false) {
       const changed = JSON.stringify(before?.accounts) !== JSON.stringify(now);
       msTasks.kept = { user: S.userId as string, at: Date.now(), accounts: now };
       msTasks.error = '';
-      if (changed) { keep(); refresh(); }
+      if (changed) { keep(); refreshHome(); }
     }
   } catch (err) {
     const { status } = err as CallError;
     if (token !== S.token) return;
     msTasks.failedAt = Date.now();
     if (status === 404) msTasks.off = true; // a bridge from before the tasks
-    else if (status === 403) { msTasks.kept = null; kvDo('readwrite', (st) => st.delete('ms-tasks')).catch(() => {}); refresh(); } // turned off in Settings
+    else if (status === 403) { msTasks.kept = null; kvDo('readwrite', (st) => st.delete('ms-tasks')).catch(() => {}); refreshHome(); } // turned off in Settings
     else msTasks.error = (err as Error).message;
   } finally { msTasks.busy = false; }
   if (writes !== msTasks.writes) void msTasksEnsure(true);
@@ -87,29 +87,29 @@ const failed = (e: unknown) => { alert(T`Úloha sa nezmenila: ${(e as Error).mes
 
 async function finish(r: Row, done: boolean) {
   if (done) { msTasks.done.set(r.t.id, r); put(r, r.t.id, null); } else { msTasks.done.delete(r.t.id); put(r, r.t.id, { ...r.t, done: false }); }
-  render();
+  renderHome();
   try {
     await op(r, 'update', { id: r.t.id, task: { done } });
     keep();
     if (r.t.repeats) void msTasksEnsure(true); // Microsoft makes the next one
-  } catch (e) { msTasks.done.delete(r.t.id); if (done) put(r, r.t.id, r.t); render(); failed(e); }
+  } catch (e) { msTasks.done.delete(r.t.id); if (done) put(r, r.t.id, r.t); renderHome(); failed(e); }
 }
 async function change(r: Row, fields: { title?: string; notes?: string; due?: string; important?: boolean }) {
   put(r, r.t.id, { ...r.t, ...fields });
-  render();
+  renderHome();
   try {
     const { task } = await op(r, 'update', { id: r.t.id, task: { ...fields, ...('due' in fields ? { due: fields.due || null, zone: msZone() } : {}) } });
     if (task) put(r, r.t.id, task);
     keep();
-    render();
-  } catch (e) { put(r, r.t.id, r.t); render(); failed(e); }
+    renderHome();
+  } catch (e) { put(r, r.t.id, r.t); renderHome(); failed(e); }
 }
 async function remove(r: Row) {
   if (!confirm(T`Zmazať úlohu „${r.t.title}“?`)) return;
   put(r, r.t.id, null);
   msTasks.open = '';
-  render();
-  try { await op(r, 'delete', { id: r.t.id }); keep(); } catch (e) { put(r, r.t.id, r.t); render(); failed(e); }
+  renderHome();
+  try { await op(r, 'delete', { id: r.t.id }); keep(); } catch (e) { put(r, r.t.id, r.t); renderHome(); failed(e); }
 }
 /** Where a new task goes: the list picked, else the account's own „Úlohy“. Flagged mail is no list to add to. */
 const targets = () => lists().filter(({ l }) => !l.flagged && !l.error);
@@ -118,13 +118,13 @@ async function add() {
   const to = all.find(({ a, l }) => listKey(a, l) === d.list) || all.find(({ l }) => l.isDefault) || all[0];
   if (!title || !to || msTasks.saving) return;
   msTasks.saving = true;
-  render();
+  renderHome();
   try {
     const { task } = await op(to, 'create', { task: { title, ...(d.due ? { due: d.due, zone: msZone() } : {}) } });
     if (task) put(to, task.id, task);
     msTasks.draft = { title: '', due: '', list: d.list };
     keep();
-  } catch (e) { alert(T`Úloha sa nepridala: ${(e as Error).message}`); } finally { msTasks.saving = false; render(); }
+  } catch (e) { alert(T`Úloha sa nepridala: ${(e as Error).message}`); } finally { msTasks.saving = false; renderHome(); }
   document.querySelector<HTMLElement>('[data-root="__msTask"]')?.focus();
 }
 
@@ -135,7 +135,7 @@ export function msTasksOpen() {
   if (S.panel) togglePanel(S.panel);
   cal.edit = null; cal.detail = null; cal.search = null; cal.tasks = true;
   void msTasksEnsure();
-  render();
+  renderHome();
   document.querySelector<HTMLElement>('[data-root="__msTask"]')?.focus();
 }
 /** The box closed: what was finished in it is gone from the list for good. */
@@ -161,7 +161,7 @@ function taskRow(r: Row, done: boolean, named: boolean): Child {
   return [
     h('div', { class: `mstask${done ? ' done' : ''}`, 'data-key': `task:${t.id}` },
       h('input', { type: 'checkbox', checked: done, 'aria-label': done ? T`Vrátiť: ${t.title}` : T`Hotovo: ${t.title}`, onchange: () => void finish(r, !done) }), // ui-ignore: a task's own square, not Settings
-      h('button', { type: 'button', class: 'mstask-what', disabled: done, 'aria-expanded': String(open), onclick: () => { msTasks.open = open ? '' : t.id; render(); } },
+      h('button', { type: 'button', class: 'mstask-what', disabled: done, 'aria-expanded': String(open), onclick: () => { msTasks.open = open ? '' : t.id; renderHome(); } },
         h('span', {}, t.important ? icon('star') : null, t.title || T('Bez názvu')), small ? h('small', {}, small) : null),
       done ? h('button', { type: 'button', class: 'linkbtn', onclick: () => void finish(r, false) }, T('Vrátiť')) : day ? h('small', { class: `mstask-due${late ? ' late' : ''}` }, dayWords(day)) : null),
     open ? h('div', { class: 'mstask-edit', 'data-key': `edit:${t.id}` },
@@ -181,8 +181,8 @@ export function msTasksBox(): HTMLElement {
     waits.map((a) => { const url = /https:\/\/\S+\/adminconsent\?\S+/.exec(a.error!)?.[0];
       return h('p', { class: 'bline', 'data-key': `wait:${a.product}:${a.login}` }, a.name, ': ', url ? T('čaká na súhlas správcu firmy, odkaz preňho je v Nastaveniach → Kalendár.') : a.error!); }),
     all.length ? h('form', { class: 'mstask-add', onsubmit: (e: Event) => { e.preventDefault(); void add(); } },
-      h('input', { value: d.title, placeholder: T('Nová úloha… (Enter pridá)'), 'aria-label': T('Nová úloha'), 'data-root': '__msTask', maxlength: 255, oninput: (e: Event) => { const was = !!d.title.trim(); d.title = (e.currentTarget as HTMLInputElement).value; if (was !== !!d.title.trim()) render(); } }),
-      d.title.trim() ? h('div', { class: 'mstask-row' }, duePick('__msTaskNew', d.due, (v) => { d.due = v; render(); }),
+      h('input', { value: d.title, placeholder: T('Nová úloha… (Enter pridá)'), 'aria-label': T('Nová úloha'), 'data-root': '__msTask', maxlength: 255, oninput: (e: Event) => { const was = !!d.title.trim(); d.title = (e.currentTarget as HTMLInputElement).value; if (was !== !!d.title.trim()) renderHome(); } }),
+      d.title.trim() ? h('div', { class: 'mstask-row' }, duePick('__msTaskNew', d.due, (v) => { d.due = v; renderHome(); }),
         all.length > 1 ? h('select', { 'aria-label': T('Zoznam'), onchange: (e: Event) => { d.list = (e.currentTarget as HTMLSelectElement).value; } },
           all.map(({ a, l }) => h('option', { value: listKey(a, l), selected: d.list ? d.list === listKey(a, l) : l.isDefault }, l.name))) : null,
         h('button', { class: 'primary', disabled: msTasks.saving }, msTasks.saving ? T('Pridávam…') : T('Pridať'))) : null) : null,
@@ -194,6 +194,6 @@ export function msTasksBox(): HTMLElement {
 export function msTaskChips(n: number): Child {
   const dated = rows().filter((r) => r.day).map((r) => ({ r, d: Cal.dayNumber(calDate(r.day)) }));
   const late = n === Cal.dayNumber(Date.now()) ? dated.filter(({ d }) => d < n).length : 0;
-  const chip = (key: string, words: string, title: string, id = '') => h('button', { type: 'button', class: `calchip mstask-chip${id ? '' : ' late'}`, 'data-key': key, title, onclick: (e: Event) => { e.stopPropagation(); msTasksOpen(); msTasks.open = id; render(); } }, h('i', {}), words);
+  const chip = (key: string, words: string, title: string, id = '') => h('button', { type: 'button', class: `calchip mstask-chip${id ? '' : ' late'}`, 'data-key': key, title, onclick: (e: Event) => { e.stopPropagation(); msTasksOpen(); msTasks.open = id; renderHome(); } }, h('i', {}), words);
   return [late ? chip('task:late', T`Po termíne: ${late}`, T('Úlohy po termíne')) : null, dated.filter(({ d }) => d === n).map(({ r }) => chip(`task:${r.t.id}`, r.t.title, T`Úloha: ${r.t.title}`, r.t.id))];
 }
