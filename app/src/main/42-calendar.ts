@@ -445,6 +445,20 @@ export const calStripe = (i: Cal.Item) => (i.accent ? (calAccentFills() ? i.colo
 export const calChipStyle = (i: Cal.Item) => ({ background: calFill(i), color: inkOn(calFill(i)), borderLeft: calStripe(i) ? `6px solid ${calStripe(i)}` : '0' });
 export const calWhen = (i: Cal.Item) => (i.allDay ? T('celý deň') : `${calHm(i.start)} – ${calHm(i.end)}`);
 
+/** What only opens, closes or fills a box over the calendar (the detail, the editor, the search) leaves the days as they are. */
+let boxAlone = false, daysSeq = -1; // daysSeq: the document (cal.seq) the days on screen were drawn from
+function renderBox() {
+  boxAlone = true;
+  try { renderHome(); } finally { boxAlone = false; }
+}
+/** The days on screen, when they are the ones to show. */
+function calDaysAgain(): Child {
+  const live = boxAlone && homeAlone && daysSeq === cal.seq && document.querySelector('.home-calendar > .calendar');
+  if (!live || !live.classList.contains(`cal-${cal.view}`) || live.querySelector('.caltitle')?.textContent !== calTitle()) return null;
+  const days = [...live.children].filter((x) => x.matches('.calrow, .calgrid, .calmonth, .callist, .calyear'));
+  return days.length ? days.map(ref) : null;
+}
+
 export function calendarView() {
   void msEnsure();
   void msTasksEnsure();
@@ -462,8 +476,9 @@ export function calendarView() {
     h('button', { class: cal.search ? 'on' : '', disabled: !cal.doc, title: T('Hľadať (/)'), 'aria-expanded': String(!!cal.search), onclick: () => (cal.search ? calCloseBox() : calOpenSearch()) }, T('Hľadať')),
     msTasksOn() ? h('button', { class: cal.tasks ? 'on' : '', title: T('Úlohy z Microsoft To Do'), 'aria-expanded': String(!!cal.tasks), onclick: () => (cal.tasks ? calCloseBox() : msTasksOpen()) }, T('Úlohy')) : null,
     h('button', { class: 'calnew', disabled: !calTargets().length, title: T('Nová udalosť (N)'), onclick: () => calNew() }, T('+ Nová')));
-  let body: Child;
-  if (!cal.doc || (!calDocShown().calendars.length && cal.loaded)) {
+  let body: Child = calDaysAgain();
+  daysSeq = cal.seq;
+  if (body) { /* as it was */ } else if (!cal.doc || (!calDocShown().calendars.length && cal.loaded)) {
     const text = !cal.loaded ? T('Načítavam kalendár…') : cal.error || (S.offline && !cal.doc ? T('Offline a kalendár ešte nie je uložený na tomto počítači.') : '');
     body = h('div', { class: 'empty calempty' }, text || [h('p', {}, T('Zatiaľ tu nie je žiadny kalendár.')),
       h('div', { class: 'calbtns' }, h('button', { class: 'primary', onclick: () => togglePanel('settings', 'calendar') }, T('Pridať kalendár')),
@@ -637,7 +652,7 @@ export function calShow(i: Occ) {
   cal.search = null;
   msTasksShut();
   cal.detail = { key: i.key, start: i.start, coloring: false, asking: false };
-  renderHome();
+  renderBox();
   const box = calDetailBox();
   (box?.querySelector<HTMLElement>('.caldetail-foot button.primary') || box?.querySelector<HTMLElement>('.caldetail-close'))?.focus({ preventScroll: true });
 }
@@ -647,7 +662,7 @@ export function calCloseBox() {
   cal.detail = null;
   cal.search = null;
   msTasksShut();
-  renderHome();
+  renderBox();
   calKeysBack();
 }
 /** The occurrence `cal.detail` points at, as the calendar is now (null once it is gone). */
@@ -751,11 +766,11 @@ export function calDetail(): HTMLElement | null {
       repeats ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'one') }, T('Len túto')) : null,
       repeats && !first ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'following') }, T('Túto a ďalšie')) : null,
       h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(ed, 'all') }, repeats ? T('Celú sériu') : T('Zmazať')),
-      h('button', { type: 'button', class: 'ghost', 'data-cal-back': '', onclick: () => { d.asking = false; renderHome(); calDetailBox()?.querySelector<HTMLElement>('.caldetail-foot .danger')?.focus(); } }, T('Späť')));
+      h('button', { type: 'button', class: 'ghost', 'data-cal-back': '', onclick: () => { d.asking = false; renderBox(); calDetailBox()?.querySelector<HTMLElement>('.caldetail-foot .danger')?.focus(); } }, T('Späť')));
   } else {
     foot = h('div', { class: 'calbtns' },
       h('button', { type: 'button', class: 'primary', onclick: () => { cal.detail = null; calOpen(i); calEditBox()?.querySelector<HTMLElement>('input[name=title]')?.focus(); } }, T('Upraviť')),
-      h('button', { type: 'button', class: 'ghost danger', onclick: () => { d.asking = true; renderHome(); calDetailBox()?.querySelector<HTMLElement>('.calask button')?.focus(); } }, T('Zmazať')));
+      h('button', { type: 'button', class: 'ghost danger', onclick: () => { d.asking = true; renderBox(); calDetailBox()?.querySelector<HTMLElement>('.calask button')?.focus(); } }, T('Zmazať')));
   }
   return h('div', { class: 'caledit caldetail', role: 'dialog', 'aria-label': title },
     h('div', { class: 'caldband', style: { background: fill, color: inkOn(fill) } },
@@ -763,7 +778,7 @@ export function calDetail(): HTMLElement | null {
         category ? h('span', { class: 'caltag', style: { background: category.color, color: inkOn(category.color) } }, category.name) : null,
         h('span', { class: 'caltag plain' }, i.cal.name || T('Bez názvu')),
         calStripe(i) ? h('span', { class: 'caltag-swatch', style: { background: calStripe(i) }, title: T('Druhá farba') }) : null),
-      ms ? null : h('button', { type: 'button', class: 'ghost', 'aria-pressed': String(d.coloring), title: T('Druhá farba'), onclick: () => { d.coloring = !d.coloring; renderHome(); } }, icon('fill')),
+      ms ? null : h('button', { type: 'button', class: 'ghost', 'aria-pressed': String(d.coloring), title: T('Druhá farba'), onclick: () => { d.coloring = !d.coloring; renderBox(); } }, icon('fill')),
       h('button', { type: 'button', class: 'ghost caldetail-close', 'aria-label': T('Zavrieť'), title: T('Zavrieť (Esc)'), onclick: calCloseBox }, '×')),
     h('h3', { class: cancelled ? 'cancelled' : '' }, title),
     h('p', { class: 'calwhenline' }, calWhenLine(start, end, i.allDay), h('span', { class: `calfar ${far.kind}` }, far.text)),
@@ -800,7 +815,7 @@ export function calOpenSearch() {
   cal.detail = null;
   msTasksShut();
   cal.search = { query: '', picked: 0, seq: -1, pool: [], plain: new Map() };
-  renderHome();
+  renderBox();
   cal.search.box?.()?.querySelector<HTMLElement>('input')?.focus();
 }
 export function calSearchBox() {
@@ -814,13 +829,13 @@ export function calSearchBox() {
   return h('div', { class: 'caledit calsearch', role: 'dialog', 'aria-label': T('Hľadať v kalendári') },
     h('input', { type: 'search', value: sr.query, placeholder: T('Hľadať udalosť…'), 'aria-label': T('Hľadať v kalendári'), 'data-root': '__calSearch',
       role: 'combobox', 'aria-expanded': String(!!results.length), 'aria-controls': 'calsearch-list', 'aria-activedescendant': results.length ? `calsearch-${sr.picked}` : '',
-      oninput: (e: On<Event, HTMLInputElement>) => { sr.query = e.target.value; sr.picked = 0; renderHome(); },
+      oninput: (e: On<Event, HTMLInputElement>) => { sr.query = e.target.value; sr.picked = 0; renderBox(); },
       onkeydown: (e: On<KeyboardEvent, HTMLInputElement>) => {
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sr.picked = Math.max(0, Math.min(results.length - 1, sr.picked + (e.key === 'ArrowDown' ? 1 : -1))); renderHome(); }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sr.picked = Math.max(0, Math.min(results.length - 1, sr.picked + (e.key === 'ArrowDown' ? 1 : -1))); renderBox(); }
         else if (e.key === 'Enter' && results[sr.picked]) { e.preventDefault(); go(results[sr.picked]!); }
       } }),
     h('ul', { class: 'calresults', id: 'calsearch-list', role: 'listbox', 'aria-label': T('Nájdené udalosti') },
-      results.map((i, n) => h('li', { role: 'option', id: `calsearch-${n}`, 'aria-selected': String(n === sr.picked), class: n === sr.picked ? 'on' : '', onclick: () => go(i), onmouseenter: () => { sr.picked = n; renderHome(); } },
+      results.map((i, n) => h('li', { role: 'option', id: `calsearch-${n}`, 'aria-selected': String(n === sr.picked), class: n === sr.picked ? 'on' : '', onclick: () => go(i), onmouseenter: () => { sr.picked = n; renderBox(); } },
         h('i', { style: { background: calFill(i) } }),
         h('b', {}, Files.splitCancelled(i.event.title || '').title || T('Bez názvu')),
         h('small', {}, `${i.cal.name} · ${calLongDate(i.start)}${i.allDay ? '' : ` ${calHm(i.start)}`}`))),
@@ -1073,7 +1088,7 @@ export function calNew(at: Date | null = null, fill: Partial<CalEdit> = {}) {
   calEditOpen({ isNew: true, cal: cals.some((c) => c.id === cal.lastCal) ? cal.lastCal! : most.id, uid: Cal.newUid(), title: '', allDay: false,
     date: calYmd(s), time: calHm(s), endDate: calYmd(e), endTime: calHm(e), location: '', notes: '', photos: [], alarm: '', category: '', accent: '', more: false, mode: '',
     ...calRepeatState(null, s), ...fill });
-  renderHome();
+  renderBox();
   calEditBox()?.querySelector<HTMLElement>('input[name=title]')?.focus();
   return true;
 }
@@ -1092,7 +1107,7 @@ export function calOpen(i: Occ) {
     category: ev.category || '', accent: Cal.isHexColor(ev.accent) ? ev.accent!.toLowerCase() : '', more: !!(ev.category || ev.accent),
     mode: Object.hasOwn(MEET_LABELS, String(ev.mode)) ? ev.mode as MeetMode : '',
     ...calRepeatState(ev.rrule, s) });
-  renderHome();
+  renderBox();
 }
 
 /** "7", "730", "7:30", "15.30" or "1530" -> "07:30" style; "" clears the time; anything else is null. */
@@ -1190,7 +1205,7 @@ export function calEditor() {
     (ed as Record<string, unknown>)[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     if (['repeat', 'interval', 'ending', 'count', 'until', 'monthMode'].includes(k)) ed.ruleTouched = true;
     ed.error = '';
-    if (redraw(k)) renderHome();
+    if (redraw(k)) renderBox();
   };
   // Moving the start drags the end along so the length stays, and a weekly series' days follow (as in Kalendarix).
   const moveStart = (k: 'date') => (v: string) => {
@@ -1198,13 +1213,13 @@ export function calEditor() {
     ed[k] = v;
     ed.error = '';
     const after = calDate(ed.date, ed.allDay ? '00:00' : ed.time);
-    if (Number.isNaN(after.getTime()) || Number.isNaN(before.getTime())) return renderHome();
+    if (Number.isNaN(after.getTime()) || Number.isNaN(before.getTime())) return renderBox();
     // The end moves from its kept day and time; a wrong one typed there gives way to the moved one, as with putStart.
     const end = new Date(calDate(ed.endDate, ed.allDay ? '00:00' : ed.endTime).getTime() + ((after as unknown as number) - (before as unknown as number)));
     if (!Number.isNaN(end.getTime())) { ed.endDate = calYmd(end); if (!ed.allDay) ed.endTime = calHm(end); hmDrafts.delete('__calEndDate'); hmDrafts.delete('__calEndTime'); }
     const days = Cal.dayNumber(after) - Cal.dayNumber(before);
     if (days && !ed.daysTouched) ed.byday = ed.byday.map((i) => (((i + days) % 7) + 7) % 7);
-    renderHome();
+    renderBox();
   };
   // A new start time moves the end along too, but only the end's fields are written, without a redraw: a panel drawn
   // whole would take the field, the next click or the keys from under Karchi. The day stays, so the series' days too.
@@ -1233,7 +1248,7 @@ export function calEditor() {
     }
     if (!ed.error) for (const el of document.querySelectorAll<HTMLElement>('.caledit > .err')) el.style.visibility = 'hidden';
   };
-  const close = () => { cal.edit = null; renderHome(); };
+  const close = () => { cal.edit = null; renderBox(); };
   const repeatLine = ed.repeat === 'none' ? '' : calRepeatText(calRuleOf(ed, calDate(ed.date)), calDate(ed.date));
   if (ed.managed) {
     const ev = cal.doc!.calendars.find((c) => c.id === ed.from)?.events.find((x) => x.uid === ed.uid);
@@ -1250,9 +1265,9 @@ export function calEditor() {
   const msOld = ms && !ed.isNew ? msCalendars().find((c) => c.id === ed.from)?.events.find((e) => e.uid === ed.uid) : undefined;
   const ref = calDate(ed.date);
   const freq = ed.repeat === 'WORKDAYS' ? 'DAILY' : ed.repeat;
-  const toggleDay = (i: number) => () => { ed.byday = ed.byday.includes(i) ? ed.byday.filter((x) => x !== i) : [...ed.byday, i]; ed.daysTouched = ed.ruleTouched = true; renderHome(); };
+  const toggleDay = (i: number) => () => { ed.byday = ed.byday.includes(i) ? ed.byday.filter((x) => x !== i) : [...ed.byday, i]; ed.daysTouched = ed.ruleTouched = true; renderBox(); };
   const repeat = ed.repeat === 'none' ? null : h('div', { class: 'calrepeat' },
-    ed.repeat === 'WORKDAYS' ? null : h('label', {}, T('každých '), h('input', { type: 'number', min: 1, max: 99, value: ed.interval, 'aria-label': 'Interval', oninput: set('interval'), onchange: () => renderHome() }), ` ${CAL_UNITS[freq]}`),
+    ed.repeat === 'WORKDAYS' ? null : h('label', {}, T('každých '), h('input', { type: 'number', min: 1, max: 99, value: ed.interval, 'aria-label': 'Interval', oninput: set('interval'), onchange: () => renderBox() }), ` ${CAL_UNITS[freq]}`),
     freq === 'WEEKLY' ? h('div', { class: 'caldays', role: 'group', 'aria-label': T('Dni v týždni') }, WD_SHORT.map((d, i) =>
       h('button', { type: 'button', class: ed.byday.includes(i) ? 'on' : '', 'aria-pressed': String(ed.byday.includes(i)), onclick: toggleDay(i) }, d))) : null,
     freq === 'MONTHLY' ? h('select', { 'aria-label': T('Ktorý deň v mesiaci'), onchange: set('monthMode') },
@@ -1262,18 +1277,18 @@ export function calEditor() {
       ed.monthMode === 'kept' ? h('option', { value: 'kept', selected: true }, T('ako je zapísané')) : null) : null,
     h('label', {}, 'koniec ', h('select', { 'aria-label': T('Koniec opakovania'), onchange: set('ending') },
       [['never', 'nikdy'], ['count', T('po počte')], ['until', T('dátumom')]].map(([v, l]) => h('option', { value: v, selected: ed.ending === v }, l)))),
-    ed.ending === 'count' ? h('label', {}, h('input', { type: 'number', min: 1, max: 999, value: ed.count, 'aria-label': T('Počet opakovaní'), oninput: set('count'), onchange: () => renderHome() }), T(' -krát')) : null,
-    ed.ending === 'until' ? dayInput({ root: '__calUntil', get: () => ed.until, put: (d: string) => { ed.until = d; ed.ruleTouched = true; ed.error = ''; renderHome(); }, 'aria-label': T('Opakuje sa do') }) : null,
+    ed.ending === 'count' ? h('label', {}, h('input', { type: 'number', min: 1, max: 999, value: ed.count, 'aria-label': T('Počet opakovaní'), oninput: set('count'), onchange: () => renderBox() }), T(' -krát')) : null,
+    ed.ending === 'until' ? dayInput({ root: '__calUntil', get: () => ed.until, put: (d: string) => { ed.until = d; ed.ruleTouched = true; ed.error = ''; renderBox(); }, 'aria-label': T('Opakuje sa do') }) : null,
     h('p', { class: 'bline calrule' }, repeatLine ? T`Opakuje sa ${repeatLine}.` : ''));
   const cats = Cal.categoryList(cal.doc!);
-  const more = !ed.more ? h('button', { class: 'ghost calmore', type: 'button', onclick: () => { ed.more = true; renderHome(); } }, T('Kategória a druhá farba'))
+  const more = !ed.more ? h('button', { class: 'ghost calmore', type: 'button', onclick: () => { ed.more = true; renderBox(); } }, T('Kategória a druhá farba'))
     : [h('label', { class: 'calfield' }, T('Kategória '), h('select', { onchange: set('category') },
         h('option', { value: '', selected: !ed.category }, T('podľa kalendára')),
         cats.map((c) => h('option', { value: c.id, selected: ed.category === c.id }, c.name)),
         ed.category && !cats.some((c) => c.id === ed.category) ? h('option', { value: ed.category, selected: true }, ed.category) : null)),
       h('div', { class: 'calaccent', role: 'group', 'aria-label': T('Druhá farba') },
-        h('button', { type: 'button', class: !ed.accent ? 'on none' : 'none', 'aria-pressed': String(!ed.accent), onclick: () => { ed.accent = ''; renderHome(); } }, T('Žiadna')),
-        Cal.ACCENT_PALETTE.map((c) => h('button', { type: 'button', class: ed.accent === c ? 'on' : '', title: colorName(c), 'aria-label': T`Druhá farba ${colorName(c)}`, 'aria-pressed': String(ed.accent === c), style: { background: c }, onclick: () => { ed.accent = c; renderHome(); } })))];
+        h('button', { type: 'button', class: !ed.accent ? 'on none' : 'none', 'aria-pressed': String(!ed.accent), onclick: () => { ed.accent = ''; renderBox(); } }, T('Žiadna')),
+        Cal.ACCENT_PALETTE.map((c) => h('button', { type: 'button', class: ed.accent === c ? 'on' : '', title: colorName(c), 'aria-label': T`Druhá farba ${colorName(c)}`, 'aria-pressed': String(ed.accent === c), style: { background: c }, onclick: () => { ed.accent = c; renderBox(); } })))];
   const recurring = ed.recurring && !ed.isNew;
   const first = !recurring || calFirstOccurrence(ed);
   let buttons: HTMLElement;
@@ -1284,18 +1299,18 @@ export function calEditor() {
       ed.ruleTouched ? null : h('button', { type: 'button', class: 'ghost', 'data-root': '__calAskOne', onclick: () => calSubmit('one') }, T('Len túto')),
       first ? null : h('button', { type: 'button', class: 'ghost', 'data-root': '__calAskFollowing', onclick: () => calSubmit('following') }, T('Túto a ďalšie')),
       msTimed ? null : h('button', { type: 'button', class: 'primary', 'data-root': '__calAskAll', onclick: () => calSubmit('all') }, T('Celú sériu')),
-      h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; renderHome(); calEditBox()?.querySelector<HTMLElement>('.calbtns button.primary')?.focus(); } }, T('Späť')));
+      h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; renderBox(); calEditBox()?.querySelector<HTMLElement>('.calbtns button.primary')?.focus(); } }, T('Späť')));
   } else if (ed.asking === 'del') {
     buttons = h('div', { class: 'calbtns calask' }, h('span', {}, recurring ? T('Opakuje sa. Zmazať:') : T`Zmazať „${ed.title}“?`, msDeleteNote(ed.from, ed.uid)),
       recurring ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(cal.edit!, 'one') }, T('Len túto')) : null,
       recurring && !first ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(cal.edit!, 'following') }, T('Túto a ďalšie')) : null,
       h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(cal.edit!, 'all') }, recurring ? T('Celú sériu') : T('Zmazať')),
-      h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; renderHome(); calEditBox()?.querySelector<HTMLElement>('.calbtns .danger')?.focus(); } }, T('Späť')));
+      h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; renderBox(); calEditBox()?.querySelector<HTMLElement>('.calbtns .danger')?.focus(); } }, T('Späť')));
   } else {
     buttons = h('div', { class: 'calbtns' },
       h('button', { class: 'primary', type: 'submit', disabled: !!ed.msBusy }, ed.msBusy ? T('Ukladám…') : ed.saveAfter ? T('Uložím po nahratí fotky…') : ms && ed.people?.trim() ? (ed.isNew ? T('Uložiť a pozvať') : T('Uložiť a dať vedieť')) : T('Uložiť')),
       h('button', { class: 'ghost', type: 'button', onclick: close }, T('Zrušiť')),
-      ed.isNew ? null : h('button', { class: 'ghost danger', type: 'button', onclick: () => { ed.asking = 'del'; renderHome(); calEditBox()?.querySelector<HTMLElement>('.calask .danger')?.focus(); } }, T('Zmazať')));
+      ed.isNew ? null : h('button', { class: 'ghost danger', type: 'button', onclick: () => { ed.asking = 'del'; renderBox(); calEditBox()?.querySelector<HTMLElement>('.calask .danger')?.focus(); } }, T('Zmazať')));
   }
   return h('form', {
     class: 'caledit', onsubmit: (e: On<Event, HTMLFormElement>) => { e.preventDefault(); calSubmit(); },
@@ -1310,7 +1325,7 @@ export function calEditor() {
       dayInput({ root: '__calEndDate', get: () => ed.endDate, put: (d: string) => { ed.endDate = d; ed.error = ''; calWhenShown(); }, required: true, 'aria-label': T('Koniec') }),
       ed.allDay ? null : hmInput({ root: '__calEndTime', get: () => ed.endTime, put: (t: string) => { ed.endTime = t; ed.error = ''; calWhenShown(); }, required: true, 'aria-label': T('Čas konca') }),
       h('label', { class: 'bcheck' }, h('input', { type: 'checkbox', checked: ed.allDay, onchange: set('allDay') }), T('celý deň'))), // ui-ignore: the event editor's own form, not Settings
-    msOld ? null : h('select', { class: 'calrepeat-kind', 'aria-label': T('Opakovanie'), onchange: (e: On<Event, HTMLInputElement>) => { set('repeat')(e); if (ed.repeat === 'WEEKLY' && !ed.byday.length) ed.byday = [weekdayIndex(ref)]; renderHome(); } },
+    msOld ? null : h('select', { class: 'calrepeat-kind', 'aria-label': T('Opakovanie'), onchange: (e: On<Event, HTMLInputElement>) => { set('repeat')(e); if (ed.repeat === 'WEEKLY' && !ed.byday.length) ed.byday = [weekdayIndex(ref)]; renderBox(); } },
       CAL_REPEATS.map(([v, l]) => h('option', { value: v, selected: ed.repeat === v }, l))),
     msOld ? null : repeat,
     h('select', { 'aria-label': T('Kalendár'), onchange: set('cal') }, cals.map((c) => h('option', { value: c.id, selected: c.id === ed.cal }, c.name))),
@@ -1320,7 +1335,7 @@ export function calEditor() {
         .map((m) => h('option', { value: String(m), selected: ed.alarm === String(m) }, T`Pripomenúť ${alarmLabel(m)}`))),
     ms ? msPeopleField(ed, () => { ed.error = ''; const b = calEditBox()?.querySelector<HTMLElement>('.calbtns button[type=submit]'); if (b && !ed.msBusy) b.textContent = !ed.people?.trim() ? T('Uložiť') : ed.isNew ? T('Uložiť a pozvať') : T('Uložiť a dať vedieť'); }) : null,
     h('div', { class: 'calmode' },
-      ms ? null : h('select', { 'aria-label': T('Spôsob'), onchange: (e: On<Event, HTMLInputElement>) => { set('mode')(e); renderHome(); } },
+      ms ? null : h('select', { 'aria-label': T('Spôsob'), onchange: (e: On<Event, HTMLInputElement>) => { set('mode')(e); renderBox(); } },
         h('option', { value: '', selected: ed.mode === '' }, T('Spôsob: neuvedený')),
         (['video', 'call', 'inperson'] as MeetMode[]).map((m) => h('option', { value: m, selected: ed.mode === m }, MEET_LABELS[m]))),
       h('input', { value: ed.location, placeholder: ed.mode === 'video' ? T('Odkaz na hovor') : ed.mode === 'call' ? T('Číslo alebo kto volá') : T('Miesto'), oninput: set('location') })),
@@ -1349,7 +1364,7 @@ export function calPastePhotos(e: ClipboardEvent, ed: CalEdit) {
 export async function calAddPhotos(files: File[], ed: CalEdit) {
   ed.photoError = '';
   ed.adding = (ed.adding || 0) + files.length;
-  renderHome();
+  renderBox();
   for (const file of files) {
     try {
       const up = await fileContent(file.name ? file : new File([file], 'fotka.png', { type: file.type }));
@@ -1359,7 +1374,7 @@ export async function calAddPhotos(files: File[], ed: CalEdit) {
       ed.saveAfter = undefined; // a waiting Uložiť never saves without it, also when another photo comes meanwhile
     }
     ed.adding!--;
-    renderHome();
+    renderBox();
   }
   // Uložiť pressed meanwhile: save now (a failed photo dropped it: the editor stays open with the complaint).
   const after = ed.saveAfter;
@@ -1377,7 +1392,7 @@ export function calPhotoStrip(photos: string[], title: string, ts: number, ed: C
     photos.map((url) => h('div', { class: 'calphoto', 'data-key': url },
       h('button', { type: 'button', class: 'mthumb', title: T('Ukázať veľkú'), onclick: () => openOverlay('image', { photos, title, ts, event: url, zoom: 1, x: 0, y: 0 }) },
         mediaInPlace(url, 96, (src) => h('img', { src, alt: '' }), () => h('span', { class: 'mwait' }))),
-      ed ? h('button', { type: 'button', class: 'ghost', onclick: () => { ed.photos = ed.photos.filter((x) => x !== url); renderHome(); } }, icon('close'), h('span', {}, T('Odobrať'))) : null)),
+      ed ? h('button', { type: 'button', class: 'ghost', onclick: () => { ed.photos = ed.photos.filter((x) => x !== url); renderBox(); } }, icon('close'), h('span', {}, T('Odobrať'))) : null)),
     pick,
     ed?.photoError ? h('p', { class: 'err' }, ed.photoError) : null);
 }
@@ -1407,10 +1422,10 @@ export function calFields(ed: CalEdit, old: Partial<Cal.CalEvent> = {}) {
 
 export function calSubmit(scope: 'one' | 'following' | 'all' | null = null) {
   const ed = cal.edit!;
-  if (ed.adding) { ed.saveAfter = { scope }; ed.asking = null; renderHome(); return; }
+  if (ed.adding) { ed.saveAfter = { scope }; ed.asking = null; renderBox(); return; }
   const start = ed.allDay ? calDate(ed.date) : calDate(ed.date, ed.time);
   const end = ed.allDay ? Cal.addDays(calDate(ed.endDate), 1) : calDate(ed.endDate, ed.endTime);
-  const fail = (text: string) => { ed.error = text; ed.errShown = true; ed.asking = null; renderHome(); };
+  const fail = (text: string) => { ed.error = text; ed.errShown = true; ed.asking = null; renderBox(); };
   if (!ed.title.trim()) return fail(T('Zadaj názov.'));
   if (hmStop('__calDate', '__calEndDate') || (ed.repeat !== 'none' && ed.ending === 'until' && hmStop('__calUntil'))) return fail(T('Deň napíš ako 25.11.2026 alebo 25.11.'));
   if (!ed.allDay && hmStop('__calTime', '__calEndTime')) return fail(T('Čas napíš ako 7:30 alebo 1930.'));
