@@ -1281,9 +1281,8 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .calshown i { width: 10px; height: 10px; border-radius: 50%; }
 .calsetrow { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .calsetrow label { flex: 1; min-width: 0; }
-.calsetrow small, .calsetrow button, .calconfirm { font: inherit; }
+.calsetrow small, .calsetrow button { font: inherit; }
 .calsetrow small { color: var(--muted); }
-.calconfirm { display: flex; align-items: center; gap: 8px; }
 .calnewcal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .calnewcal input { flex: 1 1 180px; min-width: 0; }
 .calev[draggable=true], .calchip[draggable=true] { cursor: grab; }
@@ -1347,7 +1346,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .caltools { flex-wrap: wrap; }
 .caltools small { color: var(--muted); }
 .calurl { overflow-wrap: anywhere; }
-.calcatlist { display: flex; flex-direction: column; gap: 6px; }
 .calcatrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .calcatrow input { flex: 1 1 160px; min-width: 0; }
 .calcatrow .calaccent { flex-basis: 100%; }
@@ -1364,7 +1362,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .caldual-sample { padding: 3px 10px; border-radius: 4px; font-size: 13px; font-weight: 600; }
 @media (max-width: 700px) {
   .calhead .caltitle { order: -1; flex-basis: 100%; margin: 0 0 4px; }
-  .cal-week .calname { font-size: 11px; padding: 6px 0; }
   .calev small { display: none; }
   .calmonth { grid-auto-rows: minmax(64px, 1fr); }
 }
@@ -1493,7 +1490,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 @media (max-width: 700px) {
   .shell,   .home { padding: 0; }
   .home-calendar { height: auto; overflow-x: auto; }
-  .home .cal-week { min-width: 760px; }
   .home .calhead .caltitle { order: 0; min-width: 0; margin: 0; }
   .home .calname, .home .calname b { font-size: 11px; }
   .home .calev { font-size: 11px; padding: 2px 5px; }
@@ -1519,7 +1515,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .home .calev small { font-size: 8px; line-height: 10px; }
 @media (max-width: 700px) {
   .home-calendar { overflow: hidden; }
-  .home .cal-week { min-width: 0; }
   .home .calev { font-size: 8px; line-height: 10px; padding: 0 1px; }
   .home .calname, .home .calname b { font-size: 9px; }
   .home .calhead .caltitle { flex-basis: auto; }
@@ -1759,9 +1754,8 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .stashrow small { color: var(--muted); font-size: var(--fs); }
 .stashrow.stashdue .stashtext { color: var(--warning); }
 .stashrow.twin small { color: var(--warning); }
-.stashacts { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 2px; }
-.stashacts .ghost, .stashinfo .ghost { display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-s); font: inherit; font-size: var(--fs); color: var(--link); }
-.stashacts .ghost:hover, .stashinfo .ghost:hover { background: var(--hover); }
+.stashinfo .ghost { display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-s); font: inherit; font-size: var(--fs); color: var(--link); }
+.stashinfo .ghost:hover { background: var(--hover); }
 .stashedit { width: 100%; box-sizing: border-box; min-height: 36px; max-height: 200px; resize: none; overflow-y: hidden; padding: 6px 8px; font: inherit; font-size: var(--fs); line-height: var(--lh); color: var(--text); background: var(--card); border: var(--bw) solid var(--text); border-radius: var(--radius); outline: none; }
 .stashinfo { display: flex; align-items: center; gap: 8px; padding: 2px 8px; color: var(--muted); font-size: var(--fs); }
 .stashinfo span { flex: 1; min-width: 0; }
@@ -1972,7 +1966,6 @@ button.prof-status:hover { background: var(--hover); }
   .cmd.broadcast #bcstatus .rmeta { width: 120px; }
 }
 /* Settings → Správy → Rozoslať: the saved lists, each with its way out. */
-.bclists { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .bclist { display: flex; align-items: center; gap: 10px; }
 .bclist small { color: var(--muted); }
 

@@ -1,10 +1,9 @@
 import type { Content, Obj, Overlay, Pick, Room } from '../types.ts';
 import type { StashItem, StashOp } from '../stash.ts';
-import type { LaterItem } from './13-send-later.ts';
 import { STASH, applyStash, stashOf, stashHas, GONE_MS } from '../stash.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { isBack, INBOX, inboxLate, AGENT_DRAFTS, S, hmDrafts, ownTime, whenKeys, appOf, autosize, bcRecord, call, dayLabel, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, keyOfRoom, laterItems, listScroll, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, remindChoices, render, renderSoon, resultRow, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, timeLabel, snoozeWhen, snoozeView, openRemind, entryStash, isNew, newCanWait } from './all.ts';
+import { isBack, INBOX, inboxLate, AGENT_DRAFTS, S, hmDrafts, appOf, autosize, bcRecord, call, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, laterItems, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, render, renderSoon, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, snoozeWhen, snoozeView, openRemind, entryStash, isNew, newCanWait } from './all.ts';
 // ------------------------------------------------------------------ stash („Odložené“, app/stash.js)
 // What Karchi stashes, and what agents draft, lives in account data on asus and shows in every window. This window
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy

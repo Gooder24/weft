@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import type { Content, Ev, MediaInfo, Room, RoomModel } from '../types.ts';
+import type { Ev, MediaInfo, Room, RoomModel } from '../types.ts';
 import { locationCard, ARCHIVE_KINDS, S, archiveDownload, archiveMedia, callLabel, callOf, carouselOf, carouselStrip, contentOf, download, fetchReel, findIn, forwardOf, forwardView, gifVideo, h, isRedacted, linkCards, linkified, media, mediaInPlace, mediaLabel, memberName, mentionParts, mentionText, openViewer, pollIn, pollView, reelContent, reelState, shareLink, sharedVideo, sharedWords, sizeNote, videoStill, voiceView } from './all.ts';
 // ------------------------------------------------------------------ open chat
 

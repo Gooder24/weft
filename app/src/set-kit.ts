@@ -78,4 +78,3 @@ export function setKit(h: H, render: () => void) {
     open: (id: string) => { opened.add(id); },
   };
 }
-export type SetKit = ReturnType<typeof setKit>;

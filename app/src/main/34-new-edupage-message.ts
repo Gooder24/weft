@@ -1,5 +1,5 @@
 import { T } from '../i18n.ts';
-import type { Content, EduChip, EduNew, EduRecipient, Ev, Overlay, ViewNode } from '../types.ts';
+import type { Content, EduChip, EduNew, EduRecipient, Overlay, ViewNode } from '../types.ts';
 import { icon } from '../icons.ts';
 import { EDU_FILES, ONLY_ASK, OPTIONS_KEY, RECIPIENTS_KEY, RECIPIENT_KEY, S, TO_KEY, addEdu, avatar, boxNow, closeThread, cmdInput, deleteDraft, doneBoxStash, eduAtts, eduOf, eduBridge, eduOutStart, eduPut, h, highlighted, isEduNew, isMailKey, keepRetry, listScroll, mailFrom, mailLimit, nameScore, newHas, norm, openOverlay, openStashAsk, render, renderSoon, resultRow, retryOf, saveNew, select, setDraft, takeFiles, threads, txnId } from './all.ts';
 // ------------------------------------------------------------------ new EduPage message („Komu“)

@@ -1,4 +1,4 @@
-import type { Content, Ev, Overlay, Room, RoomModel } from '../types.ts';
+import type { Content, Ev, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 
 /** A picture the viewer pages through: a chat's message, or a picture made from an archived file, an EduPage notice or a post's item. */

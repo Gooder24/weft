@@ -1,6 +1,6 @@
 import { labTools, labView } from './61-labs.ts';
 import { approveTools, approveView } from './62-approve.ts';
-import type { Child, Entry, Ev, Overlay, Room, ViewNode } from '../types.ts';
+import type { Child, Entry, Overlay, Room, ViewNode } from '../types.ts';
 import type { BcOverlay } from './14-rozoslat.ts';
 import type { EmojiOverlay } from './11-emoji.ts';
 import type { LaterOverlay } from './13-send-later.ts';

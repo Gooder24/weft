@@ -1,6 +1,5 @@
 import { T } from '../i18n.ts';
 import type { CallError, Login } from '../types.ts';
-import type { Snapshot } from './03-offline.ts';
 import { msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy } from './all.ts';
 // ------------------------------------------------------------------ boot
 

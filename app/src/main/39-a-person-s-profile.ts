@@ -129,12 +129,6 @@ export function statusPost(ev: Ev, senders: string[], who: Member) {
     h('small', {}, `${dayLabel(ev.origin_server_ts)} ${timeLabel(ev.origin_server_ts)}`));
 }
 
-/** Loading, a failure, or null when the data is there. */
-export function profileWait(got: ProfileEntry | undefined) {
-  if (got?.data) return null;
-  return h('p', { class: 'muted' }, got?.error || T('Načítavam…'));
-}
-
 // Only what WhatsApp gave shows (Karchi, 2026-12-14): its „about“ text and statuses of the last day; a person who
 // hides them or has none, a bridge that did not answer, has no section at all.
 export function waProfile(p: PersonPart, who: Member) {

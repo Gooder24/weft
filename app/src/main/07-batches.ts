@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
-import type { Content, Ev, Member, Obj, Room, RoomModel, Entry, Inbox } from '../types.ts';
+import type { Content, Ev, Member, Obj, Room, RoomModel, Entry } from '../types.ts';
 import { mirrorMark, mirrorRoom, mirrorWords, ownLast, codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf } from './all.ts';
 // ------------------------------------------------------------------ batches
 

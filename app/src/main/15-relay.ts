@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, MergeGroup, Overlay, Room } from '../types.ts';
-import { RELAY, S, appOf, avatar, call, cmdInput, copyLink, endEdit, forwardCopyView, groupOf, groupRooms, h, highlighted, isChat, isNetErr, mergeData, norm, openOverlay, pickResults, putAccount, q, render, resultRow, roomAvatar, roomPic, roomModel, roomTitle, saveMerges, select, serverOff, serversOff, setDraft, shownPart } from './all.ts';
+import { RELAY, S, appOf, call, cmdInput, copyLink, endEdit, forwardCopyView, groupOf, groupRooms, h, highlighted, isChat, isNetErr, mergeData, norm, openOverlay, pickResults, putAccount, q, render, resultRow, roomPic, roomModel, roomTitle, saveMerges, select, serverOff, serversOff, setDraft, shownPart } from './all.ts';
 // ------------------------------------------------------------------ relay: an awaited answer, as a picture for a friend
 
 /** A relay item in account data (`sk.karchi.relay`): a message awaiting an answer in its chat(s), and where its picture or draft goes. */

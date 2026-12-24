@@ -1,10 +1,10 @@
 import { labLinks } from './61-labs.ts';
 import { approveLink } from './62-approve.ts';
-import type { Entry, Overlay, Room } from '../types.ts';
+import type { Entry, Overlay } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { FOREVER, MAX_MINUTES, MAX_PRESETS, SNOOZE, SNOOZE_DAYS, minutesLabel, presetTime, type SnoozeDay, type SnoozePreset } from '../snooze.ts';
-import { mirrorMark, mirrorRoom, WORK, dmPartner, talkOf, type WorkEntry, entryStash, stashDo, stashFor, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys, isNew, newTitle, stashNew, stashedNew, stashedTitle, takeNew, discardNew, eduOf, EDU_NEW, type NewStash } from './all.ts';
+import { mirrorMark, mirrorRoom, WORK, dmPartner, talkOf, type WorkEntry, entryStash, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys, isNew, newTitle, stashNew, stashedNew, stashedTitle, takeNew, discardNew, eduOf, EDU_NEW, type NewStash } from './all.ts';
 // ------------------------------------------------------------------ the side list like T3 Code's sidebar
 // Karchi, 2026-12-13: „stashed funguje ako snoozed a ukazuje v T3 code v tom sidebare a človek to vie rozbaliť“. Under
 // the inbox's rows, at the bottom like T3's Working / Snoozed, stand two sections that open and close: „Na chvíľu“
@@ -31,13 +31,6 @@ export const snoozeChoices = (now = Date.now()) => snoozeNow().presets
   .map((p) => ({ label: presetLabel(p), ts: presetTime(p, now) }))
   .filter((x): x is { label: string; ts: number } => x.ts !== null);
 
-/** Opens „Odložiť“ for a chat: with `stash` the message box goes to the stash with it. */
-export function openSnooze(e: Entry | null | undefined, stash = false) {
-  if (!e) return;
-  hmDrafts.clear(); // a half-typed „Vlastný čas“ of an earlier window starts over
-  if (stash && e.room) openOverlay('stashask', { room: e.room.id });
-  else openOverlay('remind', { key: e.key });
-}
 /** The list itself: digits pick a preset, the one after them „Vlastný čas“, 0 „Natrvalo“; a snoozed chat can come back. */
 export function snoozeView(o: Overlay & { custom?: string }, stash: boolean) {
   const e = stash ? entryOf(o.room) : entryOf(o.key);
@@ -268,5 +261,3 @@ export function timeFormatRow() {
   const p = snoozeNow();
   return sk.choice({ label: T('Čas'), value: p.timeFormat, options: (['24-hour', '12-hour', 'locale'] as const).map((f): [typeof f, string] => [f, fmtLabel(f)]), change: (f) => saveSnooze({ timeFormat: f }) });
 }
-/** The time a room is shown at once „Na chvíľu“ for its group (for search and lists that ask by room). */
-export const roomTemp = (r: Room, now = Date.now()) => tempWork(now).find(([k]) => k === r.id)?.[1] || 0;
