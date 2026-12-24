@@ -10,6 +10,7 @@ import { Beeper, BadPiece, OtherOffset } from './beeper.ts';
 import { BRIDGES, bridgeState, fetchMore } from './bridges.ts';
 import { acceptsGzip, conversations, etagMatches, historyPage, joinChat, linkChat, messagePolls, roomStats, search, unlinkChat } from './core.ts';
 import { cloneTo, open, write } from './db.ts';
+import { dedupe } from './dedupe.ts';
 import { Archive, config } from './index.ts';
 import { archiveTitles } from './discord.ts';
 import { exportText } from './local.ts';
@@ -805,4 +806,21 @@ test('the hourly copy of archive.db is whole and its own, also with news still i
   expect(statSync(join(dir, 'clone-2.db')).mode & 0o777).toBe(0o600);
   c.run('INSERT INTO t VALUES (5)'); // nothing stays locked
   c.close();
+});
+
+test('files stored twice share their blocks, others stay as they are, and a second run looks only at new ones', () => {
+  const a = join(dir, 'dup-a'), b = join(dir, 'dup-b'), stamp = join(dir, 'dup.stamp');
+  mkdirSync(a); mkdirSync(join(b, 'deep'), { recursive: true });
+  const photo = new Uint8Array(300_001).map((_, i) => (i * 31) % 251), other = photo.slice();
+  other[150_000]! ^= 1; // the same length, beginning and end
+  const files: [string, Uint8Array][] = [[join(a, 'one'), photo], [join(b, 'deep', 'two'), photo], [join(b, 'three'), other], [join(a, 'small'), photo.slice(0, 900)], [join(b, 'small'), photo.slice(0, 900)]];
+  for (const [path, data] of files) writeFileSync(path, data);
+  const did = dedupe([a, b, join(dir, 'none')], stamp);
+  if (did.can) expect(did).toEqual({ files: 1, bytes: 300_001, can: true }); // the tests' disk may not share blocks
+  for (const [path, data] of files) expect(Buffer.compare(readFileSync(path), data)).toBe(0);
+  if (!did.can) return;
+  Bun.sleepSync(20);
+  expect(dedupe([a, b], stamp).files).toBe(0);
+  writeFileSync(join(b, 'four'), other);
+  expect(dedupe([a, b], stamp).files).toBe(1);
 });

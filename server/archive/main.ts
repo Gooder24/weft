@@ -8,6 +8,7 @@
 //   bun main.ts export DIR            one text file per conversation
 //   bun main.ts local                 that export plus a copy of archive.db and the attachments into ./local (x270)
 //   bun main.ts thumbs | sizes        every stored photo's thumbnail made ahead | turned photos' sizes set upright
+//   bun main.ts dedupe                files stored twice (here and in the homeserver's media) share their blocks (dedupe.ts)
 //   bun main.ts unlink CHAT           undo Weft's "Napísať" on an old chat: it is read-only on its own again
 //   bun main.ts join CHAT INTO        two old chats of one person on one network become INTO's conversation
 //
@@ -30,6 +31,7 @@ import { importWhatsappIos, wantedFiles } from './whatsapp-ios.ts';
 import { BridgeDown, HISTORY_AHEAD, historyAhead } from './bridges.ts';
 import { joinChat, unlinkChat } from './core.ts';
 import { open } from './db.ts';
+import { dedupe } from './dedupe.ts';
 import { estimate, Exit } from './estimate.ts';
 import { discord, importHistory, localSetting, openStore, STORE, whatsapp } from './history.ts';
 import { Archive, config } from './index.ts';
@@ -51,6 +53,7 @@ function parser() {
   p.command('local');
   p.command('thumbs');
   p.command('sizes');
+  p.command('dedupe');
   p.command('unlink').positional('chat');
   p.command('join').positional('chat').positional('into');
   p.command('instagram').positional('zip', { nargs: '+' });
@@ -87,7 +90,7 @@ const fail = (msg: string, code = 1): never => {
  *  go through the parser and exit 2 on a wrong call. */
 function asArchivePy(argv: string[]): Parsed | null {
   const [cmd = 'serve', ...args] = argv;
-  if (['serve', 'mirror', 'thumbs', 'sizes', 'local'].includes(cmd)) return { cmd };
+  if (['serve', 'mirror', 'thumbs', 'sizes', 'local', 'dedupe'].includes(cmd)) return { cmd };
   if (cmd === 'instagram' || cmd === 'instagram-media') return { cmd, zip: args };
   if (cmd === 'history' && args.length) return { cmd, network: args[0]! };
   if (cmd === 'export') return { cmd, dir: args[0] ?? null };
@@ -142,6 +145,11 @@ async function main() {
       } finally {
         c.close();
       }
+      return;
+    }
+    case 'dedupe': {
+      const { files, bytes, can } = dedupe([join(cfg.spike, 'homeserver', 'db', 'media'), cfg.media], join(cfg.home, 'dedupe.stamp'));
+      console.log(can ? `${files} files share their blocks with another, ${(bytes / 1e6).toFixed(0)} MB` : 'this disk cannot share blocks (not btrfs or XFS)');
       return;
     }
     case 'import-history':

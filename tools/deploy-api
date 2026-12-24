@@ -31,7 +31,7 @@ ssh asus 'set -e; f=~/matrix-spike/cli/weft; [ -f $f ] && cp -a $f ~/matrix-spik
   printf "#!/bin/sh\nexec env TZ=Europe/Bratislava \"\$HOME/.local/share/vite-plus/bin/bun\" \"\$HOME/matrix-spike/api/server/cli/weft.ts\" \"\$@\"\n" > $f.next
   chmod 755 $f.next; mv $f.next $f'
 scp -q server/people/matrix-spike-people.service asus:.config/systemd/user/
-scp -q server/archive/matrix-spike-archive.service asus:.config/systemd/user/
+scp -q server/archive/matrix-spike-archive.service server/archive/matrix-spike-archive-dedupe.{service,timer} asus:.config/systemd/user/
 ssh asus 'f=~/.config/systemd/user/matrix-spike-connect.service; [ -f $f.bak-copy ] || cp $f $f.bak-copy'
 scp -q server/connect/matrix-spike-connect.service asus:.config/systemd/user/
-ssh asus 'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemctl --user daemon-reload; systemctl --user enable -q matrix-spike-weft-api; systemctl --user restart matrix-spike-weft-api matrix-spike-archive matrix-spike-connect; sleep 3; systemctl --user is-active matrix-spike-weft-api matrix-spike-archive matrix-spike-connect; journalctl --user -u matrix-spike-weft-api -u matrix-spike-archive -u matrix-spike-connect -n 30 --no-pager -o cat --since "-10s"'
+ssh asus 'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemctl --user daemon-reload; systemctl --user enable -q matrix-spike-weft-api; systemctl --user enable -q --now matrix-spike-archive-dedupe.timer; systemctl --user restart matrix-spike-weft-api matrix-spike-archive matrix-spike-connect; sleep 3; systemctl --user is-active matrix-spike-weft-api matrix-spike-archive matrix-spike-connect; journalctl --user -u matrix-spike-weft-api -u matrix-spike-archive -u matrix-spike-connect -n 30 --no-pager -o cat --since "-10s"'

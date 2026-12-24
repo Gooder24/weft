@@ -1,0 +1,11 @@
+# Files stored twice share their blocks (server/archive/dedupe.ts). Installed on asus by tools/deploy-api.
+[Unit]
+Description=Weft: photos stored twice take their room once
+
+[Service]
+Type=oneshot
+Environment=ARCHIVE_HOME=%h/matrix-spike/archive
+ExecStart=%h/.local/share/vite-plus/bin/bun %h/matrix-spike/api/server/archive/main.ts dedupe
+MemoryMax=512M
+Nice=19
+IOSchedulingClass=idle

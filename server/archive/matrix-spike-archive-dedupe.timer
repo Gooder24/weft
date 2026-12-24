@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly sharing of Weft's photos stored twice
+
+[Timer]
+OnCalendar=Sun 04:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
