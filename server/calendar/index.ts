@@ -38,7 +38,8 @@ import { env, envInt, expandHome } from '../lib/config.ts';
 import { bearer, body, fail, json } from '../lib/http.ts';
 import { withLock } from '../lib/lock.ts';
 import { isGlobal, publicGet } from '../lib/public-net.ts';
-import { isRecord, pyEq, pyIter, pyStrip } from '../lib/py.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { isRecord, pyIter, pyStrip } from '../lib/py.ts';
 import { home, Limit, Users } from '../lib/users.ts';
 import { applyOps, backendEvents, bratislavaDay, dump, empty, merge, OpError, putTimetable, version, type Doc } from './core.ts';
 import { lookedAt, shownDay, answer, BookError, cancel, editTypes, emptyBooking, folderOfSlug, ownerView, request, slots, status, type Booking, type BookingStore } from './booking.ts';
@@ -377,7 +378,7 @@ if (import.meta.main && process.argv[2] === 'merge') {
     const path = join(data, 'calendars.json');
     const master = read(path);
     const merged = master !== null ? merge(isRecord(body) && isRecord(body.base) ? body.base : null, local, master) : local;
-    if (!pyEq(merged, master)) write(path, merged);
+    if (!isDeepStrictEqual(merged, master)) write(path, merged);
     return merged;
   });
   process.stdout.write(dump(out));

@@ -17,10 +17,10 @@ import { existsSync, fsyncSync, linkSync, closeSync, openSync, readFileSync, sta
 import { join } from 'node:path';
 import { homeserver, MINT, q, tokenLogin, type Call } from '../lib/hs.ts';
 import { fail, json } from '../lib/http.ts';
-import { isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pyJsonText, pyLoads, pySlice, unquote } from '../lib/py.ts';
+import { isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pySlice, unquote } from '../lib/py.ts';
 import { Beeper, BadPiece, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
 import { BridgeDown, bridgeState, fetchMore, StillEmpty, type Bridges } from './bridges.ts';
-import { acceptsGzip, conversations, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
+import { acceptsGzip, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
   NATIVE_DUPLICATE, historyPage, PROTOCOLS, roomExportEnd, roomMedia, roomPeople, roomReceipts } from './core.ts';
 import { open, write } from './db.ts';
 import * as discord from './discord.ts';
@@ -363,7 +363,7 @@ export class Archive {
     const token = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '').trim();
     let chat: string, room: string;
     try {
-      const body: unknown = pyLoads((await capped(req, 65536)) || '{}');
+      const body: unknown = JSON.parse((await capped(req, 65536)) || '{}');
       if (!isRecord(body) || !('chat' in body) || !('room' in body)) throw new Error('missing');
       chat = String(body.chat);
       room = String(body.room);
@@ -458,7 +458,7 @@ export class Archive {
     if (!['plan', 'import', 'forget'].includes(what)) return fail(404, 'not found');
     let upload: unknown;
     try {
-      const body: unknown = pyLoads((await capped(req, 4096)) || '{}');
+      const body: unknown = JSON.parse((await capped(req, 4096)) || '{}');
       if (!isRecord(body)) throw new Error('not an object');
       upload = body.upload;
     } catch {
@@ -565,7 +565,7 @@ export class Archive {
   }
 }
 
-/** The body's first min(Content-Length, n) bytes as json.loads reads them (archive.py's rfile.read(min(length, n))):
+/** The body's first min(Content-Length, n) bytes:
  *  a body without Content-Length (chunked) is empty there, the rest is never read. */
 async function capped(req: Request, n: number) {
   const want = Math.min(Number(req.headers.get('content-length') ?? 0) || 0, n);
@@ -579,7 +579,7 @@ async function capped(req: Request, n: number) {
     got += value.length;
   }
   await reader?.cancel().catch(() => {});
-  return pyJsonText(Buffer.concat(parts).subarray(0, want));
+  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts).subarray(0, want));
 }
 
 const bytes = (data: Uint8Array<ArrayBuffer>, mime: string) => new Response(data, { headers: {

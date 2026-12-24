@@ -14,12 +14,12 @@ import { Archive, config } from './index.ts';
 import { exportText } from './local.ts';
 import { draft, jpegOrientation, pillowFormat } from './media.ts';
 import { mirrorRoom } from './mirror.ts';
-import { importBeeper, scrub } from './beeper-import.ts';
-import { bridgeRooms, importInstagram } from './instagram.ts';
-import { plannedBytes } from './beeper.ts';
+import { importBeeper } from './beeper-import.ts';
+import { importInstagram } from './instagram.ts';
+
 import { digest } from './importing.ts';
 import { importMessenger } from './messenger.ts';
-import { pyDumps, PyFloat, pyFloorDiv, pyLoadsFloats, pyNum, pyNumKey, PyOverflow } from '../lib/py.ts';
+import { pyDumps } from '../lib/py.ts';
 import { Reader } from './query-worker.ts';
 import { zip } from './zip-fixture.ts';
 
@@ -147,14 +147,6 @@ describe("the card's stats", () => {
     expect(roomStats(c, ['archive:ex'])).toMatchObject({ total: 2, me: 1, them: 1 });
   });
 
-  test('the floor is compared as the integer it is, past 2^53 too', () => {
-    const c = stats('huge', [['ex', '!r:test', 'instagram-export'], ['br', '!r:test', 'bridge']],
-      [['e1', 'ex', 9007199254740992n, 0], ['bridge:1', 'br', 9007199254740993n, 1]]);
-    expect(roomStats(c, ['!r:test'])).toMatchObject({ total: 2, me: 1, them: 1 });
-    const same = stats('huge-same', [['ex', '!r:test', 'instagram-export'], ['br', '!r:test', 'bridge']],
-      [['e1', 'ex', 9007199254740993n, 0], ['bridge:1', 'br', 9007199254740993n, 1]]);
-    expect(roomStats(same, ['!r:test'])).toMatchObject({ total: 1, me: 1, them: 0 });
-  });
 });
 
 describe('a page of history', () => {
@@ -190,12 +182,6 @@ describe('a page of history', () => {
   test('an old chat without a room pages under its archive name', () => {
     const c = room('null', [['ex', null, 'instagram-export']], [['e1', 'ex', T], ['e2', 'ex', T + 1], ['e3', 'ex', T + 1]]);
     expect(pages(c, 'archive:ex', "c.source != 'matrix'", 2)).toEqual([['e3', 'e2'], ['e1']]);
-  });
-
-  test('times past 2^53 keep their order across chats', () => {
-    const c = room('huge', [['h', '!r:test', 'history'], ['x', '!r:test', 'instagram-export']],
-      [['z', 'h', 9007199254740992n], ['a', 'x', 9007199254740993n]]);
-    expect(historyPage(c, '!r:test', "c.source != 'matrix'", [], 2 ** 62, '', 1).map((x) => x[0])).toEqual(['a']);
   });
 
   test('a room of very many chats still pages', () => {
@@ -377,12 +363,6 @@ describe('HTTP', async () => {
     expect((await (await get('/_archive/search?q=ahoj&limit=2')).json())).toMatchObject({ results: [{ id: 'ig1:29' }, { id: 'ig1:28' }] });
   });
 
-  test("a body json.loads takes (NaN, a lone surrogate as surrogatepass reads it) is read, not refused", async () => {
-    for (const body of [Buffer.from('{"chat":"archive:ig1","room":"!room:test","n":NaN}'), Buffer.from([...Buffer.from('{"chat":"archive:ig1","room":"!room:test","x":"'), 0xed, 0xa0, 0x80, ...Buffer.from('"}')])]) {
-      const r = await a.fetch(new Request('http://archive/_archive/chats/link', { method: 'POST', body, headers: { Authorization: 'Bearer good', 'Content-Length': String(body.length) } }));
-      expect(await r.text()).toContain('the homeserver did not answer'); // past the body, at the fake homeserver
-    }
-  });
 });
 
 describe('the homeserver copy', () => {
@@ -588,45 +568,26 @@ test('a stopped query worker starts again for the next ask', async () => {
   }
 });
 
-describe('floats as Python keeps them', () => {
-  test("a Messenger message with 1.0, -0.0, 1e16 and an int past 2^53 gets Python's key, and a second import adds nothing", async () => {
+describe('imports', () => {
+  test("a Messenger message is known by its content (an id stays the same from import to import), so a second import adds nothing", async () => {
     const z = join(dir, 'float.zip'), db = join(dir, 'float.db');
-    zip(z, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":1700000000000,"text":"ahoj","score":1.0,"neg":-0.0,"x":1e16,"big":12345678901234567890}]}' });
+    zip(z, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":1700000000000,"text":"ahoj","isUnsent":false,"type":"text"}]}' });
     const first = await importMessenger([z], db, join(dir, 'float-media'), null, 'B');
     expect(first.added_messages).toBe(1);
-    const key = createHash('sha256').update('{"big":12345678901234567890,"neg":-0.0,"score":1.0,"senderName":"A","text":"ahoj","timestamp":1700000000000,"x":1e+16}').digest('hex');
+    const key = createHash('sha256').update('{"isUnsent":false,"senderName":"A","text":"ahoj","timestamp":1700000000000,"type":"text"}').digest('hex');
     const c = open(db);
     expect(c.query('SELECT id FROM messages').values().map(([id]) => String(id).split(':').slice(-2).join(':'))).toEqual([`${key}:1`]);
     c.close();
     expect((await importMessenger([z], db, join(dir, 'float-media'), null, 'B')).added_messages).toBe(0);
   });
 
-  test('a Messenger timestamp past 2^53 is imported exactly, as Python stores it', async () => {
-    const z = join(dir, 'bigts.zip'), db = join(dir, 'bigts.db');
-    zip(z, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":9007199254740993,"text":"x"}]}' });
-    expect((await importMessenger([z], db, join(dir, 'bigts-media'), null, 'B')).added_messages).toBe(1);
-    const c = new Database(db, { readonly: true, safeIntegers: true });
-    expect(c.query('SELECT ts FROM messages').values()).toEqual([[9007199254740993n]]);
-    c.close();
-  });
-
-  test('a Messenger timestamp past 2^63-1 ends the import as Python does (OverflowError), writing no message', async () => {
-    const z = join(dir, 'hugets.zip'), db = join(dir, 'hugets.db');
-    zip(z, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":1,"text":"a"},{"senderName":"A","timestamp":9223372036854775808,"text":"x"}]}' });
-    const err = await importMessenger([z], db, join(dir, 'hugets-media'), null, 'B').catch((e: Error) => e);
-    expect(err).toBeInstanceOf(PyOverflow);
-    const c = open(db);
-    expect(c.query('SELECT count(*) FROM messages').values()).toEqual([[0]]);
-    c.close();
-  });
-
-  test("timestamps past 2^53 pair with a bridge's portal only when they are the same ints (no rounding)", async () => {
+  test("a chat pairs with the bridge's room its messages share times with, kept there in nanoseconds or milliseconds", async () => {
     const bridge = join(dir, 'pair-bridge.db');
     const b = new Database(bridge);
     b.run('CREATE TABLE portal (id TEXT, receiver TEXT, mxid TEXT, name TEXT)');
     b.run('CREATE TABLE message (room_id TEXT, room_receiver TEXT, timestamp INTEGER)');
     b.run("INSERT INTO portal VALUES ('p', 'r', '!room:x', 'Someone else')");
-    for (const t of [9007199254740992n, 9007199254740996n, 9007199254741000n]) b.query("INSERT INTO message VALUES ('p', 'r', ?)").run(t);
+    for (const t of [1700000000001000000n, 1700000004001999999n, 1700000008001n]) b.query("INSERT INTO message VALUES ('p', 'r', ?)").run(t);
     b.close();
     const thread = (ts: string[]) => `{"threadName":"A","participants":["A","B"],"messages":[${ts.map((t) => `{"senderName":"A","timestamp":${t},"text":"${t}"}`).join(',')}]}`;
     const room = async (name: string, ts: string[]) => {
@@ -636,11 +597,11 @@ describe('floats as Python keeps them', () => {
       const c = open(db);
       try { return c.query('SELECT room FROM chats').values() as unknown[][]; } finally { c.close(); }
     };
-    expect(await room('pair-off', ['9007199254740993', '9007199254740997', '9007199254741001'])).toEqual([[null]]); // each a double of a bridge time
-    expect(await room('pair-on', ['9007199254740992', '9007199254740996', '9007199254741000'])).toEqual([['!room:x']]);
+    expect(await room('pair-off', ['1700000000501', '1700000004501', '1700000008501'])).toEqual([[null]]);
+    expect(await room('pair-on', ['1700000000001', '1700000004001', '1700000008001'])).toEqual([['!room:x']]);
   });
 
-  test("Instagram: a timestamp past 2^53 keeps its digits in the message's key and row, 1.0 its float; past 2^63-1 Python's OverflowError, no row", async () => {
+  test("Instagram: a message's id is made of its time, sender and text; one without a time ends the import, no row", async () => {
     const spike = join(dir, 'ig-spike');
     mkdirSync(join(spike, 'instagram'), { recursive: true });
     const b = new Database(join(spike, 'instagram', 'bridge.db'));
@@ -661,15 +622,15 @@ describe('floats as Python keeps them', () => {
       }
     };
     const id = (ts: string, body: string) => `ig:inbox/a_1:${createHash('sha1').update(`${ts}|A|${body}`).digest('hex').slice(0, 16)}`;
-    const [err, rows] = await run('ig-exact', ['9007199254740993', '1700000000000.0']);
+    const [err, rows] = await run('ig-exact', ['1700000000001', '1700000000000']);
     expect(err).toBeNull();
-    expect(rows).toEqual([[id('9007199254740993', 'm0'), 9007199254740993n, 'integer'], [id('1700000000000.0', 'm1'), 1700000000000n, 'integer']].sort((x, y) => (String(x[0]) < String(y[0]) ? -1 : 1)));
-    const [huge, none] = await run('ig-huge', ['1', '9223372036854775808']);
-    expect(huge).toBeInstanceOf(PyOverflow);
+    expect(rows).toEqual([[id('1700000000001', 'm0'), 1700000000001n, 'integer'], [id('1700000000000', 'm1'), 1700000000000n, 'integer']].sort((x, y) => (String(x[0]) < String(y[0]) ? -1 : 1)));
+    const [huge, none] = await run('ig-no-time', ['1', 'null']);
+    expect(huge).toBeInstanceOf(Error);
     expect(none).toEqual([]);
   });
 
-  test("Beeper: a timestamp past 2^53 is planned and imported exactly, and its network's oldest says so", async () => {
+  test("Beeper: a chat is planned (with its network's oldest message) and imported", async () => {
     const folder = join(dir, 'beeper-exact');
     mkdirSync(folder, { recursive: true });
     const c = new Database(join(folder, 'index.db'), { create: true });
@@ -678,36 +639,20 @@ describe('floats as Python keeps them', () => {
       CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
         isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
     c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ title: 'A', extra: { bridge: { protocol: { id: 'whatsapp' }, channel: { id: 'c1' } } } })]);
-    for (const [i, ts] of [9007199254740995n, 9007199254740993n].entries()) {
+    for (const [i, ts] of [1700000000002, 1700000000001].entries()) {
       c.query("INSERT INTO mx_room_messages VALUES ('!r', ?, ?, 'TEXT', ?, ?, 0, 0, 'p')").run(i, `$e${i}`, ts, JSON.stringify({ text: `t${i}` }));
     }
     c.close();
     const db = join(dir, 'beeper-exact.db');
     const plan = await importBeeper(folder, db, join(dir, 'no-spike'), null, true);
-    expect(pyDumps(plan, null)).toContain('"oldest": 9007199254740993');
+    expect(pyDumps(plan, null)).toContain('"oldest": 1700000000001');
     await importBeeper(folder, db, join(dir, 'no-spike'), null, false);
     const rows = new Database(db, { readonly: true, safeIntegers: true });
-    expect(rows.query('SELECT ts FROM messages ORDER BY ts').values()).toEqual([[9007199254740993n], [9007199254740995n]]);
+    expect(rows.query('SELECT ts FROM messages ORDER BY ts').values()).toEqual([[1700000000001n], [1700000000002n]]);
     rows.close();
   });
 
-  test("Instagram: a bridge's REAL is a float (a whole one pairs with the same int second); NaN and infinities pair with nothing", () => {
-    // Python: 5.205482432232844e24 // 1_000_000_000 == 5205482432232844000 // 1000, inf // 1000 is nan (never 0.0)
-    const spike = join(dir, 'ig-real');
-    mkdirSync(join(spike, 'instagram'), { recursive: true });
-    const b = new Database(join(spike, 'instagram', 'bridge.db'));
-    b.run('CREATE TABLE portal (id TEXT, mxid TEXT, name TEXT)');
-    b.run('CREATE TABLE message (room_id TEXT, timestamp INTEGER)');
-    b.run("INSERT INTO portal VALUES ('p', '!r:x', 'A'), ('q', '!q:x', 'B')");
-    b.query("INSERT INTO message VALUES ('p', ?)").run(5.205482432232844e24); // no 64-bit int holds it: stays REAL
-    b.query("INSERT INTO message VALUES ('q', ?)").run(Infinity);
-    b.close();
-    const [p, q] = bridgeRooms(spike, 'instagram');
-    expect(p!.secs.has(pyNumKey(pyFloorDiv(pyNum(5205482432232844000n), 1000)))).toBe(true);
-    expect(q!.secs.has(pyNumKey(pyFloorDiv(pyNum(new PyFloat(1.5)), 1000)))).toBe(false);
-  });
-
-  test("Beeper: a live room's first message stored as REAL is a float floor (2^63 - 3000 as Python's float)", async () => {
+  test("Beeper: what a live room's own history covers (from 3 s before its first message) is not imported", async () => {
     const folder = join(dir, 'beeper-real-floor');
     mkdirSync(folder, { recursive: true });
     const c = new Database(join(folder, 'index.db'), { create: true });
@@ -716,32 +661,20 @@ describe('floats as Python keeps them', () => {
       CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
         isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
     c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ title: 'A', extra: { bridge: { protocol: { id: 'whatsapp' }, channel: { id: 'c1' } } } })]);
-    c.query("INSERT INTO mx_room_messages VALUES ('!r', 0, '$e0', 'TEXT', ?, ?, 0, 0, 'p')").run(9223372036854772768n, JSON.stringify({ text: 'nové' }));
+    c.query("INSERT INTO mx_room_messages VALUES ('!r', 0, '$e0', 'TEXT', ?, ?, 0, 0, 'p')").run(1700000000000, JSON.stringify({ text: 'nové' }));
     c.close();
     const db = join(dir, 'beeper-real-floor.db');
     const a = open(db);
-    // an earlier import placed the Beeper chat in the live room '!r', whose first message is the REAL
+    // an earlier import placed the Beeper chat in the live room '!r'
     a.query("INSERT INTO chats VALUES (?, 'whatsapp', 'A', '!r', 'beeper')").run(`beeper:whatsapp:${digest(['wa', 'c1'])}`);
     a.run("INSERT INTO chats VALUES ('live', 'whatsapp', 'A', '!r', 'matrix')");
-    a.query("INSERT INTO messages VALUES ('m', 'live', ?, 's', 0, 'staré')").run(2 ** 63); // stays REAL
+    a.query("INSERT INTO messages VALUES ('m', 'live', ?, 's', 0, 'staré')").run(1700000003000);
     a.close();
     const plan = pyDumps(await importBeeper(folder, db, join(dir, 'no-spike'), null, true), null);
     expect(plan).toContain('"inside_weft_history": 1');
     expect(plan).toContain('"new": 0');
   });
 
-  test("Beeper: the count's archive bytes sum as Python's sum(): one float makes a float, None is a TypeError", () => {
-    const sum = (text: string) => plannedBytes(pyLoadsFloats(text) as Record<string, unknown>);
-    expect(sum('{"networks": {"a": {"archive_bytes": 1.0}, "b": {"archive_bytes": 9007199254740993}}}')).toBe(9007199254740992); // 9007199254740992.0
-    expect(sum('{"networks": {"a": {"archive_bytes": 9007199254740993}, "b": {}}}')).toBe(9007199254740993n);
-    expect(() => sum('{"networks": {"a": {"archive_bytes": null}}}')).toThrow("for +: 'int' and 'NoneType'");
-    expect(sum('{"networks": {"a": {"archive_bytes": 9007199254740992.0}, "b": {"archive_bytes": 1.0}, "c": {"archive_bytes": 1.0}}}')).toBe(9007199254740994);
-    expect(() => sum('{"networks": {"a": {"archive_bytes": 1.0}, "b": {"archive_bytes": null}}}')).toThrow("for +: 'float' and 'NoneType'");
-  });
-
-  test("Beeper's message JSON keeps 1.0 and NaN", () => {
-    expect(scrub('{"b":1.0,"a":NaN,"n":2}')).toBe('{"b": 1.0, "a": NaN, "n": 2}');
-  });
 });
 
 test('a fresh archive with its owner known answers search and stats before anything made archive.db (db() first, as archive.py)', async () => {

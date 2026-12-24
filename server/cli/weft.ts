@@ -9,8 +9,8 @@ import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'n
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { domainToASCII } from 'node:url';
-import { casefold, combining, isRecord, parseQs, PY_SPACE, pyDumps, pyInt, PyJsonError, pyLoads, pyRepr, pySlice, pyStr, pyStrip, truthy, unquote, urlsplit, urlunsplit, fromisoformat } from '../lib/py.ts';
-import { unescape } from '../lib/html.ts';
+import { isoMs, isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pyRepr, pySlice, pyStr, pyStrip, truthy, unquote, urlsplit, urlunsplit } from '../lib/py.ts';
+import { decodeHTML } from 'entities';
 import { guessType } from '../lib/mimetypes.ts';
 import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
 import { MINT, mintCommand } from '../lib/hs.ts';
@@ -175,13 +175,13 @@ async function answer(res: Response): Promise<unknown> {
   if (!res.ok) {
     let body: unknown = {};
     try {
-      body = pyLoads(text);
+      body = JSON.parse(text);
     } catch (e) {
-      if (!(e instanceof PyJsonError)) throw e;
+      if (!(e instanceof SyntaxError)) throw e;
     }
     throw new HttpError(res.status, obj(body));
   }
-  return pyLoads(text);
+  return JSON.parse(text);
 }
 
 async function http(base: string, method: string, path: string, body?: unknown, token?: string, timeout = 60): Promise<unknown> {
@@ -261,8 +261,8 @@ async function draftsLeft(mx: Matrix) {
 
 // ------------------------------------------------------------------ rooms
 
-/** NFD without combining marks, casefolded: how weft compares names. */
-export const fold = (s: unknown) => casefold([...str(or(s, '')).normalize('NFD')].filter((ch) => !combining(ch.codePointAt(0)!)).join(''));
+/** Lower case without accents: how weft compares names. */
+export const fold = (s: unknown) => str(or(s, '')).normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().toLowerCase();
 
 const SPACES = new RegExp(`[${PY_SPACE}]+`, 'g');
 const oneline = (s: unknown) => pyStrip(str(or(s, '')).replace(SPACES, ' '));
@@ -282,7 +282,7 @@ export function forwardOf(c: unknown): [string, string] | null {
   const html = get(c, 'format') === 'org.matrix.custom.html' ? get(c, 'formatted_body') : null;
   const label = FORWARD_LABEL.exec(str(or(html, '')));
   if (label) origin = label[1]!;
-  origin = pyStrip(unescape(origin));
+  origin = pyStrip(decodeHTML(origin));
   const name = origin.startsWith('https://') ? '' : origin.replace(FORWARD_TIME, '');
   return [name === 'unknown channel' ? '' : name, text];
 }
@@ -1272,23 +1272,23 @@ async function calOps(mx: Matrix, ops: unknown[]) {
 /** '2026-11-12' (a whole day) or '2026-11-12 14:00' / 'T14:00', local time -> [time, allDay]. */
 export function parseWhen(s: string): [Zoned, boolean] {
   const t = pyStrip(s).replaceAll('T', ' ');
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?: (\d\d):(\d\d)(?::(\d\d))?)?$/.exec(t);
   try {
-    const d = fromisoformat(t);
-    const at = z.local(d.year, d.month, d.day, d.hour, d.minute, d.second, Math.floor(d.us / 1000));
-    return [at, /^\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2}$/u.test(t)];
+    if (!m) throw new Error('not a time');
+    isoMs(t); // a day or an hour that does not exist
   } catch {
     throw new Fail(`nerozumiem času „${t}“: píš 2026-11-12 alebo 2026-11-12 14:00`);
   }
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = m.slice(1).map((x) => Number(x ?? 0));
+  return [z.local(year, month, day, hour, minute, second), t.length === 10];
 }
 
 export const iso = (d: Zoned) => z.strftime(z.toUtc(d), '%Y-%m-%dT%H:%M:%S.000Z');
 
-/** fromisoformat(s with Z as +00:00).astimezone(TZ). */
+/** An event's time; one without an offset is Karchi's local time. */
 function fromIso(s: unknown): Zoned {
-  const d = fromisoformat(str(s).replaceAll('Z', '+00:00'));
-  const wall = z.wallMs(d.year, d.month, d.day, d.hour, d.minute, d.second, Math.floor(d.us / 1000));
-  if (d.offset === null) return z.fromUtc(z.utcOf({ wall, fold: 0, utc: false }));
-  return z.fromUtc(wall - Number(d.offset / 1000n));
+  const at = str(s).length === 10 ? `${str(s)}T00:00` : str(s);
+  return z.fromUtc(/(Z|[+-]\d\d:?\d\d)$/.test(at) ? isoMs(at) : z.utcOf({ wall: isoMs(`${at}Z`), fold: 0, utc: false }));
 }
 
 function findCal(doc: Json, name: string | null) {

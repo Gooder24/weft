@@ -7,7 +7,7 @@
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { isRecord, pyFloorDiv, pyKind, pyLess, pyLoads, pyLoadsFloats, pyNum, pyNumKey, pySqlite, pyStr, PY_SPACE } from '../lib/py.ts';
+import { isRecord, PY_SPACE } from '../lib/py.ts';
 import { Zip, type ZipEntry } from '../lib/zip.ts';
 import { ADD_MEDIA } from './core.ts';
 import { backupTo, write, type Row } from './db.ts';
@@ -17,8 +17,7 @@ import { probe } from './media.ts';
 
 type Json = Record<string, unknown>;
 type Log = (s: string) => void;
-/** A message's timestamp_ms is kept as the export has it (pyLoadsFloats: an int past 2^53 exact, 1.0 a float). */
-type Thread = { title: string; people: Set<string>; messages: Map<string, [unknown, string, string, [string, string][]]> };
+type Thread = { title: string; people: Set<string>; messages: Map<string, [number, string, string, [string, string][]]> };
 export type Threads = Map<string, Thread>;
 
 /** Meta writes UTF-8 bytes as if each were a Latin-1 character. */
@@ -54,31 +53,25 @@ export function igBody(m: Json) {
   return parts.join(' ') || null;
 }
 
-type Portal = { room: string; name: string | null; secs: Set<string> }; // pyNumKey of each second
+type Portal = { room: string; name: string | null; secs: Set<number> };
 
 /** Each portal of a bridge: its room, name and the seconds its messages were sent at. */
 export function bridgeRooms(spike: string, bridge: string): Portal[] {
-  const c = new Database(join(spike, bridge, 'bridge.db'), { readonly: true, safeIntegers: true });
+  const c = new Database(join(spike, bridge, 'bridge.db'), { readonly: true });
   try {
     const portals = new Map<string, Portal>();
     for (const [pid, mxid, name] of c.query('SELECT id, mxid, name FROM portal WHERE mxid IS NOT NULL').values()) {
       portals.set(String(pid), { room: String(mxid), name: name === null ? null : String(name), secs: new Set() });
     }
-    for (const [pid, raw] of c.query('SELECT room_id, timestamp FROM message').values()) {
-      const p = portals.get(String(pid));
-      if (!p) continue;
-      // ts // 1_000_000_000 if ts > 1e14 else ts // 1000: an INTEGER exact, a REAL a float (None or text: Python's TypeError)
-      if (typeof raw !== 'bigint' && typeof raw !== 'number') throw new TypeError(`'>' not supported between instances of '${pyKind(raw)}' and 'float'`);
-      const ts = raw;
-      p.secs.add(pyNumKey(pyFloorDiv(ts, pyLess(1e14, ts) ? 1_000_000_000 : 1000)));
-    }
+    for (const [pid, sec] of c.query(`SELECT room_id,
+        CASE WHEN timestamp > 100000000000000 THEN timestamp / 1000000000 ELSE timestamp / 1000 END FROM message`).values()) portals.get(String(pid))?.secs.add(Number(sec));
     return [...portals.values()];
   } finally {
     c.close();
   }
 }
 
-const shared = (a: Set<string>, b: Set<string>) => {
+const shared = (a: Set<number>, b: Set<number>) => {
   let n = 0;
   for (const x of a) if (b.has(x)) n++;
   return n;
@@ -86,7 +79,7 @@ const shared = (a: Set<string>, b: Set<string>) => {
 
 /** The portal that shares the most send times with the thread; by name only when no message overlaps (a chat that
  *  started after the export): the group's title, or the other person of a one-to-one chat. */
-export function matchRoom(portals: Portal[], title: string, people: Set<string>, secs: Set<string>) {
+export function matchRoom(portals: Portal[], title: string, people: Set<string>, secs: Set<number>) {
   const ranked = portals.map((p) => [shared(p.secs, secs), p] as const).sort((a, b) => b[0] - a[0]);
   const best = ranked[0]?.[0] ?? 0, runner = ranked[1]?.[0] ?? 0;
   // A few shared seconds can be chance: the winner needs them and twice as many as any other room.
@@ -98,16 +91,7 @@ export function matchRoom(portals: Portal[], title: string, people: Set<string>,
 const IG_MEDIA = [['photos', 'image'], ['videos', 'video'], ['gifs', 'image'], ['audio_files', 'audio'], ['files', 'file']] as const;
 const THREAD = /\/messages\/((?:inbox|message_requests)\/[^/]+)\/message_\p{Nd}+\.json$/u;
 
-const jsonOf = (bytes: Uint8Array) => pyLoads(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-const jsonExact = (bytes: Uint8Array) => pyLoadsFloats(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-
-/** Python's KeyError: msg['timestamp_ms'] of a message without one. */
-export class KeyError extends Error {
-  override name = 'KeyError';
-  constructor(key: string) {
-    super(`'${key}'`);
-  }
-}
+const jsonOf = (bytes: Uint8Array) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 
 /** Every conversation in Instagram's exports: title, people and messages by key, each with its attachments. */
 export function igThreads(zips: string[]): Threads {
@@ -119,21 +103,18 @@ export function igThreads(zips: string[]): Threads {
       for (const { name } of zf.entries) {
         const m = THREAD.exec(name);
         if (!m) continue;
-        const bytes = zf.bytes(byName.get(name)!);
-        const d = jsonOf(bytes) as Json;
-        // timestamp_ms as Python read it (an int past 2^53 exactly, 1.0 a float): the rest stays as pyLoads reads it
-        const exact = jsonExact(bytes);
+        const d = jsonOf(zf.bytes(byName.get(name)!)) as Json;
         let t = threads.get(m[1]!);
         if (!t) threads.set(m[1]!, (t = { title: '', people: new Set(), messages: new Map() }));
         t.title = fix(text(d.title));
         for (const p of (d.participants ?? []) as Json[]) t.people.add(fix(String(p.name)));
-        for (const [i, msg] of ((d.messages ?? []) as Json[]).entries()) {
+        for (const msg of (d.messages ?? []) as Json[]) {
           const body = igBody(msg);
           if (body === null) continue;
           const sender = fix(text(msg.sender_name));
-          if (!('timestamp_ms' in msg)) throw new KeyError('timestamp_ms');
-          const ts = ((exact as Json).messages as Json[])[i]!.timestamp_ms;
-          const key = createHash('sha1').update(`${pyStr(ts)}|${sender}|${body}`).digest('hex').slice(0, 16);
+          const ts = msg.timestamp_ms;
+          if (typeof ts !== 'number') throw new Error('An Instagram message without a time');
+          const key = createHash('sha1').update(`${ts}|${sender}|${body}`).digest('hex').slice(0, 16);
           const files: [string, string][] = [];
           for (const [field, kind] of IG_MEDIA) {
             for (const a of (msg[field] || []) as unknown[]) if (isRecord(a) && a.uri) files.push([kind, String(a.uri)]);
@@ -163,13 +144,12 @@ export async function importInstagram(w: Where, zips: string[], log: Log = conso
         title=excluded.title, room=COALESCE(excluded.room, chats.room)`);
     const message = c.query('INSERT OR IGNORE INTO messages VALUES (?,?,?,?,?,?)');
     for (const [path, t] of threads) {
-      const secs = new Set([...t.messages.values()].map(([ts]) => pyNumKey(pyFloorDiv(pyNum(ts, '//', true), 1000))));
+      const secs = new Set([...t.messages.values()].map(([ts]) => Math.floor(ts / 1000)));
       const room = matchRoom(portals, t.title, t.people, secs);
       if (room !== null) matched++;
       const id = `instagram:${path}`;
       chat.run(id, t.title, room);
-      // an int past 64 bits is sqlite3's OverflowError: the import ends and its transaction writes nothing
-      for (const [k, [ts, s, b]] of t.messages) message.run(`ig:${path}:${k}`, id, pySqlite(pyNum(ts)), s, s === owner ? 1 : 0, b);
+      for (const [k, [ts, s, b]] of t.messages) message.run(`ig:${path}:${k}`, id, ts, s, s === owner ? 1 : 0, b);
     }
   });
   log(`instagram: ${threads.size} conversations (${matched} with a room in Weft), ${[...threads.values()].reduce((n, t) => n + t.messages.size, 0)} messages`);

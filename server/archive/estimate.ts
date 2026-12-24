@@ -1,4 +1,4 @@
-// How much room a history import would take, told before anything is imported or downloaded (estimate.py before):
+// How much room a history import would take, told before anything is imported or downloaded:
 //
 //   bun main.ts estimate archive               what Weft keeps now, and this archive's own sizes per message
 //   bun main.ts estimate gmail ADDRESS         a connected Gmail account: every mail's date and exact size (IMAP
@@ -15,147 +15,120 @@
 //
 // Nothing here writes, sends or marks anything. Import code can call summarize(items) on what it is about to add.
 import { Database } from 'bun:sqlite';
-import { arrayRows } from '../lib/sqlite.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { asciiDecode, IMAP4, PyNamed, type Reply } from '../lib/imaplib.ts';
-import { byCodePoint, isRecord, pyAdd, pyDiv, PyFloat, PyInt, pyIntValue, pyIsInt, pyLess, pyLoads, pyLoadsFloats, pyMul, pyNum, pyRound, pyRoundInt, pySub, pySum, pyTrue, PyValueError, pyBytesRepr, pyIntDigits, type PyV } from '../lib/py.ts';
+import { Imap, quoted } from '../lib/imap.ts';
+import { isRecord, pyDumps } from '../lib/py.ts';
+import { arrayRows } from '../lib/sqlite.ts';
 import { Zip } from '../lib/zip.ts';
-import { igThreads, KeyError } from './instagram.ts';
+import { igThreads } from './instagram.ts';
 import { body as messengerBody, mediaName, purePosix, readThreads } from './messenger.ts';
-import { pyDumps } from '../lib/py.ts';
 
 const PERIODS: [string, number | null][] = [['30', 30], ['90', 90], ['365', 365], ['all', null]];
 const DAY_MS = 86_400_000;
-const THUMB = 7_500n; // one stored thumbnail (main.ts thumbs), measured: 110 MB for about 14 600 photos and videos
+const THUMB = 7_500; // one stored thumbnail (main.ts thumbs), measured: 110 MB for about 14 600 photos and videos
 
 /** Sizes of one network's messages in archive.db and its media folder: text bytes per message, bytes of the source's
- *  original data kept beside it, the share of messages with at least one file, files per such message, bytes per file.
- *  Each a Python int (bigint) or float (number), as estimate.py had them. */
-export type Profile = { body: PyV; raw: PyV; mediaShare: PyV; files: PyV; fileBytes: PyV };
-const profileOf = (body: PyV, raw: PyV, mediaShare: PyV, files: PyV, fileBytes: PyV): Profile => ({ body, raw, mediaShare, files, fileBytes });
+ *  original data kept beside it, the share of messages with at least one file, files per such message, bytes per file. */
+export type Profile = { body: number; raw: number; mediaShare: number; files: number; fileBytes: number };
+const profileOf = (body: number, raw: number, mediaShare: number, files: number, fileBytes: number): Profile => ({ body, raw, mediaShare, files, fileBytes });
 
 // Measured on 2026-11-24 in one archive of about 260 000 messages (aggregates only). OVERHEAD is every byte of
 // archive.db that is neither text nor raw data (indexes, full-text search, rows), divided by the messages.
 export const OVERHEAD = 790;
 export const PROFILES: Record<string, Profile> = {
-  messenger: profileOf(40n, 135n, 0.050, 1.04, 1_026_000n),
-  instagram: profileOf(35n, 0n, 0.044, 1.16, 371_000n),
-  whatsapp: profileOf(51n, 2_100n, 0.156, 1.0, 1_825_000n),
-  discord: profileOf(35n, 1_250n, 0.053, 1.1, 586_000n),
-  gmail: profileOf(6_900n, 0n, 0.056, 2.3, 677_000n),
-  outlook: profileOf(6_900n, 0n, 0.056, 2.3, 677_000n),
-  teams: profileOf(60n, 0n, 0.03, 1.0, 500_000n),
-  edupage: profileOf(490n, 1_200n, 0.02, 1.0, 300_000n),
+  messenger: profileOf(40, 135, 0.050, 1.04, 1_026_000),
+  instagram: profileOf(35, 0, 0.044, 1.16, 371_000),
+  whatsapp: profileOf(51, 2_100, 0.156, 1.0, 1_825_000),
+  discord: profileOf(35, 1_250, 0.053, 1.1, 586_000),
+  gmail: profileOf(6_900, 0, 0.056, 2.3, 677_000),
+  outlook: profileOf(6_900, 0, 0.056, 2.3, 677_000),
+  teams: profileOf(60, 0, 0.03, 1.0, 500_000),
+  edupage: profileOf(490, 1_200, 0.02, 1.0, 300_000),
 };
-const FALLBACK = profileOf(60n, 0n, 0.05, 1.0, 600_000n);
+const FALLBACK = profileOf(60, 0, 0.05, 1.0, 600_000);
 
-/** One message a source would bring. ts: its milliseconds as the source has them (an int past 2^53 stays exact, an
- *  export may give a float; anything else is Python's TypeError when summarize subtracts it). media: the sizes of its
- *  files (null for a file of unknown size); null instead of a list when the source cannot tell whether the message has
- *  files at all. Sizes as the source has them (a whole JS number is an int, a float is a PyFloat); summarize adds
- *  them as Python's sum(). */
-export type Item = { network: string; ts: unknown; body?: number | bigint | null; raw?: number | bigint | null; media?: unknown[] | null };
+/** One message a source would bring. ts: its milliseconds. media: the sizes of its files (null for a file of unknown
+ *  size); null instead of a list when the source cannot tell whether the message has files at all. */
+export type Item = { network: string; ts: number; body?: number | null; raw?: number | null; media?: (number | null)[] | null };
 
 const profile = (network: string, profiles: Record<string, Profile>) => (Object.hasOwn(profiles, network) ? profiles[network]! : FALLBACK);
-type Sums = Record<string, PyV>; // a collections.Counter
+const NOTHING = { messages: 0, archive_bytes: 0, media_files: 0, media_bytes: 0, thumb_bytes: 0, guessed_media_bytes: 0 };
+type Sums = typeof NOTHING;
 const add = (into: Sums, row: Sums) => {
-  for (const [k, v] of Object.entries(row)) into[k] = pyAdd(into[k] ?? 0n, v);
+  for (const k of Object.keys(row) as (keyof Sums)[]) into[k] += row[k];
 };
+const byName = <T>(m: Map<string, T>) => [...m].sort(([a], [b]) => (a < b ? -1 : 1));
 
 /** Per period and network: messages, archive bytes, media files and bytes (exact or estimated), thumbnails. */
-export function summarize(items: Iterable<Item>, nowMs: number | bigint | null = null, profiles: Record<string, Profile> | null = null, overhead: number | bigint = OVERHEAD) {
-  profiles ||= PROFILES;
-  const now = pyNum(nowMs || Date.now());
+export function summarize(items: Iterable<Item>, now = Date.now(), profiles = PROFILES, overhead = OVERHEAD) {
   const out = new Map(PERIODS.map(([name]) => [name, new Map<string, Sums>()]));
-  const oldest = new Map<string, [unknown, PyV]>(); // the value as the source gave it, and as a number
+  const oldest = new Map<string, number>();
   for (const it of items) {
     const p = profile(it.network, profiles);
-    const body = it.body === null || it.body === undefined ? p.body : pyNum(it.body, '+');
-    const raw = it.raw === null || it.raw === undefined ? p.raw : pyNum(it.raw, '+');
-    const row: Sums = { messages: 1n, archive_bytes: pyAdd(pyAdd(pyNum(overhead), body), raw) };
-    if (it.media === null || it.media === undefined) {
-      const files = pyMul(p.mediaShare, p.files);
-      add(row, { media_files: files, media_bytes: pyMul(files, p.fileBytes), thumb_bytes: pyMul(files, THUMB), guessed_media_bytes: pyMul(files, p.fileBytes) });
-    } else {
-      const known = it.media.filter((b) => b !== null && b !== undefined);
-      const unknown = BigInt(it.media.length - known.length);
-      add(row, {
-        media_files: BigInt(it.media.length), media_bytes: pyAdd(pySum(known), pyMul(unknown, p.fileBytes)),
-        thumb_bytes: pyMul(BigInt(it.media.length), THUMB), guessed_media_bytes: pyMul(unknown, p.fileBytes),
-      });
-    }
-    const ts = pyNum(it.ts);
-    const age = pySub(now, ts);
+    const files = it.media ? it.media.length : p.mediaShare * p.files;
+    const known = (it.media ?? []).filter((b) => b !== null);
+    const guessed = (files - known.length) * p.fileBytes;
+    const row = {
+      messages: 1, archive_bytes: overhead + (it.body ?? p.body) + (it.raw ?? p.raw), media_files: files,
+      media_bytes: known.reduce((a, b) => a + b, guessed), thumb_bytes: files * THUMB, guessed_media_bytes: guessed,
+    };
     for (const [name, days] of PERIODS) {
-      if (days === null || age <= days * DAY_MS) {
-        const nets = out.get(name)!;
-        if (!nets.has(it.network)) nets.set(it.network, {});
-        add(nets.get(it.network)!, row);
-      }
+      if (days !== null && now - it.ts > days * DAY_MS) continue;
+      const nets = out.get(name)!;
+      if (!nets.has(it.network)) nets.set(it.network, { ...NOTHING });
+      add(nets.get(it.network)!, row);
     }
-    const old = oldest.get(it.network) ?? [it.ts, ts];
-    oldest.set(it.network, pyLess(ts, old[1]) ? [it.ts, ts] : old); // min(): the first of equals stays
+    oldest.set(it.network, Math.min(it.ts, oldest.get(it.network) ?? it.ts));
   }
-  const periods: Record<string, unknown> = {};
+  const periods: Record<string, { networks: Record<string, Totals>; total: Totals }> = {};
   for (const [name] of PERIODS) {
-    const nets: Record<string, unknown> = {};
-    const total: Sums = {};
-    for (const [net, c] of [...out.get(name)!].sort(([a], [b]) => byCodePoint(a, b))) {
-      nets[net] = finish(c);
-      add(total, c);
+    const networks: Record<string, Totals> = {};
+    const total = { ...NOTHING };
+    for (const [net, sums] of byName(out.get(name)!)) {
+      networks[net] = finish(sums);
+      add(total, sums);
     }
-    periods[name] = { networks: nets, total: finish(total) };
+    periods[name] = { networks, total: finish(total) };
   }
-  return { periods, oldest: Object.fromEntries([...oldest].sort(([a], [b]) => byCodePoint(a, b)).map(([k, [v]]) => [k, v])) } as Record<string, unknown>;
+  return { periods, oldest: Object.fromEntries(byName(oldest)) };
 }
 
-type Count = number | bigint; // an int: a number while exact
-export type Totals = { messages: Count; media_files: Count; archive_bytes: Count; media_bytes: Count; thumb_bytes: Count; total_bytes: Count; media_exact: PyFloat };
-const exactInt = (v: bigint): Count => (v >= -9007199254740991n && v <= 9007199254740991n ? Number(v) : v);
-function finish(c: Sums): Totals {
-  const r = (k: string) => pyRoundInt(c[k] ?? 0n);
-  const d = { messages: r('messages'), media_files: r('media_files'), archive_bytes: r('archive_bytes'), media_bytes: r('media_bytes'), thumb_bytes: r('thumb_bytes') };
-  // How much of the media figure is a guess from PROFILES rather than sizes the source stated.
-  const media = c.media_bytes ?? 0n;
+export type Totals = ReturnType<typeof finish>;
+function finish(c: Sums) {
+  const archive_bytes = Math.round(c.archive_bytes), media_bytes = Math.round(c.media_bytes), thumb_bytes = Math.round(c.thumb_bytes);
   return {
-    messages: exactInt(d.messages), media_files: exactInt(d.media_files), archive_bytes: exactInt(d.archive_bytes), media_bytes: exactInt(d.media_bytes),
-    thumb_bytes: exactInt(d.thumb_bytes), total_bytes: exactInt(d.archive_bytes + d.media_bytes + d.thumb_bytes),
-    media_exact: new PyFloat(pyTrue(media) ? pyRound(1 - pyDiv(c.guessed_media_bytes ?? 0n, media), 2) : 1),
+    messages: c.messages, media_files: Math.round(c.media_files), archive_bytes, media_bytes, thumb_bytes, total_bytes: archive_bytes + media_bytes + thumb_bytes,
+    // How much of the media figure is a guess from PROFILES rather than sizes the source stated.
+    media_exact: c.media_bytes ? Math.round((1 - c.guessed_media_bytes / c.media_bytes) * 100) / 100 : 1,
   };
 }
 
 // ---------------------------------------------------------------- sources
 
-// exact: ints as bigint (past 2^53 too), as Python's sqlite3 reads them; every other column is read through Number().
-const ro = (path: string, exact = false) => new Database(resolve(path), { readonly: true, safeIntegers: exact });
+const ro = (path: string) => new Database(resolve(path), { readonly: true });
 const hasTable = (c: Database, name: string) => Boolean(c.query('SELECT 1 FROM sqlite_master WHERE name = ?').get(name));
 
 /** What archive.db holds now, with each message's real sizes. */
 export function* fromArchive(db: string): Generator<Item> {
-  const c = ro(db, true);
+  const c = ro(db);
   try {
     const raw = new Map<string, number>();
     for (const [table, col] of [['history_data', 'raw'], ['messenger_message_data', 'data']] as const) {
       if (!hasTable(c, table)) continue;
       for (const [mid, n] of c.query(`SELECT message, length(CAST(${col} AS BLOB)) FROM ${table}`).values()) raw.set(String(mid), (raw.get(String(mid)) ?? 0) + Number(n));
     }
-    const media = new Map<string, unknown[]>();
+    const media = new Map<string, (number | null)[]>();
     if (hasTable(c, 'message_media')) {
       // Only files it holds: Discord's are fetched on request (the rows of the others carry their size anyway).
-      // Each size as sqlite3 reads it: an INTEGER exactly, a REAL a float, text as text (sum() refuses it).
-      for (const [mid, size] of c.query('SELECT message, bytes FROM message_media WHERE path IS NOT NULL').values()) {
-        const list = media.get(String(mid)) ?? [];
-        list.push(typeof size === 'number' ? new PyFloat(size) : size);
-        media.set(String(mid), list);
+      for (const [mid, size] of arrayRows<[string, number | null]>(c.query('SELECT message, bytes FROM message_media WHERE path IS NOT NULL'))) {
+        media.set(mid, [...(media.get(mid) ?? []), size]);
       }
     }
-    // ts as Python's sqlite3 reads it: an INTEGER exactly (past 2^53 too), a REAL as a float
-    const rows = c.query(`SELECT m.id, coalesce(c.network, '') AS net, m.ts, typeof(m.ts) AS kind,
-        length(CAST(m.body AS BLOB)) AS n FROM messages m JOIN chats c ON c.id = m.chat`);
-    for (const [mid, net, ts, kind, n] of arrayRows<[string, string, unknown, string, bigint]>(rows)) {
-      const at = kind === 'real' ? new PyFloat(Number(ts)) : ts;
-      yield { network: net || 'other', ts: at, body: Number(n), raw: raw.get(mid) ?? 0, media: media.get(mid) ?? [] };
+    const rows = c.query(`SELECT m.id, coalesce(c.network, '') AS net, m.ts, length(CAST(m.body AS BLOB)) AS n
+        FROM messages m JOIN chats c ON c.id = m.chat`);
+    for (const [mid, net, ts, n] of arrayRows<[string, string, number, number]>(rows)) {
+      yield { network: net || 'other', ts, body: n, raw: raw.get(mid) ?? 0, media: media.get(mid) ?? [] };
     }
   } finally {
     c.close();
@@ -192,96 +165,52 @@ export function calibrate(db: string): [Record<string, Profile>, number] {
   const n = [...rows.values()].reduce((a, [k]) => a + k, 0);
   const text = [...rows.values()].reduce((a, [, b]) => a + (b ?? 0), 0) + [...raw.values()].reduce((a, b) => a + b, 0);
   // The main file only: the write-ahead log holds pages a checkpoint folds back into it.
-  const overhead = n ? Math.max(200, pyRound((statSync(db).size - text) / n)) : OVERHEAD; // an int
+  const overhead = n ? Math.max(200, Math.round((statSync(db).size - text) / n)) : OVERHEAD;
   const profiles = { ...PROFILES };
   for (const [net, [count, body]] of rows) {
     if (count < 200) continue;
     const base = profile(net, PROFILES);
     const [msgs, files, sized, mbytes] = media.get(net) ?? [0, 0, 0, 0];
-    // Python's / makes a float of each measured value; the ones taken from PROFILES keep their type
     profiles[net] = profileOf((body ?? 0) / count, rawN.get(net) ? raw.get(net)! / rawN.get(net)! : base.raw, msgs / count,
       msgs ? files / msgs : base.files, sized >= 20 ? (mbytes ?? 0) / sized : base.fileBytes);
   }
   return [profiles, overhead];
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-class RuntimeError extends Error {
-  override name = 'RuntimeError';
-}
-/** The Gmail cleanup's ok(): a refused command ends the run. */
-function ok(reply: Reply) {
-  if (reply[0] !== 'OK') throw new RuntimeError('IMAP command refused');
-  return reply[1];
-}
-// the Python Gmail cleanup's re.fullmatch for a LIST row (a row never holds "\n")
-const LIST_ROW = /^\(([^)]*)\) (?:"(?:[^"\\]|\\[^\n])*"|NIL) ([^\n]+)$/;
-const BYTES_WS = /[ \t\n\r\x0b\x0c]+/; // bytes.split()
-/** The Gmail cleanup's mailbox(): the special-use mailbox's quoted wire name, as LIST gave it. */
-async function mailbox(conn: IMAP4, flag: string) {
-  for (const row of ok(await conn.list())) {
-    if (Array.isArray(row)) throw new PyNamed('TypeError', "expected string or bytes-like object, got 'tuple'");
-    const match = LIST_ROW.exec(row ?? '');
-    if (match && match[1]!.split(BYTES_WS).includes(flag)) return asciiDecode(match[2]!);
+/** The \\All mailbox's wire name (quoted where the server quotes it), as LIST gave it. */
+async function allMail(conn: Imap) {
+  for (const row of await conn.command('LIST "" "*"')) {
+    const m = /^\* LIST \(([^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (.+)$/.exec(row);
+    if (m && m[1]!.split(' ').includes('\\All')) return m[2]!;
   }
-  throw new RuntimeError('Required special-use mailbox missing');
-}
-/** int() of a reply's bytes: ASCII whitespace around, a sign, underscores between digits, else ValueError. */
-function pyIntBytes(b: string): bigint {
-  const m = /^[ \t\n\r\x0b\x0c]*([+-]?)([0-9](?:_?[0-9])*)[ \t\n\r\x0b\x0c]*$/.exec(b);
-  if (!m) throw new PyValueError(`invalid literal for int() with base 10: ${pyBytesRepr(b)}`);
-  const n = pyIntDigits(m[2]!.replaceAll('_', ''));
-  return m[1] === '-' ? -n : n;
-}
-
-const FETCH_ROW = /RFC822\.SIZE ([0-9]+)/; // estimate.py's FETCH_ROW, searched
-const INTERNALDATE = /^[^\n]*INTERNALDATE "([ 0123][0-9])-([A-Z][a-z][a-z])-([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([-+])([0-9]{2})([0-9]{2})"/;
-/** int(time.mktime(imaplib.Internaldate2tuple(line)) * 1000): calendar.timegm minus the zone, in milliseconds. */
-function internalDateMs(line: string): number | null {
-  const m = INTERNALDATE.exec(line);
-  if (!m) return null;
-  const [, day, mon, year, hour, min, sec, sign, zh, zm] = m as unknown as string[];
-  const month = MONTHS.indexOf(mon!);
-  if (month < 0) throw Object.assign(new KeyError(''), { message: `b'${mon}'` }); // Mon2num[b"Foo"]
-  if (Number(year) < 1) throw new PyValueError('year 0 is out of range'); // datetime.date in calendar.timegm
-  const d = new Date(0);
-  d.setUTCFullYear(Number(year), month, Number(day));
-  d.setUTCHours(Number(hour), Number(min), Number(sec), 0);
-  const zone = (Number(zh) * 60 + Number(zm)) * 60_000;
-  return d.getTime() - (sign === '-' ? -zone : zone);
+  throw new Error('This account has no All Mail folder');
 }
 
 /** Every mail in All Mail: its date and its exact size, from one metadata FETCH. The text Weft keeps is the mail's
  *  plain text, the rest (attachments, base64-encoded in the mail) goes to the media folder. */
-export async function* fromGmail(conn: IMAP4): AsyncGenerator<Item> {
-  const reply = ok(await conn.select(await mailbox(conn, '\\All'), true));
-  const exists = reply[0];
-  if (Array.isArray(exists)) throw new PyNamed('TypeError', "int() argument must be a string, a bytes-like object or a real number, not 'tuple'");
-  if (!exists || !pyIntBytes(exists)) return;
-  for (const row of ok(await conn.uid('fetch', '1:*', '(RFC822.SIZE INTERNALDATE)'))) {
-    const line = (Array.isArray(row) ? row[0] : row) ?? '';
-    const found = FETCH_ROW.exec(line);
-    const when = internalDateMs(line);
-    if (!found || when === null) continue;
-    const size = pyIntDigits(found[1]!);
-    const body = size < BigInt(PROFILES.gmail!.body) ? size : BigInt(PROFILES.gmail!.body);
+export async function* fromGmail(conn: Imap): AsyncGenerator<Item> {
+  const opened = await conn.command(`EXAMINE ${await allMail(conn)}`);
+  if (opened.includes('* 0 EXISTS')) return; // 1:* of an empty mailbox is refused
+  for (const row of await conn.command('UID FETCH 1:* (RFC822.SIZE INTERNALDATE)')) {
+    const bytes = /RFC822\.SIZE (\d+)/.exec(row), date = /INTERNALDATE "([^"]+)"/.exec(row);
+    if (!bytes || !date) continue;
+    const size = Number(bytes[1]), body = Math.min(size, PROFILES.gmail!.body);
     // Attachments: what is left beyond the text and headers, decoded from base64 (3 bytes for every 4).
-    const rest = size - body - 4_000n;
-    yield { network: 'gmail', ts: when, body, raw: 0, media: rest > 50_000n ? [(rest * 3n) / 4n] : [] };
+    const rest = size - body - 4_000;
+    yield { network: 'gmail', ts: Date.parse(date[1]!.replace(/-(\w+)-/, ' $1 ')), body, raw: 0, media: rest > 50_000 ? [Math.floor((rest * 3) / 4)] : [] };
   }
 }
 
-/** A connected Gmail account's login (the Gmail cleanup's connect): OAuth through Google (the bridge's own client) or
- *  an app password. A failed sign-in logs out before it is raised. */
-export async function gmailConnect(spike: string, address: string, host = 'imap.gmail.com', port = 993, secure = true, timeoutMs = 30_000) {
+/** A connected Gmail account's login : OAuth through Google (the bridge's own client) or an app password. */
+export async function gmailConnect(spike: string, address: string, host = 'imap.gmail.com', port = 993, secure = true) {
   const state = join(spike, 'gmail', 'state');
-  const accounts = pyLoads(readFileSync(join(state, 'accounts.json'), 'utf8')) as Record<string, Record<string, string>>;
+  const accounts = JSON.parse(readFileSync(join(state, 'accounts.json'), 'utf8')) as Record<string, Record<string, string>>;
   const creds = Object.values(accounts).find((c) => (c.email ?? '').toLowerCase() === address.toLowerCase());
   if (!creds) throw new Exit('No such Gmail account is connected');
-  const conn = await IMAP4.open(host, port, { tls: secure, timeoutMs });
+  const conn = await Imap.connect(host, port, secure);
   try {
     if ('refresh_token' in creds) {
-      const client = pyLoads(readFileSync(join(state, 'google-client.json'), 'utf8')) as Record<string, string>;
+      const client = JSON.parse(readFileSync(join(state, 'google-client.json'), 'utf8')) as Record<string, string>;
       const res = await fetch(process.env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token', {
         method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: creds.refresh_token!, client_id: client.client_id!, client_secret: client.client_secret! }),
@@ -289,13 +218,12 @@ export async function gmailConnect(spike: string, address: string, host = 'imap.
       });
       const token = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || !token.access_token) throw new Error(`Google refused the account's token (${String(token.error ?? res.status)})`);
-      // the Gmail bridge's xoauth2: the token first, then an empty answer to Gmail's error challenge
-      const replies = [Buffer.from(`user=${creds.email}\x01auth=Bearer ${String(token.access_token)}\x01\x01`, 'utf8').toString('latin1')];
-      await conn.authenticate('XOAUTH2', () => replies.pop() ?? '');
-    } else await conn.login(creds.email!, creds.password!);
+      // Gmail answers a refused token with a challenge, which wants an empty line before the refusal itself
+      await conn.command('AUTHENTICATE XOAUTH2', Buffer.from(`user=${creds.email}\x01auth=Bearer ${String(token.access_token)}\x01\x01`).toString('base64'));
+    } else await conn.command(`LOGIN ${quoted(creds.email!)} ${quoted(creds.password!)}`);
     return conn;
   } catch (e) {
-    await conn.logout();
+    conn.close();
     throw e;
   }
 }
@@ -317,13 +245,13 @@ export function* fromMessenger(zips: string[]): Generator<Item> {
       // As the importer keeps them: a removed message stays as a line, a file the export lacks has none.
       const names = ((m.media ?? []) as { uri: string }[]).map((a) => mediaName(a.uri));
       const files = names.flatMap((n) => (n ? [lookup(sizes.get(t.zip)!, n)] : [])).filter((s) => s !== null);
-      yield { network: 'messenger', ts: pyIntValue(m.timestamp), body: utf8(messengerBody(m)), raw: utf8(pyDumps(m, null)), media: files };
+      yield { network: 'messenger', ts: m.timestamp, body: utf8(messengerBody(m)), raw: utf8(pyDumps(m, null)), media: files };
     }
   }
 }
 
 export function* fromInstagram(zips: string[]): Generator<Item> {
-  // collections.ChainMap(*sizes): the first ZIP that has a path answers for it
+  // the first ZIP that has a path answers for it
   const merged = new Map<string, number>();
   for (const z of zips) for (const [k, v] of zipSizes(z)) if (!merged.has(k)) merged.set(k, v);
   const threads = igThreads(zips);
@@ -345,27 +273,26 @@ const get = (o: unknown, k: string): unknown => (isRecord(o) ? o[k] : undefined)
 /** Beeper Desktop's index.db: each message of every chat, with the sizes of the files Beeper cached. */
 export function* fromBeeper(folder: string): Generator<Item> {
   const cached = join(folder, 'media', 'local.beeper.com');
-  const b = ro(join(folder, 'index.db'), true);
+  const b = ro(join(folder, 'index.db'));
   try {
     const nets = new Map<string, string>();
     for (const [id, thread] of b.query(`SELECT threadID, thread FROM threads WHERE COALESCE(room_type, '') NOT IN
         ('m.space', 'com.beeper.reminders', 'com.beeper.removed_messages', 'com.beeper.transcriptions')`).values()) {
-      const bridge = get(get(pyLoads(String(thread)), 'extra') || {}, 'bridge') || {};
+      const bridge = get(get(JSON.parse(String(thread)), 'extra') || {}, 'bridge') || {};
       const proto = String(get(get(bridge, 'protocol') || {}, 'id') || '');
       nets.set(String(id), Object.hasOwn(BEEPER_NETWORKS, proto) ? BEEPER_NETWORKS[proto]! : proto || 'beeper');
     }
-    const rows = b.query('SELECT roomID, type, timestamp, typeof(timestamp), message FROM mx_room_messages WHERE isDeleted = 0');
-    for (const [room, type, raw, kind, message] of arrayRows<[string, string, unknown, string, string]>(rows)) {
-      const ts = kind === 'real' ? new PyFloat(Number(raw)) : raw; // as sqlite3 reads it
-      if (BEEPER_SKIP.has(type) || !raw || (raw instanceof Uint8Array && !raw.length) || !nets.has(room)) continue; // not m["timestamp"]
-      const msg = pyLoadsFloats(message); // isinstance(size, int): 5.0 is no int
-      const files: unknown[] = [];
+    const rows = b.query('SELECT roomID, type, timestamp, message FROM mx_room_messages WHERE isDeleted = 0');
+    for (const [room, type, ts, message] of arrayRows<[string, string, number, string]>(rows)) {
+      if (BEEPER_SKIP.has(type) || !ts || !nets.has(room)) continue;
+      const msg = JSON.parse(message);
+      const files: (number | null)[] = [];
       for (const a of (get(msg, 'attachments') || []) as unknown[]) {
         const src = get(a, 'srcURL');
         if (!src) continue;
         const local = join(cached, String(src).split('?')[0]!.split('/').at(-1)!);
         const size = get(a, 'fileSize');
-        files.push(isFileSize(local) ?? (pyIsInt(size) ? pyIntValue(size) : null));
+        files.push(isFileSize(local) ?? (typeof size === 'number' ? size : null));
       }
       yield { network: nets.get(room)!, ts, body: utf8(String(get(msg, 'text') || '')), raw: utf8(message), media: files };
     }
@@ -384,15 +311,10 @@ const isFileSize = (path: string) => {
 
 /** What the phone sent at pairing (3 months, or a year with a full sync); the bridge deletes it once bridged. */
 export function* fromWhatsapp(db: string): Generator<Item> {
-  const c = ro(db, true);
+  const c = ro(db);
   try {
-    const rows = c.query('SELECT timestamp, typeof(timestamp), length(data) AS n FROM whatsapp_history_sync_message');
-    for (const [raw, kind, n] of arrayRows<[unknown, string, unknown]>(rows)) {
-      // ts * 1000 as Python: an int exactly, a float as a float; None or text fails in summarize
-      if (raw === null) throw new TypeError("unsupported operand type(s) for *: 'NoneType' and 'int'"); // ts * 1000
-      const ts = kind === 'real' ? new PyFloat(Number(raw) * 1000) : kind === 'integer' ? (raw as bigint) * 1000n : raw;
-      yield { network: 'whatsapp', ts, body: null, raw: n === null ? null : Number(n), media: null };
-    }
+    const rows = c.query('SELECT timestamp, length(data) FROM whatsapp_history_sync_message');
+    for (const [ts, n] of arrayRows<[number, number | null]>(rows)) yield { network: 'whatsapp', ts: ts * 1000, body: null, raw: n, media: null };
   } finally {
     c.close();
   }
@@ -413,26 +335,20 @@ export function onDisk(db: string) {
 
 // ---------------------------------------------------------------- output
 
-/** f"{x:.1f}": halves to even. */
-const fixed1 = (x: number) => {
-  const r = pyRound(x, 1);
-  return r.toFixed(1);
-};
 export function human(n: number) {
-  for (const [unit, size] of [['GB', 1e9], ['MB', 1e6], ['kB', 1e3]] as const) if (n >= size) return `${fixed1(n / size)} ${unit}`.replace('.', ',');
+  for (const [unit, size] of [['GB', 1e9], ['MB', 1e6], ['kB', 1e3]] as const) if (n >= size) return `${(n / size).toFixed(1)} ${unit}`.replace('.', ',');
   return `${n} B`;
 }
 
 const LABELS: Record<string, string> = { '30': 'posledných 30 dní', '90': 'posledné 3 mesiace', '365': 'posledný rok', all: 'celá história' };
 
-export function text(result: Record<string, unknown>) {
-  const periods = result.periods as Record<string, { total: Totals }>;
+export function text(result: ReturnType<typeof summarize>) {
   return PERIODS.map(([name]) => {
-    const t = periods[name]!.total, exact = t.media_exact.value;
-    const guess = exact >= 0.95 ? '' : exact < 0.05 ? ' (prílohy odhadom)' : ` (prílohy z ${pyRound(exact * 100)} % presne)`;
+    const t = result.periods[name]!.total, exact = t.media_exact;
+    const guess = exact >= 0.95 ? '' : exact < 0.05 ? ' (prílohy odhadom)' : ` (prílohy z ${Math.round(exact * 100)} % presne)`;
     return `${LABELS[name]}: ${String(t.messages).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} správ`
-      + `, text ${human(Number(t.archive_bytes))}, fotky a súbory ${human(Number(BigInt(t.media_bytes) + BigInt(t.thumb_bytes)))}${guess}`
-      + ` → spolu asi ${human(Number(t.total_bytes))}`;
+      + `, text ${human(t.archive_bytes)}, fotky a súbory ${human(t.media_bytes + t.thumb_bytes)}${guess}`
+      + ` → spolu asi ${human(t.total_bytes)}`;
   }).join('\n');
 }
 
@@ -443,8 +359,8 @@ export type EstimateArgs = { source: string; paths: string[]; db: string; calibr
 
 export async function estimate(a: EstimateArgs) {
   const [profiles, overhead] = a.calibrate ? calibrate(a.db) : [PROFILES, OVERHEAD];
-  let conn: IMAP4 | null = null;
-  let result: Record<string, unknown>;
+  let conn: Imap | null = null;
+  let result: ReturnType<typeof summarize> & { disk?: ReturnType<typeof onDisk> };
   try {
     let items: Iterable<Item> | AsyncIterable<Item>;
     if (a.source === 'archive') items = fromArchive(a.db);
@@ -457,13 +373,13 @@ export async function estimate(a: EstimateArgs) {
     else items = fromWhatsapp(join(a.spike, 'whatsapp', 'bridge.db'));
     const all: Item[] = [];
     for await (const it of items) all.push(it);
-    result = summarize(all, null, profiles, overhead);
+    result = summarize(all, Date.now(), profiles, overhead);
     if (a.source === 'archive') result.disk = onDisk(a.db);
   } finally {
-    if (conn) await conn.logout(); // estimate.py's finally: its error replaces the run's
+    conn?.close();
   }
-  if (!a.text) return pyDumps(result, 1);
+  if (!a.text) return JSON.stringify(result, null, 1);
   const lines = [text(result)];
-  if (result.disk) lines.push(`dnes na disku: ${Object.entries(result.disk as Record<string, number>).map(([k, v]) => `${k} ${human(v)}`).join(', ')}`);
+  if (result.disk) lines.push(`dnes na disku: ${Object.entries(result.disk).map(([k, v]) => `${k} ${human(v)}`).join(', ')}`);
   return lines.join('\n');
 }

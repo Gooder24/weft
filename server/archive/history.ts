@@ -10,10 +10,10 @@
 // (weft-import); its rows already in a source archive still import.
 import { Database } from 'bun:sqlite';
 import { arrayRows } from '../lib/sqlite.ts';
-import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { fromisoformat, isRecord, pyDumps, pyLoads, pyTimestamp } from '../lib/py.ts';
+import { isoMs, isRecord, pyDumps } from '../lib/py.ts';
 import { HISTORY_NETWORK, open, write } from './db.ts';
 import { channelOfChat } from './discord.ts';
 import { backupBeside, packed, sha256 } from './importing.ts';
@@ -74,9 +74,9 @@ export class Reader {
       this.last = performance.now();
       this.requests++;
       const res = await fetch(this.base + path, { headers: { Authorization: this.token, 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(45_000) });
-      if (res.ok) return pyLoads(await res.text());
+      if (res.ok) return JSON.parse(await res.text());
       if (res.status === 429) {
-        const retry = (pyLoads(await res.text()) as Json).retry_after ?? 5;
+        const retry = (JSON.parse(await res.text()) as Json).retry_after ?? 5;
         if (typeof retry !== 'number' || retry > 300) throw new Error('Discord requested a long pause');
         await Bun.sleep(Math.max(retry, 1) * 1000);
       } else if (res.status >= 500 && attempt < 5) await Bun.sleep(Math.min(30, 2 ** attempt) * 1000);
@@ -105,8 +105,6 @@ export function discordBody(m: Json) {
   return parts.filter(Boolean).join('\n') || `[Udalosť Discordu: ${m.type ?? 0}]`;
 }
 
-/** int(datetime.fromisoformat(s).timestamp() * 1000) */
-const isoMs = (s: unknown) => Math.trunc(pyTimestamp(fromisoformat(String(s))) * 1000);
 const qs = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString();
 
 type Portal = { id: string; title: string; room: string | null; type: number; guild: string | null };
@@ -205,7 +203,7 @@ export async function discord(c: Database, root: string, guild: string, dms = tr
     const keepMessage = (channel: string, p: Portal, m: Json) => {
       const author = isRecord(m.author) ? m.author : {};
       const title = p.guild ? `${server} / ${p.title || channel}` : p.title || channel;
-      keep(c, 'discord', account, channel, m.id, isoMs(m.timestamp), String(author.global_name || author.username || (author.id ?? 'Discord')),
+      keep(c, 'discord', account, channel, m.id, isoMs(String(m.timestamp)), String(author.global_name || author.username || (author.id ?? 'Discord')),
         String(author.id) === account, discordBody(m), title, p.room, native.get(`${channel}\0${m.id}`) ?? [], m);
     };
     for (const [channel, p] of ordered) {
@@ -449,8 +447,8 @@ export function importHistory(source: string, target: string, dryRun = false) {
     for (const row of src.query('SELECT * FROM items').iterate() as IterableIterator<Item>) {
       if (!['discord', 'whatsapp', 'edupage'].includes(row.network)) throw new Error('Unknown network');
       if (!row.chat || !row.id || typeof row.ts !== 'number' || !Number.isInteger(row.ts)) throw new Error('Invalid identity/timestamp');
-      pyLoads(row.raw);
-      const native = pyLoads(row.native);
+      JSON.parse(row.raw);
+      const native = JSON.parse(row.native);
       if (!Array.isArray(native) || native.some((i) => typeof i !== 'string' || !i.startsWith('$'))) throw new Error('Invalid native mapping');
     }
     if (dryRun) return { dry_run: true, source: counts };
@@ -490,7 +488,7 @@ export function importHistory(source: string, target: string, dryRun = false) {
           chat.run(id, row.network, row.title, room);
           added += message.run(ident, id, row.ts as number, row.sender, row.me, row.body).changes;
           data.run(ident, row.network, row.account, row.chat, row.id, row.raw);
-          for (const n of pyLoads(row.native) as string[]) nat.run(ident, n);
+          for (const n of JSON.parse(row.native) as string[]) nat.run(ident, n);
         }
         for (const [id, [room, network, account, channel]] of learn) learnRoom(c, id, room, network, [account, channel]);
       });
@@ -505,4 +503,3 @@ export function importHistory(source: string, target: string, dryRun = false) {
 
 /** The source archive's default place. */
 export const STORE = `${homedir()}/exports/weft-history/history.db`;
-export const storeExists = (path: string) => existsSync(path);

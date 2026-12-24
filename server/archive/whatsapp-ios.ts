@@ -22,7 +22,7 @@ import { guessType, splitext } from '../lib/mimetypes.ts';
 import { sameMessage } from './beeper-import.ts';
 import { open, write, type Row } from './db.ts';
 import { ids } from './history.ts';
-import { backupBeside, bump, digest, fileChunks, isFile, norm, storeFile, type Counter } from './importing.ts';
+import { backupBeside, digest, fileChunks, isFile, norm, storeFile, type Counter } from './importing.ts';
 
 const DOMAIN = 'AppDomainGroup-group.net.whatsapp.WhatsApp.shared';
 const APPLE_EPOCH = 978_307_200; // 2001-01-01 in Unix seconds: ZMESSAGEDATE counts from it
@@ -84,7 +84,7 @@ function bridgeView(spike: string) {
 
 /** Each room's messages by second (to find what it has), live rooms' first message, chats' rooms, earlier imports. */
 function readArchive(database: string) {
-  const chatRoom = new Map<string, string>(), byRoom = new Map<string, Map<string, string[]>>(), floor = new Map<string, number>();
+  const chatRoom = new Map<string, string>(), byRoom = new Map<string, Map<number, string[]>>(), floor = new Map<string, number>();
   const imported = new Set<string>(), unlinked = new Set<string>();
   if (!existsSync(database)) return { chatRoom, byRoom, floor, imported, unlinked };
   const a = new Database(database, { readonly: true });
@@ -96,7 +96,7 @@ function readArchive(database: string) {
         imported.add(String(id));
         continue;
       }
-      const room = chatRoom.get(String(chat)) ?? `archive:${chat}`, sec = String(Math.floor(Number(ts) / 1000));
+      const room = chatRoom.get(String(chat)) ?? `archive:${chat}`, sec = Math.floor(Number(ts) / 1000);
       let secs = byRoom.get(room);
       if (!secs) byRoom.set(room, (secs = new Map()));
       secs.set(sec, [...(secs.get(sec) ?? []), norm(String(body))]);
@@ -160,7 +160,7 @@ export function plan(source: string, database: string, spike: string) {
           stats.own_view++;
         }
         stats.chats++;
-        const have = arch.byRoom.get(room) ?? new Map<string, string[]>();
+        const have = arch.byRoom.get(room) ?? new Map<number, string[]>();
         const floor = arch.floor.has(room) ? arch.floor.get(room)! - 3000 : Infinity;
         const fresh: Msg[] = [];
         for (const [pk, fromMe, date, text, type, fromJid, stanza, push, member, memberName, path, title] of listed.values(s.pk)) {
@@ -177,7 +177,7 @@ export function plan(source: string, database: string, spike: string) {
           const who = String(member ?? fromJid ?? s.jid);
           const sender = me ? 'Ja' : s.kind === 1 ? (typeof memberName === 'string' && memberName) || nameOf(who, push) : s.title || nameOf(s.jid, push);
           const id = `waios:${digest([s.jid, stanza ? String(stanza) : `pk ${pk}`])}`;
-          if (arch.imported.has(id) || sameMessage(have, BigInt(ts), body, Boolean(label))) {
+          if (arch.imported.has(id) || sameMessage(have, ts, body, Boolean(label))) {
             stats.already_in_weft++;
             continue;
           }

@@ -10,7 +10,7 @@ import { dayEnd, parse as vinted, vinted as vintedConnector } from './connectors
 import { packeta as packetaConnector } from './connectors/packeta.ts';
 import { number } from './connectors/phone.ts';
 import { parse as orders, things } from './connectors/orders.ts';
-import { fold, lateBy, lateNotice, type TrackState } from './track.ts';
+import { fold, lateBy, lateNotice } from './track.ts';
 import { cofounder, parse as cofounderParse, profileOf } from './connectors/cofounder.ts';
 import { CONNECTORS } from './connectors/index.ts';
 import { Host } from './host.ts';

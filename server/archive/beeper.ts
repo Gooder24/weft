@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRecord, pyLoadsFloats, pySum, type PyV } from '../lib/py.ts';
+import { isRecord } from '../lib/py.ts';
 
 export const BEEPER_FILES: Record<string, Uint8Array[]> = {
   'index.db': [new TextEncoder().encode('SQLite format 3\0')],
@@ -19,10 +19,9 @@ export const BEEPER_PIECE = 64 << 20;
 const BEEPER_MEDIA = /^media\/([A-Za-z0-9_-][A-Za-z0-9._-]{0,199})$/; // a file of Beeper's media cache, by its id
 
 
-/** What a count (the importer's --dry-run report) says the new rows take in archive.db, as archive.py summed it:
- *  sum(n.get("archive_bytes", 0) for n in networks): ints exactly, one float makes it a float, None is its TypeError. */
-export const plannedBytes = (report: Record<string, unknown>): PyV =>
-  pySum((isRecord(report.networks) ? Object.values(report.networks) : []).map((x) => (isRecord(x) && 'archive_bytes' in x ? x.archive_bytes : 0)));
+/** What a count (the importer's --dry-run report) says the new rows take in archive.db. */
+const plannedBytes = (report: Record<string, unknown>) =>
+  Object.values((report.networks ?? {}) as Record<string, { archive_bytes?: number }>).reduce((n, x) => n + (x.archive_bytes ?? 0), 0);
 
 export class BadPiece extends Error {}
 export class NoUpload extends Error {}
@@ -68,7 +67,7 @@ export const freeBytes = (dir: string) => {
 export class Beeper {
   private busy = new Map<string, number>(); // uploads a count or import reads now: never pruned
   private writing = new Map<string, Promise<void>>(); // files a piece streams into now: another piece there waits for it
-  private planned = new Map<string, PyV>(); // upload folder -> what its count said the new rows take in archive.db
+  private planned = new Map<string, number>(); // upload folder -> what its count said the new rows take in archive.db
   private running = false; // one count or import at a time: both read the whole archive
   private scope: string[] | null = null;
 
@@ -297,7 +296,7 @@ export class Beeper {
         if (code === 137 || p.signalCode === 'SIGKILL') throw new ImportFailed('the import ran out of memory'); // its scope's MemoryMax
         throw new ImportFailed(last.includes('no such table') || last.includes('not a database') ? "not Beeper's index.db" : 'the import stopped');
       }
-      const report = pyLoadsFloats(out); // ints past 2^53 stay exact in the answer, as json.loads keeps them
+      const report = JSON.parse(out);
       const r = isRecord(report) ? report : {};
       if (dryRun) {
         this.planned.set(folder, plannedBytes(r));

@@ -1,14 +1,12 @@
-// estimate.ts against made-up sources: a fake Gmail IMAP server (through imaplib.ts, as `main.ts estimate gmail` reads
-// it), small exports, a fake archive and a Beeper folder. tests/estimate/estimate_test.py before.
+// estimate.ts against made-up sources: a fake Gmail IMAP server, small exports, a fake archive and a Beeper
+// folder.
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zip } from './zip-fixture.ts';
-import { pyDumps, PyFloat, PyOverflow, PyValueError } from '../lib/py.ts';
-import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, fromWhatsapp, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item } from './estimate.ts';
-import { GMAIL_BYTES, gmailOutcome } from './gmail-bytes.fixture.ts';
+import { calibrate, estimate, fromArchive, fromBeeper, fromGmail, fromInstagram, fromMessenger, gmailConnect, OVERHEAD, PROFILES, summarize, text, type Item } from './estimate.ts';
 
 const NOW = 1795521600000; // 2026-11-24 12:00 UTC
 const DAY = 86_400_000;
@@ -23,7 +21,7 @@ const all = async <T>(it: AsyncIterable<T>) => {
 };
 
 /** Just enough of Gmail's IMAP: All Mail with three mails, each answered by size and date only. */
-function fakeImap(mails: readonly (readonly [number, number | bigint, number, string?])[] = [[11, 5_000, 10], [12, 2_000_000, 60], [13, 30_000, 500]]) {
+function fakeImap(mails: readonly (readonly [number, number, number, string?])[] = [[11, 5_000, 10], [12, 2_000_000, 60], [13, 30_000, 500]]) {
   // uid, size, days old, the INTERNALDATE as written (else that day in UTC)
   const seen: string[] = [];
   const server = Bun.listen<{ buf: string }>({
@@ -44,16 +42,14 @@ function fakeImap(mails: readonly (readonly [number, number | bigint, number, st
           seen.push(rest);
           const cmd = rest.split(' ')[0]!.toUpperCase();
           const out: string[] = [];
-          if (cmd === 'CAPABILITY') out.push('* CAPABILITY IMAP4rev1');
-          else if (cmd === 'LIST') out.push('* LIST (\\HasNoChildren) "/" "INBOX"', '* LIST (\\All \\HasNoChildren) "/" "[Gmail]/All Mail"');
+          if (cmd === 'LIST') out.push('* LIST (\\HasNoChildren) "/" "INBOX"', '* LIST (\\All \\HasNoChildren) "/" "[Gmail]/All Mail"');
           else if (cmd === 'EXAMINE') out.push(`* ${mails.length} EXISTS`, '* OK [UIDVALIDITY 7] ok');
           else if (cmd === 'UID' && /^UID FETCH 1:\* \(/i.test(rest)) {
             mails.forEach(([uid, size, days, written], i) => {
               const d = new Date(NOW - days * DAY);
               const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
               const when = written ?? `${String(d.getUTCDate()).padStart(2, '0')}-${mon}-${d.getUTCFullYear()} ${d.toISOString().slice(11, 19)} +0000`;
-              // a written value naming its own fields is the whole reply (a case imaplib's patterns refuse)
-              out.push(/internaldate/i.test(when) ? `* ${i + 1} FETCH (UID ${uid} ${when})` : `* ${i + 1} FETCH (UID ${uid} RFC822.SIZE ${size} INTERNALDATE "${when}")`);
+              out.push(`* ${i + 1} FETCH (UID ${uid} RFC822.SIZE ${size} INTERNALDATE "${when}")`);
             });
           } else if (cmd === 'LOGOUT') {
             s.write(`* BYE\r\n${tag} OK bye\r\n`);
@@ -80,83 +76,33 @@ describe('estimate', () => {
     const p = r.periods;
     expect(['30', '90', '365', 'all'].map((k) => p[k].total.messages)).toEqual([1, 1, 2, 3]);
     expect(p['30'].total.media_bytes).toBe(1_000_000);
-    expect(p['30'].total.media_exact.value).toBe(1);
+    expect(p['30'].total.media_exact).toBe(1);
     expect(p['30'].total.archive_bytes).toBe(OVERHEAD + 10);
     // A file of unknown size takes the network's measured size; a message that may have files, its share.
-    expect(p['365'].total.media_bytes).toBe(1_000_000 + Number(PROFILES.messenger!.fileBytes));
+    expect(p['365'].total.media_bytes).toBe(1_000_000 + PROFILES.messenger!.fileBytes);
     const ig = PROFILES.instagram!;
-    expect(p.all.networks.instagram.media_bytes).toBe(Math.round(Number(ig.mediaShare) * Number(ig.files) * Number(ig.fileBytes)));
-    expect(p.all.networks.instagram.media_exact.value).toBe(0);
+    expect(p.all.networks.instagram.media_bytes).toBe(Math.round(ig.mediaShare * ig.files * ig.fileBytes));
+    expect(p.all.networks.instagram.media_exact).toBe(0);
     expect(r.oldest.instagram).toBe(NOW - 400 * DAY);
     expect(text(r)).toContain('celá história: 3 správ');
   });
 
-  test("Gmail: RFC822.SIZE exactly past 2^63 as imaplib's digits, a size 0 counted, INTERNALDATE's zone subtracted", async () => {
-    const { server } = fakeImap([[1, 2n ** 63n, 0, '05-Mar-2026 10:00:00 -0700'], [2, 0, 0, ' 5-Mar-2026 10:00:00 +0130']]);
+  test("Gmail: a mail of size 0 counts, a date's zone is subtracted", async () => {
+    const { server } = fakeImap([[1, 100_000, 0, '05-Mar-2026 10:00:00 -0700'], [2, 0, 0, ' 5-Mar-2026 10:00:00 +0130']]);
     const spike = join(dir, 'spike-big');
     mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
     writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
     const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
     const items = await all(fromGmail(conn));
-    await conn.logout();
+    conn.close();
     server.stop(true);
-    // python3: (2**63 - 6900 - 4000) * 3 // 4; calendar.timegm((2026, 3, 5, 10, 0, 0)) + 7 * 3600
     expect(items.map((i) => [i.ts, i.body, i.media])).toEqual([
-      [Date.UTC(2026, 2, 5, 17), 6900n, [6917529027641073681n]],
-      [Date.UTC(2026, 2, 5, 8, 30), 0n, []],
+      [Date.UTC(2026, 2, 5, 17), 6900, [66_825]],
+      [Date.UTC(2026, 2, 5, 8, 30), 0, []],
     ]);
   });
 
-  test("Gmail: replies imaplib's patterns do not match are skipped; a bad month or year 0 is Python's error", async () => {
-    const run = async (mails: [number, number, number, string][]) => {
-      const { server } = fakeImap(mails);
-      const spike = join(dir, `spike-odd-${mails[0]![0]}`);
-      mkdirSync(join(spike, 'gmail', 'state'), { recursive: true });
-      writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
-      const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
-      try {
-        return await all(fromGmail(conn)).then((items) => items.map((i) => i.body), (e: Error) => `${e.name}: ${e.message}`);
-      } finally {
-        await conn.logout();
-        server.stop(true);
-      }
-    };
-    expect(await run([
-      [1, 0, 0, 'rfc822.size 60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
-      [2, 0, 0, 'RFC822.SIZE "60000" INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
-      [3, 0, 0, 'RFC822.SIZE 60000 internaldate "05-Mar-2026 10:00:00 +0000"'],
-      [4, 0, 0, 'RFC822.SIZE 60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000 x"'],
-      [5, 0, 0, 'RFC822.SIZE  60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
-      [6, 0, 0, 'RFC822.SIZE 60000 INTERNALDATE  "05-Mar-2026 10:00:00 +0000"'],
-      [7, 0, 0, 'RFC822.SIZE 60000X INTERNALDATE "05-Mar-2026 10:00:00 +0000"'], // the digits before X, as FETCH_ROW
-      [8, 0, 0, 'RFC822.SIZE 60000 INTERNALDATE "05-Mar-2026 10:00:00 +0000"'],
-    ])).toEqual([6900n, 6900n]);
-    expect(await run([[6, 0, 0, 'RFC822.SIZE 1 INTERNALDATE "05-Foo-2026 10:00:00 +0000"']])).toBe("KeyError: b'Foo'");
-    expect(await run([[7, 0, 0, 'RFC822.SIZE 1 INTERNALDATE "05-Mar-0000 10:00:00 +0000"']])).toBe('ValueError: year 0 is out of range');
-  });
-
-  test('Gmail: the bytes of odd replies read as imaplib reads them, in one piece or a few bytes at a time', async () => {
-    // GMAIL_BYTES holds what estimate.py gave for each with Python 3.13's imaplib against the same fake server;
-    // two of them wait for bytes that never come, so the socket's timeout is short here
-    const spike = join(dir, 'spike-bytes');
-    for (const chunk of [undefined, 7]) {
-      for (const [replies, python] of GMAIL_BYTES) {
-        const got = await gmailOutcome(replies, spike, { chunk, timeoutMs: 1000 });
-        expect([replies.map((r) => r.slice(0, 200)), chunk, got]).toEqual([replies.map((r) => r.slice(0, 200)), chunk, python]);
-      }
-    }
-  }, 60_000);
-
-  test("archive: infinite sizes are Python's errors (inf - inf is NaN: ValueError; one inf: OverflowError)", () => {
-    const item = (media: unknown[]): Item => ({ network: 'x', ts: NOW, body: 1, raw: 0, media });
-    expect(() => summarize([item([new PyFloat(Infinity), new PyFloat(-Infinity)])], NOW)).toThrow(new PyValueError('cannot convert float NaN to integer'));
-    expect(() => summarize([item([new PyFloat(Infinity)])], NOW)).toThrow(new PyOverflow('cannot convert float infinity to integer'));
-    expect(() => summarize([item([new PyFloat(1), 10n ** 400n])], NOW)).toThrow(new PyOverflow('int too large to convert to float'));
-    // a known size past the largest float: int / int stays Python's exact division (media_exact 1.0)
-    expect(pyDumps((summarize([item([10n ** 400n])], NOW) as any).periods.all.total.media_exact)).toBe('1.0');
-  });
-
-  test("Gmail: an OAuth account signs in with XOAUTH2 (the bridge's token answer, then an empty one); a refusal logs out first", async () => {
+  test("Gmail: an OAuth account signs in with XOAUTH2 (the bridge's token answer, then an empty one); a refusal is an error", async () => {
     const tokens = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async (req) => {
       const form = new URLSearchParams(await req.text());
       return Response.json(form.get('grant_type') === 'refresh_token' && form.get('refresh_token') === 'r1' ? { access_token: 'at1' } : { error: 'invalid_grant' }, { status: form.get('refresh_token') === 'r1' ? 200 : 400 });
@@ -187,8 +133,7 @@ describe('estimate', () => {
               }
               const [tag, cmd, arg] = line.split(' ');
               seen.push(`${cmd}${arg ? ` ${arg}` : ''}`);
-              if (cmd === 'CAPABILITY') s.write(`* CAPABILITY IMAP4rev1 AUTH=XOAUTH2\r\n${tag} OK done\r\n`);
-              else if (cmd === 'AUTHENTICATE') {
+              if (cmd === 'AUTHENTICATE') {
                 s.data.auth = tag!;
                 s.write('+ \r\n');
               } else if (cmd === 'LOGOUT') {
@@ -205,7 +150,7 @@ describe('estimate', () => {
       writeFileSync(join(spike, 'gmail', 'state', 'google-client.json'), JSON.stringify({ client_id: 'c', client_secret: 's' }));
       try {
         const conn = await gmailConnect(spike, 'someone@example.com', '127.0.0.1', server.port, false);
-        await conn.logout();
+        conn.close();
         return seen;
       } catch (e) {
         return [...seen, `${(e as Error).name}: ${(e as Error).message}`];
@@ -214,9 +159,9 @@ describe('estimate', () => {
       }
     };
     try {
-      expect(await run(true)).toEqual(['CAPABILITY', 'AUTHENTICATE XOAUTH2', 'answer user=someone@example.com\x01auth=Bearer at1\x01\x01', 'LOGOUT']);
-      expect(await run(false)).toEqual(['CAPABILITY', 'AUTHENTICATE XOAUTH2', 'answer user=someone@example.com\x01auth=Bearer at1\x01\x01', 'answer ',
-        'LOGOUT', 'error: [AUTHENTICATIONFAILED] Invalid credentials (Failure)']);
+      expect(await run(true)).toEqual(['AUTHENTICATE XOAUTH2', 'answer user=someone@example.com\x01auth=Bearer at1\x01\x01']);
+      expect(await run(false)).toEqual(['AUTHENTICATE XOAUTH2', 'answer user=someone@example.com\x01auth=Bearer at1\x01\x01', 'answer ',
+        'Error: The mail server refused: NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)']);
     } finally {
       delete process.env.GOOGLE_TOKEN_URL;
       tokens.stop(true);
@@ -230,12 +175,12 @@ describe('estimate', () => {
     writeFileSync(join(spike, 'gmail', 'state', 'accounts.json'), JSON.stringify({ a: { email: 'someone@example.com', password: 'x' } }));
     const conn = await gmailConnect(spike, 'Someone@example.com', '127.0.0.1', server.port, false);
     const items = await all(fromGmail(conn));
-    await conn.logout();
+    conn.close();
     server.stop(true);
     expect(items.map((i) => Math.round((NOW - (i.ts as number)) / DAY)).sort((a, b) => a - b)).toEqual([10, 60, 500]);
     const big = items.filter((i) => i.media?.length);
     expect(big).toHaveLength(1);
-    expect(big[0]!.media![0]).toBe(BigInt(Math.floor(((2_000_000 - Number(PROFILES.gmail!.body) - 4_000) * 3) / 4)));
+    expect(big[0]!.media![0]).toBe(Math.floor(((2_000_000 - PROFILES.gmail!.body - 4_000) * 3) / 4));
     const sent = seen.join(' ').toUpperCase();
     // Read-only (EXAMINE, never SELECT), and no mail body, flag or move is ever asked for.
     expect(sent).toContain('EXAMINE');
@@ -255,7 +200,7 @@ describe('estimate', () => {
     const r = (summarize(items, NOW) as any).periods;
     expect(r['30'].total.media_files).toBe(1);
     expect(r['30'].total.media_bytes).toBe(12_345);
-    expect(r['30'].total.media_exact.value).toBe(1);
+    expect(r['30'].total.media_exact).toBe(1);
     expect(r.all.total.messages).toBe(3);
   });
 
@@ -323,89 +268,17 @@ describe('estimate', () => {
     c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ extra: { bridge: { protocol: { id: 'whatsapp' } } } })]);
     c.run("INSERT INTO threads VALUES ('!s', 'wa', '{}', 'm.space')"); // no chat, as the importer skips it
     c.run("INSERT INTO mx_room_messages VALUES ('!s', 9, '$s', 'TEXT', ?, '{}', 0, 0, 'p')", [NOW]);
-    const rows = [['TEXT', NOW - DAY, { text: 'ahoj' }], ['IMAGE', NOW - 2 * DAY, { text: '', attachments: [{ srcURL: 'mxc://local.beeper.com/abc?k=1' }] }],
+    const rows = [['TEXT', NOW - DAY, { text: 'ahoj' }], ['IMAGE', NOW - 2 * DAY, { text: '', attachments: [{ srcURL: 'mxc://local.beeper.com/abc?k=1' }, { srcURL: 'mxc://x/uncached', fileSize: 50 }, { srcURL: 'mxc://x/unknown' }] }],
       ['REACTION', NOW - DAY, { text: 'x' }]] as const;
     rows.forEach(([kind, ts, msg], i) => c.run("INSERT INTO mx_room_messages VALUES ('!r', ?, ?, ?, ?, ?, 0, 0, 'p')", [i, `$e${i}`, kind, ts, JSON.stringify(msg)]));
     c.close();
-    expect([...fromBeeper(folder)].map((i) => [i.network, i.media])).toEqual([['whatsapp', []], ['whatsapp', [777]]]);
-  });
-
-  test("Beeper: an uncached file's fileSize counts only when it is an int (5.0 is a guess), past 2^53 exactly", () => {
-    const folder = join(dir, 'BeeperSizes');
-    mkdirSync(folder, { recursive: true });
-    const c = new Database(join(folder, 'index.db'), { create: true });
-    c.exec(`CREATE TABLE threads (threadID TEXT, accountID TEXT, thread TEXT, room_type TEXT);
-      CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
-        isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
-    c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ extra: { bridge: { protocol: { id: 'whatsapp' } } } })]);
-    c.run("INSERT INTO mx_room_messages VALUES ('!r', 0, '$e0', 'IMAGE', ?, ?, 0, 0, 'p')",
-      [NOW, '{"text": "", "attachments": [{"srcURL": "mxc://x/a", "fileSize": 5.0}, {"srcURL": "mxc://x/b", "fileSize": 9007199254740993}, {"srcURL": "mxc://x/c", "fileSize": true}]}']);
-    c.close();
-    const [item] = [...fromBeeper(folder)];
-    expect(item!.media).toEqual([null, 9007199254740993n, 1]);
-    const t = (summarize([item!], NOW) as any).periods.all.total;
-    expect(pyDumps([t.media_bytes, t.media_exact], null)).toBe(`[${9007199254740993n + 1n + 1_825_000n}, 1.0]`);
-  });
-
-  test("each source's oldest is Python's exact int past 2^53 (a float stays one, a REAL too)", () => {
-    const oldest = (items: Iterable<Item>) => pyDumps((summarize(items, NOW) as any).oldest, null);
-    const m = join(dir, 'exact-m.zip');
-    zip(m, { '1.json': '{"threadName":"A","participants":["A","B"],"messages":[{"senderName":"A","timestamp":9007199254740995,"text":"a"},{"senderName":"A","timestamp":9007199254740993,"text":"b"}]}' });
-    expect(oldest(fromMessenger([m]))).toBe('{"messenger": 9007199254740993}');
-    const ig = join(dir, 'exact-ig.zip');
-    zip(ig, { 'your_instagram_activity/messages/inbox/a_1/message_1.json': '{"title":"A","participants":[{"name":"A"}],"messages":[{"sender_name":"A","timestamp_ms":9007199254740993,"content":"a"}]}' });
-    expect(oldest(fromInstagram([ig]))).toBe('{"instagram": 9007199254740993}');
-    const db = join(dir, 'exact.db');
-    const c = new Database(db, { create: true });
-    c.exec(`CREATE TABLE chats (id TEXT PRIMARY KEY, network TEXT, title TEXT, room TEXT, source TEXT NOT NULL);
-      CREATE TABLE messages (id TEXT PRIMARY KEY, chat TEXT NOT NULL, ts INTEGER NOT NULL, sender TEXT NOT NULL, me INTEGER NOT NULL, body TEXT NOT NULL);
-      CREATE TABLE whatsapp_history_sync_message (timestamp INTEGER, data BLOB);
-      INSERT INTO chats VALUES ('a', 'discord', 't', NULL, 'history'), ('b', 'teams', 't', NULL, 'history');`);
-    c.query("INSERT INTO messages VALUES ('1', 'a', ?, 's', 0, 'x')").run(9007199254740993n);
-    c.query("INSERT INTO messages VALUES ('2', 'b', ?, 's', 0, 'x')").run(1e20); // stays REAL: no 64-bit int holds it
-    c.query('INSERT INTO whatsapp_history_sync_message VALUES (?, ?)').run(9007199254740993n, new Uint8Array(3));
-    c.close();
-    expect(oldest(fromArchive(db))).toBe('{"discord": 9007199254740993, "teams": 1e+20}');
-    expect(oldest(fromWhatsapp(db))).toBe('{"whatsapp": 9007199254740993000}');
-    const folder = join(dir, 'BeeperExact');
-    mkdirSync(folder, { recursive: true });
-    const b = new Database(join(folder, 'index.db'), { create: true });
-    b.exec(`CREATE TABLE threads (threadID TEXT, accountID TEXT, thread TEXT, room_type TEXT);
-      CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
-        isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
-    b.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ extra: { bridge: { protocol: { id: 'whatsapp' } } } })]);
-    b.query("INSERT INTO mx_room_messages VALUES ('!r', 1, '$e', 'TEXT', ?, '{}', 0, 0, 'p')").run(9007199254740993n);
-    b.close();
-    expect(oldest(fromBeeper(folder))).toBe('{"whatsapp": 9007199254740993}');
-    expect(() => summarize([{ network: 'x', ts: 'soon' }], NOW)).toThrow(TypeError); // now_ms - "soon"
-  });
-
-  test("archive: a file's size as sqlite3 reads it (an INTEGER exactly, text is sum()'s TypeError); WhatsApp NULL time is ts * 1000's", () => {
-    const make = (name: string, size: unknown, extra = '') => {
-      const db = join(dir, `${name}.db`);
-      const c = new Database(db, { create: true });
-      c.exec(`CREATE TABLE chats (id TEXT PRIMARY KEY, network TEXT, title TEXT, room TEXT, source TEXT NOT NULL);
-        CREATE TABLE messages (id TEXT PRIMARY KEY, chat TEXT NOT NULL, ts INTEGER NOT NULL, sender TEXT NOT NULL, me INTEGER NOT NULL, body TEXT NOT NULL);
-        CREATE TABLE message_media (message TEXT, idx INTEGER, path TEXT, bytes INTEGER);
-        CREATE TABLE whatsapp_history_sync_message (timestamp INTEGER, data BLOB);
-        INSERT INTO chats VALUES ('a', 'discord', 't', NULL, 'history');
-        INSERT INTO messages VALUES ('1', 'a', ${NOW}, 's', 0, 'x');${extra}`);
-      c.query("INSERT INTO message_media VALUES ('1', 0, 'p', ?)").run(size as bigint);
-      c.close();
-      return db;
-    };
-    const total = (db: string) => (summarize(fromArchive(db), NOW) as any).periods.all.total;
-    expect(total(make('size-big', 2n ** 63n - 1n)).media_bytes).toBe(2n ** 63n - 1n);
-    expect(() => total(make('size-text', '12 kB'))).toThrow("unsupported operand type(s) for +: 'int' and 'str'");
-    const wa = make('wa-null', 1n, "INSERT INTO whatsapp_history_sync_message VALUES (NULL, x'00');");
-    expect(() => [...fromWhatsapp(wa)]).toThrow("unsupported operand type(s) for *: 'NoneType' and 'int'");
+    expect([...fromBeeper(folder)].map((i) => [i.network, i.media])).toEqual([['whatsapp', []], ['whatsapp', [777, 50, null]]]);
   });
 
   test('the whole command: JSON by default, text on request', async () => {
     const z = join(dir, 'messages.zip');
     const out = await estimate({ source: 'messenger', paths: [z], db: join(dir, 'none.db'), calibrate: false, text: false, spike: dir });
     expect(JSON.parse(out).periods.all.total.messages).toBe(3);
-    expect(out).toContain('"media_exact": 1.0'); // json.dumps' float
     expect(await estimate({ source: 'messenger', paths: [z], db: join(dir, 'none.db'), calibrate: false, text: true, spike: dir })).toContain('správ');
   });
 });

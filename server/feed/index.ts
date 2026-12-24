@@ -46,10 +46,10 @@ import { logger, type Service } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
 import { holdFlock } from '../lib/lock.ts';
 import { isGlobal, publicOnce } from '../lib/public-net.ts';
-import { isRecord, parseQs, pyDumps, pyEq, pyInt, pyIsdecimal, pySlice, pyStr, pyStrip, PyValueError, truthy, urljoin, urlsplit } from '../lib/py.ts';
+import { isRecord, parseQs, pyDumps, pyInt, pySlice, pyStr, pyStrip, PyValueError, truthy, urljoin, urlsplit } from '../lib/py.ts';
 import { home, Users } from '../lib/users.ts';
 import {
-  at, channelInPage, clean, expired, get, head, igItem, int, iter, lower, parseFeed, PyKeyError, pyType, quote, sha256, urlencode, X_MEDIA,
+  at, channelInPage, clean, expired, get, head, igItem, iter, lower, parseFeed, pyType, quote, sha256, urlencode, X_MEDIA,
   xHandle, xHost, xItems, youtubeAddress, youtubeNotices, channelKey, type Item, type Obj, type YoutubeNotice,
 } from './core.ts';
 
@@ -363,7 +363,7 @@ export function feedService(opts: FeedOptions): Service {
   /** Ends the running window now ("Skončiť okno"); `start` keeps a late offline close from ending a newer one. */
   function closeWindow(ctx: Ctx, start: unknown) {
     let w = readingWindow(ctx);
-    if (windowActive(w) && (start === null || start === undefined || pyEq(start, w!.start))) {
+    if (windowActive(w) && (start === null || start === undefined || start === w!.start)) {
       w = { ...w!, end: nowMs() };
       write(ctx, 'window.json', kept(w));
     }
@@ -469,7 +469,7 @@ export function feedService(opts: FeedOptions): Service {
     for (let attempt = 0; attempt < tries; attempt++) {
       try {
         const data = loads(await publicBytes(`${opts.xApi}${quote(handle)}/statuses`));
-        if (isRecord(data) && pyEq(data.code, 200) && Array.isArray(data.results)) return data.results;
+        if (isRecord(data) && data.code === 200 && Array.isArray(data.results)) return data.results;
       } catch (e) {
         if (!(e instanceof HTTPError) || (e.code !== 404 && e.code !== 429 && e.code < 500)) throw e;
       }
@@ -601,7 +601,7 @@ export function feedService(opts: FeedOptions): Service {
       };
       for (const reel of iter(get(tray, 'tray', []))) {
         const [u, pk] = pkOf(reel);
-        if (!pyIsdecimal(pk) || pk === at(this.cookies, 'ds_user_id')) continue;
+        if (!/^\d+$/.test(pk) || pk === at(this.cookies, 'ds_user_id')) continue;
         people.set(pk, { id: pk, username: get(u, 'username', ''), name: get(u, 'full_name', ''), following: true });
         ids.push(pk); // what the filters need stays; pictures load only when seen
       }
@@ -987,8 +987,8 @@ export function feedService(opts: FeedOptions): Service {
     };
 
     const save = () => {
-      const kept = (source: unknown) => iter(at(prev, 'items')).filter((i) => pyEq(get(i, 'source'), source) && !pyStr(get(i, 'id', '')).startsWith('ytn:') && !expired(i as Obj, nowMs())) as Item[];
-      const oldErrors = (source: unknown) => iter(get(prev, 'errors', [])).filter((e) => pyEq(get(e, 'source'), source)) as Obj[];
+      const kept = (source: unknown) => iter(at(prev, 'items')).filter((i) => get(i, 'source') === source && !pyStr(get(i, 'id', '')).startsWith('ytn:') && !expired(i as Obj, nowMs())) as Item[];
+      const oldErrors = (source: unknown) => iter(get(prev, 'errors', [])).filter((e) => get(e, 'source') === source) as Obj[];
       const out: Item[] = [];
       const errors: Obj[] = [];
       let people = get(prev, 'users', []) as Obj[];
@@ -1090,30 +1090,30 @@ export function feedService(opts: FeedOptions): Service {
     if (Object.hasOwn(body, 'hiddenStories')) {
       const hidden = body.hiddenStories;
       if (!isRecord(hidden) || Object.keys(hidden).length > 5000) throw new PyValueError('Neplatný zoznam účtov.');
-      cfg.hiddenStories = Object.fromEntries(Object.entries(hidden).filter(([k]) => pyIsdecimal(k)).map(([k, v]) => [k, pySlice(clean(v), 80)]));
+      cfg.hiddenStories = Object.fromEntries(Object.entries(hidden).filter(([k]) => /^\d+$/.test(k)).map(([k, v]) => [k, pySlice(clean(v), 80)]));
     }
     write(ctx, 'settings.json', cfg);
   }
 
   async function unfollow(ctx: Ctx, body: Obj) {
     const pk = pyStr(get(body, 'user', ''));
-    if (!pyIsdecimal(pk) || get(body, 'confirm') !== true) throw new PyValueError('Potvrď konkrétny účet.');
+    if (!/^\d+$/.test(pk) || get(body, 'confirm') !== true) throw new PyValueError('Potvrď konkrétny účet.');
     // Only changes wait for each other, never reading the feed, while Instagram takes its time.
     await lock(ctx).unfollow.run(async () => {
       const doc = read<Obj>(ctx, 'feed.json', { users: [] });
-      const user = iter(at(doc, 'users')).find((u) => pyEq(at(u, 'id'), pk)) as Obj | undefined;
+      const user = iter(at(doc, 'users')).find((u) => at(u, 'id') === pk) as Obj | undefined;
       if (!user) throw new PyValueError('Účet nie je v načítanom feede.');
       if (get(user, 'following') === false) return;
-      if (!pyEq(get(body, 'username'), at(user, 'username'))) throw new PyValueError('Účet sa zmenil. Obnov feed.');
+      if (get(body, 'username') !== at(user, 'username')) throw new PyValueError('Účet sa zmenil. Obnov feed.');
       await new Instagram(ctx).unfollow(pk);
       const now = read<Obj>(ctx, 'feed.json', { users: [], items: [] });
       const removed = read<Obj>(ctx, 'unfollowed.json', {});
       removed[pk] = seconds();
       write(ctx, 'unfollowed.json', removed);
       const list = iter(at(now, 'users')) as Obj[];
-      for (const current of list) if (pyEq(at(current, 'id'), pk)) current.following = false;
-      if (!list.some((u) => pyEq(at(u, 'id'), pk))) list.push({ ...user, following: false });
-      now.items = iter(at(now, 'items')).filter((i) => !pyEq(get(i, 'user'), pk));
+      for (const current of list) if (at(current, 'id') === pk) current.following = false;
+      if (!list.some((u) => at(u, 'id') === pk)) list.push({ ...user, following: false });
+      now.items = iter(at(now, 'items')).filter((i) => get(i, 'user') !== pk);
       write(ctx, 'feed.json', now);
     });
   }
@@ -1122,9 +1122,9 @@ export function feedService(opts: FeedOptions): Service {
     const doc = read<Obj>(ctx, 'feed.json', { items: [] });
     const cfg = settings(ctx);
     if (!hasAccess(ctx)) throw new PyValueError('Okno na čítanie je zatvorené.');
-    const item = iter(at(doc, 'items')).find((i) => pyEq(at(i, 'id'), itemId)) as Obj | undefined;
+    const item = iter(at(doc, 'items')).find((i) => at(i, 'id') === itemId) as Obj | undefined;
     const instagram = !!item && get(item, 'source') === 'instagram';
-    const enabled = !!item && (instagram ? truthy(cfg.instagram) : iter(cfg.sources).some((s) => pyEq(at(s, 'id'), get(item, 'source'))));
+    const enabled = !!item && (instagram ? truthy(cfg.instagram) : iter(cfg.sources).some((s) => at(s, 'id') === get(item, 'source')));
     if (!enabled || expired(item!, nowMs()) || (at(item, 'kind') === 'story' && isHidden(cfg, get(item, 'user')))) {
       throw new PyValueError('Médium nie je v dnešnom feede.');
     }

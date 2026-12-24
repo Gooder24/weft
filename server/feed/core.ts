@@ -1,14 +1,9 @@
 // What Feed makes of what its sources answer, without files or network: a feed's HTML as plain text, RSS/Atom items,
 // X posts (FxTwitter's JSON), Instagram stories and posts, YouTube's notifications, and the addresses of X profiles and
-// YouTube channels. Moved
-// from feed.py with Python's meaning of str(), int(), dates and URLs (server/lib/py.ts), so an item comes out the same;
-// overenie/prepis-faza1/feed-diff compares the two.
+// YouTube channels.
 import { createHash } from 'node:crypto';
-import {
-  fromisoformat, isRecord, parsedateToDatetime, PyDict, pyEq, parseQs, pyInt, pyIsdecimal, pyIsdigit, pySlice, pyStr, pyStrip,
-  pyTimestamp, PyValueError, truthy, urljoin, urlsplit,
-} from '../lib/py.ts';
-import { unescape } from '../lib/html.ts';
+import { decodeHTML } from 'entities';
+import { isoMs, isRecord, parseQs, pyInt, pySlice, pyStr, pyStrip, PyValueError, truthy, urljoin, urlsplit } from '../lib/py.ts';
 import { find, findall, findtext, parseXml } from './xml.ts';
 
 export type Obj = Record<string, unknown>;
@@ -113,7 +108,7 @@ export function splitAny(v: unknown) {
 /** Plain text of a feed's HTML: tags gone, entities like &lt;select&gt; read as the characters they stand for
  *  (Weft shows text, never HTML), runs of spaces and blank lines made one. */
 export function clean(s: unknown) {
-  const text = unescape(pyStr(truthy(s) ? s : '').replace(/<[^>]*>/g, ''));
+  const text = decodeHTML(pyStr(truthy(s) ? s : '').replace(/<[^>]*>/g, ''));
   const spaced = text.replace(/[ \t\r\f\v]+/g, ' ').replace(/ *\n */g, '\n');
   return pyStrip(spaced.replace(/\n{3,}/g, '\n\n'));
 }
@@ -129,21 +124,13 @@ export function webUrl(url: unknown) {
   }
 }
 
-/** A feed's date as milliseconds: ISO 8601 (fromisoformat after every Z became +00:00), else RFC 2822; 0 when it is
- *  neither. A time without a zone is this machine's local time. */
+/** A feed's date as milliseconds: ISO 8601, else RFC 2822; 0 when it is neither. */
 export function timestamp(text: unknown) {
-  const s = pyStr(truthy(text) ? text : '');
-  const ms = (t: Parameters<typeof pyTimestamp>[0]) => Math.trunc(pyTimestamp(t) * 1000);
+  const s = pyStr(truthy(text) ? text : '').trim();
   try {
-    return ms(fromisoformat(s.replaceAll('Z', '+00:00')));
-  } catch (e) {
-    if (!(e instanceof PyValueError)) throw e;
-  }
-  try {
-    return ms(parsedateToDatetime(s));
-  } catch (e) {
-    if (e instanceof PyValueError) return 0;
-    throw e;
+    return isoMs(s);
+  } catch {
+    return (/^(\w+, *)?\d{1,2} \w{3,} \d{2,4} /.test(s) && Date.parse(s)) || 0;
   }
 }
 
@@ -175,7 +162,7 @@ export function parseFeed(data: Uint8Array, source: Obj) {
     const youtube = link.includes('youtube.com/') || link.includes('youtu.be/');
     // YouTube's Atom keeps the description and view count in media:group.
     const stats = youtube ? find(e, 'group/community/statistics') : null;
-    const views = stats !== null && pyIsdigit(stats.attrib.views || '') ? pyInt(stats.attrib.views!) : null;
+    const views = stats !== null && /^\d+$/.test(stats.attrib.views || '') ? pyInt(stats.attrib.views!) : null;
     const text = or(findtext(e, 'description'), findtext(e, 'summary'), findtext(e, 'content'), findtext(e, 'group/description'));
     out.push({
       id: `rss:${sha256(pyStr(at(source, 'id')) + uid).slice(0, 24)}`,
@@ -310,14 +297,14 @@ export function xMedia(post: unknown, role: string, assets: Obj[]) {
   const media = get(post, 'media');
   const all = get(truthy(media) ? media : {}, 'all');
   for (const m of head(truthy(all) ? all : [], 4)) {
-    if (pyEq(get(m, 'type'), 'photo')) {
+    if (get(m, 'type') === 'photo') {
       // 680 px: a tile's width, about 60 KB
       const url = reSubOrig(get(m, 'url', ''));
       if (onXMedia(url)) assets.push({ url, type: 'image', role, w: get(m, 'width'), h: get(m, 'height') });
       continue;
     }
     const formats = get(m, 'formats');
-    const mp4 = iter(truthy(formats) ? formats : []).filter((f) => pyEq(get(f, 'container'), 'mp4') && truthy(get(f, 'bitrate')));
+    const mp4 = iter(truthy(formats) ? formats : []).filter((f) => get(f, 'container') === 'mp4' && truthy(get(f, 'bitrate')));
     let url: unknown;
     if (mp4.length) {
       let best = mp4[0];
@@ -365,7 +352,7 @@ export function xItems(posts: unknown[], source: Obj, follows: Set<string> = new
     if (typeof author === 'string' && author.toLowerCase() !== handle && !follows.has(author.toLowerCase())) continue;
     const replying = get(p, 'replying_to');
     const to = get(truthy(replying) ? replying : {}, 'screen_name');
-    if ((truthy(to) && lower(to) !== handle) || !pyIsdecimal(pyStr(get(p, 'id', '')))) continue;
+    if ((truthy(to) && lower(to) !== handle) || !/^\d+$/.test(pyStr(get(p, 'id', '')))) continue;
     const assets: Obj[] = [];
     const avatar = get(user, 'avatar_url');
     if (X_MEDIA.includes((splitAny(truthy(avatar) ? avatar : '').hostname || '') as string)) assets.push({ url: at(user, 'avatar_url'), type: 'image', role: 'avatar' });
@@ -407,7 +394,6 @@ export function xItems(posts: unknown[], source: Obj, follows: Set<string> = new
 // ------------------------------------------------------------------ Instagram
 
 const onInstagramCdn = (host: string) => host.endsWith('.cdninstagram.com') || host.endsWith('.fbcdn.net');
-export const instagramHost = onInstagramCdn;
 
 /** One story or post as Feed keeps it, its pictures and videos only from Instagram's own hosts. */
 export function igItem(item: unknown, user: Obj, kind: 'story' | 'post'): Item {
@@ -458,4 +444,3 @@ export function expired(item: Obj, now: number) {
   return (end as number) <= now;
 }
 
-export { PyDict };

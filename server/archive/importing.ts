@@ -3,15 +3,15 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, linkSync, mkdirSync, openSync, closeSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { casefold, pyDumps, pySplit } from '../lib/py.ts';
+import { pyDumps, pySplit } from '../lib/py.ts';
 import { backupTo } from './db.ts';
 
 /** json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")). */
 export const packed = (v: unknown) => pyDumps(v, null, { compact: true, sortKeys: true });
 export const sha256 = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex');
 export const digest = (v: unknown) => sha256(packed(v));
-/** " ".join(text.casefold().split()) */
-export const norm = (s: string | null | undefined) => pySplit(casefold(s ?? '')).join(' ');
+/** Lower case with single spaces. */
+export const norm = (s: string | null | undefined) => pySplit((s ?? '').toLowerCase()).join(' ');
 export type Counter = Record<string, number>;
 export const bump = (c: Counter, k: string, n = 1) => {
   c[k] = (c[k] ?? 0) + n;

@@ -24,7 +24,7 @@
 // Data in ARCHIVE_HOME (default ~/matrix-spike/archive): archive.db, token, bridge-token, media/, thumbs/, local/.
 import { join } from 'node:path';
 import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
-import { pyDumps, PyOverflow } from '../lib/py.ts';
+import { pyDumps } from '../lib/py.ts';
 import { importBeeper } from './beeper-import.ts';
 import { importWhatsappIos, wantedFiles } from './whatsapp-ios.ts';
 import { BridgeDown, HISTORY_AHEAD, historyAhead } from './bridges.ts';
@@ -121,7 +121,6 @@ async function main() {
       try {
         console.log(pyDumps(await importMessenger(list('zip'), str('db'), str('media_dir'), str('bridge_db'), a.owner as string | null, Boolean(a.dry_run)), 2));
       } catch (e) {
-        if (e instanceof PyOverflow) throw e; // not among the errors import_messenger.py catches
         fail(`Messenger import failed: ${e instanceof Error ? e.message : String(e)}`);
       }
       return;
@@ -150,7 +149,7 @@ async function main() {
       return;
     case 'estimate': {
       const source = str('source'), paths = list('paths');
-      const name = 'estimate.py'; // its argparse prog and SystemExit prefix, which callers may read
+      const name = 'estimate';
       if (!['archive', 'gmail', 'messenger', 'instagram', 'beeper', 'whatsapp'].includes(source)) return fail(`${name}: error: unknown source ${source}`, 2);
       if ((source === 'messenger' || source === 'instagram') && !paths.length) return fail(`${name}: error: ${source} takes one or more ZIP files`, 2);
       if (source === 'gmail' && paths.length !== 1) return fail(`${name}: error: gmail takes one address`, 2);
@@ -159,8 +158,7 @@ async function main() {
       try {
         console.log(await estimate({ source, paths, db: str('db'), calibrate: Boolean(a.calibrate), text: Boolean(a.text), spike: cfg.spike }));
       } catch (e) {
-        if (e instanceof PyOverflow) throw e; // not among the errors estimate.py catches: its traceback
-        fail(e instanceof Exit ? e.message : `estimate.py: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
+        fail(e instanceof Exit ? e.message : `estimate: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
       }
       return;
     }

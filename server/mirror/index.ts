@@ -25,7 +25,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  type MirrorItem, type MirrorState, type Part, MIRROR, MIRROR_STATE, SAY, announceText, aside, cleanName, introText, escapeHtml, isMedia, kindOf, merged, named,
+  type MirrorItem, type MirrorState, type Part, MIRROR, MIRROR_STATE, SAY, announceText, aside, cleanName, introText, escapeHtml, isMedia, kindOf, merged,
   partsOf, quoted, reacted, shortNames, styleOf, textOf, wordsOf, worthSaying,
 } from '../../app/src/mirror-text.ts';
 import { logger, type Service } from '../api/service.ts';

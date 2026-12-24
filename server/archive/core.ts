@@ -5,7 +5,7 @@ import { findCode } from '../../app/src/mail-code.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { splitext } from '../lib/mimetypes.ts';
-import { fromisoformat, isRecord, PY_SPACE, pyIsdigit, pyStr, pyStrip, pyTimestamp, unquote } from '../lib/py.ts';
+import { isoMs, isRecord, PY_SPACE, pyStr, pyStrip, unquote } from '../lib/py.ts';
 import { hasHistory, type Row } from './db.ts';
 
 type Json = Record<string, unknown>;
@@ -91,7 +91,7 @@ export function discordPoll(p: unknown) {
   if (p.expiry) {
     if (typeof p.expiry !== 'string') throw new TypeError('expiry');
     try {
-      expiry = Math.trunc(pyTimestamp(fromisoformat(p.expiry)) * 1000);
+      expiry = isoMs(p.expiry);
     } catch {
       expiry = null;
     }
@@ -264,8 +264,8 @@ export function reach(c: Database) {
       const s = String(jid);
       const at = s.indexOf('@');
       const user = at < 0 ? s : s.slice(0, at), server = at < 0 ? '' : s.slice(at + 1);
-      if (pyIsdigit(user) && server === 'lid') out.set(String(chat), { app: 'whatsapp', id: `lid-${user}` });
-      else if (pyIsdigit(user) && user !== '0' && server === 's.whatsapp.net') out.set(String(chat), { app: 'whatsapp', id: `+${user}` });
+      if (/^\d+$/.test(user) && server === 'lid') out.set(String(chat), { app: 'whatsapp', id: `lid-${user}` });
+      else if (/^\d+$/.test(user) && user !== '0' && server === 's.whatsapp.net') out.set(String(chat), { app: 'whatsapp', id: `+${user}` });
     }
   }
   // SQLite takes the other columns from the row with max(ts): the newest mail someone else sent.

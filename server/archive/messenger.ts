@@ -10,7 +10,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { guessType } from '../lib/mimetypes.ts';
-import { byCodePoint, isRecord, pyIntValue, pyIsInt, pyLoads, pyLoadsFloats, PyOverflow, type PyInt } from '../lib/py.ts';
+import { byCodePoint, isRecord } from '../lib/py.ts';
 import { Zip, type ZipEntry } from '../lib/zip.ts';
 import { open, write } from './db.ts';
 import { backupBeside, bump, digest, norm, packed, pathSuffix, storeFile, type Counter } from './importing.ts';
@@ -21,14 +21,12 @@ export class ValueError extends Error {
 }
 
 type Json = Record<string, unknown>;
-type Message = Json & { senderName: string; timestamp: number | PyInt };
+type Message = Json & { senderName: string; timestamp: number };
 type Thread = {
   zip: string; member: string; data: { threadName: string; participants: string[]; messages: Message[] }; identity: string;
   keys?: Set<string>; room?: string | null; chat?: string;
 };
-type Room = { room: string; name: string; times: Set<bigint> };
-/** Python's // on ints. */
-const floorDiv = (a: bigint, b: bigint) => (a % b !== 0n && a < 0n !== b < 0n ? a / b - 1n : a / b);
+type Room = { room: string; name: string; times: Set<number> };
 
 /** str(PurePosixPath(p)) and its parts. */
 export function purePosix(p: string) {
@@ -47,9 +45,6 @@ export function mediaName(uri: string) {
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-// type(v) is int: no bool; an int past 2^53 stays exact (PyInt)
-const isInt = (v: unknown): v is number | PyInt => typeof v !== 'boolean' && pyIsInt(v);
-/** A message's millisecond time as a number, for matching rooms (exact up to 2^53, like every real one). */
 
 export function readThreads(zips: string[]) {
   const threads: Thread[] = [];
@@ -64,7 +59,7 @@ export function readThreads(zips: string[]) {
       }
       for (const item of z.entries) {
         if (item.name.endsWith('/') || purePosix(item.name).parts.length !== 1 || !item.name.endsWith('.json')) continue;
-        const data = pyLoadsFloats(decode(z.bytes(item))); // 1.0 stays 1.0, as Python keeps it, so a message's key is Python's
+        const data = JSON.parse(decode(z.bytes(item)));
         if (!isRecord(data) || !['threadName', 'participants', 'messages'].every((k) => k in data)) throw new ValueError(`Not a Messenger secure-storage thread: ${item.name}`);
         const { participants: people, threadName: title, messages } = data;
         if (typeof title !== 'string' || !Array.isArray(people) || !people.length || !people.every((p) => typeof p === 'string')) {
@@ -72,7 +67,7 @@ export function readThreads(zips: string[]) {
         }
         if (!Array.isArray(messages)) throw new ValueError('Invalid messages list');
         for (const m of messages) {
-          if (!isRecord(m) || typeof m.senderName !== 'string' || !isInt(m.timestamp) || pyIntValue(m.timestamp) < 0) throw new ValueError('Invalid message sender or millisecond timestamp');
+          if (!isRecord(m) || typeof m.senderName !== 'string' || !Number.isSafeInteger(m.timestamp) || (m.timestamp as number) < 0) throw new ValueError('Invalid message sender or millisecond timestamp');
           if (typeof (m.text ?? '') !== 'string' || !Array.isArray(m.media ?? [])) throw new ValueError('Invalid message text or media');
           if (typeof (m.isUnsent ?? false) !== 'boolean' || !Array.isArray(m.reactions ?? [])) throw new ValueError('Invalid removed-message flag or reactions');
           for (const a of (m.media ?? []) as unknown[]) {
@@ -93,16 +88,17 @@ export function readThreads(zips: string[]) {
 /** Each portal of the Messenger bridge: its room, normalized name and the milliseconds its messages were sent at. */
 export function portals(path: string | null): Room[] {
   if (!path || !existsSync(path) || !statSync(path).isFile()) return [];
-  const c = new Database(path, { readonly: true, safeIntegers: true });
+  const c = new Database(path, { readonly: true });
   try {
     const rooms = new Map<string, Room>();
-    for (const [room, name, ts] of c.query(`SELECT p.mxid, p.name, m.timestamp FROM portal p
+    for (const [room, name, ts] of c.query(`SELECT p.mxid, p.name,
+        CASE WHEN m.timestamp > 100000000000000000 THEN m.timestamp / 1000000 ELSE m.timestamp END FROM portal p
         LEFT JOIN message m ON m.room_id=p.id AND m.room_receiver=p.receiver WHERE p.mxid IS NOT NULL`).values()) {
       const key = String(room);
       let entry = rooms.get(key);
       if (!entry) rooms.set(key, (entry = { room: key, name: norm(name === null ? '' : String(name)), times: new Set() }));
       // bridgev2 stores nanoseconds; older bridge databases may store milliseconds.
-      if (ts !== null) { const t = BigInt(ts as bigint); entry.times.add(t > 10n ** 17n ? floorDiv(t, 1_000_000n) : t); }
+      if (ts !== null) entry.times.add(Number(ts));
     }
     return [...rooms.values()];
   } finally {
@@ -123,7 +119,7 @@ export function chooseRoom(thread: Thread, rooms: Room[], owner: string, nameCou
   const names = new Set([norm(data.threadName)]);
   if (data.participants.length === 2) for (const p of data.participants) if (p !== owner) names.add(norm(p));
   const named = rooms.filter((r) => r.name && names.has(r.name));
-  const times = new Set(data.messages.map((m) => BigInt(pyIntValue(m.timestamp)))); // exact, as Python compares ints
+  const times = new Set(data.messages.map((m) => m.timestamp));
   const ranked = rank(rooms, (r) => overlap(r.times, times));
   if (ranked.length) {
     const [best, room] = ranked[0]!;
@@ -133,8 +129,8 @@ export function chooseRoom(thread: Thread, rooms: Room[], owner: string, nameCou
   }
   // Some older Messenger portals only retained whole seconds. Require several distinct shared seconds, a clear
   // winner, and a matching participant/title before using that precision.
-  const seconds = new Set([...times].map((ts) => floorDiv(ts, 1000n)));
-  const rounded = rank(rooms, (r) => overlap(new Set([...r.times].map((ts) => floorDiv(ts, 1000n))), seconds));
+  const seconds = new Set([...times].map((ts) => Math.floor(ts / 1000)));
+  const rounded = rank(rooms, (r) => overlap(new Set([...r.times].map((ts) => Math.floor(ts / 1000))), seconds));
   if (rounded.length) {
     const [best, room] = rounded[0]!;
     const runner = rounded[1]?.[0] ?? 0;
@@ -165,11 +161,11 @@ export function assignChats(threads: Thread[], database: string) {
       if (c.query("SELECT 1 FROM sqlite_master WHERE name='messenger_export_threads'").get()) {
         for (const [chat, identity, people, room] of c.query(`SELECT t.chat,t.identity,t.participants,c.room
             FROM messenger_export_threads t JOIN chats c ON c.id=t.chat`).values()) {
-          stored.set(String(chat), { identity: String(identity), people: new Set(pyLoads(String(people)) as string[]), room: room === null ? null : String(room), keys: new Set() });
+          stored.set(String(chat), { identity: String(identity), people: new Set(JSON.parse(String(people)) as string[]), room: room === null ? null : String(room), keys: new Set() });
         }
         for (const [chat, raw] of c.query(`SELECT m.chat,d.data FROM messenger_message_data d
             JOIN messages m ON m.id=d.message JOIN messenger_export_threads t ON t.chat=m.chat`).values()) {
-          stored.get(String(chat))!.keys.add(messageKey(pyLoadsFloats(String(raw)) as Json));
+          stored.get(String(chat))!.keys.add(messageKey(JSON.parse(String(raw)) as Json));
         }
       }
     } finally {
@@ -351,10 +347,7 @@ export async function importMessenger(zips: string[], database: string, mediaRoo
           const signature = messageKey(m);
           bump(occurrences, signature);
           const mid = `${id}:${signature}:${occurrences[signature]}`;
-          const ts = pyIntValue(m.timestamp);
-          // sqlite3 binds only 64-bit ints: Python's import ends here and its transaction writes nothing
-          if (BigInt(ts) > 2n ** 63n - 1n) throw new PyOverflow('Python int too large to convert to SQLite INTEGER');
-          added += message.run(mid, id, ts, m.senderName, m.senderName === owner ? 1 : 0, body(m)).changes;
+          added += message.run(mid, id, m.timestamp, m.senderName, m.senderName === owner ? 1 : 0, body(m)).changes;
           data.run(mid, packed(m));
           for (const [position, a] of ((m.media ?? []) as Json[]).entries()) {
             const [path, size] = saved.get(`${t.zip}\0${mediaName(String(a.uri))}`) ?? [null, null];

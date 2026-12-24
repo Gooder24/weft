@@ -21,7 +21,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { env, expandHome } from '../lib/config.ts';
 import { openDb } from '../lib/sqlite.ts';
-import { byCodePoint, combining, PY_SPACE, pyDumps, pyIter, pyStrip, truthy } from '../lib/py.ts';
+import { byCodePoint, PY_SPACE, pyDumps, pyIter, pyStrip, truthy } from '../lib/py.ts';
 import { Zip } from '../lib/zip.ts';
 
 type Obj = Record<string, unknown>;
@@ -41,7 +41,7 @@ const sorted = (xs: Iterable<string>) => [...xs].sort(byCodePoint);
 /** One key for a person's names across networks: 'Tomáš Kováč (WA)' and 'Tomas Kovac' meet. */
 export function norm(name: string | null | undefined) {
   const n = pyStrip((name || '').replace(TAG, ''));
-  const plain = [...n.normalize('NFKD')].filter((ch) => !combining(ch.codePointAt(0)!)).join('');
+  const plain = n.normalize('NFKD').replace(/\p{M}/gu, '');
   return pyStrip(plain.toLowerCase().replace(SPACES, ' '));
 }
 

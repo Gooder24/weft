@@ -1,25 +1,13 @@
-// A feed's XML as Python's xml.etree.ElementTree gave it to feed.py: elements with their namespace-free tag, attributes
-// ("{uri}name" when namespaced) and `text` (the character data before the first child). It is read by the very library
-// Python's pyexpat uses, the system's libexpat (Debian's python3.13 links /lib/x86_64-linux-gnu/libexpat.so.1), set up
-// as ElementTree sets it up: namespaces with "}" as separator, a default handler that refuses entities nobody declared,
-// and pyexpat's handler for encodings expat does not know itself (Python's one-byte codecs, from charsets.json).
-// So what it accepts, refuses and builds is expat's own, message included (without ElementTree's ": line …").
+// A feed's XML as elements with their namespace-free tag, attributes ("{uri}name" when namespaced) and `text` (the
+// character data before the first child), read by the system's libexpat. Entities nobody declared are refused.
 //
-//   const root = parseXml(bytes);           // throws XmlError (ElementTree's ParseError), LookupError or ValueError
+//   const root = parseXml(bytes);           // throws XmlError
 //   root.tag, root.attrib.href, findtext(root, 'channel/title'), findall(root, 'item')
 import { CString, dlopen, FFIType, JSCallback, read, toArrayBuffer, type Pointer } from 'bun:ffi';
-import CHARSETS from './charsets.json' with { type: 'json' };
 
 export type El = { tag: string; attrib: Record<string, string>; text: string | null; children: El[] };
 export class XmlError extends Error {
   override name = 'ParseError';
-}
-
-/** Python's LookupError and ValueError, raised by pyexpat's handler of an encoding expat does not know itself. */
-class NamedError extends Error {
-  constructor(override readonly name: string, message: string) {
-    super(message);
-  }
 }
 
 const expat = dlopen('libexpat.so.1', {
@@ -98,41 +86,20 @@ const onDefault = new JSCallback(
   { args: [FFIType.ptr, FFIType.ptr, FFIType.i32], returns: FFIType.void },
 );
 
-const charsets: { aliases: Record<string, string>; modules: Record<string, number | string[]>; maps: string[] } = CHARSETS;
-const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
-
-/** The codec lookup's name (encodings.normalize_encoding): lower case, runs of other characters than letters, digits
- * and dots one "_" (expat lets only ASCII letters, digits, ".", "_" and "-" into an encoding name). */
-const normalize = (name: string) => name.toLowerCase().replace(/[^a-z0-9.]+/g, '_').replace(/^_+|_+$/g, '');
-
-/** encodings.search_function: the alias of the name (or of it with "." as "_"), then the name itself; a name with a
- * dot is never a module. */
-function codec(declared: string): number | string[] {
-  const norm = normalize(declared);
-  const alias = own(charsets.aliases, norm) || own(charsets.aliases, norm.replace(/\./g, '_'));
-  for (const name of alias ? [alias, norm] : [norm]) {
-    if (!name || name.includes('.')) continue;
-    const found = own(charsets.modules, name);
-    if (found !== undefined) return found;
-  }
-  return ['LookupError', 'unknown encoding: {name}'];
-}
-
-// pyexpat's PyUnknownEncodingHandler: Python decodes bytes 0–255 with "replace"; a result of another length is
-// ValueError, an unknown or non-text codec LookupError; U+FFFD marks a byte that is no character. Expat itself then
-// refuses a table that moves ASCII's markup characters ("unknown encoding").
+// An encoding expat does not know itself: what each byte is, -1 for one that is no character (so only one-byte ones).
 const onEncoding = new JSCallback(
   (_data: Pointer, name: Pointer, info: Pointer) => {
-    const declared = new CString(name).toString();
-    const found = codec(declared);
-    if (Array.isArray(found)) {
-      const [kind = 'LookupError', message = ''] = found;
-      state.error ??= new NamedError(kind === 'UnicodeError' ? 'ValueError' : kind, message.replace('{name}', declared));
+    let decoder: TextDecoder;
+    try {
+      decoder = new TextDecoder(new CString(name).toString() as Bun.Encoding);
+    } catch {
       return 0;
     }
-    const chars = [...charsets.maps[found]!];
     const map = new Int32Array(toArrayBuffer(info, 0, 256 * 4));
-    for (let i = 0; i < 256; i++) map[i] = chars[i] === '�' ? -1 : chars[i]!.codePointAt(0)!;
+    for (let i = 0; i < 256; i++) {
+      const c = decoder.decode(Uint8Array.of(i));
+      map[i] = c === '\ufffd' || c === '' ? -1 : c.codePointAt(0)!;
+    }
     // data, convert and release stay NULL: every byte is one character.
     new BigUint64Array(toArrayBuffer(info, 256 * 4, 24)).fill(0n);
     return 1;
