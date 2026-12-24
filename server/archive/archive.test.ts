@@ -9,7 +9,7 @@ import type { Call } from '../lib/hs.ts';
 import { Beeper, BadPiece, OtherOffset } from './beeper.ts';
 import { BRIDGES, bridgeState, fetchMore } from './bridges.ts';
 import { acceptsGzip, conversations, etagMatches, historyPage, joinChat, linkChat, messagePolls, roomStats, search, unlinkChat } from './core.ts';
-import { open, write } from './db.ts';
+import { cloneTo, open, write } from './db.ts';
 import { Archive, config } from './index.ts';
 import { archiveTitles } from './discord.ts';
 import { exportText } from './local.ts';
@@ -787,4 +787,22 @@ test("a command archive.py refuses before its db() leaves no archive.db; export 
     expect([args, ...run(...args)]).toEqual([args, 1, false]);
   }
   expect(run('export', '')).toEqual([1, true]);
+});
+
+test('the hourly copy of archive.db is whole and its own, also with news still in the WAL and one reading', () => {
+  const src = join(dir, 'clone.db'), rows = (path: string) => { const c = new Database(path); try { return c.query('SELECT n FROM t ORDER BY n').values().flat(); } finally { c.close(); } };
+  const c = new Database(src);
+  c.run('PRAGMA journal_mode = WAL'); c.run('CREATE TABLE t(n)'); c.run('INSERT INTO t VALUES (1), (2)');
+  cloneTo(src, join(dir, 'clone-1.db'));
+  c.run('INSERT INTO t VALUES (3)');
+  expect(rows(join(dir, 'clone-1.db'))).toEqual([1, 2]);
+  const reader = new Database(src);
+  reader.run('BEGIN'); reader.query('SELECT count(*) FROM t').get();
+  c.run('INSERT INTO t VALUES (4)');
+  cloneTo(src, join(dir, 'clone-2.db'));
+  reader.run('COMMIT'); reader.close();
+  expect(rows(join(dir, 'clone-2.db'))).toEqual([1, 2, 3, 4]);
+  expect(statSync(join(dir, 'clone-2.db')).mode & 0o777).toBe(0o600);
+  c.run('INSERT INTO t VALUES (5)'); // nothing stays locked
+  c.close();
 });

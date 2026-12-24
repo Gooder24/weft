@@ -1,7 +1,7 @@
 // archive.db: its tables, made and brought up to date the way archive.py's db() did, so a database it left works as
 // it is (and archive.py, the way back, still reads this one). Never VACUUM it: the full-text index and the gallery's ids are rowids.
 import type { Database } from 'bun:sqlite';
-import { chmodSync, closeSync, openSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, openSync, rmSync, statSync } from 'node:fs';
 import { openDb } from '../lib/sqlite.ts';
 
 export type Row = (string | number | bigint | null)[];
@@ -98,4 +98,29 @@ export function backupTo(db: string, dest: string) {
   const r = Bun.spawnSync(['sqlite3', db, `.backup '${dest.replaceAll("'", "''")}'`], { stderr: 'pipe' });
   if (r.exitCode !== 0) throw new Error(`backup failed: ${r.stderr.toString().trim()}`);
   chmodSync(dest, 0o600);
+}
+
+/** The same, but a file system that can (btrfs) shares the blocks of both, so the copy takes a moment and only what
+ *  changes later takes room: the hourly copy wrote half a gigabyte each time. Everything in the WAL goes into the file
+ *  first, and no one writes while it is cloned. Where that cannot be, backupTo. */
+export function cloneTo(db: string, dest: string) {
+  const c = openDb(db);
+  c.run('PRAGMA busy_timeout = 200'); // a writer waits while it waits for one who reads
+  try {
+    for (let i = 0; i < 10; i++) {
+      c.query('PRAGMA wal_checkpoint(TRUNCATE)').get();
+      try { c.run('BEGIN IMMEDIATE'); } catch { continue; } // someone writes
+      try {
+        const wal = `${db}-wal`;
+        if (existsSync(wal) && statSync(wal).size) continue; // someone read from it, or wrote before BEGIN
+        // a process of its own: closing the file in this one would drop SQLite's locks on it
+        if (Bun.spawnSync(['cp', '--reflink=always', db, dest], { stderr: 'ignore' }).exitCode !== 0) break;
+        chmodSync(dest, 0o600);
+        return true;
+      } finally { c.run('ROLLBACK'); }
+    }
+  } finally { c.close(); }
+  rmSync(dest, { force: true });
+  backupTo(db, dest);
+  return false;
 }

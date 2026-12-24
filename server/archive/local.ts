@@ -5,7 +5,7 @@ import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, stat
 import { dirname, join } from 'node:path';
 import { splitext } from '../lib/mimetypes.ts';
 import { exportCaps, HISTORY_VISIBLE, NATIVE_DUPLICATE, pad } from './core.ts';
-import { backupTo } from './db.ts';
+import { cloneTo } from './db.ts';
 
 /** time.strftime of a ms time in the service's time zone (TZ=Europe/Bratislava), with %Y %m %d %H %M %S. */
 export function strftime(format: string, ms: number) {
@@ -114,7 +114,7 @@ export function local(c: Database, home: string, db: string, media: string) {
   // does not reindex all ~8000 chats every hour.
   const names = exportText(c, join(tmp, 'správy'), existsSync(cur) ? join(cur, 'správy') : null);
   writeFileSync(join(tmp, 'ČÍTAJ.txt'), README.replace('{}', strftime('%d. %m. %Y %H:%M', Date.now())), { mode: 0o600 });
-  backupTo(db, join(tmp, 'archive.db'));
+  cloneTo(db, join(tmp, 'archive.db'));
   // Immutable, content-addressed attachments linked under their chat: no extra disk copy on each hourly refresh, and
   // rsync from x270 sends only new ones. rsync sends ordinary files, so x270's copy has no links back to asus.
   mediaFolders(c, media, join(tmp, 'médiá'), names);
