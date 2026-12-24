@@ -3,7 +3,7 @@ import type { Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomMode
 import type { InboxPatch } from './19-inbox.ts';
 import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
-import { inIdle, refreshNews, renderChat, mirrorMark, shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomPic, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl, unsentIn, draftAt, entryRooms, stashFor, MAIL, EDU_NEW } from './all.ts';
+import { inIdle, refreshNews, renderChat, renderPanel, mirrorMark, shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomPic, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl, unsentIn, draftAt, entryRooms, stashFor, MAIL, EDU_NEW } from './all.ts';
 // ------------------------------------------------------------------ merged chats
 /** Account data sk.karchi.merges (the header below): `groups` is missing until the first merge. */
 type MergeData = { groups?: MergeGroup[]; dismissed?: string[]; auto?: boolean };
@@ -14,7 +14,7 @@ type Clue = 'name' | 'people';
 /** nameIndex(): each live one-to-one chat's name words, its alike chats, and the likely ones. */
 type NameIndex = { key: number; exact: Map<Room, Set<string>>; near: Map<Room, Room[]>; likely: Map<Room, Room[]> };
 type MergeMemo = { data: MergeData | null; size: number; byRoom: Map<string, MergeGroup> };
-type HintMemo = { key: string; data?: MergeData | null; friends?: unknown; hints: Room[] };
+type HintMemo = { key: string; names?: NameIndex; data?: MergeData | null; friends?: unknown; hints: Room[] };
 /** An old chat's inbox row, kept while its history and name do not change (archiveEntries). */
 type ArchiveMemo = { nicks: Obj | undefined; name: string | undefined; e: Entry };
 
@@ -202,26 +202,27 @@ function* alikeChats(words: Map<Room, Set<string>>): Generator<void, Map<Room, R
 
 export let nameMemo = { key: -1 } as NameIndex;
 const nameOf = new WeakMap<Room, { version: number; sig: string; words: { exact: string[]; loose: string[] } | null }>();
-/** Each live one-to-one chat's name words, computed again only when chats change. `exact` and `near`: the names as
+/** Each live one-to-one chat's name words as last compared; a change is compared in idle moments, so nobody waits. `exact` and `near`: the names as
  *  written, for automatic merging. `likely`: with short first names too, the chats to suggest, each the only such chat
  *  of its network both ways. */
-export const nameIndex = () => perDraw('names', () => finished(nameSteps()));
+const nameIndex = () => perDraw('names', () => { if (nameMemo.key !== nameKey()) compareNames(); return nameMemo; });
 const nameKey = () => { let key = S.rooms.size; for (const r of S.rooms.values()) key += r.version || 0; return key; };
 let nameNew = false; // a name in `nameOf` that nameMemo does not know yet
-/** The first time names and chats are compared takes long, so it is done in idle moments; `then` is called after it. */
-export function warmNames(then?: () => void) {
-  if (then) nameWaits.push(then);
-  if (nameMemo.key !== -1) return nameWaits.splice(0).forEach((f) => f());
-  if (nameWarm) return;
-  nameWarm = true;
+let comparing = false;
+/** Compares the names anew in idle moments; a suggestion that is another one then is drawn. */
+export function compareNames() {
+  if (comparing) return;
+  comparing = true;
   inIdle((function* () {
-    while (nameMemo.key === -1) yield* nameSteps(); // again when a chat changed meanwhile
-    nameWaits.splice(0).forEach((f) => f());
+    const said = () => { const r = S.rooms.get(S.selected!); return r ? mergeHints(r).map((x) => x.id).join() : ''; };
+    const was = nameMemo, hints = said();
+    try { do yield* nameSteps(); while (nameMemo.key === -1); } finally { comparing = false; }
+    if (nameMemo === was) return;
+    if (S.panel) renderPanel();
+    else if (said() !== hints) renderChat();
   })());
 }
-let nameWarm = false;
-const nameWaits: (() => void)[] = [];
-/** The same worked out in steps. */
+/** nameIndex() worked out in steps. */
 export function* nameSteps(): Generator<void, NameIndex> {
   const key = nameKey(), was = nameMemo;
   if (nameMemo.key === key) return nameMemo;
@@ -414,7 +415,8 @@ export function mergeHints(r: Room): Room[] {
   if (!canMerge(r)) return [];
   const g = groupOf(r.id);
   const memoKey = `${r.id}|${S.rooms.size}|${r.version}`;
-  if (hintMemo.key === memoKey && hintMemo.data === mergeData() && hintMemo.friends === S.account[FRIENDS]) return hintMemo.hints;
+  const names = nameIndex();
+  if (hintMemo.key === memoKey && hintMemo.names === names && hintMemo.data === mergeData() && hintMemo.friends === S.account[FRIENDS]) return hintMemo.hints;
   const mine = new Set(g ? g.rooms : [r.id]);
   const apps = new Set([...mine].map((id) => S.rooms.get(id)?.app));
   const dismissed = new Set(mergeData().dismissed || []);
@@ -426,11 +428,8 @@ export function mergeHints(r: Room): Room[] {
   // Chats of several people of the map: the first of them there, as the map lists them.
   const person = whose.length < 2 ? whose[0] : ((S.account[FRIENDS]?.people || []) as Person[]).find((p) => whose.includes(p));
   for (const id of person?.rooms || []) consider(S.rooms.get(id) as Room);
-  // A chat opened before the names were compared: the suggestion, if any, comes under its name once they were.
-  if (nameMemo.key === -1) { warmNames(() => { if (S.selected === r.id && mergeHints(r).length) renderChat(); }); return [...found.values()]; }
-  const { likely } = nameIndex();
-  for (const id of mine) for (const x of likely.get(S.rooms.get(id) as Room) || []) consider(x);
-  hintMemo = { key: memoKey, data: mergeData(), friends: S.account[FRIENDS], hints: [...found.values()] };
+  for (const id of mine) for (const x of names.likely?.get(S.rooms.get(id) as Room) || []) consider(x);
+  hintMemo = { key: memoKey, names, data: mergeData(), friends: S.account[FRIENDS], hints: [...found.values()] };
   return hintMemo.hints;
 }
 export function dismissHint(a: string, b: string) {

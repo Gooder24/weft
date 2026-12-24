@@ -1,5 +1,5 @@
 import type { Ev, Room } from '../types.ts';
-import { S, blankRoom, bubbleMemo, bubbleView, chatView, h, inIdle, lookIndex, roomModel, warmNames } from './all.ts';
+import { S, blankRoom, bubbleMemo, bubbleView, chatView, h, inIdle, lookIndex, roomModel, compareNames } from './all.ts';
 // ------------------------------------------------------------------ the first chat after a start
 
 // The browser makes a view's code ready the first time it runs and a font's letters the first time they are laid out,
@@ -57,5 +57,5 @@ export function warmChat() {
   const work = drawIt();
   // A chat already open made it all ready itself.
   inIdle((function* () { while (S.view === 'main' && !S.selected && !work.next().done) yield; })());
-  warmNames();
+  compareNames();
 }
