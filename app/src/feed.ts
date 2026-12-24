@@ -377,8 +377,8 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
    *  left; a reload or link onto #feed only shows whether one can still open. */
   function enter(open = false) {
     generation++; state.busy = false; state.rest = false; state.error = ''; ready = STEP;
-    if (open && !active() && windowsLeft() > 0 && !offline()) openWindow();
-    else load();
+    if (open && !opening && !active() && windowsLeft() > 0 && !offline()) return void openWindow(); // draws it too
+    load();
     refresh();
   }
   /** Asks the feed server for the next of today's windows (the eye, the chat's bar, the palette and Feed's button).
