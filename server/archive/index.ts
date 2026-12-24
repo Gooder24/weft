@@ -563,8 +563,11 @@ export class Archive {
   }
 
   /** Every hour: Discord attachments' rows, the homeserver's copy, its photos, thumbnails, and ./local (in a process
-   *  of its own: writing ~8000 files must not hold up Weft's requests). */
+   *  of its own: writing ~8000 files must not hold up Weft's requests). A restart goes on where the hour was: each
+   *  deploy did all of it again. */
   async hourly(token: string) {
+    const last = statSync(join(this.cfg.home, 'local'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    await Bun.sleep(Math.min(3_600_000, Math.max(0, last + 3_600_000 - Date.now())));
     for (;;) {
       const step = async (what: string, work: () => unknown) => {
         try {
