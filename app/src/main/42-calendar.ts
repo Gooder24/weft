@@ -2044,8 +2044,9 @@ export function calHas(w: Whn) {
   return has;
 }
 
+let whenDay: Intl.DateTimeFormat | undefined; // made once: making it takes longer than drawing the message
 export const whenLabel = (w: Whn) => {
-  const date = (d: Date) => d.toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'numeric' });
+  const date = (d: Date) => (whenDay ||= new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'numeric' })).format(d);
   const day = date(w.start);
   // A few days in a row ("cez víkend", "od 23. do 25. 11.") end on their last day.
   if (w.allDay) return T`${w.end ? `${day} – ${date(w.end)}` : day} celý deň`;
