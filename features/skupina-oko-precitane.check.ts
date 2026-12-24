@@ -2,7 +2,7 @@ import { GROUP, readingWindow, skupina } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function (w: Weft) {
-  const { page, openChat } = w, { get, say, line, sent, wait, told, click, COPY } = await skupina(w);
+  const { page, openChat } = w, { get, say, line, sent, wait, told, click, COPY } = skupina(w);
   /** Karchi's reactions that show how far somebody read, as „message sign“. */
   const signs = async () => {
     const all = await line(GROUP), gone = new Set(all.filter((e) => e.type === 'm.room.redaction').map((e) => String(e.redacts ?? e.content.redacts)));

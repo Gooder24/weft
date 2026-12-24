@@ -49,7 +49,8 @@ export default async function ({ page, base, key, openChat }: Weft) {
   await page.goto('about:blank');
   for (const text of ['Vlak ide o ôsmej.', 'Alebo až o deviatej.', 'Kúpim lístky.']) await demo('say', { chat: 'krivan', who: 'peter', text });
   await seen('krivan', 'Vlak ide o ôsmej.');
-  await demo('paged', { n: '2' });
+  await demo('edit', { text: 'Super, beriem jednu', to: 'Super, beriem dve' }); // his own edit of an old message reads nothing
+  await demo('paged', { n: '3' });
   await page.goto(base);
   await page.waitForSelector('.side .item', { timeout: 10000 });
   await expect(group, 2, 'zatvorený Weft, na mobile prečítaná prvá z troch');

@@ -40,7 +40,7 @@ export type Ev = { event_id: string; type: string; sender: string; content: Reco
 export const ME = '@you:demo.localhost', GROUP = '!krivan:demo.localhost';
 
 /** A group's copy (server/mirror) against the pretend server. */
-export async function skupina({ page, base }: Weft) {
+export function skupina({ page, base }: Weft) {
   const get = async <T>(path: string) => (await (await fetch(`${base}${path}`)).json()) as T;
   const say = (chat: string, who: string, text: string, answer = '') => get(`/_demo/say?chat=${encodeURIComponent(chat)}&who=${who}&text=${encodeURIComponent(text)}&answer=${encodeURIComponent(answer)}`);
   const line = async (room: string) => (await get<{ timeline?: Ev[] }>(`/_demo/room?id=${encodeURIComponent(room)}`)).timeline ?? [];
@@ -51,7 +51,5 @@ export async function skupina({ page, base }: Weft) {
   const click = async (sel: string, words: string) => {
     if (!await page.evaluate((s, w) => { const el = [...document.querySelectorAll<HTMLElement>(s)].find((e) => e.innerText.includes(w)); el?.click(); return !!el; }, sel, words)) fail(`nie je tu „${words}“`);
   };
-  // The pretend server numbers the groups it makes; other checks may have made some.
-  const made = (await get<{ groups: unknown[] }>('/_demo/groups')).groups.length;
-  return { get, say, line, sent, wait, told, click, made, COPY: `!group${made + 1}:demo.localhost` };
+  return { get, say, line, sent, wait, told, click, COPY: '!group1:demo.localhost' }; // the first group its server makes
 }

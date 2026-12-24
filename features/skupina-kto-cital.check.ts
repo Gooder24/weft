@@ -2,7 +2,7 @@ import { GROUP, readingWindow, skupina } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function (w: Weft) {
-  const { page, openChat } = w, { get, say, line, sent, wait, told, click, COPY } = await skupina(w);
+  const { page, openChat } = w, { get, say, line, sent, wait, told, click, COPY } = skupina(w);
   /** Karchi's reactions in the copy that say who of the group read a message, as „message key“. */
   const keys = async (copy: string) => {
     const all = await line(copy), gone = new Set(all.filter((e) => e.type === 'm.room.redaction').map((e) => String(e.redacts ?? e.content.redacts)));

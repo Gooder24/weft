@@ -385,7 +385,7 @@ export class Rooms {
         for (const [eid, kinds] of Object.entries(obj(or(get(ev, 'content'), {})))) {
           // Weft reads only public receipts (it sends no private ones); the latest sent one wins.
           const reads = obj(or(get(kinds, 'm.read'), {}));
-          if (!Object.hasOwn(reads, this.mx.user)) continue;
+          if (!Object.hasOwn(reads, this.mx.user) || ![undefined, 'main'].includes(get(reads[this.mx.user], 'thread_id') as string | undefined)) continue; // one thread's says nothing of the chat
           const sent = Number(or(get(or(reads[this.mx.user], {}), 'ts'), 0));
           if (sent >= (it.receipt_ts ?? 0)) (it.receipt = eid), (it.receipt_ts = sent);
         }

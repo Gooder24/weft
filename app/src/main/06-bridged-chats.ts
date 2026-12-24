@@ -223,7 +223,7 @@ export function updateRoom(r: Room, data: RoomSync) {
 function readUpToEvent(r: Room, id: string, ts?: number) {
   if (ts) { r.readTo = Math.max(r.readTo, ts); r.readId = id; return; }
   // After his own last message nothing is unread.
-  if (r.readId === id || [...r.events.values()].findLast((ev) => ev.type === 'm.room.message')?.sender === S.userId) return;
+  if (r.readId === id || [...r.events.values()].findLast((ev) => ev.type === 'm.room.message' && ev.content?.['m.relates_to']?.rel_type !== 'm.replace')?.sender === S.userId) return;
   call<Ev>('GET', `/rooms/${q(r.id)}/event/${q(id)}`).then((ev) => {
     if (!ev.origin_server_ts || ev.origin_server_ts < r.readTo) return; // a later receipt came meanwhile
     readUpToEvent(r, id, ev.origin_server_ts);

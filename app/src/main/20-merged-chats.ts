@@ -334,10 +334,10 @@ export function autoMergeSoon() {
 }
 export function autoMerge() {
   autoTimer = 0;
-  if (!S.homeSynced || mergeData().auto === false) return;
   inIdle((function* () {
     let names: NameIndex;
     do names = yield* nameSteps(); while (names.key === -1);
+    if (!S.homeSynced || mergeData().auto === false) return;
     // The chat Karchi is typing in changes under him only after he leaves it (the next sync tries again).
     const typedIn = (x: { rooms: string[] }) => !!document.activeElement?.closest?.('.ccompose') && x.rooms.includes(S.selected as string);
     // Nothing to merge last time, and since then no chat, name or person of the map changed: still nothing.
@@ -350,7 +350,7 @@ export function autoMerge() {
     const was = S.account[INBOX];
     for (const x of plan) { yield; ({ data, inbox } = mergeInto(data, inbox, x.rooms, x.auto ? { id: x.id, auto: x.auto } : {})); }
     // Something changed between the steps: what was worked out may be old, the next round starts anew.
-    if ([nameMemo, S.account[MERGES], S.account[FRIENDS], S.rooms.size].some((x, i) => x !== from[i]) || S.account[INBOX] !== was || plan.some(typedIn)) return autoMergeSoon();
+    if ([nameMemo, S.account[MERGES], S.account[FRIENDS], S.rooms.size].some((x, i) => x !== from[i]) || S.account[INBOX] !== was || plan.some(typedIn) || (plan.length && nameKey() !== names.key)) return autoMergeSoon();
     nonePlanned = all.length ? null : from;
     if (!plan.length) return;
     putMerges(data);

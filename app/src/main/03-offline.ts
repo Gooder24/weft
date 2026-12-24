@@ -96,12 +96,15 @@ function resumeReads() {
   for (const [id, x] of Object.entries(sinceCopy().reads)) {
     const r = S.rooms.get(id);
     if (x.sent || !r || S.readLater?.has(id)) continue;
-    const known = r.receipts.get(S.userId!), to = r.events.get(x.ev)?.origin_server_ts;
-    // Only a receipt the server told of counts: hydrate sets the noted one without a time (a chat may have none yet).
-    if (r.receiptAt.has(S.userId!) && (known === x.ev || (r.receiptAt.get(S.userId!) || 0) >= x.at || (to && (r.events.get(known!)?.origin_server_ts || 0) >= to))) { noteRead(id, x.ev, true); continue; }
+    const known = r.receipts.get(S.userId!), to = r.events.get(x.ev)?.origin_server_ts, on = r.events.get(known!)?.origin_server_ts;
+    // Only a receipt the server told of counts: hydrate sets the noted one without a time (a chat may have none yet). One
+    // sent later may still stand on an older message (a phone that came online): when it was sent says it only for want of better.
+    if (r.receiptAt.has(S.userId!) && (known === x.ev || (to && on ? on >= to : (r.receiptAt.get(S.userId!) || 0) >= x.at))) { noteRead(id, x.ev, true); continue; }
     (S.readLater ||= new Map<string, string>()).set(id, x.ev);
-    // Nothing came after it: the chat is read here at once, not only when the receipt comes back.
-    if (to && ![...r.events.values()].some((ev) => ev.sender !== S.userId && ev.origin_server_ts > to)) { r.unread = 0; r.readAt = Math.max(r.readAt, x.at); r.readTo = Math.max(r.readTo, to); r.version++; }
+    if (!to) continue;
+    r.readTo = Math.max(r.readTo, to); // read here up to it at once, not only when the receipt comes back
+    if (![...r.events.values()].some((ev) => ev.sender !== S.userId && ev.origin_server_ts > to)) { r.unread = 0; r.readAt = Math.max(r.readAt, x.at); }
+    r.version++;
   }
 }
 // Closed while a change waited for its debounce or the server's answer: it goes out after the next first sync, laid over
@@ -203,17 +206,24 @@ let snapAt = 0;
 let keeping = false;
 const same = (a: unknown[] | undefined, b: unknown[]) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
 export async function keepNow() {
-  if (!S.token || S.offline || S.eduKept || !S.historyDone || keeping) return;
+  const live = () => S.token && !S.offline && !S.eduKept && S.historyDone;
+  if (!live() || keeping) return;
   keeping = true;
-  try { await keepPieces(); } catch { /* no room on the device, or signed out meanwhile: the copy before stays */ } finally { keeping = false; }
+  // One window at a time: a chat of one and the place in sync of another would lose the messages between.
+  try { await navigator.locks.request('weft-copy', async () => { if (live()) await keepPieces(); }); } catch { /* no room on the device, or signed out meanwhile: the copy before stays */ } finally { keeping = false; }
   histAll ||= keepAllHistory().catch(() => {}).then(keepAllFiles).catch(() => {}).then(() => new Promise((done) => setTimeout(done, 3600e3))).then(() => { histAll = null; });
 }
 async function keepPieces() {
   const life = keptLife, user = S.userId, at = Date.now();
   const { since, fullAt } = syncedTo(); // before the rooms are read: one that changes meanwhile comes again after it
   const write = (key: string, value: unknown) => { if (life !== keptLife || S.userId !== user) throw new Error('signed out'); return kvDo('readwrite', (st) => st.put(value, key)); };
-  // Another window of Weft wrote the copy meanwhile, maybe from an older state: what this one wrote may be gone.
-  if ((await kvDo<SnapHead | undefined>('readonly', (st) => st.get('snap-head')))?.at !== snapAt) { snapKept.clear(); snapParts = []; }
+  // Another window of Weft wrote the copy meanwhile, maybe from a newer state: all of it is written again, and until
+  // that is done (this window may close) no start goes on from the place in sync it had.
+  const head = await kvDo<SnapHead | undefined>('readonly', (st) => st.get('snap-head'));
+  if (head?.at !== snapAt) {
+    snapKept.clear(); snapParts = [];
+    if (head) await write('snap-head', { ...head, at: 0, since: undefined, fullAt: undefined });
+  }
   const ids: string[] = [];
   let busy = performance.now();
   for (const r of [...S.rooms.values()]) {
@@ -571,7 +581,7 @@ export async function readKeptHistory(r: Room) {
   r.loading = false;
   // Nothing older comes until the network does: the chat shows all it has (a merged chat no longer waits for this
   // part's older messages, which would hide the others' older ones). reconnected() takes it back.
-  if (!page?.left) { r.histRead = true; if (!r.historyDone) r.historyDone = r.keptDone = true; }
+  if (S.offline && !page?.left) { r.histRead = true; if (!r.historyDone) r.historyDone = r.keptDone = true; }
   r.version++;
   refreshNews();
 }
@@ -585,6 +595,7 @@ export function hydrate(snap: Snapshot) {
   S.fromSnapshot = true; // until the first sync: rooms only the copy had are dropped then, nothing is marked read
   S.snapRooms = new Set((snap.rooms || []).map((x) => x.id));
   copyShown = Date.now();
+  snapAt = snap.at; // what this window writes goes on from it
   setTimeout(() => { if (preview()) render(); }, COPY_WAIT);
   const since = sinceCopy();
   const noted = Object.entries(since.account).filter(([, x]) => x.at > snap.at).map(([type, x]) => [type, x.content]);
@@ -603,7 +614,7 @@ export function hydrate(snap: Snapshot) {
     Object.assign(r, { app: x.app, created: x.created || 0, bridgeName: x.bridgeName, server: x.server || '', serverId: x.serverId || '', archiveOnly: x.archiveOnly,
       readAt: x.readAt, readTo: x.readTo || 0, readId: x.readId || '', unread: x.unread || 0, state: x.state || new Map<string, Content>(), members: x.members || new Map<string, Member>(), receipts: x.receipts || new Map<string, string>(), receiptAt: x.receiptAt || new Map<string, number>(),
       bridgebot: x.bridgebot || '', sent: new Map(x.sent || []), talkKept: x.talk || [], tip: x.tip || undefined, prevBatch: x.prev || null,
-      runs: [{ prev: x.prev || null, ids: x.events.map((ev) => ev.event_id) }], space: r.state.get('m.room.create|')?.type === 'm.space' });
+      runs: [{ prev: x.prev || null, ids: x.events.map((ev) => ev.event_id) }], space: x.state?.get('m.room.create|')?.type === 'm.space' });
     for (const [key, c] of x.state || []) if (key.startsWith('m.bridge|')) roomState(r, { type: 'm.bridge', state_key: key.slice(9), content: c } as Ev);
     for (const ev of x.events) r.events.set(ev.event_id, ev);
     if (r.archiveOnly) r.matrixDone = true;

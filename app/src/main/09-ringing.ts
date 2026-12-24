@@ -279,6 +279,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   // Offline the older messages come from the kept copy, as far as Weft ever loaded them; read once, nothing more comes
   // (the old chats' list may have marked the chat unfinished again since).
   if (S.offline) {
+    if (stored) return false; // what the device has is no answer of asus
     if (!r.histRead) return readKeptHistory(r);
     r.historyDone = r.keptDone = true;
     r.version++;

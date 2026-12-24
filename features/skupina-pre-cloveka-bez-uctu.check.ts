@@ -2,7 +2,7 @@ import { GROUP, readingWindow, skupina } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function (w: Weft) {
-  const { page, openChat, texts } = w, { get, say, sent, click, made, COPY } = await skupina(w);
+  const { page, openChat, texts } = w, { get, say, sent, click, COPY } = skupina(w);
   const waitSent = async (room: string, words: string, what: string) => {
     for (let i = 0; i < 60; i++) { if ((await sent(room)).some((x) => x.includes(words))) return; await Bun.sleep(100); }
     fail(`${what}; prišlo: ${(await sent(room)).join(' | ') || 'nič'}`);
@@ -36,12 +36,11 @@ export default async function (w: Weft) {
   await until(page, () => /Správ: \d+, od [\s\S]*Potrvá asi/.test(document.querySelector<HTMLElement>('.cmd.mirror')!.innerText), 'zapnutá história nehovorí, koľko správ pôjde a ako dlho');
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.cmd.mirror .set-toggle')].at(-1)!.scrollIntoView({ block: 'center' }));
   await shot('03-nastavenie');
-  if ((await get<{ groups: unknown[] }>('/_demo/groups')).groups.length !== made) fail('skupina vznikla pred potvrdením');
+  if ((await get<{ groups: unknown[] }>('/_demo/groups')).groups.length) fail('skupina vznikla pred potvrdením');
   await click('.cmd.mirror .chip.go', 'Vytvoriť skupinu');
   await until(page, () => !!document.querySelector('.mirrorhint')?.textContent?.includes('Marek Bielik'), 'pod menom skupiny nie je, že sa posiela Marekovi');
   if (!asked[0]?.includes('Výlet na Kriváň')) fail('skupina vznikla bez otázky');
-  const { groups: all } = await get<{ groups: { net: string; name: { name: string }; avatar?: { url?: string }; participants: string[] }[] }>('/_demo/groups');
-  const groups = all.slice(made);
+  const { groups } = await get<{ groups: { net: string; name: { name: string }; avatar?: { url?: string }; participants: string[] }[] }>('/_demo/groups');
   if (groups.length !== 1 || groups[0]!.net !== 'whatsapp' || groups[0]!.name.name !== 'Výlet na Kriváň' || groups[0]!.participants.length !== 1) fail(`vzniklo iné: ${JSON.stringify(groups)}`);
 
   if (groups[0]!.avatar?.url !== PICTURE) fail(`nová skupina nemá fotku pôvodnej: ${JSON.stringify(groups[0]!.avatar)}`);

@@ -2,7 +2,7 @@ import { skupina } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function (w: Weft) {
-  const { page, openChat } = w, { get, click, made, COPY } = await skupina(w);
+  const { page, openChat } = w, { get, click, COPY } = skupina(w);
   const shot = (name: string) => page.screenshot({ path: `features/out/skupina-hlavicky-${name}.png` });
   page.on('dialog', (d) => void d.accept().catch(() => {}));
   await get('/_demo/facegroup');
@@ -24,7 +24,7 @@ export default async function (w: Weft) {
   await click('.cmd.mirror .chip.go', 'Vytvoriť skupinu');
   await until(page, () => document.querySelector('.mirrorhint')?.textContent?.includes('Posiela sa na WhatsApp: Marek Bielik') === true, 'pod menom skupiny nie je „Posiela sa na WhatsApp: Marek Bielik“');
   const { groups } = await get<{ groups: { avatar?: { url?: string } }[] }>('/_demo/groups');
-  const url = groups[made]?.avatar?.url;
+  const url = groups[0]?.avatar?.url;
   if (!url?.startsWith('mxc://') || /av-tomas/.test(url)) fail(`skupina na WhatsAppe nedostala spoločnú fotku: ${url}`);
 
   // The line stands between the name and the messages, at every width, with a long name too.

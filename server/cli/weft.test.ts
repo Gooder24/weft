@@ -142,10 +142,11 @@ test('a chat read elsewhere up to an older message is unread, though the server 
     '!far': room('$0', [post('$2', 2)]), '!muted': room('$1', [post('$1', 1), post('$2', 2)]), '!notice': room('$1', [post('$1', 1), post('$2', 2, 'm.notice')]),
     '!before': room('$1', [post('$1', 1), post('$2', 2), post('$3', 3, 'm.notice')]), '!edit': room('$1', [post('$2', 2, 'm.text', edit)]), '!sticker': room('$1', [post('$1', 1), post('$2', 2, '', {}, 'm.sticker')]),
     '!answered': room('$1', [post('$1', 1), post('$2', 2), { ...post('$3', 3), sender: '@karchi:x' }, post('$4', 4, 'm.notice')]),
+    '!thread': { ...room('$2', [post('$1', 1), post('$2', 2)]), ephemeral: { events: [{ type: 'm.receipt', content: { $2: { 'm.read': { '@karchi:x': { ts: 10, thread_id: 'main' } } }, $1: { 'm.read': { '@karchi:x': { ts: 99, thread_id: '$root' } } } } }] } },
     '!mails': room('$1', [post('$1', 1), post('$2', 2)], [vinted]), '!never': { timeline: { events: [post('$1', 1)] } } };
   const mx = { user: '@karchi:x', account: async () => ({}), call: async (_m: string, path: string) => path.startsWith('/sync') ? { rooms: { join } }
     : path === '/pushrules/' ? { global: { room: [{ rule_id: '!muted', actions: [] }] } } : post('$0', 0.5) } as unknown as Matrix;
   const rooms = await new Rooms(mx).load();
   const fresh = await Promise.all([...rooms.rooms].map(async ([id, it]) => [id, await rooms.isNew(id, it)]));
-  expect(Object.fromEntries(fresh)).toEqual({ '!part': true, '!all': false, '!far': true, '!muted': true, '!notice': false, '!before': true, '!edit': false, '!sticker': false, '!answered': false, '!mails': false, '!never': false });
+  expect(Object.fromEntries(fresh)).toEqual({ '!part': true, '!all': false, '!far': true, '!muted': true, '!notice': false, '!before': true, '!edit': false, '!sticker': false, '!answered': false, '!thread': false, '!mails': false, '!never': false });
 });

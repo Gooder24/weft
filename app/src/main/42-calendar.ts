@@ -1932,7 +1932,7 @@ function readWhens() {
  *  or Karchi waved it off. */
 export function calSuggestions(t: { roomOf(ev: Ev): Room }, msgs: Ev[], from: number) {
   const out = new Map<string, Whn>();
-  if (!calSuggestOn() || (cal.doc && !calWritable().length)) return out;
+  if (cal.absent || !calSuggestOn() || (cal.doc && !calWritable().length)) return out;
   const off = new Set((S.account[CAL_PREFS] as CalPrefs | undefined)?.dismissed || []);
   const found: [Ev, Whn][] = []; // [event, time], newest first
   const unread: [Room, Ev][] = [];

@@ -28,6 +28,8 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
   await page.evaluate(() => localStorage.setItem('ep_show_all', '0'));
   await page.reload();
   await until(page, () => document.querySelectorAll('.side .item.unread').length > 5, 'v inboxe nie sú neprečítané chaty');
+  const demo = async (what: string, q: Record<string, string>) => { await Bun.sleep(10); await fetch(`${base}/_demo/${what}?${new URLSearchParams(q)}`); };
+  for (const text of ['Zajtra prší.', 'Vezmi si dáždnik.']) await demo('say', { chat: 'hermes', who: 'hermes', text });
   const copied = async () => {
     const started = await page.evaluate(() => Date.now());
     for (let i = 0; !((await page.evaluate(COPY)) as number > started - 1000); i++) { if (i > 120) fail('Weft si do 30 s neuložil kópiu inboxu'); await Bun.sleep(250); }
@@ -82,8 +84,10 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
   // Read without a network, closed, and started with it: its receipt goes out then.
   await openChat(third);
   await Bun.sleep(300);
+  await page.goto('about:blank');
+  await demo('seen', { chat: 'hermes', text: 'Zajtra prší.' }); // the phone tells of an older message later
   await offline(false);
-  await page.reload();
+  await page.goto(`${base}/`);
   await until(page, () => document.querySelectorAll('.side .item.unread').length > 0, 'po návrate siete neprišli neprečítané chaty', 20000);
   await Bun.sleep(1500);
   const now = await page.evaluate(names);
@@ -116,7 +120,6 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
   await page.evaluate(() => sessionStorage.setItem('ended', '1'));
   // EduPage had more news meanwhile than one answer of the server brings.
   await page.goto('about:blank');
-  const demo = async (what: string, q: Record<string, string>) => { await Bun.sleep(10); await fetch(`${base}/_demo/${what}?${new URLSearchParams(q)}`); };
   const news = ['Zber papiera', 'Plavecký kurz', 'Školský ples'];
   for (const text of news) await demo('say', { chat: 'edupage', who: 'teacher', text });
   await demo('paged', { n: '1' });

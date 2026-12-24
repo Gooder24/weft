@@ -1477,7 +1477,7 @@ async function openYoutube(url) {
     entry.counted = true;
     const look = async () => {
       if (entry.win.isDestroyed()) return;
-      const shown = (entry.win.isVisible() && !entry.win.isMinimized()) || entry.win.webContents.isCurrentlyAudible();
+      const shown = entry.win.isFocused() || entry.win.webContents.isCurrentlyAudible(); // as in the browser and Feed
       const { open } = await youtubeHour(shown ? 'seen' : 'status');
       if (entry.win.isDestroyed()) return;
       if (!open) return entry.win.destroy();
