@@ -514,9 +514,9 @@ export function mediaFillIn(r: Room, ev: Ev) {
 /** The model a room has with the messages sync added since (Room.added), or null when it has to be built anew. A group
  *  with thousands of messages loaded is not gone through again for each one that comes: only a plain new message of
  *  somebody else, after all there are, is added here, and the result is what building it anew gives. */
-function modelWithAdded(r: Room, cut: number, work: Map<string, number>, counted: number): RoomModel | null {
-  const m = r.model, a = r.added;
-  if (!m || !a || a.to !== r.version || a.from !== m.version || m.pending || r.pending.size || m.cut !== cut || m.work !== work) return null;
+function modelWithAdded(r: Room, m: RoomModel, cut: number, counted: number): RoomModel | null {
+  const a = r.added;
+  if (!a || a.to !== r.version || a.from !== m.version) return null;
   // A reading only takes messages off what waits: nothing to take off when nothing was counted.
   if (counted !== m.counted && (counted < m.counted || m.heldCounted || m.goneCounted)) return null;
   let { held, heldCounted } = m, last = m.messages.at(-1)?.origin_server_ts ?? 0;
@@ -542,11 +542,14 @@ export function roomModel(r: Room): RoomModel {
   const cut = roomCut(r);
   const work = workTimes();
   const talk = talkOf(r);
-  if (r.model?.version === r.version && r.model.pending === r.pending.size && r.model.cut === cut && r.model.work === work) return r.model;
+  const sending = r.pending.size;
+  // The model it has, when nothing but the messages may have changed since.
+  const was = r.model?.pending === sending && r.model.cut === cut && r.model.work === work ? r.model : null;
+  if (was?.version === r.version) return was;
   // The server counts only what came after Karchi's own last message and his receipt (also one from another device):
   // held ones before them are not in its count.
   const counted = Math.max(talk!.at(-1) || 0, r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts || 0);
-  const added = modelWithAdded(r, cut, work, counted);
+  const added = was && !sending && modelWithAdded(r, was, cut, counted);
   r.added = undefined;
   if (added) return (r.model = added);
   const all = [...r.events.values()].sort((a, b) => a.origin_server_ts - b.origin_server_ts);
@@ -668,7 +671,7 @@ export function roomModel(r: Room): RoomModel {
   const notes = memberNotes(r, memberEvents);
   const reactBy = new Map<string, RoomModel['reactReads']>();
   for (const x of reactReads) (reactBy.get(x.user) || reactBy.set(x.user, []).get(x.user)!).push(x);
-  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, counted, goneCounted, lastReaction, messages, byId, redacted, edits, editsApart, apartAt, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, memberEvents, notes, failed };
+  r.model = { version: r.version, pending: sending, cut, work, held, heldCounted, counted, goneCounted, lastReaction, messages, byId, redacted, edits, editsApart, apartAt, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, memberEvents, notes, failed };
   return r.model;
 }
 
