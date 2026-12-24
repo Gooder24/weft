@@ -579,6 +579,7 @@ span.cell:hover { outline: 0; }
    a message shows beside its own box (the bar, an outline) still shows, over its neighbours. Never shrunk: a chat just
    put on the page would fit its box whole, and then it cannot be scrolled to its first new message. */
 .msgs > .msg { flex: none; content-visibility: auto; contain-intrinsic-height: auto 48px; overflow-clip-margin: 60px; }
+.msgs > .msg[data-near] { content-visibility: visible; }
 .msgs > .msg:is(:hover, .acts, .picked, .focus) { z-index: 1; }
 .mname { margin: 0 0 2px 38px; font-size: var(--fs); color: var(--muted); }
 .mrow { display: flex; align-self: flex-start; align-items: flex-end; gap: 8px; max-width: 78%; }

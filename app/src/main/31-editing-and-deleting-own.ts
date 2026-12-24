@@ -329,6 +329,21 @@ export function chatNearTop(r: Room) {
   if (next) loadRoomHistory(next);
 }
 
+/** A message not seen yet counts 48 px (content-visibility in app.css). The chat is put on a place only once the
+ *  messages from there `px` up have their real height, or the place moves away as they get it: from `el`, or its end. */
+export function laidOut(box: HTMLElement, px = box.clientHeight, el: Element | null = box.lastElementChild) {
+  while (el && el.parentElement !== box) el = el.parentElement;
+  for (let done = 0; el && done < px;) {
+    const from = el;
+    let top = el;
+    for (let i = 0; i < 6 && el; i++, el = el.previousElementSibling) {
+      top = el;
+      if (el.matches('.msg:not([data-near])')) el.setAttribute('data-near', ''); // a redraw keeps it (morphInto)
+    }
+    done += from.getBoundingClientRect().bottom - top.getBoundingClientRect().top;
+  }
+}
+
 /** Ctrl+↓ and the floating arrow: down to the „Nové správy“ line when it is still below, else to the newest message. */
 export function chatToNew() {
   const box = document.querySelector<HTMLElement>('[data-scroll=chat]');
@@ -343,9 +358,11 @@ export function chatToNew() {
   const line = box.querySelector<HTMLElement>('.cnew');
   const below = line && line.getBoundingClientRect().top > box.getBoundingClientRect().bottom - 40;
   if (below) {
+    laidOut(box, undefined, line);
     box.scrollTop += line!.getBoundingClientRect().top - box.getBoundingClientRect().top - parseFloat(getComputedStyle(box).paddingTop) + 8;
     S.onLine = true;
   } else {
+    laidOut(box);
     box.scrollTop = box.scrollHeight;
     S.onLine = false;
   }

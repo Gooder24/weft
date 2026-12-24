@@ -4,7 +4,7 @@ import type { ChatSpot } from './all.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
+import { laidOut, chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -520,6 +520,7 @@ export function render() {
     const back = spotWant && chatNew.querySelector(`[data-event="${CSS.escape(spotWant.id)}"]`);
     if (spotWant && !back && (spotWant.tries >= 20 || !shown || !spotCanCome(shown))) setSpotWant(null); // it is gone
     if (back) {
+      laidOut(chatNew, 1, back);
       chatNew.scrollTop += back.getBoundingClientRect().top - chatNew.getBoundingClientRect().top - spotWant!.offset;
       // Too little is drawn below it to bring it to its place: again with more.
       if (!chatNew.hasAttribute('data-cut') || back.getBoundingClientRect().top - chatNew.getBoundingClientRect().top - spotWant!.offset < 2) setSpotWant(null);
@@ -531,18 +532,19 @@ export function render() {
       (globalThis.requestIdleCallback || setTimeout)(() => { if (S.selected === shown!.id && spotWant) chatNearTop(shown!); }, { timeout: 300 });
     } else if (S.scrollNew) {
       setSpotWant(null);
+      laidOut(chatNew, undefined, mark || undefined);
       const want = mark ? chatNew.scrollTop + mark.getBoundingClientRect().top - chatNew.getBoundingClientRect().top - parseFloat(getComputedStyle(chatNew).paddingTop) + 8 : chatNew.scrollHeight;
       chatNew.scrollTop = want;
       S.scrollNew = !!mark && chatNew.hasAttribute('data-cut') && chatNew.scrollTop < want - 2;
       S.onLine = !!mark;
     } else if (kept) chatNew.scrollTop += kept.getBoundingClientRect().top - chatNew.getBoundingClientRect().top - anchor!.offset;
     else if (anchor) chatNew.scrollTop = scroll.chat || 0;
-    else chatNew.scrollTop = chatNew.scrollHeight;
+    else { laidOut(chatNew); chatNew.scrollTop = chatNew.scrollHeight; }
     S.chatAway = null;
     chatAwayCheck(chatNew);
     chatKeepsEnd(chatNew);
     const focus = S.focusEvent && S.focusScrolled !== S.focusEvent && chatNew.querySelector(`[data-event="${CSS.escape(S.focusEvent)}"]`);
-    if (focus) { focus.scrollIntoView({ block: 'center' }); S.focusScrolled = S.focusEvent; }
+    if (focus) { laidOut(chatNew, undefined, focus); focus.scrollIntoView({ block: 'center' }); S.focusScrolled = S.focusEvent; }
     if (S.pickScroll) pickScroll(chatNew);
     railMark(chatNew);
     if (chatNew.hasAttribute('data-cut') && shown) chatBelow(shown);
