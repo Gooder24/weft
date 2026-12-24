@@ -611,17 +611,14 @@ export function renderOpened() {
   const open = lastDrawn?.list.find((e) => e.key === selKey());
   if (open?.kind !== 'room' || newsWaits()) return render();
   const row = document.querySelector<HTMLElement>(`.sidelist > .item[data-key="${CSS.escape(open.key)}"]`);
-  if (!row && S.box !== 'mail') return render(); // Maily's rows are senders
   const was = lastDrawn!;
   lastDrawn = { ...was, open };
   opening = listWaits = true;
   renderChat();
   if (!opening) { listWaits = false; return; } // the whole window was drawn
   opening = false;
-  if (row) {
-    for (const x of document.querySelectorAll('.sidelist > .item.sel')) x.classList.remove('sel');
-    row.classList.add('sel');
-  }
+  for (const x of document.querySelectorAll('.sidelist > .item.sel')) x.classList.remove('sel');
+  row?.classList.add('sel');
   requestAnimationFrame(() => setTimeout(() => { listWaits = false; refreshNews('list'); }));
 }
 /** The calendar moved, opened something or takes letters: it is drawn alone where it stands at home, the chats beside
@@ -687,7 +684,7 @@ let opening = false;
 function chatAgain(): Child[] | null {
   const root = document.getElementById('app')!, side = root.querySelector(':scope > .shell > .side'), chat = root.querySelector(':scope > .shell > .workarea > .workspace-message');
   const { list, open } = lastDrawn!;
-  if (!side || (!opening && (chat?.getAttribute('data-key') !== `open:${open!.key}` || root.querySelector('.home')))) return null;
+  if (!side || root.querySelector(':scope > .veil') || (!opening && (chat?.getAttribute('data-key') !== `open:${open!.key}` || root.querySelector('.home')))) return null;
   keepDraw('entries', list);
   if (!preview()) { findNewStart(open!); for (const r of (open!.rooms || [open!.room]) as Room[]) markRoomRead(r); }
   return [

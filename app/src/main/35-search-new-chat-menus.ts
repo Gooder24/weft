@@ -497,15 +497,14 @@ export function onePerPerson(rows: SearchRow[], merged: Map<string, Entry>, quer
 export function openResult(x: SearchRow) {
   const query = S.overlay?.query?.trim() || '';
   S.overlay = null;
+  // Ctrl+K goes first, so the picked chat is drawn alone (renderOpened), as one picked in the list is.
+  if (!S.panel) document.querySelector('#app > .veil.search')?.remove();
   if (!x.e.room?.archiveOnly) S.box = BOXES.find(([, , has]) => has(x.e))?.[0] || 'inbox';
   select(x.e.key);
   S.findQuery = x.ev ? query : '';
   if (x.ev?.archived && x.e.kind === 'room') jumpToArchived(x.e.room!, x.ev);
   else if (x.ev && x.e.kind === 'room') jumpTo(x.e.room!, x.ev.event_id);
-  else {
-    if (x.ev) { S.focusEvent = x.ev.event_id; S.focusScrolled = null; }
-    render();
-  }
+  else if (x.ev) { S.focusEvent = x.ev.event_id; S.focusScrolled = null; render(); }
 }
 
 /** A text with the query's words marked (bold in results, underlined as `found` in the chat). */
@@ -726,13 +725,13 @@ export function dmGhosts(): Map<string, string> {
   return out;
 }
 
+export function contactList(o: Overlay): ContactRow[] {
   // A letter typed or the mark moved asks for the same people: they are gathered again only when something came.
   const sig = [...searchSig(), S.eduPeople.size, o.contacts?.length, o.found?.length, o.found];
   if (!o.known || !sameSig(o.known.sig, sig)) o.known = { sig, rows: gatherContacts(o) };
   return o.known.rows;
 }
 function gatherContacts(o: Overlay): ContactRow[] {
-export function contactList(o: Overlay): ContactRow[] {
   const out: ContactRow[] = [];
   const ghosts: (string | null)[] = [];
   // Per network: picking someone's WhatsApp opens their merged chat writing through WhatsApp.
