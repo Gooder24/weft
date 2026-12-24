@@ -1,5 +1,5 @@
 import { T } from '../i18n.ts';
-import { S, cmdInput, h, norm, openOverlay, pointerMoved, quickReacts, render, renderSoon, roomModel, setDraft, toggleReact } from './all.ts';
+import { S, cmdInput, h, norm, openOverlay, pointerMoved, quickReacts, render, renderSoon, roomModel, setDraft, toggleReact, renderChat, renderChatSoon, drawBoxSoon } from './all.ts';
 import type { Overlay, Room } from '../types.ts';
 // ------------------------------------------------------------------ emoji
 
@@ -16,9 +16,16 @@ export type EmojiOverlay = Overlay & {
 // The list (app/emoji.json, built by tools/make-emoji.ts) loads the first time it is needed:
 // groups of [emoji, Slovak name, search words in Slovak and English without diacritics].
 export let emojiData: EmojiGroup[] | null = null;
+/** Every emoji with its words as the search reads them, made once: a key must not normalise 1900 names. */
+let emojiWords: { c: string; name: string; own: string; terms: string; run: string }[] | null = null;
 export let emojiLoad: Promise<void> | null = null;
 export function loadEmoji() {
-  emojiLoad ||= fetch('/emoji.json').then((res) => res.json() as Promise<{ groups: EmojiGroup[] }>).then((d) => { emojiData = d.groups; renderSoon(); })
+  emojiLoad ||= fetch('/emoji.json').then((res) => res.json() as Promise<{ groups: EmojiGroup[] }>).then((d) => { emojiData = d.groups;
+    emojiWords = d.groups.flatMap(([, list]) => list.map(([c, name, terms]) => (
+      { c, name, own: ` ${norm(name).replace(/[^\p{L}\p{N}]+/gu, ' ')}`, terms: ` ${terms}`, run: terms.replace(/ /g, '') })));
+    if (S.overlay) renderSoon();
+    else if (S.colon) drawBoxSoon(S.rooms.get(S.colon.room)!);
+    else renderChatSoon(); })
     .catch(() => { emojiLoad = null; });
   return emojiLoad;
 }
@@ -32,21 +39,17 @@ export const emojiNameOf = (e: string) => {
  *  then what Karchi picked or reacts with most, then the shorter name. */
 export function findEmoji(query: string, limit = 90): string[] {
   const words: string[] = norm(query).split(/[\s_]+/).filter(Boolean);
-  if (!words.length || !emojiData) return [];
+  if (!words.length || !emojiWords) return [];
   const joined = words.join('');
   const recent = [...recentEmoji(), ...quickReacts()];
   const hits: [number, number, number, string][] = [];
-  for (const [, list] of emojiData) {
-    for (const [c, name, terms] of list) {
-      const own = ` ${norm(name).replace(/[^\p{L}\p{N}]+/gu, ' ')}`;
-      const t = ` ${terms}`;
-      const score = words.every((w) => own.includes(` ${w} `) || own.endsWith(` ${w}`)) ? 0
-        : words.every((w) => own.includes(` ${w}`)) ? 1
-          : words.every((w) => t.includes(` ${w}`)) ? 2
-            : joined.length > 3 && terms.replace(/ /g, '').includes(joined) ? 3 : -1; // "thumbsup"
-      const used = recent.indexOf(c);
-      if (score >= 0) hits.push([score, used < 0 ? 99 : used, name.length, c]);
-    }
+  for (const { c, name, own, terms, run } of emojiWords) {
+    const score = words.every((w) => own.includes(` ${w} `) || own.endsWith(` ${w}`)) ? 0
+      : words.every((w) => own.includes(` ${w}`)) ? 1
+        : words.every((w) => terms.includes(` ${w}`)) ? 2
+          : joined.length > 3 && run.includes(joined) ? 3 : -1; // "thumbsup"
+    const used = recent.indexOf(c);
+    if (score >= 0) hits.push([score, used < 0 ? 99 : used, name.length, c]);
   }
   return hits.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).slice(0, limit).map((x) => x[3]);
 }
@@ -181,5 +184,5 @@ export function useColon(r: Room, e: string) {
   const c = S.colon!;
   insertEmoji(r, e, c.at - c.word.length - 1, c.at);
   S.colon = null;
-  render();
+  renderChat();
 }

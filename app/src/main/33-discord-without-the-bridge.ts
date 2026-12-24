@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { peopleChanged, msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon } from './all.ts';
+import { peopleChanged, msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon, renderChatSoon, renderChat, afterEvents } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -566,11 +566,18 @@ export function viaSwitch(r: Room, t: MergedTimeline | null) {
 }
 
 /** Only the message box of the open chat is drawn again: the lists over it, its buttons, whom it answers. */
-function drawBox(r: Room) {
+export function drawBox(r: Room) {
   const box = document.querySelector<HTMLElement>('.workspace-message .ccompose');
   const t = timelineOf(r);
   if (box) patchChildren(box, [...chatCompose(r, roomModel(r), t.g ? t as MergedTimeline : null).childNodes]);
   else render();
+}
+/** The same once the letter just typed is on the screen: the list that follows it never holds it back. */
+let boxQueued = false;
+export function drawBoxSoon(r: Room) {
+  if (boxQueued) return;
+  boxQueued = true;
+  requestAnimationFrame(() => afterEvents(() => { boxQueued = false; if (S.view === 'main' && S.selected === r.id) drawBox(r); }));
 }
 
 /** `t`: a merged chat's timeline (timelineOf); its composer writes to `r` and can switch to another of its chats. */
@@ -607,28 +614,28 @@ export function chatCompose(r: Room, m: RoomModel, t: MergedTimeline | null = nu
       const whoWas = S.mention?.room === r.id ? S.mention.word : null;
       S.mention = who != null ? { room: r.id, word: who, at: e.target.selectionStart!, index: 0 } : null;
       // The lists of commands, emoji and people follow what is typed.
-      if (slashWord(e.target.value) !== was || word !== colonWas || who !== whoWas || !before.trim() !== !e.target.value.trim()) drawBox(r);
+      if (slashWord(e.target.value) !== was || word !== colonWas || who !== whoWas || !before.trim() !== !e.target.value.trim()) drawBoxSoon(r);
     },
     // A list opening under the box (@names, :emoji) blurs it for a moment; only a box that stays without the keys stops.
     onblur: () => setTimeout(() => { if (typingOut && (!document.hasFocus() || (document.activeElement as HTMLElement | null)?.dataset?.root !== typingOut.room)) typingStop(); }),
-    onfocus: () => { if (S.pick) { S.pick = null; renderSoon(); } }, // the keys are back in the box: no message is picked
+    onfocus: () => { if (S.pick) { S.pick = null; renderChatSoon(); } }, // the keys are back in the box: no message is picked
     onkeydown: (e: KeyboardEvent & { target: HTMLTextAreaElement }) => {
       const draft = S.drafts.get(r.id) || '';
       const found = colonHits(r);
       if (found.length) {
         const c = S.colon!;
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); c.index = (c.index + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length; render(); return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); c.index = (c.index + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length; drawBox(r); return; }
         if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); useColon(r, found[c.index] || found[0]!); return; }
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); c.off = true; render(); return; }
-        if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { S.colon = null; renderSoon(); } // the cursor leaves the word
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); c.off = true; drawBox(r); return; }
+        if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { S.colon = null; renderChatSoon(); } // the cursor leaves the word
       }
       const people = mentionHits(r);
       if (people.length) {
         const a = S.mention!;
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); a.index = (a.index + (e.key === 'ArrowDown' ? 1 : -1) + people.length) % people.length; render(); return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); a.index = (a.index + (e.key === 'ArrowDown' ? 1 : -1) + people.length) % people.length; drawBox(r); return; }
         if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); useMention(r, (people[a.index] || people[0]!).id); return; }
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); a.off = true; render(); return; }
-        if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { S.mention = null; renderSoon(); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); a.off = true; drawBox(r); return; }
+        if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { S.mention = null; renderChatSoon(); }
       }
       const hits = slashHits(draft);
       if (e.key === 'Tab' && hits.length) { e.preventDefault(); useSlash(r, hits[0]!); return; }
@@ -656,15 +663,16 @@ export function chatCompose(r: Room, m: RoomModel, t: MergedTimeline | null = nu
   const hits = slashHits(S.drafts.get(r.id) || '');
   const found = colonHits(r);
   const people = mentionHits(r);
+  // The field's row has a key: a list or an answer that comes over it never takes its place, so the field keeps the keys.
   return h('div', { class: 'ccompose' },
-    people.length ? h('div', { class: 'slash mentions' }, people.map(({ id, server }, i) => h('button', {
+    people.length ? h('div', { class: 'slash mentions', 'data-key': 'people' }, people.map(({ id, server }, i) => h('button', {
       class: `res mini${i === S.mention!.index ? ' on' : ''}`, 'data-key': id, onmousedown: (ev: MouseEvent) => ev.preventDefault(), onclick: () => useMention(r, id),
     }, avatar(r.members.get(id)?.avatar!, mentionLabel(r, id), 28),
     h('div', { class: 'rmeta' }, h('b', {}, mentionLabel(r, id), mentionHint(r, id, server))),
     i === S.mention!.index ? h('kbd', {}, 'Tab') : null))) : null,
-    hits.length ? h('div', { class: 'slash' }, hits.map(([name, hint], i) => h('button', { class: `res mini${i === 0 ? ' on' : ''}`, onclick: () => useSlash(r, [name]) },
+    hits.length ? h('div', { class: 'slash', 'data-key': 'commands' }, hits.map(([name, hint], i) => h('button', { class: `res mini${i === 0 ? ' on' : ''}`, onclick: () => useSlash(r, [name]) },
       h('div', { class: 'rmeta' }, h('b', {}, `/${name}`, h('small', {}, hint))), i === 0 ? h('kbd', {}, 'Tab') : null))) : null,
-    found.length ? h('div', { class: 'slash' }, found.map((e, i) => h('button', { class: `res mini${i === S.colon!.index ? ' on' : ''}`, onmousedown: (ev: MouseEvent) => ev.preventDefault(), onclick: () => useColon(r, e) },
+    found.length ? h('div', { class: 'slash', 'data-key': 'emoji' }, found.map((e, i) => h('button', { class: `res mini${i === S.colon!.index ? ' on' : ''}`, onmousedown: (ev: MouseEvent) => ev.preventDefault(), onclick: () => useColon(r, e) },
       h('span', { class: 'eico' }, e), h('div', { class: 'rmeta' }, h('b', {}, emojiNameOf(e))), i === S.colon!.index ? h('kbd', {}, 'Tab') : null))) : null,
     S.scheduling === r.id ? h('div', { class: 'replybar' }, h('span', {}, T('Nahrávam prílohy a plánujem…'))) : null,
     editing ? h('div', { class: 'replybar' },
@@ -680,7 +688,7 @@ export function chatCompose(r: Room, m: RoomModel, t: MergedTimeline | null = nu
     files.length ? h('div', { class: 'atts' }, files.map((f) => h('div', { class: `att${f.type.startsWith('image/') ? ' pic' : ''}`, title: `${f.name} · ${fileSize(f.size)}` },
       f.type.startsWith('image/') ? h('img', { src: localUrl(f), alt: f.name }) : [h('b', {}, f.name), h('small', {}, fileSize(f.size))],
       h('button', { class: 'attx', title: T('Odobrať'), onclick: () => dropAttachment(r, f) }, icon('close'))))) : null,
-    rec?.room === r.id ? recordingBar() : h('div', { class: `crow${editing ? ' editing' : ''}` },
+    rec?.room === r.id ? recordingBar() : h('div', { class: `crow${editing ? ' editing' : ''}`, 'data-key': 'row' },
       viaSwitch(r, t),
       h('input', { type: 'file', multiple: true, hidden: true, onchange: (e: Event & { target: HTMLInputElement }) => { const files = [...e.target.files!]; e.target.value = ''; takeFiles(files); } }),
       h('button', { class: 'attach', title: T('Pridať obrázok alebo súbor (obrázok vložíš aj Ctrl+V)'), onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => e.currentTarget.parentNode!.querySelector<HTMLInputElement>('input[type=file]')!.click() }, icon('plus')),
@@ -707,5 +715,5 @@ export function useSlash(r: Room, [name]: string[]) {
   S.focusComposer = true;
   const box = document.querySelector<HTMLTextAreaElement>(`[data-root="${CSS.escape(r.id)}"]`);
   if (box) { box.value = `/${name} `; box.setSelectionRange(box.value.length, box.value.length); }
-  render();
+  renderChat();
 }

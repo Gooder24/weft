@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { chatTo, msPresence, msChannelLook, mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, lineKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, inviteNote, contentOf, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomPic, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar, chatScrolled } from './all.ts';
+import { chatTo, msPresence, msChannelLook, mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, lineKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, inviteNote, contentOf, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomPic, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar, chatScrolled, renderChatSoon, renderChat } from './all.ts';
 import { botNote } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
@@ -165,7 +165,7 @@ export function railLost(e: { currentTarget: HTMLElement }) {
 /** A drag ended: the rail catches up with the blocks and the chevron that came meanwhile. */
 export function railFree() {
   railDrag = null;
-  renderSoon();
+  renderChatSoon();
 }
 export function railDown(e: PointerEvent & { currentTarget: HTMLElement }) {
   if (e.button !== 0) return;
@@ -298,7 +298,14 @@ export function railMark(box: HTMLElement) {
     if (strip && Math.round(height) !== Math.round(railH)) {
       const before = railMarks(railItems.length, railH);
       railH = height;
-      if (railMarks(railItems.length, railH) !== before && !railDrag) renderSoon();
+      const r = S.rooms.get(S.selected!);
+      if (r && railMarks(railItems.length, railH) !== before && !railDrag) {
+        const next = chatRail(timelineOf(r));
+        if (!(next instanceof HTMLElement)) return renderChatSoon();
+        Object.assign(next.style, { top: rail.style.top, bottom: rail.style.bottom });
+        rail.replaceWith(next);
+        return railMark(box);
+      }
     }
     const at = railPlaces;
     let cur: number | undefined;
@@ -372,7 +379,7 @@ export function pickAt(r: Room, t: ChatTimeline, i: number, where: 'top' | 'near
   showMsg(t, i);
   const box = document.querySelector<HTMLElement>('[data-scroll=chat]');
   if (box && document.activeElement !== box) box.focus({ preventScroll: true }); // the keys leave the message box
-  render();
+  renderChat();
 }
 /** The picked message (or the rail's) comes into sight, after render has placed the chat. */
 export function pickScroll(box: HTMLElement) {
@@ -395,7 +402,7 @@ export function pickScroll(box: HTMLElement) {
 export function unpick(toEnd?: boolean) {
   S.pick = null;
   S.focusComposer = true;
-  render();
+  renderChat();
   if (toEnd) chatToNew();
 }
 export const pickable = (ev: Ev) => !ev.pending;

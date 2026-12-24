@@ -1,5 +1,6 @@
 import { T } from '../i18n.ts';
-import { LINKS, S, appOf, archiveGet, bareName, call, dc, h, handleOf, isChat, joinedPeople, linkified, memberName, mentionName, nameScore, networkName, nickOf, norm, persistDrafts, roomLink, roomOfLink, picked, q, render, setDraft, unnamedGhost } from './all.ts';
+import { keptFor } from '../keep.ts';
+import { LINKS, S, appOf, archiveGet, bareName, call, dc, h, handleOf, isChat, joinedPeople, linkified, memberName, mentionName, nameScore, networkName, nickOf, norm, persistDrafts, roomLink, roomOfLink, picked, q, render, setDraft, unnamedGhost, drawBox } from './all.ts';
 import type { Content, Pick, Room } from '../types.ts';
 // ------------------------------------------------------------------ mentions
 
@@ -24,16 +25,21 @@ export function atWord(text: string, at: number): string | null {
   const m = /(?:^|[\s(])@([^\s@]{0,30})$/.exec(text.slice(0, at));
   return m ? m[1]! : null;
 }
+const BY_NAME = new Intl.Collator('sk');
+const mentionKept = keptFor<MentionHit[]>();
 /** The chat's people for the "@…" being typed: by their nickname or the network's name. */
 export function mentionHits(r: Room): MentionHit[] {
   const a = S.mention;
   if (!a || a.room !== r.id || a.off || !canMention(r)) return [];
   const query = norm(a.word.normalize('NFKC'));
-  const here = joinedPeople(r).map(([id]) => {
+  // Asked by every redraw while the list is open; the names are gone through once for what was typed.
+  const people = joinedPeople(r);
+  const here = mentionKept([a, a.word, people], () => people.map(([id]) => {
     const scores = [memberName(r, id), networkName(r, id), mentionName(r, id), handleOf(r, id)].filter(Boolean).map((n) => (query ? nameScore(n, query) : 0)).filter((s) => s >= 0);
     return { id, score: scores.length ? Math.min(...scores) : -1 };
   }).filter((x) => x.score >= 0)
-    .sort((x, y) => x.score - y.score || mentionLabel(r, x.id).localeCompare(mentionLabel(r, y.id), 'sk')).slice(0, 6);
+    .map((x) => ({ ...x, label: mentionLabel(r, x.id) }))
+    .sort((x, y) => x.score - y.score || BY_NAME.compare(x.label, y.label)).slice(0, 6).map(({ id, score }) => ({ id, score })));
   // Below them, people of the Discord server who never wrote in this channel (from the collected history).
   const inRoom = new Set(here.map((x) => x.id));
   const more = serverPeople(r, a.word).filter((id) => !inRoom.has(id) && r.members.get(id)?.membership !== 'join');
@@ -123,7 +129,7 @@ export function useMention(r: Room, id: string) {
   S.caret = from + name.length + gap.length;
   const box = document.querySelector<HTMLTextAreaElement>(`[data-root="${CSS.escape(r.id)}"]`);
   if (box) { box.value = text; box.setSelectionRange(S.caret, S.caret); }
-  render();
+  drawBox(r);
 }
 
 /** A message being edited keeps who its "@Name"s are: its pills, found where their names stand in its text. */
