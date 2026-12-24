@@ -8,14 +8,25 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'dvor' }}
+    # GitHub's machines, free for a public repository (Karchi, 2026-12-24): on Karchi's own ones a run waited behind the
+    # agents' work, 18 minutes on average that day.
+    runs-on: ubuntu-24.04
+    env:
+      TZ: Europe/Bratislava # as on the machines Weft runs on; GitHub's are in UTC
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      # Ubuntu 24.04 forbids unprivileged user namespaces, so Chromium (server/relay tests) aborts with 134 without this.
-      - if: runner.environment == 'github-hosted'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Tests skip themselves without /usr/bin/chromium or ffmpeg, so a missing one has to be an error here.
+      # Ubuntu 24.04 forbids unprivileged user namespaces, so Chromium (server/relay tests) aborts with 134 without the sysctl.
+      - name: Chromium and ffmpeg
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          [ -x /usr/bin/chromium ] || sudo ln -s "$(command -v google-chrome)" /usr/bin/chromium
+          /usr/bin/chromium --version
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
+          ffprobe -version | head -1
       - run: bun install --frozen-lockfile
       - run: bun run check

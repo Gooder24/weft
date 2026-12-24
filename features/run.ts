@@ -100,7 +100,9 @@ const atOnce = naozaj ? 1 : Math.max(1, Math.floor(Number(process.env.WEFT_FEATU
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: true, defaultViewport: { width: 1366, height: 768 }, acceptInsecureCerts: naozaj,
   args: ['--no-sandbox', '--password-store=basic', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
-    ...(naozaj ? ['--ignore-certificate-errors'] : [])], // asus's Caddy has its own CA
+    // asus's Caddy has its own CA; without asus no name outside resolves, so a tab a feature opens (a profile on
+    // instagram.com) keeps the address it was given: from GitHub's machines Instagram sends it on to its login page.
+    ...(naozaj ? ['--ignore-certificate-errors'] : ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost'])],
 });
 let broken = 0;
 const queue = [...list];

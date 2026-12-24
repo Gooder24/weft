@@ -9,12 +9,16 @@ permissions:
   contents: read
 jobs:
   features:
-    # Two parts on two machines (features/run.ts --dielo): each part runs its half of the list, two checks at a time.
+    # Four parts on four machines (features/run.ts --dielo): each runs its quarter of the list, two checks at a time.
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1]
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'dvor' }}
+        part: [0, 1, 2, 3]
+    # GitHub's machines, free for a public repository (Karchi, 2026-12-24): on Karchi's own ones a run waited behind the
+    # agents' work, 18 minutes on average that day.
+    runs-on: ubuntu-24.04
+    env:
+      TZ: Europe/Bratislava # as on the machines Weft runs on; GitHub's are in UTC
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -23,8 +27,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - if: runner.environment == 'github-hosted'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The tests that draw in Chromium skip themselves without /usr/bin/chromium, so its absence has to be an error here.
+      - name: Chromium
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          [ -x /usr/bin/chromium ] || sudo ln -s "$(command -v google-chrome)" /usr/bin/chromium
+          /usr/bin/chromium --version
       - run: bun install --frozen-lockfile
       # The link window's check runs the desktop shell. Only its Electron, kept on the machine for the next run.
       - name: Electron for the link window
@@ -44,4 +52,4 @@ jobs:
           if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then BEFORE=HEAD~1; fi
           bun features/strazca.ts "$BEFORE..$GITHUB_SHA"
       - name: Every feature, checked the way Karchi uses it
-        run: bun features/run.ts --dielo ${{ matrix.part }}/2
+        run: bun features/run.ts --dielo ${{ matrix.part }}/4
