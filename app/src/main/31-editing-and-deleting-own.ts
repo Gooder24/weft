@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import type { ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
 export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
 import { icon } from '../icons.ts';
-import { renderChat, ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
+import { atKeys, renderChat, ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
 // ------------------------------------------------------------------ editing and deleting own messages
 
 /** How long, and how many times, a network lets a sent message be edited or deleted (seconds), for a room
@@ -247,7 +247,11 @@ export function chatBelow(r: Room, near = false) {
   };
   if (near) return more();
   belowQueued = true;
-  (globalThis.requestIdleCallback || setTimeout)(() => { belowQueued = false; more(); }, { timeout: 300 });
+  const idle = () => {
+    if (atKeys()) return void setTimeout(idle, 500); // he writes in it: a key does not wait for what he does not see
+    (globalThis.requestIdleCallback || setTimeout)(() => { belowQueued = false; more(); }, { timeout: 300 });
+  };
+  idle();
 }
 
 /** A merged chat's view: its chats' models and messages in time order, with where it is drawn from. */
