@@ -40,6 +40,25 @@ function archive(name: string) {
   return c;
 }
 
+describe('the chat list', () => {
+  // It is made again after every new message: a walk over the whole collected history
+  // read more than the unit's memory keeps, some 300 MB from the disk each time (2026-12-24).
+  test('never walks the collected history', () => {
+    const file = join(dir, 'chat-list.db');
+    const first = open(file);
+    first.exec(`CREATE TABLE history_data (message TEXT PRIMARY KEY, network TEXT NOT NULL, account TEXT NOT NULL,
+      chat TEXT NOT NULL, remote_id TEXT NOT NULL, raw TEXT NOT NULL)`);
+    first.close();
+    const c = open(file); // an archive made before the index gets it when it is opened
+    const asked: string[] = [];
+    const spy = new Proxy(c, { get: (t, k) => k === 'query' ? (sql: string) => (asked.push(sql), t.query(sql)) : Reflect.get(t, k).bind?.(t) ?? Reflect.get(t, k) });
+    conversations(spy);
+    const plan = (table: string) => asked.flatMap((sql) => c.query(`EXPLAIN QUERY PLAN ${sql}`).values().map((r) => String(r[3]))).filter((l) => l.split(' ')[1] === table);
+    expect(plan('h')).toEqual(['SEARCH h USING COVERING INDEX history_data_network (network=?)']);
+    c.close();
+  });
+});
+
 describe('search', () => {
   test('words by their start, newest first, at most the limit; the homeserver\'s own rows left to Weft', () => {
     const c = archive('search');
