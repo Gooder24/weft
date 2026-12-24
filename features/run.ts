@@ -70,9 +70,10 @@ let list = features().filter((_, k) => k % parts === part);
 if (naozaj) list = list.filter((f) => f.naozaj);
 if (at >= 0) {
   const files = changed(args[at + 1] ?? 'HEAD~1..HEAD');
-  // a change to a feature's own files or to this runner checks that feature too
+  // a change to a feature's own files, to the steps it shares or to this runner checks that feature too
+  const shares = (f: Feature) => files.includes('features/pomoc.ts') && readFileSync(join(DIR, f.kontrola), 'utf8').includes("'./pomoc.ts'");
   list = list.filter((f) => files.some((file) => file.startsWith(`features/${f.id}.`) || file === 'features/run.ts' || file === 'features/weft.ts' ||
-    f.oblast.some((glob) => new Bun.Glob(glob).match(file))));
+    f.oblast.some((glob) => new Bun.Glob(glob).match(file))) || shares(f));
   if (!list.length) { console.log('features: táto zmena sa nedotýka žiadnej funkcie zo zoznamu'); process.exit(0); }
   // The machine's one browser slot is taken only now: a change that touches no feature never waits for it.
   if (!process.env.BROWSER_SLOT) {

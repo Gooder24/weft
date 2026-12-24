@@ -1,8 +1,10 @@
+import { openSettings } from './pomoc.ts';
 import { boxOf, fail, until, type Weft } from './weft.ts';
 
 // A Discord DM with riko_kocky, who wrote to Karchi but is not his friend (the pretend server's /_demo/stranger). The
 // pretend bridge refuses a message there until PUT …/v1/strangers/<id>, as discord-weft-strangers.patch does.
-export default async function ({ page, base, openChat, key }: Weft) {
+export default async function (w: Weft) {
+  const { page, base, openChat } = w;
   const asked: string[] = [];
   let answer = false;
   page.on('dialog', (d) => { asked.push(d.message()); void (d.type() === 'confirm' && !answer ? d.dismiss() : d.accept()); });
@@ -50,9 +52,7 @@ export default async function ({ page, base, openChat, key }: Weft) {
   if (asked.length !== before + 1) fail('Weft sa pýtal pri správe priateľovi');
 
   // Settings → Účty → Discord lists him; „Vziať späť“ takes it back.
-  await key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  await page.$eval('.setnav [data-tab="accounts"]', (e) => (e as HTMLElement).click());
+  await openSettings(w, 'accounts');
   await page.waitForSelector('[data-root="acct:discord"]', { timeout: 5000 }).catch(() => fail('v Účtoch nie je Discord'));
   await page.$eval('[data-root="acct:discord"]', (e) => (e as HTMLElement).click());
   await until(page, () => !!document.querySelector('[data-key="dcstranger:900000000000000003"]'), 'Nastavenia → Účty → Discord neukážu riko_kocky medzi ľuďmi mimo priateľov');

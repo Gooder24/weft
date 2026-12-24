@@ -1,3 +1,4 @@
+import { time } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function ({ page }: Weft) {
@@ -6,10 +7,7 @@ export default async function ({ page }: Weft) {
   await page.waitForSelector('.caledit input[name=title]', { timeout: 5000 }).catch(() => fail('+ Nová neotvorí editor'));
   await page.type('.caledit input[name=title]', 'Porada so Zuzanou');
   // At 10:00, inside the hours the week draws whatever the time of the run.
-  await page.click('[data-root=__calTime]');
-  await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
-  await page.keyboard.type('10:00');
-  await page.keyboard.press('Tab');
+  await time(page, '10:00');
   const how = await page.$('.caledit .calmode select');
   if (!how) fail('editor nemá pole Spôsob');
   await how!.select('video');

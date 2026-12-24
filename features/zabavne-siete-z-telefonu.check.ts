@@ -1,9 +1,9 @@
+import { openSettings } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
-export default async function ({ page, key, texts }: Weft) {
-  await key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  await page.$eval('.setnav [data-tab="accounts"]', (e) => (e as HTMLElement).click());
+export default async function (w: Weft) {
+  const { page, key, texts } = w;
+  await openSettings(w, 'accounts');
   await until(page, () => /Chatov: 1/.test((document.querySelector('[data-key="connector:snapchat"]') as HTMLElement | null)?.innerText ?? ''),
     'v Nastaveniach → Účty → Telefón nie je riadok Snapchat s počtom chatov');
   const icon = await page.$eval('[data-key="connector:snapchat"] img', (e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0).catch(() => false);

@@ -1,3 +1,4 @@
+import { readingWindow } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 const auth = () => ({ 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` });
@@ -6,11 +7,7 @@ const shown = () => document.querySelectorAll('[data-scroll=chat] [data-event]')
 export default async function ({ page, key, openChat }: Weft) {
   await openChat('Marek');
   // The reading window ends (as in okno-bez-vynimiek): what Marek answers waits.
-  await page.evaluate(`(async () => {
-    const end = Date.now() - 500;
-    await fetch('/_matrix/client/v3/user/me/account_data/sk.karchi.window', { method: 'PUT', headers: (${auth.toString()})(),
-      body: JSON.stringify({ day: new Date().toLocaleDateString('sv'), start: end - 500, end, used: 1, count: 3, minutes: 10 }) });
-  })()`);
+  await readingWindow(page, -500);
   await until(page, () => !document.querySelector('.sidehead .reveal.on'), 'okno na čítanie neskončilo');
   await page.type('.ccompose textarea', 'Kedy budeš doma?');
   await page.keyboard.press('Enter');

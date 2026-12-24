@@ -1,9 +1,10 @@
-import { time } from './pomoc.ts';
+import { openSettings, time } from './pomoc.ts';
 import { clickText, fail, until, type Weft } from './weft.ts';
 
 type Op = { op: string; id?: string; calendar?: string; answer?: string; event?: Record<string, unknown> };
 
-export default async function ({ page, base, key }: Weft) {
+export default async function (w: Weft) {
+  const { page, base, key } = w;
   const ops = (query = '') => page.evaluate(async (u) => await (await fetch(u)).json() as Op[], `${base}/_demo/mscal${query}`);
   const last = async () => (await ops()).at(-1);
   const drawn = (title: string, there = true) => page.waitForFunction((t, on) => [...document.querySelectorAll<HTMLElement>('.calev')].some((e) => e.innerText.includes(t)) === on, { timeout: 8000 }, title, there)
@@ -84,11 +85,7 @@ export default async function ({ page, base, key }: Weft) {
   if (one?.op !== 'update' || one.id !== 'porada-0' || !String(one.event?.start).endsWith('T10:00:00')) fail(`zmena série odišla zle: ${JSON.stringify(one)}`);
 
   // Settings → Kalendár: a calendar switched off is gone from the week; without the admin's consent it says so.
-  const settings = async () => {
-    await key('Control+,');
-    await page.waitForSelector('.setnav [data-tab="calendar"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-    await page.$eval('.setnav [data-tab="calendar"]', (e) => (e as HTMLElement).click());
-  };
+  const settings = () => openSettings(w, 'calendar');
   await settings();
   await page.waitForSelector('[data-focus="shown:ms:teams:demo-teams:ms-jana"]', { timeout: 8000 }).catch(() => fail('v Nastaveniach → Kalendár nie je kalendár kolegyne'));
   await page.$eval('[data-focus="shown:ms:teams:demo-teams:ms-jana"]', (e) => (e as HTMLElement).click());

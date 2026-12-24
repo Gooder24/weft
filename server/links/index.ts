@@ -571,7 +571,7 @@ export function linksService(opts: { hs: string; owner: string; port: number; re
 export default function links() {
   return linksService({
     hs: env('LINKS_HS', 'http://127.0.0.1:8008'),
-    owner: process.env.LINKS_OWNER || env('OWNER'), // Karchi's Matrix ID, ~/.config/weft/weft.env
+    owner: env('OWNER'), // Karchi's Matrix ID, ~/.config/weft/weft.env
     port: envInt('LINKS_PORT', 29329),
   });
 }

@@ -1,14 +1,10 @@
+import { readingWindow } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function ({ page, key, openChat }: Weft) {
   await openChat('Marek');
   // The reading window ends (a later one than the running one, already over), as in hlavicka-zoznamu.
-  const st = await page.evaluate(async () => {
-    const end = Date.now() - 500;
-    const r = await fetch('/_matrix/client/v3/user/me/account_data/sk.karchi.window', { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` },
-      body: JSON.stringify({ day: new Date().toLocaleDateString('sv'), start: end - 500, end, used: 1, count: 3, minutes: 10 }) });
-    return r.status;
-  });
+  const st = await readingWindow(page, -500);
   if (st !== 200) fail(`okno sa nedalo skončiť (${st})`);
   await until(page, () => !document.querySelector('.sidehead .reveal.on'), 'okno na čítanie neskončilo');
   const count = () => page.evaluate(() => document.querySelectorAll('[data-scroll=chat] [data-event]').length);

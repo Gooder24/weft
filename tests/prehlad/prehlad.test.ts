@@ -41,9 +41,10 @@ describe("prehlad: ToS, Stonebridge/Ropebridge and ban pile", () => {
     expect(chybyZaznamu({ ...(metodyData as Zaznam[])[0]!, krok: "cez Beeper Cloud" })).toEqual(["Beeper nie je cesta"]);
   });
 
-  test("curated ban pile has valid network IDs, unique IDs, https URLs and reach-out cases", () => {
+  test("curated ban pile has valid network IDs, unique IDs and https URLs", () => {
     const validIds = new Set(KATALOG.siete.map((s) => s.id));
     const seen = new Set<string>();
+    expect(BANY.length).toBeGreaterThan(0);
     for (const b of BANY) {
       expect(validIds.has(b.siet), `unknown network ${b.siet} in ${b.id}`).toBe(true);
       expect(seen.has(b.id), `duplicate ban id ${b.id}`).toBe(false);

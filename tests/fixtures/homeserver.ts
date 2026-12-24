@@ -932,7 +932,7 @@ export class World {
       title: 'Kreslíme svetlom naživo', text: '', url: 'https://www.youtube.com/watch?v=demoStream1', notice: true, live: true };
     const w = this.account.get('sk.karchi.window') as { count: number; minutes: number };
     return { day: today(), today: today(), at: this.now - 10 * MIN, due: false, items: [stream, ...items], hiddenItems: [], users: [], errors: [],
-      settings: { sources: SOURCES, instagram: false, daily: true, limitOnce: true, hiddenStories: {} },
+      settings: { sources: SOURCES, instagram: false, hiddenStories: {} },
       policy: { count: w.count, minutes: w.minutes, next: null }, access: true, canOpen: false, locked: false,
       window: w, now: Date.now(), busy: false, instagramPaused: true, instagramConnected: false, youtubeConnected: true };
   }

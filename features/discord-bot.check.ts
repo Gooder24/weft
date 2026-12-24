@@ -1,6 +1,8 @@
+import { openSettings } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
-export default async function ({ page, key }: Weft) {
+export default async function (w: Weft) {
+  const { page } = w;
   await page.evaluate(() => {
     const w = window as unknown as { opened: string[]; copied: string[] };
     w.opened = []; w.copied = [];
@@ -27,9 +29,7 @@ export default async function ({ page, key }: Weft) {
   await until(page, () => /Odíde od tvojho bota/.test(document.querySelector<HTMLElement>('[data-key="phonenote"]')?.innerText || ''), 'pri odpovedi botovi nie je, že odíde od bota');
   await page.screenshot({ path: 'features/out/discord-bot-odpoved.png' });
 
-  await key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  await page.$eval('.setnav [data-tab="accounts"]', (e) => (e as HTMLElement).click());
+  await openSettings(w, 'accounts');
   await page.waitForSelector('[data-root="bot-token"]', { timeout: 5000 }).catch(() => fail('v Účtoch nie je políčko na token bota'));
   if (await page.$eval('[data-root="bot-token"]', (e) => (e as HTMLInputElement).type) !== 'password') fail('token bota je vidno');
   let said = '';
