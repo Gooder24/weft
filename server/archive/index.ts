@@ -47,6 +47,8 @@ export function config(env = process.env): Config {
 
 const ROOM = new RegExp(`^![^/:${PY_SPACE}]+(?::[^/${PY_SPACE}]+)?$`);
 const log = (...a: unknown[]) => console.log(...a);
+/** Sources whose messages Weft sees come by itself. */
+const LIVE = "('matrix', 'bridge', 'gmail', 'outlook')";
 const errText = (e: unknown) => (e instanceof Error ? `${e.name} ${e.message}` : String(e));
 
 export class Archive {
@@ -65,6 +67,7 @@ export class Archive {
   private chats = { key: '', at: -Infinity, raw: new Uint8Array(), gz: new Uint8Array(), tag: '', gen: 0 };
   private building: { key: string; p: Promise<ChatsBody> } | null = null;
   private imports = { at: -Infinity, top: -1, stamp: '' };
+  private news = { top: -1, old: 0, imported: 0 };
   // The slow reads, each in a worker of its own (query-worker.ts): the chat list, and search with stats.
   readonly chatReader: Reader;
   readonly queries: Reader;
@@ -88,12 +91,29 @@ export class Archive {
     this.chats.gen++;
   }
 
+  /** How many messages came since the start into the old chats and mail of the list (old) and from an import or a
+   *  collection (imported). Nearly all new ones are in live rooms and change neither, but each one used to rebuild
+   *  the list, which reads 110 MB: about 300 GB from the disk a day on asus (2026-12-24). */
+  private arrived() {
+    const top = Number(this.c.query('SELECT max(rowid) FROM messages').values()[0]![0]);
+    if (this.news.top < 0) this.news.top = top;
+    else if (top < this.news.top) this.news = { top, old: this.news.old + 1, imported: this.news.imported + 1 }; // the newest was deleted: rowids start over
+    else if (top > this.news.top) {
+      const [old, imported] = this.c.query(`SELECT count(*) FILTER (WHERE c.room IS NULL OR c.room LIKE 'archive:%'), count(*) FILTER (WHERE c.source NOT IN ${LIVE})
+          FROM messages m CROSS JOIN chats c ON c.id = m.chat WHERE m.rowid > ?`).values(this.news.top)[0]!;
+      this.news = { top, old: this.news.old + Number(old), imported: this.news.imported + Number(imported) };
+    }
+    return this.news;
+  }
+
   /** (json bytes, gzip bytes, hash for the ETags) of {"chats": conversations}, kept while the archive is unchanged and
-   *  at most a minute (edits and other processes' changes). Built in its own worker; requests meanwhile share the build. */
+   *  at most ten minutes (another process that rewrites a message in place). Built in its own worker; requests
+   *  meanwhile share the build. */
   async chatsBody(): Promise<ChatsBody> {
-    const [maxRow, count, gone] = this.c.query('SELECT (SELECT max(rowid) FROM messages), (SELECT count(*) FROM chats), (SELECT count(*) || \'/\' || coalesce(max(at), 0) FROM mail_gone)').values()[0]!;
-    const key = `${this.chats.gen}|${maxRow}|${count}|${gone}`;
-    if (this.chats.key === key && performance.now() - this.chats.at <= 60_000) return this.chats;
+    const [chats, gone] = this.c.query(`SELECT (SELECT count(*) || '/' || total(length(title)) || '/' || count(room) FROM chats WHERE room IS NULL OR room LIKE 'archive:%'),
+        (SELECT count(*) || '/' || coalesce(max(at), 0) FROM mail_gone)`).values()[0]!;
+    const key = `${this.chats.gen}|${this.arrived().old}|${chats}|${gone}`;
+    if (this.chats.key === key && performance.now() - this.chats.at <= 600_000) return this.chats;
     if (this.building?.key !== key) {
       const at = performance.now();
       const p = this.chatReader.ask({ op: 'chats' }).then((b) => {
@@ -224,14 +244,14 @@ export class Archive {
   }
 
   /** How much the archive holds of what only an import or a collection brings (exports, collected history), counted
-   *  again when a message came or a minute passed. Weft keeps whole chats on the device and reads them there (app/src/main/03-offline.ts): when
+   *  again when one of those came or ten minutes passed. Weft keeps whole chats on the device and reads them there (app/src/main/03-offline.ts): when
    *  this changes, old messages came that its copies lack, and it takes every chat from here again. Live messages,
    *  a bridge's pages and mail are left out: Weft sees those come by itself. */
   importsStamp() {
-    const top = Number(this.c.query('SELECT max(rowid) FROM messages').values()[0]![0]);
-    if (top !== this.imports.top || performance.now() - this.imports.at > 60_000) {
+    const top = this.arrived().imported;
+    if (top !== this.imports.top || performance.now() - this.imports.at > 600_000) {
       const stamp = String(this.c.query(`SELECT count(*) FROM chats c CROSS JOIN messages m ON m.chat = c.id
-          WHERE c.source NOT IN ('matrix', 'bridge', 'gmail', 'outlook')`).values()[0]![0]);
+          WHERE c.source NOT IN ${LIVE}`).values()[0]![0]);
       this.imports = { at: performance.now(), top, stamp };
     }
     return this.imports.stamp;

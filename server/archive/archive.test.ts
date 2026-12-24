@@ -309,6 +309,29 @@ describe('HTTP', async () => {
     c.close();
   });
 
+  test('the list is built again for a message in an old chat or mail, not for one in a live room', async () => {
+    const c = open(join(dir, 'http.db'));
+    const ask = a.chatReader.ask.bind(a.chatReader);
+    let built = 0;
+    a.chatReader.ask = ((x: { op: 'chats' }) => (built++, ask(x))) as typeof a.chatReader.ask;
+    c.run("INSERT INTO chats VALUES ('!live:test', 'discord', 'Live', '!live:test', 'matrix')");
+    c.run("INSERT INTO chats VALUES ('gmail:b:t', 'gmail', 'me@x.example · Nová', 'archive:gmail:b:t', 'gmail')");
+    await get('/_archive/chats');
+    built = 0;
+    for (let i = 0; i < 5; i++) {
+      c.run('INSERT INTO messages VALUES (?, ?, ?, ?, 0, ?)', [`$live${i}`, '!live:test', 1710000000000 + i, 'Eva', 'ahoj']);
+      await get('/_archive/chats');
+    }
+    expect(built).toBe(0);
+    c.run("INSERT INTO messages VALUES ('gmail:b:1', 'gmail:b:t', 1710000000000, 'news@shop.example', 0, 'nový mail')");
+    expect(await (await get('/_archive/chats')).text()).toContain('nový mail');
+    expect(built).toBe(1);
+    a.chatReader.ask = ask;
+    c.run("DELETE FROM messages WHERE chat IN ('gmail:b:t', '!live:test')");
+    c.run("DELETE FROM chats WHERE id IN ('gmail:b:t', '!live:test')");
+    c.close();
+  });
+
   test('a mail found gone changes the list and its ETag at once', async () => {
     const c = open(join(dir, 'http.db'));
     c.run("INSERT INTO chats VALUES ('gmail:h:t', 'gmail', 'me@x.example · Pozvánka', 'archive:gmail:h:t', 'gmail')");
