@@ -267,16 +267,16 @@ export function chatNearTop(r: Room) {
   const t = timelineOf(r);
   const from = chatFrom(t.holder, t.msgs);
   if (from > 0) {
-    // A few at a time, one time a frame, so the wheel never waits; a remembered place comes in larger steps.
+    // A few at a time, once a frame and after it (its own drawing is not added to theirs), so the wheel never waits; a remembered place comes in larger steps.
     if (spotWant) { t.holder.drawFrom = t.msgs[Math.max(0, from - 25)]!.event_id; renderChat(); return; }
-    nearQueued ||= requestAnimationFrame(() => {
+    nearQueued ||= requestAnimationFrame(() => setTimeout(() => {
       nearQueued = 0;
       if (S.selected !== r.id) return;
       const v = timelineOf(r), at = chatFrom(v.holder, v.msgs);
       if (at <= 0) return;
       v.holder.drawFrom = v.msgs[Math.max(0, at - CHAT_MORE)]!.event_id;
       renderChat();
-    });
+    }));
     return;
   }
   t.holder.revealOlder = true;
