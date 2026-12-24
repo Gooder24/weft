@@ -3,7 +3,7 @@ import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
 import { settleTies } from '../page-order.ts';
-import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew, refreshNews } from './all.ts';
+import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew, refreshNews, renderChatSoon, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -633,7 +633,7 @@ export async function typingAsk(out: TypingOut) {
     out.shown = got.state;
     out.error = got.error || '';
     if (got.state === 'shown') dotsRun(true);
-    refreshNews();
+    refreshNews(true);
   } catch { /* no answer: the line stays away */ }
 }
 // The one thing in Weft that moves on its own (Karchi, 2026-11-25: „musí vidno že sa hýbu“): the dots of his own
@@ -665,7 +665,7 @@ export function typingStop() {
   const shown = typingOut.shown;
   typingOut = null;
   typingSay(room, false);
-  if (shown) renderSoon();
+  if (shown) renderChatSoon();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) typingStop(); });
 addEventListener('pagehide', typingStop);
@@ -717,7 +717,7 @@ export async function sendChat(r: Room, given: Given | null = null): Promise<boo
     S.replyTo = null;
     S.mention = null;
   }
-  render();
+  renderOwn();
   // The first part carries the reply. On Discord every part does: the bridge refuses a reply it cannot place only
   // after the server took it, and the text under a refused file must not go out on its own.
   const carries = (p: Part) => !!reply && (p === parts[0] || r.app === 'discord');

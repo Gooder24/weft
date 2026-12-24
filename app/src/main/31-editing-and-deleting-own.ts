@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import type { ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
 export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
 import { icon } from '../icons.ts';
-import { atKeys, renderChat, ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
+import { atKeys, renderChat, ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ editing and deleting own messages
 
 /** How long, and how many times, a network lets a sent message be edited or deleted (seconds), for a room
@@ -106,7 +106,7 @@ export async function sendLocal(r: Room, type: string, content: Content, failed:
   const local = { event_id: txn, type, content, sender: S.userId!, origin_server_ts: Date.now(), ...(type === 'm.room.redaction' ? { redacts: content.redacts } : {}) };
   r.events.set(txn, local);
   r.version++;
-  render();
+  renderOwn();
   try {
     const res = type === 'm.room.redaction'
       ? await call<{ event_id?: string }>('PUT', `/rooms/${q(r.id)}/redact/${q(content.redacts!)}/${txn}`, {})
@@ -117,7 +117,7 @@ export async function sendLocal(r: Room, type: string, content: Content, failed:
     alert(failed);
   }
   r.version++;
-  render();
+  renderOwn();
 }
 /** Karchi's last editable message in the open chat, a merged one included: [its room, the message] (Ctrl+J). */
 export function lastEditableIn(r: Room) {
