@@ -289,7 +289,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   if (r.loading || r.historyDone) return;
   if (Date.now() < (r.archiveRetry || 0)) return;
   r.loading = true;
-  const alone = olderOnly(r);
+  const alone = stored ? null : olderOnly(r);
   const epoch = r.epoch; // a limited sync empties the room meanwhile: an answer from before it is dropped
   let ok = true;
   try {
@@ -318,7 +318,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   // What the chat now holds is worked out apart from drawing it, so neither holds up a key or the wheel for long.
   if (!stored) { await pause(); roomModel(r); await pause(); }
   r.loading = false;
-  if (!stored) refreshNews(alone());
+  if (!stored) refreshNews(alone!());
   return ok;
 }
 
