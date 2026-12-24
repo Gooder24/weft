@@ -8,13 +8,20 @@ type Timed = { event_id: string; origin_server_ts: number };
 export function settleTies<E extends Timed>(events: Map<string, E>, page: readonly string[]) {
   const same = new Map<number, string[]>();
   const mine = new Set(page);
+  let from = Infinity, to = -Infinity; // most of a long chat lies outside the page's times
   for (const id of [...mine].reverse()) {
     const ev = events.get(id);
     if (!ev) continue;
     const run = same.get(ev.origin_server_ts);
     if (run) run.push(id); else same.set(ev.origin_server_ts, [id]);
+    from = Math.min(from, ev.origin_server_ts);
+    to = Math.max(to, ev.origin_server_ts);
   }
-  for (const [id, ev] of events) if (!mine.has(id)) same.get(ev.origin_server_ts)?.push(id);
+  for (const ev of events.values()) {
+    if (ev.origin_server_ts < from || ev.origin_server_ts > to) continue;
+    const run = same.get(ev.origin_server_ts);
+    if (run && !mine.has(ev.event_id)) run.push(ev.event_id);
+  }
   for (const run of same.values()) {
     if (run.length < 2) continue;
     for (const id of run) { const ev = events.get(id)!; events.delete(id); events.set(id, ev); }

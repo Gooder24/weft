@@ -1,6 +1,6 @@
 import type { Ev } from '../types.ts';
 import { settleTies } from '../page-order.ts';
-import { ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen } from './all.ts';
+import { renderChat, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -36,17 +36,21 @@ let newsDue = false;
 addEventListener('input', () => {
   if (newsDue) requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { if (newsDue) refresh(); }; c.port2.postMessage(0); });
 }, true);
-/** Redraws for news: at once, or in the next gap between the keys. */
-export function refreshNews() {
+let newsWhole = false; // something but the open chat's older messages waits too
+const newsDraw = () => { if (newsWhole) return refresh(); newsDrawn(); if (S.view === 'main' && S.panel !== 'link') renderChat(); };
+/** Redraws for news: at once, or in the next gap between the keys. `chatOnly`: older messages of a chat came, which
+ *  only the open chat shows. */
+export function refreshNews(chatOnly = false) {
+  newsWhole ||= !chatOnly;
   if (newsTimer) return;
   const gap = performance.now() - lastKey;
-  if (gap >= KEY_GAP) return refresh();
+  if (gap >= KEY_GAP) return newsDraw();
   newsFrom = performance.now();
   newsTimer = setTimeout(newsTick, KEY_GAP - gap);
 }
 function newsTick() {
   const now = performance.now(), gap = now - lastKey;
-  if (gap >= KEY_GAP) return refresh();
+  if (gap >= KEY_GAP) return newsDraw();
   newsDue ||= now - newsFrom >= NEWS_WAIT;
   newsTimer = setTimeout(newsTick, KEY_GAP - gap);
 }
@@ -58,7 +62,7 @@ export function typedSoon() {
   typedTimer = setTimeout(refresh, 400);
 }
 /** render() drew everything: what waited is on the screen. */
-export function newsDrawn() { clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; newsDue = false; }
+export function newsDrawn() { clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; newsDue = newsWhole = false; }
 // A file that arrives re-renders the window only when something drawn without it asked for it plainly.
 // Avatars and message pictures leave a placeholder instead and take the file in place: rebuilding the
 // whole window for each of the hundreds of thumbnails at start kept Weft busy for tens of seconds.

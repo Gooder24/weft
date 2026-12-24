@@ -660,7 +660,15 @@ export const markSig = (r: Room, ev: Ev, read: Reads | null) => `${sendState(r, 
 /** Where each person of a chat's rooms stopped reading Karchi's messages (receipts and reactions, readsOf): `at`
  *  own event id -> [[mxid, ts]] of the people whose newest read message of his it is (left out when they wrote after
  *  it: their answer says they saw it), `far` room id -> the time of the furthest anyone read. */
+const readMemo = new WeakMap<Ev[], { seq: number; reads: Reads }>(); // a chat's messages are a new list after any change in it, receipts too
 export function readMarks(t: { msgs: Ev[]; roomOf: (ev: Ev) => Room }): Reads {
+  const had = readMemo.get(t.msgs);
+  if (had?.seq === receiptSeq) return had.reads;
+  const reads = readMarksNow(t);
+  readMemo.set(t.msgs, { seq: receiptSeq, reads });
+  return reads;
+}
+function readMarksNow(t: { msgs: Ev[]; roomOf: (ev: Ev) => Room }): Reads {
   const at = new Map<string, [string, number | null][]>(), far = new Map<string, number>(), pos = new Map<string, number>();
   const own = new Map<Room, Ev[]>(), lastBy = new Map<string, number>();
   t.msgs.forEach((ev, i) => {

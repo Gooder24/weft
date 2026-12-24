@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import type { ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
 export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
 import { icon } from '../icons.ts';
-import { ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
+import { renderChat, ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn } from './all.ts';
 // ------------------------------------------------------------------ editing and deleting own messages
 
 /** How long, and how many times, a network lets a sent message be edited or deleted (seconds), for a room
@@ -257,7 +257,7 @@ export function spotCanCome(r: Room) {
 export function chatNearTop(r: Room) {
   const t = timelineOf(r);
   const from = chatFrom(t.holder, t.msgs);
-  if (from > 0) { t.holder.drawFrom = t.msgs[Math.max(0, from - CHAT_MORE)]!.event_id; render(); return; }
+  if (from > 0) { t.holder.drawFrom = t.msgs[Math.max(0, from - CHAT_MORE)]!.event_id; renderChat(); return; }
   t.holder.revealOlder = true;
   const next = t.parts.filter((x) => !x.historyDone).sort((a, b) => oldestTs(b) - oldestTs(a))[0];
   if (next) loadRoomHistory(next);

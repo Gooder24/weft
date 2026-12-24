@@ -1,9 +1,9 @@
 import { keepDraw, perDraw } from '../keep.ts';
 import type { SideSections } from './53-sidebar.ts';
-import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
+import type { Child, Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle } from './all.ts';
+import { ref, copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle } from './all.ts';
 import { loadBot } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
@@ -574,7 +574,31 @@ export function findNewStart(open: Entry) {
   if (S.newFrom!.short && !r.loading) setTimeout(() => loadRoomHistory(r));
 }
 
-export function mainView() {
+/** What the window drew last: the list of chats, and which of them is open. */
+let lastDrawn: { list: Entry[]; open: Entry | null; box: unknown } | null = null;
+let chatAlone = false;
+/** Draws the open chat again and nothing else: more of its older messages came or are to be drawn. The chats beside it
+ *  stay as they are on the screen; with a window over them, or another chat on the screen, everything is drawn. */
+export function renderChat() {
+  chatAlone = !S.panel && !S.overlay && S.surface !== 'feed' && lastDrawn?.open?.kind === 'room' && lastDrawn.open.key === selKey() && lastDrawn.box === S.box;
+  try { render(); } finally { chatAlone = false; }
+}
+function chatAgain(): Child[] | null {
+  const root = document.getElementById('app')!, side = root.querySelector(':scope > .shell > .side'), chat = root.querySelector(':scope > .shell > .workarea > .workspace-message');
+  const { list, open } = lastDrawn!;
+  if (!side || chat?.getAttribute('data-key') !== `open:${open!.key}` || root.querySelector('.home')) return null;
+  keepDraw('entries', list);
+  if (!preview()) { findNewStart(open!); for (const r of (open!.rooms || [open!.room]) as Room[]) markRoomRead(r); }
+  return [
+    h('div', { class: 'shell has-sel' }, ref(side), h('div', { class: 'workarea' },
+      h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${open!.key}` }, chatView(open!.room!, open)))),
+    ...[...root.children].slice(1).map(ref),
+  ];
+}
+
+export function mainView(): Child[] {
+  const again = chatAlone && chatAgain();
+  if (again) return again;
   let list = entries(mailBox());
   let open = list.find((e) => e.key === selKey()) || null;
   if (open?.kind !== 'room') S.newFor = null;
@@ -591,6 +615,7 @@ export function mainView() {
     }
   }
   keepDraw('entries', list);
+  lastDrawn = { list, open, box: S.box };
   const { mine, pool, shown, sections } = visibleEntries(list);
   sideLast = { shown, pool, sections };
   const quiet = eduQuiet();

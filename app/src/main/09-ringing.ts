@@ -263,7 +263,7 @@ export function loadRoomHistory(r: Room) {
   if (!r.loading) {
     r.historyPage = historyPage(r);
     const open = r.loading && S.rooms.get(S.selected!);
-    if (open && timelineOf(open).parts.includes(r)) renderSoon(); // the rail's arrow shows it is loading
+    if (open && timelineOf(open).parts.includes(r)) requestAnimationFrame(() => { if (r.loading) refreshNews(true); }); // the rail's arrow shows it is loading
   }
   return r.historyPage;
 }
@@ -286,6 +286,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   if (r.loading || r.historyDone) return;
   if (Date.now() < (r.archiveRetry || 0)) return;
   r.loading = true;
+  const alone = roomModel(r).messages.length >= 30;
   const epoch = r.epoch; // a limited sync empties the room meanwhile: an answer from before it is dropped
   let ok = true;
   try {
@@ -312,7 +313,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   }
   if (!ok && !stored) retryHistory(r);
   r.loading = false;
-  if (!stored) refreshNews();
+  if (!stored) refreshNews(alone);
   return ok;
 }
 
@@ -324,19 +325,20 @@ export async function loadExportGaps(r: Room, epoch: number | undefined) {
   const upper = r.exportGapEpoch === epoch && r.exportGapFloor != null ? r.exportGapFloor : Date.now() + 1;
   if (!Number.isFinite(after) || after >= upper) return;
   let before = upper, id = '';
+  const came: string[] = [];
   for (;;) {
     const params = new URLSearchParams({ local: '1', after: String(after), before: String(before), id, limit: '500' });
     const res = await fetch(`/_archive/rooms/${q(r.id)}/messages?${params}`, { headers: { Authorization: `Bearer ${S.token}` } });
     if (!res.ok) throw new Error('Archived history unavailable');
     const { messages = [] } = await res.json() as { messages?: Archived[] };
     if (epoch !== r.epoch) return;
-    for (const a of messages) r.events.set(a.id, archivedEvent(r, a));
-    settleTies(r.events, messages.map((a) => a.id));
+    for (const a of messages) { r.events.set(a.id, archivedEvent(r, a)); came.push(a.id); }
     if (messages.length < 500) break;
     const last = messages[messages.length - 1]!;
     if (last.ts === before && last.id === id) throw new Error('Archived history cursor did not advance');
     before = last.ts; id = last.id;
   }
+  if (came.length) settleTies(r.events, came);
   r.exportGapEpoch = epoch;
   r.exportGapFloor = after;
 }

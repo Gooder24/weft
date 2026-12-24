@@ -446,7 +446,11 @@ export function render() {
   let spot: ChatSpot | null = null;
   if (chat && (gap > 40 || (S.onLine && gap > 1))) {
     const top = chat.getBoundingClientRect().top;
-    const first = [...chat.querySelectorAll<HTMLElement>('[data-event]')].find((el) => el.getBoundingClientRect().bottom > top);
+    // They stand one under another: the first one in sight is found by halves.
+    const rows = chat.querySelectorAll<HTMLElement>('[data-event]');
+    let a = 0, b = rows.length;
+    while (a < b) { const mid = (a + b) >> 1; if (rows[mid]!.getBoundingClientRect().bottom > top) b = mid; else a = mid + 1; }
+    const first = rows[a];
     if (first) spot = { id: first.dataset.event!, offset: first.getBoundingClientRect().top - top, drawFrom: drawnChat && ((mergeViews.get(drawnChat) || S.rooms.get(drawnChat)) as { drawFrom?: string | null } | undefined)?.drawFrom };
   }
   if (same) anchor = spot;

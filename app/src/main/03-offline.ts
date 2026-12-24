@@ -3,7 +3,7 @@ import { BEACON_INFO } from '../location.ts';
 import type { KeptPage } from '../keep-worker.ts';
 import type { ArchiveChat } from './05-sync.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
+import { roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -541,6 +541,7 @@ export function keptReaches(r: Room) {
  *  copy (Room.keptAll): an old chat is at its start; a live one asks asus only for what is older than its copy. */
 export async function readKept(r: Room, need?: string) {
   r.loading = true;
+  const alone = roomModel(r).messages.length >= 30;
   const epoch = r.epoch;
   const page = await keptPage(r, need);
   if (page && epoch === r.epoch) {
@@ -560,7 +561,7 @@ export async function readKept(r: Room, need?: string) {
     r.version++;
   }
   r.loading = false;
-  refreshNews();
+  refreshNews(alone);
   return !!page?.taken;
 }
 /** The copy's next page into the room; null when the copy cannot be read (or the room was emptied meanwhile). */
