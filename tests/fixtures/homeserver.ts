@@ -747,6 +747,9 @@ export class World {
     return OLD_IG_ROOM;
   }
 
+  /** The old chats' list as it was at each mark given out (`?since=`): chat id to its row's hash. */
+  archiveMarks = new Map<string, Map<string, number | bigint>>();
+
   /** How long a network takes to take his message (GET /_demo/taken?ms=…), and whether it refuses it (&refuse=why). */
   takeLag = 150;
   refuse = '';
@@ -1386,9 +1389,12 @@ location.replace('/');
       if (path.startsWith('/_archive/') && /\bweft_guest=1\b/.test(req.headers.get('Cookie') || '')) return json({ error: 'not found' }, 404);
       if (path === '/_archive/test/arrive' && req.method === 'POST') { const { cid } = await req.json() as { cid: string }; world.arrived.set(cid, Date.now()); return json({}); }
       if (path === '/_archive/chats') { // as the archive: 304 to the tag of an unchanged list
-        const body = JSON.stringify({ chats: world.archiveChats() }), tag = `"${Bun.hash(body).toString(36)}"`;
-        const same = req.headers.get('If-None-Match') === tag;
-        return new Response(same ? null : body, { status: same ? 304 : 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Weft-Imports': '0', ETag: tag } });
+        const chats = world.archiveChats(), body = JSON.stringify({ chats }), tag = `"${Bun.hash(body).toString(36)}"`;
+        const same = req.headers.get('If-None-Match') === tag, was = world.archiveMarks.get(u.searchParams.get('since') ?? '');
+        const now = new Map(chats.map((c) => [String(c.id), Bun.hash(JSON.stringify(c))]));
+        world.archiveMarks.set(tag, now);
+        const answer = was && !same ? JSON.stringify({ chats: chats.filter((c) => was.get(String(c.id)) !== now.get(String(c.id))), gone: [...was.keys()].filter((id) => !now.has(id)) }) : body;
+        return new Response(same ? null : answer, { status: same ? 304 : 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Weft-Imports': '0', 'X-Weft-Mark': tag, ETag: tag } });
       }
       const msgs = path.match(/^\/_archive\/rooms\/(.+)\/messages$/);
       if (msgs?.[1]) {

@@ -1,8 +1,9 @@
 import { T } from '../i18n.ts';
 import { BEACON_INFO } from '../location.ts';
 import type { KeptPage } from '../keep-worker.ts';
+import type { ArchiveChat } from './05-sync.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
+import { inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -376,18 +377,21 @@ export const keepable = (r: Room) => !!r.app && (r.app !== 'edupage' || !!r.arch
 
 // The copies are read and written by a worker (keep-worker.ts): a long chat's has tens of thousands of messages.
 let keeper: Worker | null = null, keeperSeq = 0;
-type KeepAnswer = { n: number; ok?: boolean; full?: boolean; page?: KeptPage };
+type KeepAnswer = { n: number; ok?: boolean; full?: boolean; page?: KeptPage; imports?: string; count?: number; chats?: ArchiveChat[]; gone?: string[] };
 const keeperAsked = new Map<number, (a: KeepAnswer) => void>();
 function keepWorker() {
   if (!keeper) {
     const w = keeper = new Worker('/keep-worker.js');
-    w.onmessage = (e: MessageEvent<KeepAnswer>) => { const done = keeperAsked.get(e.data.n); keeperAsked.delete(e.data.n); done?.(e.data); };
+    w.onmessage = (e: MessageEvent<KeepAnswer>) => {
+      if (e.data.chats) { if (w === keeper) takeArchiveChats(e.data.chats, e.data.gone || []); return; } // some of the archive's list, more or the answer comes
+      const done = keeperAsked.get(e.data.n); keeperAsked.delete(e.data.n); done?.(e.data);
+    };
     w.onerror = () => { if (w === keeper) keepWorkerEnd(); };
   }
   return keeper;
 }
 /** Signed out, or the worker failed: whoever waits hears that it did not go. */
-function keepWorkerEnd() {
+export function keepWorkerEnd() {
   keeper?.terminate();
   keeper = null;
   histKept.clear();
@@ -395,6 +399,9 @@ function keepWorkerEnd() {
   keeperAsked.clear();
 }
 const keepAsk = (m: Record<string, unknown>) => new Promise<KeepAnswer>((done) => { const n = ++keeperSeq; keeperAsked.set(n, done); keepWorker().postMessage({ ...m, n }); });
+/** The archive's old chats: the kept list the first time, and with `token` what asus has new; each lot goes to
+ *  takeArchiveChats as it comes. */
+export const keepArchive = (user: string, token?: string) => keepAsk({ op: 'archive', user, token });
 /** Writes of one chat go one after another, so the pieces of two never mix. */
 const keepQueue = new Map<string, Promise<unknown>>();
 

@@ -7,7 +7,8 @@ import { openDb } from '../lib/sqlite.ts';
 import { conversations, roomStats, search } from './core.ts';
 
 export type Ask = { op: 'chats' } | { op: 'search'; text: string; limit: number } | { op: 'stats'; rooms: string[] };
-export type ChatsBody = { raw: Uint8Array<ArrayBuffer>; gz: Uint8Array<ArrayBuffer>; tag: string };
+/** `rows`: each chat's id, a hash of its row and where the row lies in `raw`. */
+export type ChatsBody = { raw: Uint8Array<ArrayBuffer>; gz: Uint8Array<ArrayBuffer>; tag: string; rows: [id: string, hash: string, from: number, to: number][] };
 type Answer = { id: number; value?: unknown; error?: string };
 
 /** One worker; asks run one after another in it. It stops after two idle minutes, so an archive no one reads holds
@@ -82,9 +83,17 @@ if (!Bun.isMainThread) {
     }
     try {
       if (m.op === 'chats') {
-        const raw = new TextEncoder().encode(JSON.stringify({ chats: conversations(c!) }));
+        const head = '{"chats":[', rows: ChatsBody['rows'] = [], parts: string[] = [];
+        let at = head.length;
+        for (const chat of conversations(c!)) {
+          const row = JSON.stringify(chat), size = Buffer.byteLength(row);
+          rows.push([String(chat.id), Bun.hash(row).toString(36), at, at + size]);
+          parts.push(row);
+          at += size + 1;
+        }
+        const raw = new TextEncoder().encode(`${head}${parts.join(',')}]}`);
         const gz = Bun.gzipSync(raw, { level: 6 });
-        const value: ChatsBody = { raw, gz, tag: createHash('sha256').update(raw).digest('hex').slice(0, 32) };
+        const value: ChatsBody = { raw, gz, tag: createHash('sha256').update(raw).digest('hex').slice(0, 32), rows };
         self.postMessage({ id: m.id, value }, [raw.buffer, gz.buffer]);
       } else if (m.op === 'search') self.postMessage({ id: m.id, value: search(c!, m.text, m.limit) });
       else self.postMessage({ id: m.id, value: roomStats(c!, m.rooms) });

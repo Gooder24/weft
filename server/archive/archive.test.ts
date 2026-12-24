@@ -316,6 +316,26 @@ describe('HTTP', async () => {
     expect((await get('/_archive/chats', { 'If-None-Match': 'W/"x"' })).status).toBe(200);
   });
 
+  test('a Weft that has the list takes only what changed since its mark', async () => {
+    const c = open(join(dir, 'http.db'));
+    type List = { chats: { id: string }[]; gone?: string[] };
+    const since = async (mark: string) => { const r = await get(`/_archive/chats?since=${mark}`); return { mark: r.headers.get('x-weft-mark')!, ...(await r.json()) as List }; };
+    const all = await since('');
+    expect(all.gone).toBeUndefined();
+    expect(all.chats).toHaveLength(1);
+    expect((await since('other.1')).gone).toBeUndefined(); // the mark of a service before: everything again
+    expect(await since(all.mark)).toEqual({ mark: all.mark, chats: [], gone: [] });
+    c.run("INSERT INTO chats VALUES ('gmail:d:t', 'gmail', 'me@x.example · Žltá', 'archive:gmail:d:t', 'gmail')");
+    c.run("INSERT INTO messages VALUES ('gmail:d:1', 'gmail:d:t', 1710000000000, 'news@shop.example', 0, 'čučoriedky')");
+    const more = await since(all.mark);
+    expect(more.gone).toEqual([]);
+    expect(more.chats).toEqual([expect.objectContaining({ id: 'archive:gmail:d:t', last: expect.objectContaining({ body: 'čučoriedky' }) })]);
+    c.run("DELETE FROM messages WHERE id = 'gmail:d:1'");
+    c.run("DELETE FROM chats WHERE id = 'gmail:d:t'");
+    c.close();
+    expect(await since(more.mark)).toMatchObject({ chats: [], gone: ['archive:gmail:d:t'] });
+  });
+
   test('the list says how much an import brought: an exported message changes it, a mail or a bridged one does not', async () => {
     const c = open(join(dir, 'http.db'));
     const stamp = async (headers = {}) => (await get('/_archive/chats', headers)).headers.get('x-weft-imports');

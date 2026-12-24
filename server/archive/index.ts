@@ -64,7 +64,10 @@ export class Archive {
   owner: string | null = null;
   hsToken: string | null = null; // the archive's own login, for attachments on the homeserver
   private tokens = new Map<string, number>(); // access token -> when it was last confirmed as Karchi's; a minute
-  private chats = { key: '', at: -Infinity, raw: new Uint8Array(), gz: new Uint8Array(), tag: '', gen: 0 };
+  private chats = { key: '', at: -Infinity, raw: new Uint8Array(), gz: new Uint8Array(), tag: '', rows: [] as ChatsBody['rows'], gen: 0 };
+  // What of the list changed when, so a Weft that has it takes only that (?since=): a chat's row hash and the number of
+  // the list it came with; `gone` the chats no longer in it. Kept while the service runs, then everyone takes it whole.
+  private chatRows = { run: Date.now().toString(36), n: 0, tag: '', has: new Map<string, { hash: string; n: number }>(), gone: new Map<string, number>() };
   private building: { key: string; p: Promise<ChatsBody> } | null = null;
   private imports = { at: -Infinity, top: -1, stamp: '' };
   private news = { top: -1, old: 0, imported: 0 };
@@ -229,7 +232,7 @@ export class Archive {
         return fail(503, 'cannot read the bridge');
       }
     }
-    if (path === '/_archive/chats') return this.chatList(req);
+    if (path === '/_archive/chats') return this.chatList(req, args.get('since') ?? '');
     if (!m) {
       let limit: number;
       try {
@@ -257,13 +260,38 @@ export class Archive {
     return this.imports.stamp;
   }
 
-  private async chatList(req: Request) {
-    const { raw, gz, tag: sha } = await this.chatsBody();
+  /** Numbers the list `b` and what is new in it since the one before; its mark. */
+  private chatsMark(b: ChatsBody) {
+    const k = this.chatRows;
+    if (k.tag !== b.tag) {
+      k.tag = b.tag;
+      k.n++;
+      const now = new Set<string>();
+      for (const [id, hash] of b.rows) {
+        now.add(id);
+        if (k.has.get(id)?.hash !== hash) k.has.set(id, { hash, n: k.n });
+        k.gone.delete(id);
+      }
+      for (const id of k.has.keys()) if (!now.has(id)) { k.has.delete(id); k.gone.set(id, k.n); }
+    }
+    return `${k.run}.${k.n}`;
+  }
+
+  /** The list; with `since` (X-Weft-Mark of an earlier answer) only the chats that changed after it, and `gone`. */
+  private async chatList(req: Request, since = '') {
+    const body = await this.chatsBody(), { raw, gz, tag: sha } = body, mark = this.chatsMark(body);
     const zipped = acceptsGzip(req.headers.get('accept-encoding'));
     const tag = `W/"${sha}"`; // weak: the gzip and plain lists are the same list, also when Caddy unzips it
     const inm = req.headers.get('if-none-match');
-    const same = { ETag: tag, Vary: 'Accept-Encoding', 'X-Weft-Imports': this.importsStamp() };
+    const same = { ETag: tag, Vary: 'Accept-Encoding', 'X-Weft-Imports': this.importsStamp(), 'X-Weft-Mark': mark };
     if (inm !== null && etagMatches([inm], tag)) return new Response(null, { status: 304, headers: same });
+    const [run, n] = since.split('.');
+    if (run === this.chatRows.run && /^\d+$/.test(n ?? '')) {
+      const of = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+      const chats = body.rows.filter(([id]) => this.chatRows.has.get(id)!.n > Number(n)).map(([, , a, b]) => of.toString('utf8', a, b));
+      const gone = [...this.chatRows.gone].filter(([, at]) => at > Number(n)).map(([id]) => id);
+      return new Response(`{"chats":[${chats.join(',')}],"gone":${JSON.stringify(gone)}}`, { headers: { 'Content-Type': 'application/json', ...same } });
+    }
     return new Response(zipped ? gz : raw, { headers: { 'Content-Type': 'application/json', ...same, ...(zipped ? { 'Content-Encoding': 'gzip' } : {}) } });
   }
 

@@ -307,8 +307,7 @@ export interface State {
   homeSynced?: boolean; homeReady?: boolean; fromSnapshot?: boolean; snapRooms?: Set<string> | null;
   forwards?: Obj[]; focusScrolled?: string | null; shownKey?: string; shownThread?: string | null;
   discordServers?: Obj[] | null | 'loading'; serverBusy?: string | null;
-  archiveAt?: number; archiveLoading?: Promise<unknown> | null; archiveTag?: { token: string; etag: string } | null;
-  archiveKept?: string;
+  archiveAt?: number; archiveLoading?: Promise<unknown> | null;
   actsFor?: string | null; waiting?: string | null; findQuery?: string; eduKept?: boolean; eduPartial?: boolean;
   dismissed?: Set<string>; chatAway?: unknown; updateAvailable?: boolean; scheduling?: string | null;
   readLater?: Map<string, string> | null; previewPatches?: [string, Obj][] | null; previewOut?: Map<string, unknown> | null;

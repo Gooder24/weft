@@ -5,6 +5,8 @@
 //        { op: 'add', n, id, sent }                the pieces join hist:<id>, `sent` sent:<id>   out: { n, ok, full? }
 //        { op: 'page', n, id, have, need?, limit } the copy's next older messages that the room (`have`, its loaded ids,
 //                                                  one a line) lacks                              out: { n, page }
+//        { op: 'archive', n, user, token? }        the archive's list of old chats: the kept one first (once), with
+//                                                  `token` what asus has new                      out: { n, chats, gone } …, { n, ok, … }
 import { mergeKept } from './page-order.ts';
 
 export type KeptMsg = { event_id: string; origin_server_ts: number; [k: string]: unknown };
@@ -12,6 +14,7 @@ export type KeptMsg = { event_id: string; origin_server_ts: number; [k: string]:
  *  has older ones still. */
 export type KeptPage = { take: (KeptMsg | string)[]; taken: number; sent: [string, unknown][]; left: boolean };
 type Ask = { op: 'part'; id: string; events: KeptMsg[] } | { op: 'add'; n: number; id: string; sent: [string, unknown][] }
+  | { op: 'archive'; n: number; user: string; token?: string }
   | { op: 'page'; n: number; id: string; have: string; need?: string; limit: number };
 const say = (m: unknown) => (self as unknown as { postMessage: (m: unknown) => void }).postMessage(m);
 
@@ -76,12 +79,48 @@ async function page(id: string, have: Set<string>, need: string | undefined, lim
   return { take, taken: taking.size, sent: last.sent.filter(([ev]) => taking.has(ev) || have.has(ev)), left: i >= 0 };
 }
 
+// The archive's list of old chats, thousands of them: kept in the store as `archive`, read, compared and written here.
+// The window gets only the rows it does not have as they are, some at a time.
+interface OldChat { id: string; last?: { body?: unknown; [k: string]: unknown } | null; [k: string]: unknown }
+interface OldChats { user: string; chats: OldChat[]; mark?: string; etag?: string }
+let old: { user: string; rows: Map<string, { chat: OldChat; sig: string }>; mark: string; etag: string } | null = null;
+/** As kept: a preview cut short (the archive has the rest, read once the chat is opened). */
+const slim = (c: OldChat): OldChat => ({ ...c, last: c.last && { ...c.last, body: String(c.last.body || '').slice(0, 200) } });
+const row = (c: OldChat) => { const chat = slim(c); return { chat, sig: JSON.stringify(chat) }; };
+async function archive(n: number, user: string, token: string | undefined) {
+  const give = (chats: OldChat[], gone: string[] = []) => {
+    for (let i = 0; i < chats.length || (!i && gone.length); i += 150) say({ n, chats: chats.slice(i, i + 150), gone: i ? [] : gone });
+  };
+  if (old?.user !== user) {
+    const kept = await kv('readonly', (st) => st.get('archive') as IDBRequest<OldChats | undefined>).catch(() => undefined);
+    const mine = kept?.user === user && Array.isArray(kept.chats) ? kept : undefined;
+    old = { user, rows: new Map((mine?.chats || []).map((c) => [c.id, row(c)])), mark: mine?.mark || '', etag: mine?.etag || '' };
+    give(mine?.chats || []);
+  }
+  if (!token) return say({ n, ok: true, count: old.rows.size });
+  const res = await fetch(`/_archive/chats${old.mark ? `?since=${encodeURIComponent(old.mark)}` : ''}`, { cache: 'no-store',
+    headers: { Authorization: `Bearer ${token}`, ...(old.etag ? { 'If-None-Match': old.etag } : {}) } });
+  const done = { n, ok: res.ok || res.status === 304, imports: res.headers.get('X-Weft-Imports') || '' };
+  if (!res.ok) return say(done);
+  // `gone`: only what changed since the mark came; without it the list is whole
+  const got = await res.json() as { chats?: OldChat[]; gone?: string[] };
+  const chats = got.chats || [], now = new Set(chats.map((c) => c.id));
+  const gone = (got.gone || [...old.rows.keys()].filter((id) => !now.has(id))).filter((id) => old!.rows.delete(id));
+  const fresh = chats.filter((c) => { const was = old!.rows.get(c.id)?.sig, is = row(c); old!.rows.set(c.id, is); return is.sig !== was; });
+  give(fresh, gone);
+  old.mark = res.headers.get('X-Weft-Mark') || '';
+  old.etag = res.headers.get('ETag') || '';
+  say(done);
+  await kv('readwrite', (st) => st.put({ user, chats: [...old!.rows.values()].map((r) => r.chat), mark: old!.mark, etag: old!.etag } satisfies OldChats, 'archive')).catch(() => {});
+}
+
 let queue: Promise<unknown> = Promise.resolve();
 self.onmessage = (e: MessageEvent<Ask>) => {
   const m = e.data;
   if (m.op === 'part') { parts.set(m.id, [...(parts.get(m.id) || []), ...m.events]); return; }
   queue = queue.then(async () => {
     if (m.op === 'add') { await add(m.id, m.sent); say({ n: m.n, ok: true }); }
+    else if (m.op === 'archive') await archive(m.n, m.user, m.token);
     else say({ n: m.n, page: await page(m.id, new Set(m.have.split('\n')), m.need, m.limit) });
   }).catch((err: unknown) => say({ n: m.n, ok: false, full: (err as DOMException | null)?.name === 'QuotaExceededError' }));
 };

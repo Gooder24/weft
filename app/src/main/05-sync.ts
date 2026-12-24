@@ -2,7 +2,7 @@ import { findCode } from '../mail-code.ts';
 import { BEACON_INFO } from '../location.ts';
 import type { CallError, Ev, Inbox, InboxEntry, Obj, Room } from '../types.ts';
 import { nameOfSender, normAddr } from '../mail-senders.ts';
-import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews } from './all.ts';
+import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews, keepArchive } from './all.ts';
 // ------------------------------------------------------------------ sync
 
 export const FILTER = JSON.stringify({
@@ -169,48 +169,23 @@ export function refreshArchiveChats(force: boolean = false) {
 }
 
 export async function readArchiveChats() {
-  const token = S.token;
-  try {
-    // An unchanged list answers 304 to the tag of the last one taken: thousands of old mail threads are not walked again.
-    const tag = S.archiveTag?.token === token ? S.archiveTag.etag : '';
-    const res = await fetch('/_archive/chats', { cache: 'no-store', headers: { Authorization: `Bearer ${token}`, ...(tag ? { 'If-None-Match': tag } : {}) } });
-    // how much the archive holds from imports: the device's copies of whole chats were taken at one such count
-    if ((res.ok || res.status === 304) && S.token === token) importsSeen(res.headers.get('X-Weft-Imports') || '');
-    if (res.status === 304) { if (S.token === token) S.archiveAt = Date.now(); return; }
-    if (!res.ok) return;
-    const { chats = [] } = (await res.json()) as { chats?: ArchiveChat[] };
-    if (S.token !== token) return;
-    takeArchiveChats(chats);
-    S.archiveAt = Date.now();
-    S.archiveTag = { token, etag: res.headers.get('ETag') || '' } as { token: string; etag: string };
-    refreshNews();
-    // Kept for the next start, so Ctrl+K finds these people at once (previews cut short: the archive has the rest);
-    // written again only when a chat or its last message changed.
-    const user = S.userId;
-    const sig = archiveSig(chats);
-    if (sig === S.archiveKept) return;
-    const slim = chats.map((c) => ({ ...c, last: c.last && { ...c.last, body: String(c.last.body || '').slice(0, 200) } }));
-    (globalThis.requestIdleCallback || setTimeout)(() => {
-      if (S.token === token) kvDo('readwrite', (st) => st.put({ user, chats: slim }, 'archive')).then(() => { S.archiveKept = sig; }, () => {});
-    });
-  } catch { /* Existing history remains usable; the next sync retries. */ }
+  const token = S.token!, user = S.userId!;
+  // The worker asks (keep-worker.ts): it has the list as it was kept and hands over only the chats that changed.
+  const { ok, imports } = await keepArchive(user, token);
+  if (!ok || S.token !== token) return; // existing history remains usable; the next sync retries
+  importsSeen(imports || ''); // how much the archive holds from imports: the device's copies of whole chats were taken at one such count
+  S.archiveAt = Date.now();
 }
 /** The archive's chats as the last start had them, taken once the inbox is drawn, until the first sync's asks asus
  *  for the current ones. Without a copy (the first start) asus is asked at once, beside the first sync. */
 export function keptArchive(run: number) {
   const token = S.token;
-  kvDo<{ user?: string; chats?: ArchiveChat[] } | undefined>('readonly', (st) => st.get('archive')).catch(() => null).then((kept) => {
-    if (run !== bootRun || S.token !== token) return;
-    if (kept?.user !== S.userId || !Array.isArray(kept.chats) || !kept.chats.length) return void refreshArchiveChats(true);
-    (globalThis.requestIdleCallback || setTimeout)(() => {
-      if (run !== bootRun || S.token !== token || S.archiveAt) return; // asus answered first: its list is newer
-      takeArchiveChats(kept.chats!);
-      S.archiveKept = archiveSig(kept.chats!);
-      refreshNews();
-    }, { timeout: 1000 });
-  });
+  (globalThis.requestIdleCallback || setTimeout)(async () => {
+    if (run !== bootRun || S.token !== token || !S.userId) return;
+    const { ok, count } = await keepArchive(S.userId);
+    if (ok && !count && run === bootRun && S.token === token) void refreshArchiveChats(true);
+  }, { timeout: 1000 });
 }
-export const archiveSig = (chats: ArchiveChat[]) => `${S.userId}|${chats.map((c) => `${c.id} ${c.network} ${c.title} ${c.last?.id} ${c.last?.code ?? ''} ${c.to ? JSON.stringify(c.to) : ''}`).join('|')}`;
 /** Makes a room of each old chat only the archive has. A preview already here stays (the kept copy's is cut short:
  *  its chat loads the whole message when opened), so asus's answer changes only what is new. */
 /** Whether a mail thread's newest mail carries a one-time code: the archive's word, else read here from the preview once
@@ -227,11 +202,9 @@ function codeMail(chat: ArchiveChat) {
   }
   return hit;
 }
-export function takeArchiveChats(chats: ArchiveChat[]) {
-  const current = new Set<string>();
+export function takeArchiveChats(chats: ArchiveChat[], gone: string[] = []) {
   for (const chat of chats) {
     if (!chat.id?.startsWith('archive:')) continue;
-    current.add(chat.id);
     const fresh = !S.rooms.has(chat.id);
     const r = roomOf(chat.id);
     if (fresh || r.app !== chat.network || r.bridgeName !== chat.title || JSON.stringify(r.archiveTo) !== JSON.stringify(chat.to || null)) S.archiveGen++;
@@ -260,8 +233,9 @@ export function takeArchiveChats(chats: ArchiveChat[]) {
       r.version++;
     }
   }
-  for (const [id, r] of S.rooms) if (r.archiveOnly && !current.has(id)) { S.rooms.delete(id); S.archiveGen++; }
+  for (const id of gone) if (S.rooms.get(id)?.archiveOnly) { S.rooms.delete(id); S.archiveGen++; }
   mailChanged();
+  refreshNews();
 }
 
 /** The networks whose mail threads among `rooms` came to more than one account: only there a row names its account
