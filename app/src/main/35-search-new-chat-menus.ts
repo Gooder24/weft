@@ -144,10 +144,12 @@ function* searchRows(m: RoomModel): Generator<void, SearchHit[], void> {
   searchRowsOf.set(m, rows);
   return rows;
 }
-/** Goes on with work cut into steps for `ms` at most: whether it is done. */
+/** A key or click waits for the page to be free (Chromium says so; elsewhere nobody does). */
+export const keyWaits = (): boolean => !!(navigator as { scheduling?: { isInputPending?: () => boolean } }).scheduling?.isInputPending?.();
+/** Goes on with work cut into steps for `ms` at most, less when a key waits: whether it is done. */
 export const runFor = (work: Generator<void, unknown, void>, ms: number): boolean => {
   const end = performance.now() + ms;
-  while (!work.next().done) if (performance.now() > end) return false;
+  while (!work.next().done) if (performance.now() > end || (ms < Infinity && keyWaits())) return false;
   return true;
 };
 const idleWork: Generator<void, unknown, void>[] = [];
@@ -388,7 +390,7 @@ function* searchSteps(o: Overlay, base: SearchBase, query: string, scan: SearchS
   const named = new Set<SearchItem>();
   let n = 0;
   for (const { it } of from) {
-    if (!(++n % 100)) yield;
+    if (!(++n % 25)) yield;
     const { e, partner, name: title, partnerName, groupName, members } = it;
     let hit = false;
     // An EduPage message is found by who wrote it, not by whom it went to ("→ Ján" matched every one).
@@ -431,9 +433,10 @@ function* searchMessages(from: SearchNarrow['pool'], stems: string[], named: Set
   const pool: SearchNarrow['pool'] = [];
   let n = 0;
   for (const { it, rows: had } of from) {
+    if (!(++n % 100)) yield; // thousands of old chats have no rows here
     const rows: SearchHit[] = [], { found, ids } = into();
     for (const row of had || (yield* it.rows())) {
-      if (!(++n % 200)) yield;
+      if (!(++n % 100)) yield;
       if (!stems.every((tok) => row.words.some((w) => w.startsWith(tok)))) continue;
       rows.push(row);
       if (!ids.has(row.ev.event_id)) { ids.add(row.ev.event_id); found.push({ e: it.e, ev: row.ev, text: row.text }); }
@@ -446,7 +449,7 @@ function* searchMessages(from: SearchNarrow['pool'], stems: string[], named: Set
 function searchOn(o: Overlay, scan: SearchScan) {
   if (scan.going) return;
   scan.going = true;
-  setTimeout(() => {
+  afterEvents(() => {
     scan.going = false;
     if (S.overlay !== o || o.scan !== scan || scan.done) return;
     const named = scan.named;

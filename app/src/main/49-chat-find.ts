@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { Content, Ev, Room } from '../types.ts';
-import { S, contentOf, finished, h, loadRoomHistory, norm, render, renderChat, roomModel, runFor, stemOf, timelineOf } from './all.ts';
+import { S, afterEvents, contentOf, finished, h, loadRoomHistory, norm, render, renderChat, roomModel, runFor, stemOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ Ctrl+F: find in the open chat
 
 /* Ctrl+F in an open chat opens a bar above its messages: what Karchi types marks the newest message that has every
@@ -42,9 +42,9 @@ function find(r: Room) {
   chatFind.msgs = timelineOf(r).msgs;
   const on = () => {
     if (chatFind.work !== work) return; // another letter came, or Enter finished it (found)
-    if (runFor(work, 8)) found(hits); else setTimeout(on);
+    if (runFor(work, 8)) found(hits); else afterEvents(on);
   };
-  requestAnimationFrame(() => setTimeout(on));
+  requestAnimationFrame(() => afterEvents(on));
 }
 function found(hits: string[]) {
   chatFind.work = null;

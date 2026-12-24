@@ -1,6 +1,6 @@
 import type { Entry, Ev } from '../types.ts';
 import { settleTies } from '../page-order.ts';
-import { viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, viewerNews, renderChat, entrySteps, mailBox } from './all.ts';
+import { keyWaits, viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, viewerNews, renderChat, entrySteps, mailBox } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -63,9 +63,11 @@ function gathered(): Entry[] | null {
   const of = `${S.selected}|${S.box}`;
   if (gather?.of !== of) gather = { of, steps: entrySteps(mailBox()), list: null, again: false };
   try {
-    for (const end = performance.now() + 8; !gather.list && performance.now() < end;) {
+    const end = performance.now() + 8;
+    while (!gather.list) {
       const x = gather.steps.next();
       if (x.done) gather.list = x.value;
+      else if (performance.now() > end || keyWaits()) break;
     }
   } catch (err) { gather = null; throw err; }
   if (!gather.list && !gatherNext) {
