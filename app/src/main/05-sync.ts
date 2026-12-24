@@ -44,10 +44,19 @@ let resume: { since: string | null; fullAt: number } = { since: null, fullAt: 0 
 /** The kept copy Weft opened from holds everything up to `since` (null: it cannot be gone on from). */
 export function resumeFrom(since: string | null, fullAt: number) { resume = { since, fullAt }; }
 
+// The next try comes at once when the computer says the network is back, or when it wakes: a request from before the
+// sleep hangs on a dead connection for up to 45 s, so it is given up and asked anew.
+let restOver: (() => void) | null = null;
+const rest = (ms: number) => new Promise<void>((ok) => { const t = setTimeout(ok, ms); restOver = () => { clearTimeout(t); ok(); }; });
+let asking: AbortController | null = null;
+addEventListener('online', () => restOver?.());
+const BEAT = 5000, ASLEEP = 90e3; // a hidden window's timers come once a minute: a longer gap is sleep
+let beat = Date.now();
+setInterval(() => { const gap = Date.now() - beat; beat += gap; if (gap > ASLEEP) { asking?.abort(); restOver?.(); } }, BEAT);
 export async function syncLoop() {
   let since: string | null = resume.since;
   let resumed = !!since, first = true;
-  let fullAt = resume.fullAt;
+  let fullAt = resume.fullAt, tries = 0;
   resume = { since: null, fullAt: 0 }; syncAt = {};
   const token = S.token; // signed out (or in again as someone) this loop ends; boot() starts the next one
   while (S.token === token) {
@@ -56,7 +65,8 @@ export async function syncLoop() {
       if (S.offline) await call('GET', '/versions', undefined, '/_matrix/client', AbortSignal.timeout(4000));
       // set_presence=offline: reading here never shows Karchi as online anywhere.
       const params: string = `filter=${q(FILTER)}&set_presence=offline&timeout=${first ? 0 : 30000}${since ? `&since=${q(since)}` : ''}`;
-      const data: SyncData = await call<SyncData>('GET', `/sync?${params}`, undefined, undefined, AbortSignal.timeout(first ? 120000 : 45000));
+      const data: SyncData = await call<SyncData>('GET', `/sync?${params}`, undefined, undefined, AbortSignal.any([AbortSignal.timeout(first ? 120000 : 45000), (asking = new AbortController()).signal]));
+      tries = 0;
       if (S.token !== token) return;
       // A homeserver put back from a backup is behind the copy: everything comes afresh.
       if (resumed && first && Number(data.next_batch) < Number(since)) { since = null; resumed = false; S.eduKept = true; continue; }
@@ -72,13 +82,14 @@ export async function syncLoop() {
       if (back) reconnected(); else if (start) flushAll();
     } catch (err) {
       if (S.token !== token) return;
+      if (asking?.signal.aborted) { asking = null; continue; } // it slept
       if ((err as CallError).status === 401) {
         clearSession();
         return show('login');
       }
       if (isNetErr(err)) goOffline();
       else if (resumed && first) { since = null; resumed = false; S.eduKept = true; continue; } // asus does not know the mark
-      await new Promise((r) => setTimeout(r, 5000));
+      await rest(tries++ < 3 ? 1000 : 5000);
     }
   }
 }
