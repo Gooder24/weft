@@ -606,6 +606,17 @@ export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   return el;
 }
 
+/** A line between the messages (a day, an hour of silence), kept with them: older messages drawn above it leave it as it is. */
+export function lineKept(id: string, block: string | null, text: string): Node {
+  if (bubbleMemoRoom !== S.selected) { bubbleMemo.clear(); bubbleMemoRoom = S.selected as string; }
+  const key = `line:${id}`, sig = `${block}|${text}`, hit = bubbleMemo.get(key);
+  if (hit?.sig === sig && hit.el.isConnected) return ref(hit.el);
+  const memo = { sig, el: h('div', { class: 'cday', 'data-block': block, 'data-key': key }, text) };
+  memo.el._live = (live) => { if (bubbleMemo.get(key) === memo) memo.el = live; };
+  bubbleMemo.set(key, memo);
+  return memo.el;
+}
+
 /** How far Karchi's message `ev` got, as far as anything says: 'sending' (not yet on Weft's server), 'server' (on it,
  *  the network has not said it took it), 'sent' (the network took it), 'untold' (it took it and is one that never
  *  tells more, neither delivered nor read), 'delivered' (it reached the person's phone), or null when nothing is known (one sent from Weft before the bridges said, an archived one, a network without a
