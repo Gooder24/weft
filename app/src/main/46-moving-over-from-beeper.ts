@@ -447,8 +447,10 @@ export function roomLooks(r: Room) {
   const n = lookSlots();
   const C = LOOK_COLORS.length;
   const both = lookMode() === 'both';
-  const joined = [...r.members].filter(([id, m]) => m.membership === 'join' && id !== S.userId).map(([id]) => id).sort();
-  if (!n || dmPartner(r) || joined.length > n) return looks;
+  if (!n || dmPartner(r)) return looks;
+  const joined: string[] = [];
+  for (const [id, m] of r.members) if (m.membership === 'join' && id !== S.userId && joined.push(id) > n) return looks;
+  joined.sort();
   const { dm } = lookIndex();
   const all = joined.map((id): [string, Look] => { const l = lookOf(lookKey(id)); l.fixedColor = l.pickedColor || dm.has(id); return [id, l]; })
     .filter(([id, l]) => !l.hex || (looks.set(id, lookClasses(l)), false)); // his own colour is no slot of the palette
