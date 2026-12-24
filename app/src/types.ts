@@ -94,8 +94,6 @@ export interface Room {
   runs?: { prev: string | null; ids: string[] }[];
   /** Older messages were read into the room this session (main/09-ringing.ts historyPage, loadContext). */
   paged?: boolean;
-  /** While keepAllHistory pages the room: what sync brought meanwhile, which stays when its pages are dropped. */
-  arrived?: Set<string>;
   /** Messages around a found one were loaded apart from the timeline (loadContext): the copy is not read this session. */
   island?: boolean;
   /** online, all of the device's copy was read into the room (readKept): asus is asked only for what is older */

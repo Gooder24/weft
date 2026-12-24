@@ -155,7 +155,7 @@ export function openCall(r: Room) {
 export function roomEvent(r: Room, ev: Ev, old: boolean = false) {
   if (ev.state_key !== undefined) {
     if (!old || !r.state.has(`${ev.type}|${ev.state_key}`)) roomState(r, ev);
-    if (ev.type === 'm.room.member' && ev.event_id) { r.events.set(ev.event_id, ev); if (!old) arrived(r, ev.event_id); } // for "X je teraz v skupine"
+    if (ev.type === 'm.room.member' && ev.event_id) { r.events.set(ev.event_id, ev); if (!old) r.tip = ev.event_id; } // for "X je teraz v skupine"
     else if (BEACON_INFO.includes(ev.type) && ev.event_id) r.events.set(ev.event_id, ev); // every live share, also stopped ones (56-location.ts)
     return;
   }
@@ -164,12 +164,7 @@ export function roomEvent(r: Room, ev: Ev, old: boolean = false) {
   const txn = ev.unsigned?.transaction_id;
   if (txn) { r.pending.delete(txn); r.events.delete(txn); retryEchoed(txn); leftOutbox(txn); }
   r.events.set(ev.event_id, ev);
-  if (!old) arrived(r, ev.event_id);
-}
-/** Sync brought the event: it is the room's newest (Room.tip), and it stays when keepAllHistory drops its pages. */
-function arrived(r: Room, id: string) {
-  r.tip = id;
-  r.arrived?.add(id);
+  if (!old) r.tip = ev.event_id; // sync brought it
 }
 
 /** Keeps what the room's bridge said of one of Karchi's messages. Only the bridge is believed: its own bot, and in a
