@@ -443,14 +443,14 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
 - Links this computer blocks (Karchi, 2026-12-14: „linky čo mi kamoši pošlú vedieť otvoriť … aj napriek všetkým
   blokátorom“): in the desktop app every link Weft opens goes through `openOutside` in `desktop/main.js`. When the
   system's browser would refuse it (a name `/etc/hosts` sends to loopback or 0.0.0.0, or Chromium's managed policy
-  `URLBlocklist` without an `URLAllowlist` over it, read again at each click, so YouTube's hour counts) it opens in the
+  `URLBlocklist` without an `URLAllowlist` over it, read again at each click) it opens in the
   shell's link window out through asus like a call window (Instagram's and Facebook's with the call window's login,
   others in `call-link`), else in the browser as before. A shared video or post shows alone there (`LINK_FOCUS`;
   Karchi, 2026-12-14: „nič okrem videa vidno a nikde inde som nemohol kliknúť“): YouTube's player over the whole window
   without its title, logo, cards and suggestions (a short or live as an ordinary video), Instagram's and Facebook's
   video over the window with the browser's controls, else the picture with its carousel arrows, X's post without its
   buttons; the rest is hidden and takes no click, wheel or key, the network's dialogs (cookies, signing in) stay, and a
-  page without one is shown whole with a note (check `features/odkaz-len-video`). The window keeps to that link: its own load may redirect
+  page without one is shown whole with a note (check `features/odkaz-len-video`). YouTube goes straight, from its hour (see Feed). The window keeps to that link: its own load may redirect
   (t.co, youtu.be), and signing in and Google's cookie choice pass; a click elsewhere goes to the browser when that does
   not block it, and nowhere when it does. Settings → Prístupnosť → „Odkazy a profily“ → „V prehliadači“ (localStorage
   `ep_browser`, the same choice as the follow window's) turns it off. Not in the Tauri shell yet. Check: `SPRAVY_SELFTEST=link` (`desktop/selftest-link.js`;
@@ -616,6 +616,13 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   channel's name (`source: 'youtube'`); a video the channel's RSS has never comes twice, one gone from the bell stays a
   week, and a failed read keeps what was read with the error. Odpojiť deletes the session and those items. Check:
   `features/feed-youtube-notifikacie`.
+  YouTube in Feed (Karchi, 2026-12-24: „aby som mohol v Weft feede priamo v tej aplikácii“) plays in the reader of the
+  desktop app, as YouTube's embedded player alone (`youtubePlayer` in feed.ts; the shell hides its title, logo and suggestions
+  by `FOCUS_HIDE`). It spends the one hour of YouTube a day that KarchiOS counts and enforces
+  (`/usr/lib/karchi/youtube`, socket `/run/karchi-youtube/socket`; `desktop/youtube.js`): Enter starts it, „Zastaviť čas“ pauses it,
+  no answer from it is closed. A YouTube video from a message opens in the link window out of the same hour (`openYoutube`: it asks
+  first when the hour does not run), never through asus, which would be the way around it and refuses its videos. Checks:
+  `features/feed-youtube-hodina`, `SPRAVY_SELFTEST=link`.
   Feed is one grid of square tiles, newest first, filtered by Všetko/X/YouTube/Instagram/Novinky and then Karchi's own topics, a source's `category`
   set in Zdroje a filtre (preset „Open-source platby“; an item stays in its network's tab too) (keys 1–9, kept per
   user), each with its network's logo, one tile a profile (an Instagram account, an X profile, a YouTube channel; its

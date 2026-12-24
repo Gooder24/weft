@@ -28,15 +28,11 @@ module.exports = async function selftestLink(t) {
   const finish = () => { console.log(fails ? `FAILED ${fails}` : 'ALL PASS'); app.exit(fails ? 1 : 0); };
 
   if (mode === 'link-real') {
-    // x270's blocks (2026-12-14): /etc/hosts sends Facebook and X nowhere, Helium's policy blocks Instagram, YouTube
-    // (outside 18:00–19:00) and Vinted. The hour is read from the files as they are now.
-    const youtubeHour = fs.readdirSync(process.env.SPRAVY_POLICIES || '/etc/chromium/policies/managed').includes('karchi-youtube.json');
+    // x270's blocks (2026-12-14): /etc/hosts sends Facebook and X nowhere, Helium's policy blocks Instagram and Vinted.
     const blocked = ['https://www.instagram.com/reel/abc/?igsh=x', 'https://instagram.com/p/x', 'https://www.facebook.com/share/r/1/', 'https://facebook.com/x',
       'https://m.facebook.com/story.php?story_fbid=1&id=2', 'https://fb.me/abc', 'https://x.com/user/status/1', 'https://twitter.com/u/status/1', 'https://t.co/abc', 'https://www.vinted.sk/items/1'];
-    const youtube = ['https://www.youtube.com/watch?v=abc', 'https://youtu.be/abc', 'https://m.youtube.com/shorts/abc'];
     const open = ['https://www.tiktok.com/@a/video/1', 'https://example.com/', 'https://en.wikipedia.org/wiki/Weft', 'http://localhost:8080/', 'https://github.com/x'];
     check('tento počítač blokuje Instagram, Facebook, X, t.co, Vinted', blocked.every(t.blockedHere), blocked.filter((u) => !t.blockedHere(u)).join(' '));
-    check(`YouTube ${youtubeHour ? 'v jeho hodine nie' : 'mimo jeho hodiny áno'}`, youtube.every((u) => t.blockedHere(u) === !youtubeHour), youtube.filter((u) => t.blockedHere(u) === youtubeHour).join(' '));
     check('TikTok, Wikipédia, GitHub, localhost nie', !open.some(t.blockedHere), open.filter(t.blockedHere).join(' '));
     return finish();
   }
@@ -135,6 +131,57 @@ module.exports = async function selftestLink(t) {
   check('prihlásenie: Instagram, Facebook, X, Google áno; feed a iné stránky nie',
     ['https://www.instagram.com/accounts/login/?next=/reel/1/', 'https://www.facebook.com/login.php', 'https://x.com/i/flow/login', 'https://accounts.google.com/v3/signin/x', 'https://www.youtube.com/signin?x=1'].every(si)
     && !['https://www.instagram.com/', 'https://www.instagram.com/explore/', 'https://x.com/home', 'https://www.facebook.com/', 'https://www.youtube.com/', 'https://x.com.evil.net/i/flow/login', 'http://x.com/i/flow/login'].some(si));
+  // YouTube: its one hour a day holds here too, so a blocked link of it never takes the way through asus.
+  const went = [];
+  t.setExternal((url) => went.push(url));
+  policy('youtube.json', { URLBlocklist: ['youtube.com', 'youtu.be'] });
+  const socket = path.join(path.dirname(hostsFile), 'yt.sock');
+  Object.assign(process.env, { SPRAVY_YOUTUBE_SOCKET: socket, SPRAVY_YOUTUBE_SERVICE: '/nowhere' });
+  for (const u of ['https://youtu.be/abc', 'https://m.youtube.com/shorts/abc', 'https://www.google.com/url?q=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dabc']) await t.openOutside(u);
+  check('YouTube na počítači bez počítadla: zablokovaný odkaz ide do prehliadača, nikdy cez asus', b('https://youtu.be/abc') && went.length === 3 && !t.getLink(), went.join(' '));
+  // Its counter, stood in for by a socket: what Feed hears with it, without an answer, and on a computer that has none.
+  const { youtube } = require('./youtube.js');
+  const hour = (what) => youtube(what, () => b('https://www.youtube.com/'));
+  const is = (got, want) => Object.entries(want).every(([k, v]) => got[k] === v);
+  check('počítač bez počítadla: podľa blokovania prehliadača', is(await hour('status'), { counted: false, open: false }));
+  fs.unlinkSync(path.join(policies, 'youtube.json'));
+  check('počítač bez počítadla a blokovania: otvorené', is(await hour('status'), { counted: false, open: true }));
+  const count = { left: 90, limit: 3600, running: false, active: false, broken: false };
+  const asked = [];
+  const counter = http.createServer((q, r) => {
+    asked.push(q.url);
+    if (q.url === '/start' && count.left) count.running = true;
+    if (q.url === '/pause') count.running = false;
+    r.end(JSON.stringify(count));
+  });
+  await new Promise((res) => counter.listen(socket, res));
+  check('počítadlo: stav, spustenie, pauza', is(await hour('status'), { counted: true, open: false, left: 90 }) && is(await hour('start'), { open: true }) && is(await hour('pause'), { open: false }), asked.join());
+  // A video from a message: asked first, then the window straight to it, counted, and gone with the hour.
+  const said = [];
+  let answer = 1;
+  t.setAskYoutube(async (message, buttons) => { said.push(`${message} [${buttons.join(', ')}]`); return answer; });
+  const site = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<h1>video</h1>'); });
+  await new Promise((res) => site.listen(0, '127.0.0.1', res));
+  const video = `http://127.0.0.1:${site.address().port}/watch?v=A`;
+  await t.openOutside('https://youtu.be/abc');
+  check('YouTube video zo správy: spýta sa na hodinu, Zrušiť nič neotvorí', said.join() === 'Dnes zostáva 2 min YouTube. [Spustiť hodinu a prehrať, Zrušiť]' && !t.getLink() && !count.running && went.length === 3, said.join(' | '));
+  answer = 0;
+  asked.length = 0;
+  await t.openYoutube(video);
+  await until(() => asked.includes('/seen'));
+  check('po Spustiť ide okno priamo, nie cez asus, a hlási sa počítadlu', t.getLink()?.win.webContents.getURL() === video && count.running && asked.includes('/seen')
+    && /DIRECT/.test(await t.getLink().win.webContents.session.resolveProxy('https://www.youtube.com/')) && !t.tunnels.size, asked.join());
+  Object.assign(count, { running: false, left: 0 });
+  check('po hodine sa okno zavrie', !!(await until(() => !t.getLink(), 8000)) || !t.getLink());
+  said.length = 0;
+  await t.openOutside('https://www.youtube.com/watch?v=abc');
+  check('minutá hodina: len to povie', said.join() === 'Dnešná hodina YouTube je minutá. Ďalšia je zajtra. [Zavrieť]' && !t.getLink(), said.join(' | '));
+  site.close();
+  await new Promise((res) => { counter.close(res); counter.closeAllConnections(); });
+  fs.rmSync(socket, { force: true });
+  process.env.SPRAVY_YOUTUBE_SERVICE = hostsFile; // the service is installed and does not answer
+  check('počítadlo neodpovie: zavreté', is(await hour('status'), { counted: true, open: false, broken: true }));
+  process.env.SPRAVY_YOUTUBE_SERVICE = '/nowhere';
   // The stand-in's sign-in page counts as one.
   t.setSignIn((u) => t.linkSignIn(u) || (u.host === 'gram.test' && u.pathname.startsWith('/accounts/login/')));
   let refused = '';

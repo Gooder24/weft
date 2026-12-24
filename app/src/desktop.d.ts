@@ -1,6 +1,8 @@
 // The desktop shell's bridge (desktop/preload.js, contextBridge 'desktop'): only in the Electron app, so every use
 // asks `window.desktop?.…` first.
 type BoardEvent = { type: string; [k: string]: unknown };
+/** `counted`: this computer has the hour; `left` seconds of it. */
+type YoutubeHour = { counted: boolean; open: boolean; left?: number; broken?: boolean; error?: string };
 interface DesktopBridge {
   /** A login window that gives back the cookies or fields `spec` names (main.js collect). */
   collect(spec: Record<string, unknown>): Promise<Record<string, string>>;
@@ -17,6 +19,9 @@ interface DesktopBridge {
   follow(spec: { network: string; who: string }): Promise<void>;
   /** The shell opens links this computer blocks in its own window through asus (main.js openOutside); absent in older shells. */
   linkWindow?: boolean;
+  /** YouTube in Feed (desktop/youtube.js): asks, starts or pauses the one hour a day the computer counts; `seen` says a
+   *  video is on the screen. `open`: a video may play now. Absent in older shells. */
+  youtube?(what: 'status' | 'start' | 'pause' | 'seen'): Promise<YoutubeHour>;
   beeperFind(): Promise<{ files: Record<string, number> } | null>;
   beeperPiece(name: string, offset: number, length: number): Promise<Uint8Array>;
   beeperMedia(ids: string[]): Promise<Record<string, number>>;

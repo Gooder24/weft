@@ -519,6 +519,86 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     requestAnimationFrame(() => focusTile(at >= 0 ? own : null));
   }
   function step(d: number) { const i = shown.findIndex((x) => x.id === state.reader); const next = shown[i + d]; if (next) openReader(next.id); }
+  // ------------------------------------------------------------ YouTube in the reader (the desktop app only)
+  // The video plays here, alone: YouTube's embedded player, whose title, logo and suggestions the shell hides. It spends
+  // the one hour a day the computer counts (desktop/youtube.js); while that does not run, there is no player.
+  const PLAYER = 'https://www.youtube-nocookie.com';
+  const yt: {
+    hour: YoutubeHour | null; busy: boolean; id: string; src: string;
+    /** the player answered; it plays (or loads); the video whose owner does not let it play outside YouTube */
+    heard: boolean; plays: boolean; refused: string; timer: number;
+  } = { hour: null, busy: false, id: '', src: '', heard: false, plays: false, refused: '', timer: 0 };
+  /** Where each video was left, in seconds: a pause of the hour, or another item, comes back to it. */
+  const watchedTo = new Map<string, number>();
+  /** The video of a YouTube item, '' for an address that names none. */
+  function videoOf(item: FeedItem) {
+    try {
+      const u = new URL(item.url || '');
+      const id = u.searchParams.get('v') || (u.hostname === 'youtu.be' ? u.pathname.slice(1) : /^\/(?:shorts|live|embed)\/([^/]+)/.exec(u.pathname)?.[1]) || '';
+      return /^[\w-]{6,}$/.test(id) ? id : '';
+    } catch { return ''; }
+  }
+  const player = () => document.querySelector<HTMLIFrameElement>('.feed-yt iframe');
+  const tell = (message: Record<string, unknown>) => player()?.contentWindow?.postMessage(JSON.stringify({ id: 1, channel: 'widget', ...message }), PLAYER);
+  const minutesLeft = () => Math.ceil((yt.hour?.left ?? 0) / 60);
+  async function askHour(what: 'status' | 'start' | 'pause' | 'seen') {
+    const shows = () => JSON.stringify([yt.hour?.open, yt.hour?.broken, yt.hour?.error, minutesLeft(), yt.busy]);
+    const was = shows();
+    yt.hour = await window.desktop!.youtube!(what).catch(() => ({ counted: true, open: false, left: 0, broken: true }));
+    yt.busy = false;
+    if (shows() !== was) refresh();
+  }
+  /** Every 2 s while a YouTube item is read: the hour may start, pause or end elsewhere, and it runs only while a video
+   *  is on the screen or plays. */
+  function followHour() {
+    if (yt.timer) return;
+    const look = async () => {
+      const item = isOpen() && state.reader ? byId.get(state.reader) : null;
+      if (!item || cat(item) !== 'youtube') { yt.timer = 0; yt.plays = false; return; }
+      const on = !!player();
+      if (on && !yt.heard) tell({ event: 'listening' });
+      await askHour(on && (yt.plays || document.visibilityState === 'visible') ? 'seen' : 'status');
+      yt.timer = window.setTimeout(look, 2000);
+    };
+    yt.timer = window.setTimeout(look, 0);
+  }
+  function startHour() { if (yt.busy) return; yt.busy = true; refresh(); void askHour('start'); }
+  window.addEventListener('message', (e) => {
+    const frame = player();
+    if (!frame || e.source !== frame.contentWindow) return;
+    // Escape pressed in the player (desktop/main.js): the keyboard comes back to the reader.
+    if (e.data === 'weft-youtube-escape') { document.querySelector<HTMLElement>('.feed-read')?.focus(); return; }
+    if (e.origin !== PLAYER) return;
+    let said: { event?: string; info?: unknown };
+    try { said = JSON.parse(String(e.data)); } catch { return; }
+    yt.heard = true;
+    if (said.event === 'onError') { if ([101, 150, 153].includes(Number(said.info))) { yt.refused = yt.id; refresh(); } return; }
+    const info = said.info as { currentTime?: number; playerState?: number } | undefined;
+    if (typeof info?.playerState === 'number') { yt.plays = info.playerState === 1 || info.playerState === 3; if (info.playerState === 0) watchedTo.delete(yt.id); }
+    if (typeof info?.currentTime === 'number' && info.currentTime > 0 && info.playerState !== 0) watchedTo.set(yt.id, Math.floor(info.currentTime));
+  });
+  function youtubePlayer(item: FeedItem) {
+    const id = videoOf(item);
+    if (!window.desktop?.youtube || !id) return null;
+    if (yt.id !== id) Object.assign(yt, { id, src: '', heard: false, plays: false });
+    followHour();
+    const hour = yt.hour;
+    if (!hour) return h('div', { class: 'feed-yt', 'data-key': `yt:${id}` }, h('div', { class: 'feed-yt-closed' }, T('Zisťujem, koľko z hodiny YouTube ostáva…')));
+    if (!hour.open) Object.assign(yt, { src: '', heard: false, plays: false });
+    // One address for as long as it is drawn: a new one would load the player again.
+    else yt.src ||= `${PLAYER}/embed/${id}?${new URLSearchParams({ autoplay: '1', rel: '0', playsinline: '1', enablejsapi: '1', iv_load_policy: '3', origin: location.origin, ...(watchedTo.has(id) ? { start: String(watchedTo.get(id)) } : {}) })}`;
+    const left = hour.counted ? T`Dnes zostáva ${minutesLeft()} min YouTube` : '';
+    const closed = hour.error || (hour.broken ? T('Počítadlo YouTube nebeží, preto je zavretý.') : !hour.counted ? T('YouTube je na tomto počítači zavretý.')
+      : !minutesLeft() ? T('Dnešná hodina YouTube je minutá. Ďalšia je zajtra.') : '');
+    return h('div', { class: 'feed-yt', 'data-key': `yt:${id}` },
+      yt.refused === id ? h('div', { class: 'feed-yt-closed' }, T('Autor nedovolil prehrať toto video mimo YouTube. Otvor originál.'))
+        : hour.open ? h('iframe', { class: 'feed-yt-video', 'data-key': `yt-video:${id}`, src: yt.src, title: item.title || T('Prehrať video'), allow: 'autoplay; fullscreen; encrypted-media; picture-in-picture',
+          allowFullscreen: true, referrerPolicy: 'strict-origin-when-cross-origin', onload: () => tell({ event: 'listening' }) })
+          : h('div', { class: 'feed-yt-closed' }, closed ? h('span', {}, closed)
+            : [h('button', { class: 'primary', disabled: yt.busy, onclick: startHour }, icon('play'), T('Spustiť hodinu a prehrať'), h('kbd', {}, 'Enter')), h('span', {}, left)]),
+      hour.open && hour.counted ? h('div', { class: 'feed-yt-time' }, h('span', { role: 'status' }, left),
+        h('button', { class: 'ghost', onclick: () => void askHour('pause') }, T('Zastaviť čas'))) : null);
+  }
   /** One item at a time, whole: full text with links, every picture large, videos played here, counts and actions. */
   function reader(item: FeedItem) {
     const c = cat(item);
@@ -543,7 +623,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
         h('button', { class: 'ghost', disabled: i >= shown.length - 1, onclick: () => step(1) }, T('Staršie'), icon('chevron-right')),
         h('button', { class: 'ghost feed-read-close', onclick: closeReader, 'aria-label': T('Späť na feed') }, icon('close'), h('kbd', {}, 'Esc'))),
       head(item, true), via(item),
-      c === 'youtube' ? [h('p', { class: 'feed-text feed-text-title feed-text-big' }, item.title), videoMeta(item), item.text ? h('p', { class: 'feed-text feed-muted' }, linkify(item.text)) : null]
+      c === 'youtube' ? [h('p', { class: 'feed-text feed-text-title feed-text-big' }, item.title), videoMeta(item), youtubePlayer(item), item.text ? h('p', { class: 'feed-text feed-muted' }, linkify(item.text)) : null]
         : c === 'rss' ? [h('p', { class: 'feed-text feed-text-title feed-text-big' }, item.title || item.url), articleText(item) ? h('p', { class: 'feed-text' }, linkify(articleText(item))) : null]
           : [item.title && item.title !== 'Story' ? h('p', { class: 'feed-text' }, linkify(item.title)) : null, h('div', { class: 'feed-read-pics' }, big('media')), quoteBox(item, true)],
       Object.keys(counts).length ? h('div', { class: 'feed-counts' },
@@ -575,6 +655,10 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
       if (k === 'Escape') { closeReader(); return true; }
       // Arrows on a focused video seek it.
       if ((e.target as Element | null)?.tagName === 'VIDEO') return false;
+      // YouTube's player: Enter on the item starts the hour, Space plays and pauses the video.
+      const onItem = !!(e.target as Element | null)?.matches?.('.feed-read');
+      if (k === 'Enter' && onItem) { const start = document.querySelector<HTMLButtonElement>('.feed-yt-closed button'); if (start) { start.click(); return true; } }
+      if (k === ' ' && onItem && player()) { tell({ event: 'command', func: yt.plays ? 'pauseVideo' : 'playVideo', args: [] }); return true; }
       if (k === 'ArrowRight' || k === 'j') { step(1); return true; }
       if (k === 'ArrowLeft' || k === 'k') { step(-1); return true; }
     }

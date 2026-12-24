@@ -1455,6 +1455,14 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .feed-read-pics:empty { display: none; }
 .feed-read-img { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: var(--radius); background: var(--page); }
 .feed-read-img.feed-ph { aspect-ratio: 16 / 9; }
+/* YouTube in the reader: the video alone, or in its place what is left of the hour and the button that starts it. */
+.feed-yt { display: flex; flex-direction: column; gap: 8px; }
+.feed-yt-video, .feed-yt-closed { box-sizing: border-box; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius); background: var(--page); }
+.feed-yt-closed { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; color: var(--muted); }
+.feed-yt-closed button { display: inline-flex; align-items: center; gap: 8px; }
+.feed-yt-closed kbd { color: inherit; }
+.feed-yt-closed svg { width: 16px; height: 16px; }
+.feed-yt-time { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); }
 .feed-read-video { aspect-ratio: 16 / 9; width: 100%; padding: 0; border: 0; cursor: pointer; }
 .feed-counts { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: var(--fs); }
 .feed-actions a.button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }

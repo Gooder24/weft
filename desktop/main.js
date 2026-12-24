@@ -111,6 +111,16 @@ function openMain() {
       if (/^https?:/.test(url)) openOutside(url);
     }
   });
+  // Feed's YouTube player (an embedded frame) shows the video only: what FOCUS_HIDE names is hidden in it as in the link
+  // window. Escape pressed inside it gives the keyboard back to Feed (in full screen it leaves that first).
+  main.webContents.on('frame-created', (_event, { frame }) => {
+    frame?.on('dom-ready', () => {
+      if (!isYoutube(frame.url)) return;
+      frame.executeJavaScript(`(() => { const s = new CSSStyleSheet(); s.replaceSync(${JSON.stringify(`${FOCUS_HIDE.filter((h) => h.startsWith('.')).join(', ')} { display: none !important; }`)});
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
+        addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.fullscreenElement) parent.postMessage('weft-youtube-escape', '*'); }, true); })()`).catch(() => {});
+    });
+  });
   // Closing the window (Super+W, ✕) quits Weft with its call, follow and login windows, like Ctrl+Q.
   main.on('closed', () => { main = null; if (!process.env.SPRAVY_SELFTEST) app.quit(); });
   // Before it closes, what the Tauri shell takes over (below).
@@ -440,7 +450,7 @@ function lockSession(network) {
   // The link window's own profile (LINK_ROUTE, no call) may only go fullscreen, for a video.
   const may = (url, permission) => {
     if (!['media', 'fullscreen'].includes(permission) || !url) return false;
-    if (network === LINK_ROUTE) return permission === 'fullscreen';
+    if (network === LINK_ROUTE || network === YT_ROUTE) return permission === 'fullscreen';
     try { return CALL_NETS[network].media.includes(new URL(url).origin); } catch { return false; }
   };
   ses.setPermissionRequestHandler((_contents, permission, done, details) => {
@@ -737,6 +747,8 @@ function callTunnel(network) {
   const have = callTunnels.get(network);
   if (have && !have.lost) return have.ready;
   const ses = callSession(network);
+  // YouTube goes straight: its hour holds on this computer, and asus refuses its videos.
+  if (network === YT_ROUTE) return ses.setProxy({ mode: 'direct' }).then(() => true, () => false);
   const t = { lost: false, close() {} };
   callTunnels.set(network, t);
   t.ready = ses.setProxy(callProxy(NO_ROUTE))
@@ -861,7 +873,7 @@ async function openCall(network, id) {
 /** The way out: closes every call window (the call's popups too) and forgets their logins. */
 async function forgetCalls() {
   calls.clear();
-  for (const network of [...Object.keys(CALL_NETS), LINK_ROUTE]) {
+  for (const network of [...Object.keys(CALL_NETS), LINK_ROUTE, YT_ROUTE]) {
     for (const w of callWindows(network)) w.destroy();
     const ses = callSession(network);
     await ses.clearStorageData();
@@ -1074,8 +1086,9 @@ ipcMain.handle('follow', (event, spec) => {
 // kamoši pošlú vedieť otvoriť … aj napriek všetkým blokátorom“); every other link goes to the browser as before.
 // Blocked is what the system's browser would refuse: a name /etc/hosts sends to this machine or nowhere (x270's block of
 // Facebook and X), or an address the Chromium policy (/etc/chromium/policies/managed, which Helium reads too) blocks
-// and does not allow (Instagram, YouTube outside its hour, Vinted). Both are read again at each click, so YouTube's
-// hour counts. The window shows that link only: its own load may move anywhere (t.co, youtu.be, l.facebook.com, a
+// and does not allow (Instagram, Vinted). Both are read again at each click. YouTube never goes through asus: its one
+// hour a day holds everywhere (Karchi, 2026-12-24: „nikde to nebudem môcť obchádzať“). On a computer that counts it a video
+// opens in the same window straight and spends the hour (openYoutube); other links of it go to the browser. The window shows that link only: its own load may move anywhere (t.co, youtu.be, l.facebook.com, a
 // sign-in and back) and signing in is allowed; a page a click leads to opens in the browser when that does not block
 // it, and nowhere when it does. Instagram's and Facebook's links share that network's call-window login, others have a
 // profile of their own (call-link). Settings → Prístupnosť → „Odkazy a profily“ → „V prehliadači“ (the app's
@@ -1083,6 +1096,7 @@ ipcMain.handle('follow', (event, spec) => {
 const HOSTS_FILE = process.env.SPRAVY_HOSTS || '/etc/hosts'; // the self-test points both elsewhere
 const POLICY_DIRS = (process.env.SPRAVY_POLICIES ?? '/etc/chromium/policies/managed').split(':').filter(Boolean);
 const LINK_ROUTE = 'link';
+const YT_ROUTE = 'youtube';
 const LINK_PREF = 'ep_browser';
 let external = (url) => shell.openExternal(url).catch(() => {}); // the self-test watches it
 
@@ -1393,12 +1407,11 @@ function lockLink(contents, entry) {
 }
 
 /** Opens (or turns) the link window to one address. */
-async function openLink(url) {
+async function openLink(url, route = linkRoute(url)) {
   url = focusUrl(url);
   let u = null;
   try { u = new URL(url); } catch {}
   if (!u || !/^https?:$/.test(u.protocol)) throw new Error('Tento odkaz sa v okne Weftu otvoriť nedá.');
-  const route = linkRoute(url);
   const open = linkOpen;
   if (open && !open.win.isDestroyed() && !open.dead && open.route === route) {
     Object.assign(open, { url, places: new Set([linkKey(url)]), touched: false, loadAt: Date.now(), bounces: 0 });
@@ -1435,6 +1448,38 @@ async function openLink(url) {
   entry.loadAt = Date.now();
   await win.loadURL(entry.url, { userAgent: CHROME_UA }).catch(() => {});
 }
+const youtubeHour = (what) => youtube(what, () => blockedHere('https://www.youtube.com/'));
+/** The question before a video when the hour does not run; resolves with the pressed button's number. (`let`: the self-test answers.) */
+let askYoutube = (message, buttons) => dialog.showMessageBox(...(main && !main.isDestroyed() ? [main] : []), {
+  type: 'question', title: 'YouTube · Weft', message, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true,
+}).then(({ response }) => response);
+/** A YouTube video from a message on a computer that counts its hour: the link window, out of that hour. The window
+ *  closes when the hour ends or is paused. */
+async function openYoutube(url) {
+  let now = await youtubeHour('status');
+  if (!now.open) {
+    const minutes = Math.ceil((now.left || 0) / 60);
+    if (now.broken || !minutes) return void await askYoutube(now.broken ? 'Počítadlo YouTube nebeží, preto je zavretý.' : 'Dnešná hodina YouTube je minutá. Ďalšia je zajtra.', ['Zavrieť']);
+    if (await askYoutube(`Dnes zostáva ${minutes} min YouTube.`, ['Spustiť hodinu a prehrať', 'Zrušiť'])) return;
+    now = await youtubeHour('start');
+    if (!now.open) return void await askYoutube(now.error || 'YouTube sa nespustil.', ['Zavrieť']);
+  }
+  const loaded = openLink(url, YT_ROUTE);
+  const entry = linkOpen;
+  if (entry && !entry.counted) {
+    entry.counted = true;
+    const look = async () => {
+      if (entry.win.isDestroyed()) return;
+      const shown = (entry.win.isVisible() && !entry.win.isMinimized()) || entry.win.webContents.isCurrentlyAudible();
+      const { open } = await youtubeHour(shown ? 'seen' : 'status');
+      if (entry.win.isDestroyed()) return;
+      if (!open) return entry.win.destroy();
+      setTimeout(look, 2000);
+    };
+    look();
+  }
+  await loaded;
+}
 /** Settings → Prístupnosť → „Odkazy a profily“ (the app's own localStorage): unless „V prehliadači“, the window. */
 async function linkWanted() {
   if (!main || main.isDestroyed()) return true;
@@ -1445,13 +1490,18 @@ async function linkWanted() {
 async function openOutside(url) {
   // Each way out goes to login.log with its reason (host only), so a link that went the wrong way shows why.
   const host = (() => { try { return new URL(url).host; } catch { return '?'; } })();
-  const blocked = blockReason(url);
+  const tube = unwrap(url);
+  if (isYoutube(tube) && counted() && (/(^|\.)youtu\.be$/.test(new URL(tube).hostname) || focusOf(focusUrl(tube))) && await linkWanted()) {
+    logLogin(`link window for ${host} (YouTube, straight, from its hour)`);
+    return openYoutube(tube).catch((err) => logLogin(`link window failed: ${err.message}`));
+  }
+  const blocked = isYoutube(tube) ? '' : blockReason(url);
   const wanted = !!blocked && await linkWanted();
   if (LOGIN_VIA && wanted) {
     logLogin(`link window for ${host} (blocked by ${blocked})`);
     return openLink(url).catch((err) => logLogin(`link window failed: ${err.message}`));
   }
-  logLogin(`link to the browser: ${host} (${!blocked ? 'not blocked here' : !wanted ? 'Odkazy a profily: V prehliadači' : 'no way to asus'})`);
+  logLogin(`link to the browser: ${host} (${!blocked ? 'not blocked here, or YouTube' : !wanted ? 'Odkazy a profily: V prehliadači' : 'no way to asus'})`);
   external(url);
 }
 
@@ -1567,6 +1617,7 @@ ipcMain.handle('cancel-collect', (event) => {
 // A Google sign-in (Feed's YouTube) in a real browser of this computer: Google refuses the collect window above.
 // google-signin.js opens it with a fresh profile and gives back Google's cookies once Karchi closes its window.
 const { googleSignIn } = require('./google-signin.js');
+const { youtube, isYoutube, counted } = require('./youtube.js');
 let googleRun = null; // the AbortController of the sign-in under way
 ipcMain.handle('google-signin', async (event, url) => {
   if (event.senderFrame?.origin !== APP_ORIGIN) throw new Error('Not allowed');
@@ -1588,6 +1639,11 @@ ipcMain.handle('cancel-google-signin', (event) => {
   googleRun?.abort();
 });
 
+// Feed's YouTube (youtube.js): the hour this computer counts, its start and pause.
+ipcMain.handle('youtube', (event, what) => {
+  if (!fromApp(event)) throw new Error('Not allowed');
+  return youtubeHour(what);
+});
 // The call windows' self-test (selftest-call.js) uses Chromium's fake camera; the permission path stays the real one.
 if (process.env.SPRAVY_SELFTEST?.startsWith('call')) app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 // A click on a system notification (a Gmail code) brings the app window to the front, also when minimized.
@@ -1797,7 +1853,7 @@ app.whenReady().then(() => {
   }
   if (process.env.SPRAVY_SELFTEST?.startsWith('link')) {
     return require('./selftest-link.js')({ APP_URL, blockedHere, linkRoute, unwrap, linkSignIn, openLink, openOutside, getLink: () => linkOpen, callSession, callWindows, forgetCalls, tunnels, openMain, getMain: () => main,
-      setExternal: (fn) => { external = fn; }, setSignIn: (fn) => { linkSignIn = fn; },
+      setExternal: (fn) => { external = fn; }, openYoutube, setAskYoutube: (fn) => { askYoutube = fn; }, setSignIn: (fn) => { linkSignIn = fn; },
       focusUrl, focusOf, setFocus: (fn) => { LINK_FOCUS = fn(LINK_FOCUS); } });
   }
   if (process.env.SPRAVY_SELFTEST === 'copy') return require('./selftest-copy.js')({ APP_URL, openMain, getMain: () => main });
