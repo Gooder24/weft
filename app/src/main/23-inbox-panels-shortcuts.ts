@@ -634,6 +634,21 @@ function homeAgain(): Child[] | null {
   if (!side || !home || root.querySelector(':scope > .veil')) return null;
   return [h('div', { class: 'shell' }, ref(side), h('div', { class: 'workarea' }, homeView())), ...[...root.children].slice(1).map(ref)];
 }
+/** Maily went to another sender, whose mails say nothing new of the chats: its list and pane are drawn, the chats and
+ *  mails behind them are not counted again. */
+export let mailyAlone = false;
+export function renderMaily() {
+  mailyAlone = S.view === 'main' && S.box === 'mail' && !S.selected && !S.panel && !S.overlay && S.surface !== 'feed' && !!lastDrawn && !lastDrawn.open && lastDrawn.box === 'mail';
+  try { render(); } finally { mailyAlone = false; }
+}
+function mailyAgain(): Child[] | null {
+  const root = document.getElementById('app')!;
+  if (!root.querySelector(':scope > .shell > .workarea > .workspace-message:only-child > .mailpane') || root.querySelector(':scope > .veil')) return null;
+  return [h('div', { class: 'shell has-sel' }, sideView(null), h('div', { class: 'workarea' }, openView(senderPane(), null))), ...[...root.children].slice(1).map(ref)];
+}
+const sideView = (foot: Child) => h('div', { class: 'side' }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()), foot);
+/** Keyed by the open chat: another chat starts from a fresh pane (its own scroll), the same one is patched. */
+const openView = (message: Child, key: string | null) => h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${key}` }, message);
 let opening = false;
 function chatAgain(): Child[] | null {
   const root = document.getElementById('app')!, side = root.querySelector(':scope > .shell > .side'), chat = root.querySelector(':scope > .shell > .workarea > .workspace-message');
@@ -643,13 +658,13 @@ function chatAgain(): Child[] | null {
   if (!preview()) { findNewStart(open!); for (const r of (open!.rooms || [open!.room]) as Room[]) markRoomRead(r); }
   return [
     h('div', { class: 'shell has-sel' }, ref(side), h('div', { class: 'workarea' },
-      h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${open!.key}` }, chatView(open!.room!, open)))),
+      openView(chatView(open!.room!, open), open!.key))),
     ...[...root.children].slice(1).map(ref),
   ];
 }
 
 export function mainView(): Child[] {
-  const again = (chatAlone && chatAgain()) || (homeAlone && homeAgain());
+  const again = (chatAlone && chatAgain()) || (homeAlone && homeAgain()) || (mailyAlone && mailyAgain());
   if (again) return again;
   if (panelAlone) return [ref(document.querySelector('#app > .shell')!), ...panels()];
   opening = false;
@@ -693,10 +708,9 @@ export function mainView(): Child[] {
   const home = !message || S.surface === 'feed';
   return [
     h('div', { class: `shell${message ? ' has-sel' : ''}` },
-      h('div', { class: 'side' }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()), S.box === 'inbox' ? sideFoot(sections, mine) : null),
+      sideView(S.box === 'inbox' ? sideFoot(sections, mine) : null),
       h('div', { class: `workarea${message && home ? ' has-chat' : ''}` },
-        // Keyed by the open chat: another chat starts from a fresh pane (its own scroll), the same one is patched.
-        message ? h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${open?.key || S.selected}` }, message) : null,
+        message ? openView(message, open?.key || S.selected) : null,
         home ? homeView() : null)),
     ...panels(),
   ];

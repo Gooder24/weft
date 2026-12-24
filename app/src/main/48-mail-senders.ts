@@ -1,7 +1,7 @@
 import type { Room } from '../types.ts';
 import { LANG, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { codesInInbox, inboxState, batchWindow, sk, MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
+import { codesInInbox, inboxState, batchWindow, sk, MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, renderMaily, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
 import { MAIL_PREFS, SEEN_MAIL, SENDERS, decideRule, forgetSeen, groupSenders, isFresh, markSeen, newSince, rawCount, rawSenders, wanted } from '../mail-senders.ts';
 import { FORWARD, MAX_TO, readForward } from '../mail-forward.ts';
 import type { Forward, Forwards } from '../mail-forward.ts';
@@ -104,7 +104,7 @@ export function pickSender(addr: string | null) {
   S.mailSel = addr;
   S.mailKeep = addr;
   S.mailFlash = '';
-  if (S.selected) select(null); else render();
+  if (S.selected) select(null); else renderMaily();
 }
 /** Videné (Ctrl+E): nothing decided, the sender's mail is seen and the next one opens. */
 export function seenSender() {
@@ -117,7 +117,7 @@ export function seenSender() {
   S.mailKeep = S.mailSel;
   dropUnsub();
   S.mailFlash = T`${s.name}: videné. Keď od nich príde niečo nové, ukáže sa to tu znova.`;
-  render();
+  renderMaily();
 }
 /** Karchi's word on an address. Maily's open sender leaves for the next one (also when decided in Settings);
  *  `fromMaily` says so in a note there. */
@@ -141,7 +141,7 @@ export function decideSender(addr: string, kind: Kind, fromMaily = true, extra: 
     S.mailSel = next?.addr || null;
     S.mailKeep = S.mailSel;
   }
-  render();
+  if (kind === 'hide' && !rules[addr]) renderMaily(); else render(); // wanted mail comes into the inbox
 }
 
 /** The inbox's way into Maily, on top of its list, with the count of new mail from undecided senders. */
@@ -217,7 +217,7 @@ export function senderPane() {
         class: `mailrow${fresh.includes(t) ? '' : ' old'}`, 'data-key': t.id, title: T('Otvoriť mail'),
         onclick: () => { dropUnsub(); select(t.id); },
       }, h('time', {}, `${dayLabel(t.ts)} ${listDate(t.ts).includes(':') ? listDate(t.ts) : ''}`.trim()), h('b', {}, t.subject || T('(bez predmetu)')), h('p', {}, previewOf(t.id)))),
-      list.length > more ? h('button', { class: 'ghost mmore', onclick: () => { S.mailMore = s.addr; render(); } }, T`Ďalšie: ${list.length - more}`) : null),
+      list.length > more ? h('button', { class: 'ghost mmore', onclick: () => { S.mailMore = s.addr; renderMaily(); } }, T`Ďalšie: ${list.length - more}`) : null),
     flash,
     h('div', { class: 'mbar' },
       h('button', { class: 'primary', title: T('Ich maily pôjdu do inboxu medzi chaty'), onclick: () => decideSender(s.addr, 'want') }, icon('check'), h('span', {}, T('Chcem v inboxe')), h('kbd', {}, 'C')),
