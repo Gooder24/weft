@@ -425,13 +425,15 @@ export function forgetAvatars(tell = true) {
  *  complete at once, so Ctrl+K's results and a newly opened chat show their pictures in the first frame instead of
  *  empty circles. The Image objects are held so the decoded copies stay (about 16 KB each). */
 export const AVATAR_WARM = 800;
+/** So many before the inbox is first drawn (about what its first rows show): the rest would hold that back. */
+const AVATAR_FIRST = 24;
 export const avatarImgs = new Map<string, HTMLImageElement>(); // key -> decoded Image
 export let warming = false;
 export let warmAgain = false;
 export function warmAvatars() {
   if (warming) return void (warmAgain = true);
   const gen = avatarGen;
-  const todo = [...avatarRecs.values()].filter((r) => r.blob && !avatarImgs.has(r.key)).sort((a, b) => b.at - a.at).slice(0, AVATAR_WARM - avatarImgs.size).map((r) => r.key);
+  const todo = [...avatarRecs.values()].filter((r) => r.blob && !avatarImgs.has(r.key)).sort((a, b) => b.at - a.at).slice(0, Math.max(0, (S.view === 'main' ? AVATAR_WARM : AVATAR_FIRST) - avatarImgs.size)).map((r) => r.key);
   if (!todo.length) return;
   warming = true;
   const idle: (cb: (d: IdleDeadline) => void, o?: IdleRequestOptions) => unknown = globalThis.requestIdleCallback || ((fn: (d: IdleDeadline) => void) => setTimeout(() => fn({ timeRemaining: () => 8 } as IdleDeadline), 50));
