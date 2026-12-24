@@ -5,7 +5,7 @@ import { setKit } from '../set-kit.ts';
 import type { IconName } from '../icons.ts';
 import type { ApiError } from './01-api.ts';
 import type { CallError, Child, Ev, LinkApp, LinkAgain, LinkField, LinkFlow, LinkStep, Login, Obj, Room } from '../types.ts';
-import { renderSoon, show, labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, weftBrowser, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
+import { renderSoon, show, labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, weftBrowser, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel, renderPanel, renderPanelSoon } from './all.ts';
 import { botSettings } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ chat accounts
 
@@ -139,7 +139,8 @@ export async function refreshLinks() {
   // A bar hidden for one breakage shows again when the account breaks the next time.
   if (S.dismissed) { const now = new Set(downAccounts().map(downKey)); for (const k of S.dismissed) if (!now.has(k)) S.dismissed.delete(k); }
   // The inbox bar follows a login that broke or came back, not only Settings; never under a login form.
-  if (S.panel === 'settings' || (S.view === 'main' && S.panel !== 'link' && JSON.stringify(S.links) !== before)) renderSoon();
+  if (S.view === 'main' && S.panel !== 'link' && JSON.stringify(S.links) !== before) renderSoon();
+  else if (S.panel === 'settings') renderPanelSoon();
 }
 
 /** Bridge states change without Weft asking: the Meta and WhatsApp bridges' bots post each change into their rooms
@@ -366,7 +367,7 @@ export function linkView(): HTMLElement {
 }
 
 /** The shape every pane of Settings is built in (app/src/set-kit.ts). */
-export const sk = setKit(h, () => render());
+export const sk = setKit(h, () => renderPanel());
 
 // Settings: one section at a time, chosen on the left (on a phone, tabs along the top). Arrow keys move
 // between sections; a disconnected account shows on its section's name.
@@ -376,7 +377,7 @@ export const SET_TABS_ALL: [string, string][] = [['messages', T('Správy')], ['m
 export const SET_PAGES: Record<string, string> = { edupage: 'accounts', mail: 'accounts' };
 export function settingsTab(id: string) {
   S.setTab = id;
-  render();
+  renderPanel();
   const nav = SET_PAGES[id] ? null : document.querySelector<HTMLElement>(`.setnav [data-tab="${id}"]`);
   (nav || document.querySelector<HTMLElement>('.setpane [data-root="set-back"]'))?.focus();
 }
@@ -524,7 +525,7 @@ export async function loadDiscordServers() {
   } catch {
     S.discordServers = null;
   }
-  if (S.panel === 'settings') render();
+  if (S.panel === 'settings') renderPanel();
 }
 
 /** On: a server the bridge has not taken yet is bridged with all its channels (new messages only: the bridge
@@ -626,7 +627,7 @@ export async function loadConnectors(change?: { id: string; on?: boolean; trash?
     if (change) alert(T('Nastavenie sa neuložilo.'));
     S.connectors = !change && notOffered((err as CallError).status) ? false : S.connectors ?? null;
   }
-  render();
+  renderPanelSoon();
 }
 export function connectorSettings() {
   const state = S.connectors;
@@ -672,7 +673,7 @@ export async function loadPhones(action?: { remove?: string; code?: boolean }) {
     if (action) alert(T('Nepodarilo sa. Skús to znova.'));
     S.phones = !action && notOffered((err as CallError).status) ? false : S.phones ?? null;
   }
-  render();
+  renderPanelSoon();
   // While a code is shown, look every 5 s whether the phone came.
   clearTimeout((loadPhones as typeof loadPhones & { wait?: ReturnType<typeof setTimeout> }).wait);
   if (S.phoneCode) (loadPhones as typeof loadPhones & { wait?: ReturnType<typeof setTimeout> }).wait = setTimeout(() => { if (S.panel === 'settings' && S.phoneCode) loadPhones(); }, 5000);

@@ -89,11 +89,12 @@ export function setShowAll(on: boolean) {
 export function togglePanel(name: string, tab?: string) {
   if (S.panel === 'link') cancelLink();
   if (tab) S.setTab = tab; // the settings section to open on
+  const over = !S.menu && !S.overlay && S.panel !== 'link'; // nothing else goes away with it
   S.panel = S.panel === name && !tab ? null : name; // a section asked for opens, never closes
   S.menu = false;
   S.overlay = null;
   if (S.panel === 'settings') { calNewCal.asking = null; refreshLinks(); (loadConnectors as (change?: unknown) => unknown)(); (loadPhones as (action?: unknown) => unknown)(); void loadBot(); if (S.links.discord?.length) loadDiscordServers(); }
-  render();
+  if (over) renderPanel(); else render();
   // Settings take the keys: a page of Účty (Maily's keys work only inside it) on its way back, else the menu's tab.
   if (S.panel === 'settings') document.querySelector<HTMLElement>(SET_PAGES[S.setTab!] ? '.setpane [data-root="set-back"]' : '.setnav [aria-selected="true"]')?.focus();
   // With a mouse the cursor waits in the search; on a phone that would pop the keyboard over the map.
@@ -584,6 +585,21 @@ export function renderChat() {
   chatAlone = !S.panel && !S.overlay && S.surface !== 'feed' && lastDrawn?.open?.kind === 'room' && lastDrawn.open.key === selKey() && lastDrawn.box === S.box;
   try { render(); } finally { chatAlone = false; }
 }
+/** Draws the open panel again (or for the first time) and nothing under it: another tab, a row that opens, an answer
+ *  only the panel shows. When what is under it changed as well, everything is drawn. */
+export function renderPanel() {
+  panelAlone = !!S.panel && S.view === 'main' && S.shownKey === (S.selected ? selKey() : null) && lastDrawn?.box === S.box
+    && !!document.querySelector('#app > .shell') && !!document.querySelector('.feed-drawer') === (S.surface === 'feed');
+  try { render(); } finally { panelAlone = false; }
+}
+export let panelAlone = false;
+/** The same for answers that come one after another: one draw shows all that came by the next frame. */
+let panelDue = false;
+export function renderPanelSoon() {
+  if (panelDue) return;
+  panelDue = true;
+  requestAnimationFrame(() => { panelDue = false; if (S.panel && S.panel !== 'link') renderPanel(); });
+}
 /** A chat was just picked in the list: it is drawn first, alone with its row marked, and the list beside it (one less
  *  unread, another title) right after it is on the screen. */
 export function renderOpened() {
@@ -617,6 +633,7 @@ function chatAgain(): Child[] | null {
 export function mainView(): Child[] {
   const again = chatAlone && chatAgain();
   if (again) return again;
+  if (panelAlone) return [ref(document.querySelector('#app > .shell')!), ...panels()];
   opening = false;
   let list = entries(mailBox());
   let open = list.find((e) => e.key === selKey()) || null;
@@ -663,6 +680,12 @@ export function mainView(): Child[] {
         // Keyed by the open chat: another chat starts from a fresh pane (its own scroll), the same one is patched.
         message ? h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${open?.key || S.selected}` }, message) : null,
         home ? homeView() : null)),
+    ...panels(),
+  ];
+}
+/** What stands over the workspace: the open panel, the overlay, the corner windows. */
+function panels(): Child[] {
+  return [
     // Patched, so Skúsiť's typed points and its focus stay under a sync's redraw.
     S.panel === 'grades' ? panel(gradesView()) : null,
     opaque(S.panel === 'settings' ? panel(settingsView()) : null),

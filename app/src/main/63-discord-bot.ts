@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, Obj, Room, RoomModel } from '../types.ts';
-import { S, copyPlain, h, notOffered, phoneTarget, render, sk } from './all.ts';
+import { renderPanelSoon, S, copyPlain, h, notOffered, phoneTarget, render, sk } from './all.ts';
 // ------------------------------------------------------------------ Karchi's own Discord bot
 
 /* The bot (server/connect/discord.ts) is a connector whose chats take messages: they go out as the bot, to the chat of
@@ -50,7 +50,7 @@ export async function loadBot(change?: { token: string } | { remove: true }) {
     else S.discordBot = notOffered((err as CallError).status) ? false : S.discordBot ?? null;
   }
   busy = false;
-  render();
+  renderPanelSoon();
   // Signing in at Discord takes a moment: look again until it is there.
   if (change && (S.discordBot as Bot | null)?.connected && !(S.discordBot as Bot).live) setTimeout(() => { if (S.panel === 'settings') void loadBot(); }, 2000);
 }
