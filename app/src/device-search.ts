@@ -76,6 +76,10 @@ export function editsFor(events: KeptEv[], ev: KeptEv, gone = goneOf(events)) {
 
 /** A chat's copy as search reads it: edits and reactions are no messages, a removed message has no words. */
 export function chunkOf(room: string, events: KeptEv[]): Chunk {
+  for (const work = chunkSteps(room, events); ;) { const step = work.next(); if (step.done) return step.value; }
+}
+/** The same some messages at a time: at each `yield` a question may come between. */
+export function* chunkSteps(room: string, events: KeptEv[]): Generator<void, Chunk, void> {
   const gone = goneOf(events), edits = editsOf(events, gone);
   const parts: string[] = [], at: number[] = [], ts: number[] = [], pos: number[] = [];
   const big = events.length >= BIG, texts: Uint8Array[] = [], senders = new Map<string, number>(), who: number[] = [];
@@ -83,6 +87,7 @@ export function chunkOf(room: string, events: KeptEv[]): Chunk {
   const enc = new TextEncoder();
   let len = 0;
   for (let i = 0; i < events.length; i++) {
+    if (i % 256 === 255) yield;
     const ev = events[i]!;
     if (gone.has(ev.event_id) || relOf(ev)?.rel_type === 'm.replace') continue;
     const edit = edits.get(ev.event_id), text = keptText(ev, edit);

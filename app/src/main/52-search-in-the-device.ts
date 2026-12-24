@@ -6,7 +6,7 @@ import { S, deviceAsk, keepable, kept, roomModel, serverSearch, renderPanelSoon 
  * on asus: a worker (search-worker.ts) holds their words (device-search.ts) and answers each query. It starts with
  * the first Ctrl+K, in the desktop app a while after the start, and reads a chat's copy again when it is written.
  * Asus is asked as before only while the device lacks something: a chat not whole yet, messages that came past a
- * chat's copy and are not loaded, the index still being read (deviceHoldsAll). Offline it finds what the copies hold. */
+ * chat's copy and are not loaded, the index still being read or a copy written since (deviceHoldsAll). Offline it finds what the copies hold. */
 
 /** A message found in a copy, with the text it is listed by and the id of the edit that text is from. */
 export interface DeviceHit { ev: Ev; text: string; by?: string }
@@ -14,6 +14,8 @@ export interface DeviceHit { ev: Ev; text: string; by?: string }
 export const deviceSearch = { ready: false, messages: 0 };
 
 let worker: Worker | null = null, seq = 0;
+/** How many times a copy was written again, and how many of those the index holds. */
+let written = 0, indexed = 0;
 /** The question the worker is answering, and the newest one that came meanwhile (an older one in between is dropped). */
 let asked: { n: number; done: (hits: DeviceHit[] | null) => void } | null = null;
 let waits: { stems: string[]; limit: number; done: (hits: DeviceHit[] | null) => void } | null = null;
@@ -29,20 +31,22 @@ function send(stems: string[], limit: number, done: (hits: DeviceHit[] | null) =
 }
 
 export function deviceSearchStart() {
+  worker?.postMessage({ op: 'soon' });
   if (worker || !S.token || !globalThis.Worker || !globalThis.indexedDB) return;
   let w: Worker;
   try { w = new Worker('/search-worker.js'); } catch { return; }
   worker = w;
-  w.onmessage = (e: MessageEvent<{ op: 'ready'; rooms: number; messages: number } | { op: 'found'; n: number; hits: DeviceHit[] | null } | { op: 'said'; n: number; said: (DeviceSaid | null)[] | null } | { op: 'failed' }>) => {
+  w.onmessage = (e: MessageEvent<{ op: 'ready'; rooms: number; messages: number; upTo: number } | { op: 'found'; n: number; hits: DeviceHit[] | null } | { op: 'said'; n: number; said: (DeviceSaid | null)[] | null } | { op: 'failed' }>) => {
     if (w !== worker) return;
     const m = e.data;
     if (m.op === 'failed') return deviceSearchForget(); // the copies cannot be read: asus is asked as before
     if (m.op === 'ready') {
-      const first = !deviceSearch.ready;
+      const first = !deviceSearch.ready, was = indexed === written;
       Object.assign(deviceSearch, { ready: true, messages: m.messages });
+      indexed = m.upTo;
       // typed while the copies were read; later, a copy was written again: its words may answer the open question
       if (S.overlay?.kind === 'search') (first ? serverSearch : deviceAsk)(S.overlay);
-      if (first && S.panel === 'settings') renderPanelSoon();
+      if ((first || (!was && indexed === written)) && S.panel === 'settings') renderPanelSoon();
       return;
     }
     if (m.op === 'said') { const done = saidAsked.get(m.n); saidAsked.delete(m.n); return void done?.(m.said); }
@@ -60,6 +64,7 @@ export function deviceSearchStart() {
 export function deviceSearchForget() {
   worker?.terminate();
   worker = null;
+  written = indexed = 0;
   Object.assign(deviceSearch, { ready: false, messages: 0 });
   asked?.done(null);
   waits?.done(null);
@@ -70,7 +75,9 @@ export function deviceSearchForget() {
 
 /** hist:<id> was written (main/03-offline.ts keepHistory): its words are read again. */
 export function deviceSearchRoom(id: string) {
-  worker?.postMessage({ op: 'room', id }); // after its first read, when that still runs
+  if (!worker) return;
+  written++;
+  worker.postMessage({ op: 'room', id }); // after its first read, when that still runs, and not while Karchi types a search
 }
 
 /** These messages (`[room id, event id]`) as the chats' copies hold them: null for one no copy holds, and null for all
@@ -106,10 +113,10 @@ function covers(r: Room) {
   if (r.island || tip === undefined || (tip ? !r.events.has(tip) : !!r.tip)) return false;
   return roomModel(r).apartAt <= upTo;
 }
-/** Whether every old message is on the device, so Ctrl+K need not ask asus: the index is read, every chat's copy
+/** Whether every old message is on the device, so Ctrl+K need not ask asus: the index holds every copy as written, every chat's copy
  *  reaches its loaded messages, and EduPage's room (kept whole in memory) is loaded. */
 export function deviceHoldsAll() {
-  if (!deviceSearch.ready || !kept.ready || (S.roomId ? !S.historyDone || S.eduPartial : S.edupage !== false)) return false;
+  if (!deviceSearch.ready || indexed !== written || !kept.ready || (S.roomId ? !S.historyDone || S.eduPartial : S.edupage !== false)) return false;
   for (const r of S.rooms.values()) if (keepable(r) && !covers(r)) return false;
   return true;
 }
