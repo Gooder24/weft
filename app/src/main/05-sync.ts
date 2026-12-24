@@ -36,24 +36,40 @@ export interface ArchiveChat {
   last?: { id: string; ts?: number | string; body?: string; me?: boolean; code?: boolean; [k: string]: unknown } | null;
 }
 
+// How far sync is, for the kept copy (main/03-offline.ts): a start goes on from there, so asus sends what is new and not
+// every chat again.
+let syncAt: { since?: string; fullAt?: number } = {};
+export const syncedTo = () => syncAt;
+let resume: { since: string | null; fullAt: number } = { since: null, fullAt: 0 };
+/** The kept copy Weft opened from holds everything up to `since` (null: it cannot be gone on from). */
+export function resumeFrom(since: string | null, fullAt: number) { resume = { since, fullAt }; }
+
 export async function syncLoop() {
-  let since: string | null = null;
+  let since: string | null = resume.since;
+  let resumed = !!since, first = true;
+  let fullAt = resume.fullAt;
+  resume = { since: null, fullAt: 0 }; syncAt = {};
   const token = S.token; // signed out (or in again as someone) this loop ends; boot() starts the next one
   while (S.token === token) {
     try {
       // Offline a cheap question goes first: a sync to a sleeping asus would hang for minutes.
       if (S.offline) await call('GET', '/versions', undefined, '/_matrix/client', AbortSignal.timeout(4000));
       // set_presence=offline: reading here never shows Karchi as online anywhere.
-      const params: string = `filter=${q(FILTER)}&set_presence=offline&timeout=${since ? 30000 : 0}${since ? `&since=${q(since)}` : ''}`;
-      const data: SyncData = await call<SyncData>('GET', `/sync?${params}`, undefined, undefined, AbortSignal.timeout(since ? 45000 : 120000));
+      const params: string = `filter=${q(FILTER)}&set_presence=offline&timeout=${first ? 0 : 30000}${since ? `&since=${q(since)}` : ''}`;
+      const data: SyncData = await call<SyncData>('GET', `/sync?${params}`, undefined, undefined, AbortSignal.timeout(first ? 120000 : 45000));
       if (S.token !== token) return;
-      const first = !since;
+      // A homeserver put back from a backup is behind the copy: everything comes afresh.
+      if (resumed && first && Number(data.next_batch) < Number(since)) { since = null; resumed = false; S.eduKept = true; continue; }
+      if (!since) fullAt = Date.now();
       since = data.next_batch;
       const back = S.offline;
       S.offline = false;
-      applySync(data, first);
+      const start = first;
+      first = false;
+      applySync(data, start, resumed);
+      syncAt = { since, fullAt };
       // What waits from an earlier window goes out once the first sync is in, online start or not.
-      if (back) reconnected(); else if (first) flushAll();
+      if (back) reconnected(); else if (start) flushAll();
     } catch (err) {
       if (S.token !== token) return;
       if ((err as CallError).status === 401) {
@@ -61,12 +77,14 @@ export async function syncLoop() {
         return show('login');
       }
       if (isNetErr(err)) goOffline();
+      else if (resumed && first) { since = null; resumed = false; S.eduKept = true; continue; } // asus does not know the mark
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
 }
 
-export function applySync(data: SyncData, first: boolean = false) {
+/** `resumed`: the answer goes on from the kept copy (only what is new), so a room it does not name is still there. */
+export function applySync(data: SyncData, first: boolean = false, resumed: boolean = false) {
   // A change made offline wins over the server's older copy until it is sent.
   for (const ev of data.account_data?.events || []) {
     if (ev.type === WINDOW) takeWindow(ev.content);
@@ -87,7 +105,10 @@ export function applySync(data: SyncData, first: boolean = false) {
       S.roomId = roomId;
       loadHistory(room.timeline?.prev_batch as string | null);
     }
-    if (roomId === S.roomId) all.forEach(addEvent);
+    if (roomId === S.roomId) {
+      all.forEach(addEvent);
+      if (first && resumed && room.timeline?.limited) { S.historyDone = false; void loadHistory(room.timeline.prev_batch || null); } // more came than one answer holds
+    }
     else updateRoom(roomOf(roomId), room);
     if (!first && roomId !== S.roomId) ringCalls(S.rooms.get(roomId), room.timeline?.events);
     // A bridge bot's state notice (logged out, connected again): the accounts' bar follows it.
@@ -101,7 +122,7 @@ export function applySync(data: SyncData, first: boolean = false) {
   if (first && S.fromSnapshot) {
     const joined = data.rooms?.join || {};
     const waiting = new Set(outbox().map((it) => it.room));
-    for (const id of S.snapRooms || []) {
+    for (const id of resumed ? [] : S.snapRooms || []) {
       if (id in joined || waiting.has(id) || S.rooms.get(id)?.archiveOnly) continue;
       S.rooms.delete(id);
       if (S.selected === id) S.selected = null;

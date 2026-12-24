@@ -1,8 +1,8 @@
 import { T } from '../i18n.ts';
 import { BEACON_INFO } from '../location.ts';
-import { mergeKept, settleTies } from '../page-order.ts';
+import type { KeptPage } from '../keep-worker.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, bridgeChannel, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
+import { inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -22,6 +22,8 @@ export interface SnapRoom {
   id: string; app: string | null; created: number; bridgeName?: string; server?: string; serverId?: string; archiveOnly: boolean;
   readAt: number; readTo?: number; unread: number; state: Map<string, Content>; members: Map<string, Member>; receipts: Map<string, string>;
   receiptAt: Map<string, number>; events: Ev[]; bridgebot: string; sent: [string, Sent][]; talk: number[] | null;
+  /** Where the homeserver's older messages go on below `events`, and the newest message sync had brought. */
+  prev?: string | null; tip?: string;
 }
 /** A bridge's word about one of Karchi's messages, as Room.sent keeps it (main/06-bridged-chats.ts sendStatusIn). */
 export type Sent = Room['sent'] extends Map<string, infer V> ? V : never;
@@ -29,6 +31,8 @@ export type Sent = Room['sent'] extends Map<string, infer V> ? V : never;
 export interface Snapshot {
   user: string | null; at: number; account: Record<string, Obj | undefined>; logins: Login[]; links: Record<string, Logins>;
   roomId: string | null; edu: Ev[]; eduSent: string[]; names: Map<string, string>; rooms: SnapRoom[];
+  /** The sync answer the copy holds everything up to, and when a whole sync last came (main/05-sync.ts resumeFrom). */
+  since?: string; fullAt?: number;
 }
 /** A text message waiting in the outbox (ep_outbox): it keeps its transaction id, so sending it again never doubles it. */
 export interface Queued { txn: string; room: string; at: number; content: Content }
@@ -182,10 +186,32 @@ export function kvDo<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) =>
     tx.onerror = tx.onabort = () => reject(tx.error);
   }));
 }
-export const readSnapshot = () => kvDo<Snapshot | undefined>('readonly', (st) => st.get('snapshot')).catch(() => null);
+// The copy lies in the store in pieces, so what did not change is not written again: `snap-head` (who, when, how far
+// sync was; written last), `snap-account`, `snap-edu` and a `snap:<id>` for each room. `snapshot` was the whole copy in
+// one piece until 2026-12-24; now only when it was written, for no user, so a window of an older release leaves it be.
+const SNAP_ROOMS = () => IDBKeyRange.bound('snap:', 'snap:\uffff');
+type SnapHead = Omit<Snapshot, 'rooms' | 'edu' | 'names' | 'account'> & { rooms: string[] };
+export async function readSnapshot(): Promise<Snapshot | null | undefined> {
+  try {
+    let head: SnapHead | undefined, old: Snapshot | undefined, account: Snapshot['account'] | undefined, edu: Pick<Snapshot, 'edu' | 'names'> | undefined;
+    const rooms = await kvDo<SnapRoom[]>('readonly', (st) => {
+      const a = st.get('snap-head'), b = st.get('snap-account'), c = st.get('snap-edu'), d = st.get('snapshot');
+      a.onsuccess = () => { head = a.result; };
+      d.onsuccess = () => { old = d.result; };
+      b.onsuccess = () => { account = b.result; };
+      c.onsuccess = () => { edu = c.result; };
+      return st.getAll(SNAP_ROOMS()) as IDBRequest<SnapRoom[]>;
+    });
+    if (!head) return old?.user ? old : undefined;
+    const ids = new Set((head as SnapHead).rooms);
+    return { ...(head as SnapHead), account: account || {}, edu: edu?.edu || [], names: edu?.names || new Map(), rooms: rooms.filter((r) => ids.has(r.id)) };
+  } catch { return null; }
+}
 export function forgetSnapshot() {
   globalThis.caches?.delete('weft-media-v1');
-  keptOpen = null;
+  keepWorkerEnd();
+  snapKept.clear();
+  snapParts = [];
   keptRead = null;
   keptLife++;
   deviceSearchForget();
@@ -202,36 +228,71 @@ export function keepSoon() {
   keepTimer = setTimeout(() => { keepTimer = null; (globalThis.requestIdleCallback || setTimeout)(keepNow, { timeout: 5000 }); }, 15000);
 }
 
+/** What the kept copy holds: the version of each room, and what its account and EduPage pieces were made from. */
+const snapKept = new Map<string, string>();
+let snapParts: unknown[][] = [];
+let keeping = false;
+const same = (a: unknown[] | undefined, b: unknown[]) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
 export async function keepNow() {
-  if (!S.token || S.offline || S.eduKept || !S.historyDone) return;
-  let edu: Ev[] = [...S.events.values()];
-  if (S.eduPartial) {
-    const have = new Set(edu.map((ev) => ev.event_id));
-    edu = [...((await readSnapshot())?.edu || []).filter((ev) => !have.has(ev.event_id)), ...edu];
-  }
-  const at = Date.now();
-  const rooms: SnapRoom[] = [];
-  for (const r of S.rooms.values()) {
-    // Old chats only in the archive (thousands) come back from asus; reading them needs asus anyway.
-    if (!r.app || r.space || r.archiveOnly || r.statusRoom) continue;
-    const all = [...r.events.values()].filter((ev) => !ev.pending).sort((a, b) => a.origin_server_ts - b.origin_server_ts);
-    if (all.length > 80 && histKept.get(r.id) !== all.length) keepHistory(r.id, all, r.sent);
-    // A live share's beacon_info stays however many beacons came after it (56-location.ts reads them through it).
-    const events = [...all.slice(0, -80).filter((ev) => BEACON_INFO.includes(ev.type)), ...all.slice(-80)];
-    const kept = new Set(events.map((ev) => ev.event_id));
-    rooms.push({ id: r.id, app: r.app, created: r.created, bridgeName: r.bridgeName, server: r.server, serverId: r.serverId, archiveOnly: !!r.archiveOnly,
-      readAt: r.readAt, readTo: r.readTo, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events,
-      bridgebot: r.bridgebot, sent: [...r.sent].filter(([id]) => kept.has(id)), talk: talkOf(r) });
-  }
-  const eduIds = new Set(edu.map((ev) => ev.event_id));
-  const snap: Snapshot = { user: S.userId, at, account: S.account, logins: S.logins, links: S.links,
-    roomId: S.roomId, edu, eduSent: [...S.eduSent].filter((id) => eduIds.has(id)), names: S.names, rooms };
-  kvDo('readwrite', (st) => st.put(snap, 'snapshot')).then(() => { if (S.userId === snap.user) sinceKept(at); }).catch(() => {});
+  if (!S.token || S.offline || S.eduKept || !S.historyDone || keeping) return;
+  keeping = true;
+  try { await keepPieces(); } catch { /* no room on the device, or signed out meanwhile: the copy before stays */ } finally { keeping = false; }
   histAll ||= keepAllHistory().catch(() => {}).then(keepAllFiles).catch(() => {}).then(() => new Promise((done) => setTimeout(done, 3600e3))).then(() => { histAll = null; });
 }
+async function keepPieces() {
+  const life = keptLife, user = S.userId, at = Date.now();
+  const { since, fullAt } = syncedTo(); // before the rooms are read: one that changes meanwhile comes again after it
+  const write = (key: string, value: unknown) => { if (life !== keptLife || S.userId !== user) throw new Error('signed out'); return kvDo('readwrite', (st) => st.put(value, key)); };
+  const ids: string[] = [];
+  let busy = performance.now();
+  for (const r of [...S.rooms.values()]) {
+    if (r.archiveOnly) continue; // old chats only in the archive (thousands) come back from asus
+    ids.push(r.id);
+    const version = `${r.version}|${r.unread}|${r.readAt}|${r.readTo}|${r.receipts.get(S.userId!)}`;
+    if (snapKept.get(r.id) === version) continue;
+    if (performance.now() - busy > 6) { await new Promise((done) => setTimeout(done)); busy = performance.now(); } // the keys and the screen go between
+    const chat = !!r.app && !r.space && !r.statusRoom;
+    const { events, prev } = snapEvents(r);
+    if (chat && r.events.size > 80) void keepHistory(r.id, loadedOf(r), r.sent);
+    const has = new Set(events.map((ev) => ev.event_id));
+    await write(`snap:${r.id}`, { id: r.id, app: r.app, created: r.created, bridgeName: r.bridgeName, server: r.server, serverId: r.serverId, archiveOnly: false,
+      readAt: r.readAt, readTo: r.readTo, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events, prev, tip: r.tip,
+      bridgebot: r.bridgebot, sent: [...r.sent].filter(([id]) => has.has(id)), talk: talkOf(r) } satisfies SnapRoom);
+    snapKept.set(r.id, version);
+  }
+  const account = Object.entries(S.account).flat();
+  if (!same(snapParts[0], account)) { await write('snap-account', S.account); snapParts[0] = account; }
+  const edu = [S.events, S.events.ver, S.names.ver, S.eduPartial];
+  if (!same(snapParts[1], edu)) {
+    let list: Ev[] = [...S.events.values()];
+    if (S.eduPartial) { const have = new Set(list.map((ev) => ev.event_id)); list = [...((await readSnapshot())?.edu || []).filter((ev) => !have.has(ev.event_id)), ...list]; }
+    await write('snap-edu', { edu: list, names: new Map(S.names) });
+    snapParts[1] = edu;
+  }
+  await write('snap-head', { user, at, logins: S.logins, links: S.links, roomId: S.roomId, eduSent: [...S.eduSent].filter((id) => S.events.has(id)),
+    rooms: ids, ...(S.eduPartial || S.fromSnapshot ? {} : { since, fullAt }) } satisfies SnapHead);
+  await write('snapshot', { user: null, at });
+  sinceKept(at);
+  // rooms left since: their pieces go
+  const gone = ((await kvDo('readonly', (st) => st.getAllKeys(SNAP_ROOMS()))) as string[]).filter((key) => !S.rooms.has(key.slice(5)));
+  if (gone.length && life === keptLife) await kvDo('readwrite', (st) => { for (const key of gone) st.delete(key); return st.count(); });
+}
+/** A room's newest messages for the copy: whole sync answers from the newest back, at least 80 messages when it has
+ *  them, so `prev` (the homeserver's mark below the oldest of them) says where older ones go on. */
+function snapEvents(r: Room): { events: Ev[]; prev: string | null } {
+  const runs = r.runs || [];
+  let from = runs.length, n = 0;
+  while (from > 0 && n < 80) n += runs[--from]!.ids.length;
+  if (from > 0) runs.splice(0, from); // never needed again
+  const ids = new Set(runs.flatMap((run) => run.ids));
+  // A live share's beacon_info stays however many beacons came after it (56-location.ts reads them through it).
+  const events = [...r.events.values()].filter((ev) => !ev.pending && (ids.has(ev.event_id) || BEACON_INFO.includes(ev.type))).sort(byTime);
+  return { events, prev: runs[0]?.prev ?? null };
+}
 
-/** How many messages of a room hist:<id> was last merged with: it is written again only when more came. */
-const histKept = new Map<string, number>();
+/** The messages of each room hist:<id> was given this session: only new ones (and those of their millisecond, whose
+ *  order they may change) go again. */
+const histKept = new Map<string, WeakSet<Ev>>();
 const byTime = (a: Ev, b: Ev) => a.origin_server_ts - b.origin_server_ts;
 const loadedOf = (r: Room) => [...r.events.values()].filter((ev) => !ev.pending).sort(byTime);
 /** hist:<id> of a room holds every message from its start up to this time (keepAllHistory paged it to the start). */
@@ -289,7 +350,6 @@ export async function importsSeen(stamp: string) {
     if (kept.imports !== undefined) {
       kept.whole.clear();
       kept.tips.clear();
-      keptOpen = null;
       filesForget(); // the old messages it brought have files too
       if (kept.ready) for (const r of S.rooms.values()) if (r.paged) stale.add(r);
     }
@@ -314,35 +374,55 @@ export function keptCount() {
  *  EduPage's own room keeps its whole copy by itself (Snapshot.edu). */
 export const keepable = (r: Room) => !!r.app && (r.app !== 'edupage' || !!r.archiveOnly) && !r.space && !r.statusRoom;
 
-/** The last chat read from the device's copy, so a chat scrolled up reads its copy once. */
-let keptOpen: { id: string; events: Ev[]; sent: [string, Sent][] } | null = null;
-async function keptOf(id: string) {
-  if (keptOpen?.id === id) return keptOpen;
-  const [events, sent] = await Promise.all([`hist:${id}`, `sent:${id}`].map((key) => kvDo<unknown>('readonly', (st) => st.get(key)).catch(() => undefined)));
-  return keptOpen = { id, events: (events || []) as Ev[], sent: (sent || []) as [string, Sent][] };
+// The copies are read and written by a worker (keep-worker.ts): a long chat's has tens of thousands of messages.
+let keeper: Worker | null = null, keeperSeq = 0;
+type KeepAnswer = { n: number; ok?: boolean; full?: boolean; page?: KeptPage };
+const keeperAsked = new Map<number, (a: KeepAnswer) => void>();
+function keepWorker() {
+  if (!keeper) {
+    const w = keeper = new Worker('/keep-worker.js');
+    w.onmessage = (e: MessageEvent<KeepAnswer>) => { const done = keeperAsked.get(e.data.n); keeperAsked.delete(e.data.n); done?.(e.data); };
+    w.onerror = () => { if (w === keeper) keepWorkerEnd(); };
+  }
+  return keeper;
 }
+/** Signed out, or the worker failed: whoever waits hears that it did not go. */
+function keepWorkerEnd() {
+  keeper?.terminate();
+  keeper = null;
+  histKept.clear();
+  for (const [n, done] of keeperAsked) done({ n, ok: false });
+  keeperAsked.clear();
+}
+const keepAsk = (m: Record<string, unknown>) => new Promise<KeepAnswer>((done) => { const n = ++keeperSeq; keeperAsked.set(n, done); keepWorker().postMessage({ ...m, n }); });
+/** Writes of one chat go one after another, so the pieces of two never mix. */
+const keepQueue = new Map<string, Promise<unknown>>();
 
 /** Adds a room's loaded messages to hist:<id>, and the bridges' word on Karchi's own to sent:<id>. Never shrinks them:
  *  a session that loaded less (a limited sync emptied the room, Weft was just opened) keeps what an earlier one scrolled
  *  to; the same message is kept as it is now (edited, removed). false: it was not written (no room on the device: `kept.full`). */
-function keepHistory(id: string, events: Ev[], sent: Room['sent']) {
-  histKept.set(id, events.length);
-  if (keptOpen?.id === id) keptOpen = null;
-  return kvDo('readwrite', (st) => {
-    const get = st.get(`hist:${id}`);
-    get.onsuccess = () => {
-      st.put(mergeKept((get.result || []) as Ev[], events), `hist:${id}`);
-    };
-    if (sent.size) {
-      const was = st.get(`sent:${id}`);
-      was.onsuccess = () => { st.put([...new Map([...((was.result || []) as [string, Sent][]), ...sent])], `sent:${id}`); };
+function keepHistory(id: string, events: Ev[], sent: Room['sent']): Promise<boolean> {
+  const run = (keepQueue.get(id) || Promise.resolve()).then(async () => {
+    let had = histKept.get(id);
+    if (!had) histKept.set(id, (had = new WeakSet()));
+    const times = new Set(events.filter((ev) => !had.has(ev)).map((ev) => ev.origin_server_ts));
+    if (!times.size) return true;
+    const fresh = events.filter((ev) => times.has(ev.origin_server_ts));
+    for (let i = 0; i < fresh.length; i += 200) {
+      if (i) await new Promise((done) => setTimeout(done));
+      if (histKept.get(id) !== had) return false; // the copies were forgotten meanwhile
+      keepWorker().postMessage({ op: 'part', id, events: fresh.slice(i, i + 200) });
     }
-    return get;
-  }).then(() => { deviceSearchRoom(id); return true; }, (err: unknown) => {
-    histKept.delete(id);
-    if ((err as DOMException | null)?.name === 'QuotaExceededError') kept.full = true;
-    return false;
-  });
+    const { ok, full } = await keepAsk({ op: 'add', id, sent: [...sent] });
+    if (full) kept.full = true;
+    if (!ok) return false;
+    for (const ev of fresh) had.add(ev);
+    deviceSearchRoom(id);
+    return true;
+  }).catch(() => false);
+  keepQueue.set(id, run);
+  void run.then(() => { if (keepQueue.get(id) === run) keepQueue.delete(id); });
+  return run;
 }
 /** The background paging of every chat (keepAllHistory) and the taking of their files after it (keepAllFiles) while
  *  they run, and an hour after them, then they run again. */
@@ -455,34 +535,9 @@ export function keptReaches(r: Room) {
 export async function readKept(r: Room, need?: string) {
   r.loading = true;
   const epoch = r.epoch;
-  const copy = await keptOf(r.id);
-  let n = 0;
-  if (epoch === r.epoch) {
-    const taking = new Set<string>();
-    // a message the copy does not hold (found under another id) is not looked for through all of it
-    let i = copy.events.length - 1, found = !need || !copy.events.some((ev) => ev.event_id === need);
-    for (; i >= 0 && (n < 500 || !found); i--) {
-      const ev = copy.events[i]!, have = r.events.get(ev.event_id);
-      if (have && !have.archivePreview) continue;
-      taking.add(ev.event_id);
-      found ||= ev.event_id === need;
-      n++;
-    }
-    // Oldest first. The timeline sorts by time alone, so messages of one millisecond show in the order they entered
-    // the room in: each such run with a message from the copy enters again in the copy's order, the loaded ones too.
-    const all = copy.events;
-    for (let j = i + 1, k = j; j < all.length; j = k + 1) {
-      for (k = j; k + 1 < all.length && all[k + 1]!.origin_server_ts === all[j]!.origin_server_ts;) k++;
-      if (k === j) { const ev = all[j]!; if (taking.has(ev.event_id)) r.events.set(ev.event_id, ev); continue; }
-      const run = all.slice(j, k + 1);
-      if (!run.some((ev) => taking.has(ev.event_id))) continue;
-      for (const ev of run) {
-        const put = taking.has(ev.event_id) ? ev : r.events.get(ev.event_id);
-        if (put) { r.events.delete(ev.event_id); r.events.set(ev.event_id, put); }
-      }
-    }
-    for (const [id, word] of copy.sent) if (!r.sent.has(id)) r.sent.set(id, word);
-    if (i < 0) {
+  const page = await keptPage(r, need);
+  if (page && epoch === r.epoch) {
+    if (!page.left) {
       r.keptAll = true;
       if (r.archiveOnly) r.historyDone = true;
       else {
@@ -498,25 +553,41 @@ export async function readKept(r: Room, need?: string) {
     r.version++;
   }
   r.loading = false;
-  refresh();
-  return n > 0;
+  refreshNews();
+  return !!page?.taken;
+}
+/** The copy's next page into the room; null when the copy cannot be read (or the room was emptied meanwhile). */
+async function keptPage(r: Room, need?: string, limit = 200): Promise<KeptPage | null> {
+  const epoch = r.epoch;
+  let have = '';
+  for (const ev of r.events.values()) if (!ev.archivePreview) have += `${ev.event_id}\n`;
+  const { page } = await keepAsk({ op: 'page', id: r.id, have, need, limit });
+  if (!page || epoch !== r.epoch) return null;
+  for (const x of page.take) {
+    const ev = typeof x === 'string' ? r.events.get(x) : x as unknown as Ev;
+    if (!ev) continue;
+    if (r.events.has(ev.event_id) && !(typeof x !== 'string' && r.events.get(ev.event_id)!.archivePreview)) r.events.delete(ev.event_id);
+    r.events.set(ev.event_id, ev);
+  }
+  for (const [id, word] of page.sent as [string, Sent][]) if (!r.sent.has(id)) r.sent.set(id, word);
+  return page;
 }
 
-/** Offline: the room's kept older messages come back into it, once (main/09-ringing.ts historyPage). */
+/** Offline: the room's kept older messages come back into it, a page at a time (main/09-ringing.ts historyPage). */
 export async function readKeptHistory(r: Room) {
-  r.histRead = true;
   r.loading = true;
-  const copy = await keptOf(r.id);
-  for (const ev of copy.events) if (!r.events.has(ev.event_id) || r.events.get(ev.event_id)!.archivePreview) r.events.set(ev.event_id, ev);
-  settleTies(r.events, copy.events.map((ev) => ev.event_id).reverse());
-  for (const [id, word] of copy.sent) if (!r.sent.has(id)) r.sent.set(id, word);
+  const page = await keptPage(r);
   r.loading = false;
   // Nothing older comes until the network does: the chat shows all it has (a merged chat no longer waits for this
   // part's older messages, which would hide the others' older ones). reconnected() takes it back.
-  if (!r.historyDone) r.historyDone = r.keptDone = true;
+  if (!page?.left) { r.histRead = true; if (!r.historyDone) r.historyDone = r.keptDone = true; }
   r.version++;
-  refresh();
+  refreshNews();
 }
+
+/** Whether sync can go on from the copy, so asus sends only what is new; once a week everything comes afresh. */
+const WHOLE_EVERY = 7 * 864e5;
+export const resumable = (snap: Snapshot) => !!snap.since && Date.now() - (snap.fullAt || 0) < WHOLE_EVERY;
 
 /** Fills Weft from the kept copy, before the first sync (offline, or online while asus answers). */
 export function hydrate(snap: Snapshot) {
@@ -530,7 +601,8 @@ export function hydrate(snap: Snapshot) {
   if (!S.logins.length) S.logins = snap.logins || [];
   S.links = snap.links || {};
   S.roomId = snap.roomId;
-  S.eduKept = true; // the first sync takes the EduPage room over and pages its history again
+  resumeFrom(resumable(snap) ? snap.since! : null, snap.fullAt || 0);
+  S.eduKept = !resumable(snap); // a whole first sync takes the EduPage room over and pages its history again
   for (const [id, name] of snap.names || []) if (!S.names.has(id)) S.names.set(id, name); // the archive's may be in already
   for (const ev of snap.edu || []) S.events.set(ev.event_id, ev);
   for (const id of snap.eduSent || []) S.eduSent.add(id);
@@ -539,10 +611,11 @@ export function hydrate(snap: Snapshot) {
     const r = roomOf(x.id);
     Object.assign(r, { app: x.app, created: x.created || 0, bridgeName: x.bridgeName, server: x.server || '', serverId: x.serverId || '', archiveOnly: x.archiveOnly,
       readAt: x.readAt, readTo: x.readTo || 0, unread: x.unread || 0, state: x.state || new Map<string, Content>(), members: x.members || new Map<string, Member>(), receipts: x.receipts || new Map<string, string>(), receiptAt: x.receiptAt || new Map<string, number>(),
-      bridgebot: x.bridgebot || '', sent: new Map(x.sent || []), talkKept: x.talk || [] });
+      bridgebot: x.bridgebot || '', sent: new Map(x.sent || []), talkKept: x.talk || [], tip: x.tip || undefined, prevBatch: x.prev || null,
+      runs: [{ prev: x.prev || null, ids: x.events.map((ev) => ev.event_id) }], space: r.state.get('m.room.create|')?.type === 'm.space' });
+    for (const [key, c] of x.state || []) if (key.startsWith('m.bridge|')) roomState(r, { type: 'm.bridge', state_key: key.slice(9), content: c } as Ev);
     for (const ev of x.events) r.events.set(ev.event_id, ev);
     if (r.archiveOnly) r.matrixDone = true;
-    r.statusRoom = r.app === 'whatsapp' && bridgeChannel(r) === 'status@broadcast'; // a copy kept before it was left out
     const read = since.reads[r.id];
     if (read && read.at > snap.at) { r.unread = 0; r.receipts.set(S.userId!, read.ev); r.receiptAt.delete(S.userId!); r.readAt = Math.max(r.readAt, read.at); }
     r.version++;

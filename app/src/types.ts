@@ -86,6 +86,8 @@ export interface Room {
   keptDone?: boolean;
   /** The newest message sync brought into the room: the device's copy is whole up to it (main/03-offline.ts HIST_TIP). */
   tip?: string;
+  /** The messages of each sync answer in order, with the homeserver's mark for what is older than it (snapEvents). */
+  runs?: { prev: string | null; ids: string[] }[];
   /** Older messages were read into the room this session (main/09-ringing.ts historyPage, loadContext). */
   paged?: boolean;
   /** While keepAllHistory pages the room: what sync brought meanwhile, which stays when its pages are dropped. */

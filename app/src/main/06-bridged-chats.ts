@@ -187,10 +187,11 @@ export function updateRoom(r: Room, data: RoomSync) {
   for (const ev of data.state?.events || []) roomState(r, ev);
   const tl: NonNullable<RoomSync['timeline']> = data.timeline || {};
   // A gap after a long time offline: drop what is held and page back from the new start.
-  if (tl.limited && r.events.size) { r.events.clear(); r.historyDone = r.matrixDone = r.keptAll = r.island = false; r.prevBatch = null; r.epoch = (r.epoch || 0) + 1; r.archiveRetry = 0; }
+  if (tl.limited && r.events.size) { r.events.clear(); r.historyDone = r.matrixDone = r.keptAll = r.island = false; r.prevBatch = null; r.epoch = (r.epoch || 0) + 1; r.archiveRetry = 0; r.runs = []; }
   if (!r.prevBatch && !r.matrixDone) r.prevBatch = tl.prev_batch || null;
   // A live share running since before this sync's timeline: its beacons reference it (56-location.ts).
   for (const ev of data.state?.events || []) if (BEACON_INFO.includes(ev.type) && ev.event_id) r.events.set(ev.event_id, ev);
+  if (tl.events?.length) (r.runs ||= []).push({ prev: tl.prev_batch || null, ids: tl.events.flatMap((ev) => ev.event_id || []) });
   for (const ev of tl.events || []) roomEvent(r, ev);
   if (data.unread_notifications) r.unread = data.unread_notifications.notification_count || 0;
   for (const ev of data.ephemeral?.events || []) {

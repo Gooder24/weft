@@ -177,6 +177,7 @@ async function inBrowser(w: Weft) {
     await key('Escape');
     await search('pivnic');
     await found('Stan je v pivnici', 'Ctrl+K nenájde starú správu podľa textu, ktorý má znova po odstránení úpravy');
+    await Bun.sleep(600); // asus is asked once the typing rests (250 ms); the device's own answer may come sooner
     if (!searches().length) fail('po odstránení úpravy, ktoré kópia ešte nemá, sa Weft servera na staré správy nespýtal');
     await key('Escape');
 
@@ -232,6 +233,7 @@ async function inBrowser(w: Weft) {
     await until(page, () => !(document.querySelector('.cmd') as HTMLElement | null)?.innerText.includes('Kufor'), 'Ctrl+K ďalej ukazuje správu podľa úpravy, ktorú odstránili');
     await key('Escape');
     await comes('bicykel', 'Bicykel je požičaný', 'Ctrl+K nenájde starú správu podľa pôvodného textu, keď jej úpravu odstránili');
+    await Bun.sleep(600); // asus is asked once the typing rests (250 ms); the device's own answer may come sooner
     if (!searches().length) fail('po odstránení načítanej úpravy sa Weft servera na staré správy nespýtal');
     await key('Escape');
 
