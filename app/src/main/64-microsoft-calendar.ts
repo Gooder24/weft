@@ -118,8 +118,9 @@ export async function msEnsure(force = false) {
         return { ...a, calendars: a.calendars.map((c) => (c.error && same && old?.calendars.find((x) => x.id === c.id)) || c) };
       });
       const kept = { user: S.userId as string, from: +from, to: +to, at: Date.now(), accounts };
-      const changed = !before || before.from !== kept.from || before.to !== kept.to || JSON.stringify(before.accounts) !== JSON.stringify(accounts);
-      if (changed) { msTook(kept); msKeep(); calRemindCheck(); refreshHome(); } else before.at = kept.at;
+      const changed = !before || JSON.stringify(before.accounts) !== JSON.stringify(accounts);
+      if (changed || before.from !== kept.from || before.to !== kept.to) { msTook(kept); msKeep(); calRemindCheck(); } else before.at = kept.at;
+      if (changed) refreshHome(); // more days with nothing more in them look the same
       msCal.failedAt = 0;
     }
   } catch (err) {
