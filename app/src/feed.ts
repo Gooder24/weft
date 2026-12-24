@@ -5,7 +5,7 @@
 import { T, LOCALE } from './i18n.ts';
 import { icon } from './icons.ts';
 import { setKit } from './set-kit.ts';
-import type { CallError, Child, H, Kv } from './types.ts';
+import type { CallError, Child, H, Kv, ViewNode } from './types.ts';
 
 type Source = { id: string; url: string; name: string; category?: string };
 type Asset = { type?: string; role?: string; poster?: number };
@@ -33,9 +33,17 @@ type Media = { busy?: boolean; url?: string; error?: string };
 type Deps = {
   h: H; kv: Kv; refresh: () => void;
   /** Draws in the next frame, once for all that came before it: for answers nobody waits for in sight. */
-  soon?: () => void; offline: () => boolean; user: () => string; settingsPanel: () => void;
+  soon?: () => void;
+  /** Draws Feed alone, not the window around it. */
+  redraw: () => void;
+  /** Stands for an element that is on the screen already and stays as it is. */
+  ref: (el: Node) => Node;
+  /** Draws the open Settings alone. */
+  redrawSettings: () => void;
+  offline: () => boolean; user: () => string; settingsPanel: () => void;
   schedule: (item: FeedItem) => void; close: () => void; isOpen?: () => boolean; readingWindow: () => ReadingWindow | null;
-  onWindow: (w: ReadingWindow) => void; windowsLeft: () => number;
+  /** Whether the reading window changed, which the messages show too. */
+  onWindow: (w: ReadingWindow) => boolean; windowsLeft: () => number;
   /** Feed opens a window for itself only; the waiting messages stay for the eye. */
   feedOnly: () => boolean;
   /** The feed server's API; 'MEDIA' fetches a picture or video as a Blob. */
@@ -43,10 +51,12 @@ type Deps = {
 };
 /** Tiles drawn at once; „Zobraziť ďalšie“ adds as many again (sixty YouTube channels bring hundreds of videos). */
 const PAGE = 120;
+/** Tiles that come to the screen at one go; the rest of the page follows a frame at a time. */
+const STEP = 16;
 /** What the feed service answers a refused setting with. */
 type SettingsError = CallError & { status: number; details?: { field?: string; invalidIndices?: number[] } };
-export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user, settingsPanel, schedule, close, isOpen = () => false, readingWindow, onWindow, windowsLeft, feedOnly }: Deps) {
-  const sk = setKit(h, () => refresh());
+export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, redrawSettings, offline, user, settingsPanel, schedule, close, isOpen = () => false, readingWindow, onWindow, windowsLeft, feedOnly }: Deps) {
+  const sk = setKit(h, () => redrawSettings());
   const state: {
     doc: FeedDoc | null; busy: boolean; error: string; open: string | null; addUrl: string; addName: string; addCat: string;
     catDraft: Record<string, string>; reader: string | null; sel: string | null; limit: number;
@@ -68,9 +78,14 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
   const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' }), day = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'numeric' });
   const pending = () => { try { return JSON.parse(localStorage.getItem(key()) || 'null'); } catch { return null; } };
   const cfg = (): Settings => ({ sources: [], hiddenStories: {}, instagram: false, ...state.doc?.settings, ...pending() });
+  let windowMoved = false;
+  /** Draws what an answer brought: Feed alone, unless the reading window changed. */
+  function drawAnswer() { if (windowMoved) { windowMoved = false; refresh(); } else if (isOpen()) redraw(); else soon(); }
   function accept(doc: FeedDoc) {
-    if (doc.window) onWindow(doc.window);
+    if (doc.window && onWindow(doc.window)) windowMoved = true;
     state.doc = { ...doc, items: doc.access === false ? state.doc?.items || [] : [...new Map([...(doc.items || []), ...(doc.hiddenItems || [])].map((item) => [item.id, item] as const)).values()].sort((a, b) => (b.at || 0) - (a.at || 0)) };
+    const now = new Set(state.doc.items!.map((i) => i.id));
+    for (const id of tileOf.keys()) if (!now.has(id)) tileOf.delete(id);
     kv('readwrite', (st) => st.put({ user: user(), doc: state.doc }, 'feed')).catch(() => {});
   }
   async function load() {
@@ -102,7 +117,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
         void readRest();
       }
     } catch (err) { if (run === generation) state.error = T`Feed sa nenačítal: ${(err as Error).message}`; }
-    finally { if (run === generation) { state.busy = false; soon(); } }
+    finally { if (run === generation) { state.busy = false; drawAnswer(); } }
   }
   /** After a refresh answered with its quick part: X and Instagram join by themselves once the server has read them. */
   async function readRest() {
@@ -116,7 +131,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
         accept(doc);
       }
     } catch (err) { if (run === generation && active()) state.error = T`Feed sa nenačítal: ${(err as Error).message}`; }
-    finally { if (run === generation) { state.rest = false; refresh(); } }
+    finally { if (run === generation) { state.rest = false; drawAnswer(); } }
   }
   function flush(): Promise<void> {
     if (flushing) return flushing.catch(() => {}).then(flush);
@@ -303,8 +318,11 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
       if (!blob) throw new Error(T('Toto médium ešte nie je uložené offline.'));
       media.set(id, { url: URL.createObjectURL(blob) });
     } catch (err) { if (run === generation) media.set(id, { error: (err as Error).message }); }
-    if (run === generation) refresh();
+    if (run === generation) redrawSoon();
   }
+  let frame = 0;
+  /** Pictures come several at a time: one draw a frame shows them all. */
+  function redrawSoon() { frame ||= requestAnimationFrame(() => { frame = 0; if (isOpen()) redraw(); }); }
   function retry(item: FeedItem, index: number) { media.delete(`${item.id}:${index}`); want(item, index); }
   // Which category an item is in, and the pictures of one role (avatar, media, quote, thumb …) with their index.
   // Karchi's own topics (a source's `category`, set in Zdroje a filtre) follow the networks as `topic:<name>`;
@@ -350,15 +368,15 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
   async function update() {
     if (!active() || state.busy || state.rest || offline()) return;
     const run = generation;
-    state.busy = true; refresh();
+    state.busy = true; redraw();
     try { const doc = await api('POST', '/refresh', { first: true }); if (run !== generation) return; accept(doc); state.error = ''; void readRest(); }
     catch (err) { if (run === generation) state.error = T`Feed sa neobnovil: ${(err as Error).message}`; }
-    finally { if (run === generation) { state.busy = false; refresh(); } }
+    finally { if (run === generation) { state.busy = false; drawAnswer(); } }
   }
   /** Showing Feed. `open` (its button or shortcut, a conscious choice) also opens one of today's windows if any is
    *  left; a reload or link onto #feed only shows whether one can still open. */
   function enter(open = false) {
-    generation++; state.busy = false; state.rest = false; state.error = '';
+    generation++; state.busy = false; state.rest = false; state.error = ''; ready = STEP;
     if (open && !active() && windowsLeft() > 0 && !offline()) openWindow();
     else load();
     refresh();
@@ -407,7 +425,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
   function inCat(i: FeedItem, f: string, topicOf: Map<string, string | undefined>) { return f === 'all' || cat(i) === f || (topicOf.get(i.source!) && `topic:${topicOf.get(i.source!)}` === f); }
   // A new tab starts at its first tile (or its button when empty), so 1–9 and the arrows go on without a click.
   function setFilter(c: string) {
-    localStorage.setItem(filterKey(), c); state.reader = null; state.limit = PAGE; refresh(); readerAt = 0;
+    localStorage.setItem(filterKey(), c); state.reader = null; state.limit = PAGE; ready = STEP; redraw(); readerAt = 0;
     requestAnimationFrame(() => { document.querySelector('.daily-feed')?.closest<HTMLElement>('.feed-drawer')?.scrollTo({ top: 0 }); focusTile(null, false); });
   }
   /** YouTube's own list as one row a video: the title, then its line. */
@@ -432,12 +450,15 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
     return [...groups.values()];
   }
   /** How many posts a profile's tile holds, as a word; nothing for one. */
-  function moreChip(item: FeedItem) {
+  function moreWord(item: FeedItem) {
     const mine = profileOf.get(item.id) || [item];
     const n = mine.length;
-    if (n < 2) return null;
-    const word = cat(item) === 'youtube' ? (n < 5 ? T`${n} videá` : T`${n} videí`) : mine.every((i) => i.kind === 'story') ? T`${n} stories` : n < 5 ? T`${n} príspevky` : T`${n} príspevkov`;
-    return h('span', { class: 'feed-more-chip' }, word);
+    if (n < 2) return '';
+    return cat(item) === 'youtube' ? (n < 5 ? T`${n} videá` : T`${n} videí`) : mine.every((i) => i.kind === 'story') ? T`${n} stories` : n < 5 ? T`${n} príspevky` : T`${n} príspevkov`;
+  }
+  function moreChip(item: FeedItem) {
+    const word = moreWord(item);
+    return word ? h('span', { class: 'feed-more-chip' }, word) : null;
   }
   /** Instagram's problem in one sentence, or '' when it reads fine. */
   function instagramProblem(doc: FeedDoc | null) {
@@ -496,6 +517,29 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
       'aria-label': `${catName(c)}: ${c === 'x' ? item.name || item.author : item.author}`,
       onclick: (e: MouseEvent) => { if (!(e.target as Element).closest('a')) openReader(item.id); }, onfocus: () => { state.sel = item.id; } }, head(item), body, moreChip(item));
   }
+  /** The tiles as they were last built, each kept until something it shows changes. */
+  const tileOf = new Map<string, { sig: string; el: HTMLElement & ViewNode }>();
+  const itemText = new WeakMap<FeedItem, string>();
+  function keptTile(item: FeedItem, list: boolean): Node {
+    let text = itemText.get(item);
+    if (!text) itemText.set(item, text = JSON.stringify(item));
+    const sig = [list, state.sel === item.id, new Date().toDateString(), moreWord(item), needed(item).map((n) => media.get(`${item.id}:${n}`)?.url || '').join(), text].join('|');
+    const had = tileOf.get(item.id);
+    if (had?.sig === sig) return had.el.isConnected ? ref(had.el) : had.el;
+    const el = (list ? videoRow : tile)(item) as HTMLElement & ViewNode;
+    const kept = { sig, el };
+    el._live = (live) => { if (tileOf.get(item.id) === kept) kept.el = live; };
+    tileOf.set(item.id, kept);
+    return el;
+  }
+  /** How many tiles are drawn so far: after opening the page fills up a few tiles a frame. */
+  let ready = STEP;
+  let filling = false;
+  function fillPage() {
+    if (filling) return;
+    filling = true;
+    requestAnimationFrame(() => setTimeout(() => { filling = false; ready += STEP; if (isOpen() && !state.reader) redraw(); }));
+  }
   // Where the read profile's tile stood, so the keys land on its neighbour when the profile goes (hidden, unfollowed).
   let readerAt = 0;
   function focusTile(own: string | null, scroll = true) {
@@ -511,7 +555,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
   }
   function openReader(id: string) {
     yt.id = ''; // the same video opened again gets a new address, which starts where it was left
-    state.reader = id; state.sel = id; refresh(); requestAnimationFrame(() => document.querySelector<HTMLElement>('.feed-read')?.focus());
+    state.reader = id; state.sel = id; redraw(); requestAnimationFrame(() => document.querySelector<HTMLElement>('.feed-read')?.focus());
   }
   function closeReader() {
     const id = state.reader; state.reader = null;
@@ -520,8 +564,9 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
     const at = tiles.findIndex((x) => x.id === own);
     if (at >= 0) readerAt = at;
     if (at >= state.limit) state.limit = (Math.floor(at / PAGE) + 1) * PAGE;
+    ready = Math.max(ready, at + 1);
     if (at >= 0) state.sel = own;
-    refresh();
+    redraw();
     requestAnimationFrame(() => focusTile(at >= 0 ? own : null));
   }
   function step(d: number) { const i = shown.findIndex((x) => x.id === state.reader); const next = shown[i + d]; if (next) openReader(next.id); }
@@ -558,7 +603,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
     if (press !== presses) return; // asked before the last press: its answer is old
     yt.hour = hour;
     yt.busy = false;
-    if (shows() !== was) refresh();
+    if (shows() !== was) redraw();
     // The pressed button is gone; without this Enter and Space would have no reader to land in.
     if (pressed && document.activeElement === document.body) document.querySelector<HTMLElement>('.feed-read')?.focus();
   }
@@ -576,7 +621,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
     };
     yt.timer = window.setTimeout(look, 0);
   }
-  function startHour() { if (yt.busy) return; yt.busy = true; refresh(); void askHour('start'); }
+  function startHour() { if (yt.busy) return; yt.busy = true; redraw(); void askHour('start'); }
   window.addEventListener('message', (e) => {
     const frame = player();
     if (!frame || e.source !== frame.contentWindow) return;
@@ -586,7 +631,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
     let said: { event?: string; info?: unknown };
     try { said = JSON.parse(String(e.data)); } catch { return; }
     yt.heard = true;
-    if (said.event === 'onError') { if ([101, 150, 153].includes(Number(said.info))) { yt.refused = yt.id; refresh(); } return; }
+    if (said.event === 'onError') { if ([101, 150, 153].includes(Number(said.info))) { yt.refused = yt.id; redraw(); } return; }
     const info = said.info as { currentTime?: number; playerState?: number } | undefined;
     if (typeof info?.playerState === 'number') { yt.plays = info.playerState === 1 || info.playerState === 3; if (info.playerState === 0) watchedTo.delete(yt.id); }
     if (typeof info?.currentTime === 'number' && info.currentTime > 0 && info.playerState !== 0) watchedTo.set(yt.id, Math.floor(info.currentTime));
@@ -692,7 +737,8 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
     state.sel = next.id;
     const go = () => { const el = document.querySelector<HTMLElement>(`.feed-tile[data-feed-id="${CSS.escape(next.id)}"]`); el?.focus(); el?.scrollIntoView({ block: 'nearest' }); };
     // Past the drawn tiles: draw the next page first.
-    if (tiles.indexOf(next) >= state.limit) { state.limit += PAGE; refresh(); requestAnimationFrame(go); } else go();
+    const at = tiles.indexOf(next);
+    if (at >= Math.min(state.limit, ready)) { if (at >= state.limit) state.limit += PAGE; ready = Math.max(ready, at + 1); redraw(); requestAnimationFrame(go); } else go();
     return true;
   }
   function view() {
@@ -720,7 +766,9 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
     // One grid, newest first: a heading per day would break rows (one video a day left a row each); tiles carry the day.
     // YouTube alone is a list of titles, like its app without thumbnails.
     const list = f === 'youtube';
-    const grid = tiles.slice(0, state.limit).map(list ? videoRow : tile);
+    const page = Math.min(state.limit, tiles.length);
+    const grid = open && !current ? tiles.slice(0, Math.min(page, ready)).map((i) => keptTile(i, list)) : [];
+    if (open && !current && ready < page) fillPage();
     // Many failed sources make one line, not a wall of them.
     const failed = otherErrors.length > 2 ? [{ message: T`${otherErrors.length} zdrojov sa nenačítalo: ${otherErrors.map((e) => e.message.replace(/ sa nenačítal[o]?\.$/, '')).join(', ')}.` }] : otherErrors;
     return h('section', { class: 'daily-feed', 'aria-label': T('Denný feed') },
@@ -744,7 +792,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user,
           current ? reader(current)
             : !shown.length ? h('div', { class: 'feed-empty' }, state.busy ? T('Načítavam dnešný feed…') : f === 'all' ? T('Zatiaľ žiadne položky. Zdroje pridáš v Zdroje a filtre.') : T`V kategórii ${catName(f)} dnes nič nie je.`)
               : [h('div', { class: list ? 'feed-grid feed-list' : 'feed-grid' }, grid),
-                tiles.length > state.limit ? h('button', { class: 'ghost feed-more', onclick: () => { state.limit += PAGE; refresh(); } }, T`Zobraziť ďalšie (${tiles.length - state.limit})`) : null],
+                tiles.length > state.limit && ready >= page ? h('button', { class: 'ghost feed-more', onclick: () => { state.limit += PAGE; redraw(); } }, T`Zobraziť ďalšie (${tiles.length - state.limit})`) : null],
         ],
       open ? h('button', { class: 'ghost feed-finish', onclick: finish }, T('Skončiť okno')) : null);
   }

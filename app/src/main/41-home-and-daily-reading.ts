@@ -3,11 +3,11 @@ import type { FeedItem } from '../feed.ts';
 import type { Room } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { createBoard, onePerPerson } from '../board.ts';
-import { shipmentsNeeding, shipmentsFeedView, LINKS, S, feedOpensMessages, cal, calNew, calendarView, call, dmPartner, fileContent, h, keepAbsent, kvDo, liveChat, notOffered, q, readingWindow, refresh, render, renderSoon, roomTitle, takeWindow, togglePanel, txnId, windowsLeft, workspaceStatus, workspaceUrl } from './all.ts';
+import { patchChildren, ref, renderPanel, renderSoon, shipmentsNeeding, shipmentsFeedView, LINKS, S, feedOpensMessages, cal, calNew, calendarView, call, dmPartner, fileContent, h, keepAbsent, kvDo, liveChat, notOffered, q, readingWindow, refresh, render, roomTitle, takeWindow, togglePanel, txnId, windowsLeft, workspaceStatus, workspaceUrl } from './all.ts';
 // ------------------------------------------------------------------ home and daily reading
 
 export const feed = createFeed({
-  h, kv: kvDo, refresh, soon: () => renderSoon(), offline: () => !!S.offline, user: () => S.userId!, windowsLeft,
+  h, kv: kvDo, refresh, soon: () => renderSoon(), redraw: redrawFeed, ref, redrawSettings: () => renderPanel(), offline: () => !!S.offline, user: () => S.userId!, windowsLeft,
   settingsPanel: () => togglePanel('settings', 'feed'), close: () => closeFeed(),
   isOpen: () => S.surface === 'feed', readingWindow, onWindow: takeWindow, feedOnly: () => !feedOpensMessages(),
   api: (async (method: string, path: string, body?: unknown) => {
@@ -84,11 +84,25 @@ export function homeStart() {
     linked ? null : h('button', { class: 'primary', type: 'button', onclick: () => togglePanel('settings', 'accounts') }, T('Pripojiť účty')));
 }
 
+const feedKids = () => [shipmentsFeedView(), feed.view()].filter(Boolean) as Node[];
+/** Draws Feed alone: a picture came, another item is read. With a panel over it, everything is drawn. */
+export function redrawFeed() {
+  const drawer = S.view === 'main' && S.surface === 'feed' && !S.panel && document.querySelector('.feed-drawer');
+  if (drawer) patchChildren(drawer, feedKids()); else refresh();
+}
+
+/** The calendar at home. Feed covers all of it: under Feed it stays as it was, and is not built when it was not there. */
+function homeCalendar() {
+  const under = S.surface === 'feed';
+  const was = under && document.querySelector('.home > .home-calendar');
+  return was ? ref(was) : h('section', { class: 'home-calendar', tabindex: '0', 'aria-label': T('Kalendár') }, under ? null : calendarView());
+}
+
 export function homeView() {
   const needing = shipmentsNeeding();
   return h('main', { class: 'detail home', 'data-scroll': 'home' },
-    cal.absent ? homeStart() : h('section', { class: 'home-calendar', tabindex: '0', 'aria-label': T('Kalendár') }, calendarView()),
+    cal.absent ? homeStart() : homeCalendar(),
     S.feedAbsent && !board.available ? null : h('div', { class: 'feed-launch' }, S.feedAbsent ? null : [h('button', { class: 'ghost', onclick: showFeed, 'aria-expanded': String(S.surface === 'feed') }, S.surface === 'feed' ? T('Zavrieť feed') : T('Otvoriť denný feed')), h('kbd', {}, 'Ctrl+Shift+F'), needing ? h('span', { class: 'shipneed' }, needing === 1 ? T('Zásielka ťa potrebuje') : T`Zásielky ťa potrebujú: ${needing}`) : null],
       board.available ? [h('button', { class: 'ghost', onclick: toggleBoard }, T('Nástenka')), h('kbd', {}, 'Ctrl+B')] : null, h('span', { class: 'mobile-workspace-options' }, workspaceStatus(), h('button', { class: 'ghost', 'aria-label': T('Nastavenia'), onclick: () => togglePanel('settings') }, T('Nastavenia')))),
-    S.surface === 'feed' ? h('section', { class: 'feed-drawer', 'aria-label': T('Denný feed') }, shipmentsFeedView(), feed.view()) : null);
+    S.surface === 'feed' ? h('section', { class: 'feed-drawer', 'aria-label': T('Denný feed') }, feedKids()) : null);
 }
