@@ -78,6 +78,8 @@ bk='$HOME/matrix-spike/backups/app-'$release # expanded on asus, also inside quo
 ssh asus "set -e; mkdir -p ~/matrix-spike/app/releases $bk; cd ~/matrix-spike/app; tar -czf $bk/root-before-$stamp.tgz $excl ."
 # The release appears whole (a folder renamed into place), and one already there is never written again.
 tar -C "$work/app/releases" -c "$release" | ssh asus "set -e; cd ~/matrix-spike/app/releases; if [ ! -d $release ]; then rm -rf .next-$release; mkdir .next-$release; tar -x -C .next-$release; mv .next-$release/$release $release; rmdir .next-$release; else cat > /dev/null; fi"
+# The differences devices update by (app/src/release-patch.ts), made where the older releases are; without them a device downloads the release whole.
+tar -c tools/release-patch.ts app/src/release-patch.ts | ssh asus "set -e; d=\$(mktemp -d); trap 'rm -rf \$d' EXIT; tar -x -C \$d; bun \$d/tools/release-patch.ts ~/matrix-spike/app/releases $release" || echo 'deploy-app: no differences for this release, devices download it whole' >&2
 # Stable root copies for old windows and their update checks.
 tar -C "$work/app" -c --exclude=./releases --exclude=./index.html --exclude=./sw.js --exclude=./release.json --exclude=./build.json . | ssh asus 'tar -x -C ~/matrix-spike/app'
 (cd "$work/app" && find . -type f ! -path './releases/*' | sed 's#^\./##' | LC_ALL=C sort) > "$work/root.list"

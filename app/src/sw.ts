@@ -1,11 +1,12 @@
 // Weft opens without the server: its own files come from the network while asus answers and from this
 // cache when it does not, and photos stay here once seen. The messages themselves are kept by app.js, and with
 // them every file of theirs on a device that keeps those (main/51-files-in-the-device.ts).
+import { patched } from './release-patch.ts';
 // The worker's own globals, only what it uses (the DOM library has no service worker; WebWorker's clashes with it).
 type ExtendableEvent = Event & { waitUntil(p: Promise<unknown>): void };
 type FetchEvent = ExtendableEvent & { request: Request; respondWith(r: Response | Promise<Response>): void };
 type NotificationEvent = ExtendableEvent & { notification: Notification };
-type WindowClient = { focus(): Promise<WindowClient | null>; postMessage(message: unknown): void };
+type WindowClient = { url: string; focus(): Promise<WindowClient | null>; postMessage(message: unknown): void };
 type WorkerEvents = { install: ExtendableEvent; activate: ExtendableEvent; fetch: FetchEvent; push: ExtendableEvent; notificationclick: NotificationEvent };
 declare const self: {
   addEventListener<K extends keyof WorkerEvents>(type: K, listener: (e: WorkerEvents[K]) => void): void;
@@ -30,13 +31,62 @@ const FILES: string[] = []; // filled by tools/build-app.ts: the root's copies, 
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(SHELL).then((c) => Promise.all((RELEASE ? ['/', ...RELEASE_FILES] : FILES).map((f) => c.add(f)))));
+  e.waitUntil(byDifference(RELEASE).then(async (done) => {
+    if (done) return;
+    const shell = await caches.open(SHELL);
+    await Promise.all((RELEASE ? RELEASE_FILES : FILES).map((f) => shell.add(f)));
+    if (RELEASE) await shell.add('/'); // last: a release with it is whole (main/47 prepare waits for it)
+  }));
 });
 
+const shellOf = (id: string) => `weft-shell-${id}`;
+/** The releases this device has, the newest first. */
+const releases = async () => (await caches.keys()).flatMap((k) => /^weft-shell-([a-f0-9]{20})$/.exec(k)?.[1] ?? []).reverse();
+
+const making = new Map<string, Promise<boolean>>();
+/** Makes release `id` from one the device has and what differs (release-patch.ts): a few kB instead of all of it. Says
+ *  whether the device has it whole now. */
+function byDifference(id: string) {
+  if (!id) return Promise.resolve(false);
+  let made = making.get(id);
+  if (!made) {
+    making.set(id, made = make(id).catch(() => false));
+    void made.then((done) => { if (!done) setTimeout(() => making.delete(id), 30000); }); // the release's other files do not ask again at once
+  }
+  return made;
+}
+async function make(id: string) {
+  const shell = await caches.open(shellOf(id));
+  if (await shell.match('/')) return true;
+  for (const old of (await releases()).filter((x) => x !== id).slice(0, 2)) {
+    const had = await caches.open(shellOf(old));
+    try {
+      const got = await fetch(`/releases/patches/${id}/${old}.bin`, { cache: 'no-store', signal: AbortSignal.timeout(WAIT) });
+      const files = await patched(new Uint8Array(await got.arrayBuffer()), old, id, async (path) => {
+        const kept = await had.match(`/releases/${old}/${path}`);
+        if (!kept) throw new Error(`no ${path}`);
+        return new Uint8Array(await kept.arrayBuffer());
+      });
+      const put = (path: string, f: (typeof files)[number]) => shell.put(path, new Response(f.bytes as BlobPart, { headers: { 'Content-Type': f.type } }));
+      await Promise.all(files.map((f) => put(`/releases/${id}/${f.path}`, f)));
+      await put('/', files.find((f) => f.path === 'index.html')!);
+      return true;
+    } catch { /* an older release may still fit; else all of it is downloaded */ }
+  }
+  return false;
+}
+
 self.addEventListener('activate', (e) => {
-  // Keep old shell caches for still-open old windows; clear only unreferenced releases.
-  e.waitUntil(self.clients.claim());
+  e.waitUntil(Promise.all([self.clients.claim(), dropOld()]));
 });
+
+/** Two releases before this one stay, for windows still open on them and for the next difference, and any a window
+ *  names in its address; asus has the rest. */
+async function dropOld() {
+  if (!RELEASE) return;
+  const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).map((w) => /\/releases\/([a-f0-9]{20})\//.exec(w.url)?.[1]);
+  for (const id of (await releases()).filter((x) => x !== RELEASE).slice(2)) if (!open.includes(id)) await caches.delete(shellOf(id));
+}
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
@@ -56,8 +106,11 @@ self.addEventListener('fetch', (e) => {
 async function shell(req: Request) {
   const path = new URL(req.url).pathname;
   const pinned = /^\/releases\/([a-f0-9]{20})\//.exec(path);
-  const cache = await caches.open(pinned ? `weft-shell-${pinned[1]}` : SHELL);
-  if (pinned) { const hit = await cache.match(req.url); if (hit) return hit; }
+  const cache = await caches.open(pinned ? shellOf(pinned[1]!) : SHELL);
+  if (pinned) {
+    const hit = await cache.match(req.url) ?? (await byDifference(pinned[1]!) ? await cache.match(req.url) : undefined);
+    if (hit) return hit;
+  }
   // Fresh URL keys avoid serializing fetch-event Request headers, which crashes Electron 44.
   const key = req.mode === 'navigate' && (path === '/' || path === '/index.html') ? '/' : req.url;
   const stop = new AbortController();

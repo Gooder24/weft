@@ -593,6 +593,13 @@ export const updates = createUpdates({
   blocked: updateBlocked,
   carry: carryUnsent,
   changed: (available) => { if (S.updateAvailable !== available) { S.updateAvailable = available; if (S.view === 'main') refresh(); } },
+  // The new release's worker fetches it, mostly as a small difference from this one (sw.ts byDifference).
+  prepare: async (id) => {
+    const worker = await navigator.serviceWorker?.getRegistration();
+    if (!worker) return;
+    await worker.update();
+    for (let i = 0; i < 100 && !(await caches.match('/', { cacheName: `weft-shell-${id}` })); i++) await new Promise((done) => setTimeout(done, 100));
+  },
   reload: (id) => location.replace(`/releases/${id}/index.html${location.search}${location.hash}`),
 });
 updates.check();

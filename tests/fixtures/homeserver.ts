@@ -979,8 +979,10 @@ location.replace('/');
 </script>`;
 
   function file(raw: string) {
-    // a window that updates loads /releases/<id>/: here the same client (features/aktualizacia-s-konceptmi)
-    let rel = decodeURIComponent(raw).replace(/^\/+/, '').replace(/^releases\/[a-f0-9]{20}\//, '') || 'index.html';
+    let rel = decodeURIComponent(raw).replace(/^\/+/, '') || 'index.html';
+    // a window that updates loads /releases/<id>/: here the same client (features/aktualizacia-s-konceptmi), unless
+    // `app` holds releases of its own (features/aktualizacia-len-rozdiel)
+    if (!existsSync(join(app, rel))) rel = rel.replace(/^releases\/[a-f0-9]{20}\//, '');
     let full = join(app, rel);
     try { full = realpathSync(full); } catch { return new Response('not found', { status: 404 }); }
     if (!full.startsWith(app + sep) || !statSync(full).isFile()) return new Response('not found', { status: 404 });

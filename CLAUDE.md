@@ -30,6 +30,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`query-worker.ts`), so they never hold other requests. Its importers are commands of the same `main.ts`
   (`instagram`, `messenger`, `beeper`, `collect`, `import-history`, `estimate`; list at its top), each backing up
   archive.db first. `server/archive/import-messenger-from-x270` (deployed beside it) takes Messenger's export from x270.
+  Photos stored twice (a bridged one is in the homeserver's media and in the archive's) share their blocks on btrfs:
+  `dedupe.ts`, weekly by `matrix-spike-archive-dedupe.timer`; the kernel compares the bytes, no file changes.
   Check `bun test server/archive`.
 - `app/` is the live client: TypeScript without a framework in `app/src/` (`app.ts` the entry, `main/NN-*.ts` the
   sections of the old app.js in their order through the barrel `main/all.ts`, beside them the modules that were files
@@ -43,6 +45,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   store, taken once at boot; check `features/aktualizacia-s-konceptmi`), and the stash is the account's. The button refuses only
   while something cannot go along (a recording, an upload, an open window or calendar editor, Feed) and says which; the
   update that comes by itself also waits while the open chat's box, files or a mail are unsent.
+  It comes as a difference (`app/src/release-patch.ts`): the deploy makes one for each of the last 12 releases
+  (`releases/patches/<new>/<old>.bin`, a few kB), the new release's worker makes its files from those the device has,
+  checks their SHA-256 and downloads the release whole when anything does not fit; a device keeps its last three
+  releases (check `features/aktualizacia-len-rozdiel`). Text files of a release go out as Brotli (`.br` beside each, Caddy's
+  `precompressed br`).
 - Rendering (`app/src/main/`): views build a fresh tree with `h()` and `render()` patches it into the live DOM
   (`patchChildren`), keeping focus, caret and scroll. A handler must not use an element built in the same render
   (the patch may keep the old one): find it from the event (`e.currentTarget`, `closest`). Views that wire
@@ -839,7 +846,7 @@ commit HEAD does not contain (another thread deployed meanwhile: pull --rebase),
 `tools/build-app.ts` (an immutable, content-addressed release, pinned asset paths, stable root copies for old windows),
 publishes the release whole first, moves root files the build no longer has into `~/matrix-spike/backups/app-<id>/`,
 then writes `release.json`, `sw.js`, `build.json` (`{ id, commit }`) and switches index.html last. Keep old release
-directories and shell caches for open/offline clients. `tools/deploy-app --check` rebuilds the commit in the live
+directories for open windows and for the differences. `tools/deploy-app --check` rebuilds the commit in the live
 `build.json` from a clean `git archive` and compares the SHA-256 of every served file (OK, or each difference). The
 way back is `tools/deploy-app --back <commit>`: an older commit (one the live commit contains) built from its own clean
 archive and published like a deploy, so `--check` holds after it. Past the TypeScript client (a commit without
