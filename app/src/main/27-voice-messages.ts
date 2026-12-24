@@ -1,7 +1,7 @@
 import type { Content, Ev, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { S, contentOf, download, h, isChat, isRedacted, jumpTo, keyOfRoom, mediaFile, memberName, num, pad, render, renderSoon, roomModel, roomTitle, select, timelineOf } from './all.ts';
+import { S, contentOf, download, h, isChat, isRedacted, jumpTo, keyOfRoom, mediaFile, memberName, morphInto, num, pad, render, roomModel, roomTitle, select, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ voice messages
 
 export const RATES = [1, 1.5, 2];
@@ -70,10 +70,30 @@ export function measureAudio(c: Content) {
       raw.push(Math.sqrt(sum / (end - i)));
     }
     measured.set(c.url!, { wave: toBars(raw), duration: audio.duration });
-    renderSoon();
+    drawVoiceSoon();
   });
   return null;
 }
+
+/** Draws every voice message on the screen and the bar above the inbox again, nothing else: playing, pausing, the speed
+ *  and a measured waveform show only there. */
+export function drawVoice() {
+  const side = document.querySelector<HTMLElement>('#app > .shell > .side'), list = side?.querySelector(':scope > .sidelist');
+  const rows = [...document.querySelectorAll<HTMLElement>('#app .voice[data-voice]')];
+  const r = S.rooms.get(S.selected!);
+  if (S.view !== 'main' || !side || !list || (rows.length && !r)) return render();
+  const t: Timeline | null = rows.length ? timelineOf(r!) : null;
+  const byId = new Map(t?.msgs.map((ev) => [ev.event_id, ev]));
+  if (rows.some((el) => !byId.has(el.dataset.voice!))) return render();
+  for (const el of rows) {
+    const ev = byId.get(el.dataset.voice!)!, pr = t!.roomOf(ev);
+    morphInto(el, voiceView(pr, ev, contentOf(roomModel(pr), ev)));
+  }
+  const was = side.querySelector(':scope > .nowplay'), now = nowPlaying();
+  if (was && now) morphInto(was, now); else if (now) list.before(now); else was?.remove();
+}
+let voiceDrawn = false;
+const drawVoiceSoon = () => { if (!voiceDrawn) { voiceDrawn = true; requestAnimationFrame(() => { voiceDrawn = false; drawVoice(); }); } };
 
 /** Where the player is in the voice message `id`: seconds played and its whole length (0 while unknown). */
 export function voicePos(id: string, duration: number) {
@@ -119,10 +139,10 @@ export async function toggleVoice(r: Room, ev: Ev, c: Content, at: number | null
   a.pause();
   Object.assign(voice, { room: r.id, event: ev.event_id, ev, c, seekTo: at });
   a.removeAttribute('src');
-  render();
+  drawVoice();
   const url = await mediaFile(c.url);
   if (voice.event !== ev.event_id) return; // another one was started meanwhile
-  if (!url) { voice.event = null; render(); return alert(T('Hlasovku sa nepodarilo načítať.')); }
+  if (!url) { voice.event = null; drawVoice(); return alert(T('Hlasovku sa nepodarilo načítať.')); }
   a.src = url;
   a.play().catch(() => {});
 }
@@ -140,7 +160,7 @@ export function stopVoice() {
   voice.el.load();
   Object.assign(voice, { room: null, event: null, ev: null, c: null, seekTo: null });
   voiceSession();
-  render();
+  drawVoice();
 }
 export function seekVoiceBy(sec: number) {
   const a = voice.el;
@@ -210,7 +230,7 @@ export function cycleRate() {
   localStorage.setItem('ep_voice_rate', String(rate));
   voice.el.defaultPlaybackRate = rate;
   voice.el.playbackRate = rate;
-  render(); // every voice message shows the speed, playing or not
+  drawVoice(); // every voice message shows the speed, playing or not
 }
 
 export const AUDIO_EXT: Record<string, string> = { 'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/webm': 'webm', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/amr': 'amr' };
@@ -284,13 +304,13 @@ if (navigator.mediaSession) {
 }
 
 voice.el.addEventListener('timeupdate', paintVoice);
-for (const type of ['play', 'pause', 'ratechange', 'durationchange']) voice.el.addEventListener(type, () => { voiceSession(); renderSoon(); });
+for (const type of ['play', 'pause', 'ratechange', 'durationchange']) voice.el.addEventListener(type, () => { voiceSession(); drawVoiceSoon(); });
 voice.el.addEventListener('play', () => markHeard(voice.event));
 voice.el.addEventListener('seeked', voiceSession);
 voice.el.addEventListener('loadedmetadata', () => {
   if (voice.seekTo != null && Number.isFinite(voice.el.duration)) voice.el.currentTime = voice.seekTo * voice.el.duration;
   voice.seekTo = null;
 });
-voice.el.addEventListener('error', () => { if (voice.el.getAttribute('src')) { voice.event = null; renderSoon(); alert(T('Túto hlasovku prehliadač neprehrá.')); } });
+voice.el.addEventListener('error', () => { if (voice.el.getAttribute('src')) { voice.event = null; drawVoiceSoon(); alert(T('Túto hlasovku prehliadač neprehrá.')); } });
 // The next voice message in its chat follows, as in Messenger; after the last one the bar goes.
 voice.el.addEventListener('ended', () => { if (!stepVoice(1)) stopVoice(); });
