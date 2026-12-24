@@ -5,6 +5,10 @@ name: windows-tauri
 # "windows", the link of the public page (server/landing):
 # https://github.com/Gooder24/weft/releases/download/windows/Weft-Setup.exe
 # The last Electron build stays in the release "windows-electron".
+#
+# Shape: `build` makes weft.exe and the installer once; the checks that need them run beside each other from that
+# artifact. The speed check is five jobs of one round each (each machine runs both shells, the order alternates),
+# and speed-compare gates on all five rows together, as one run did before.
 on:
   pull_request:
     paths: [desktop/**, tests/localsend/cli.sh, tests/bench/**, tests/fixtures/**, .github/workflows/windows-tauri.yml]
@@ -13,11 +17,12 @@ on:
     paths: [desktop/**, tests/localsend/cli.sh, tests/bench/**, tests/fixtures/**, .github/workflows/windows-tauri.yml]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest
-    permissions:
-      contents: write
     defaults:
       run:
         working-directory: desktop
@@ -42,8 +47,31 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Weft-Setup-tauri
-          path: desktop/target/release/bundle/nsis/*.exe
+          name: weft-tauri
+          if-no-files-found: error
+          path: |
+            desktop/target/release/weft.exe
+            desktop/target/release/bundle/nsis/*.exe
+
+  # The Rust tests do not need build's output, only the icons and the UI folder, so they run beside it.
+  rust-tests:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Icons from build/icon.png
+        run: bunx @tauri-apps/cli@2 icon build/icon.png -o icons
 
       - name: Beeper's copy and reading (made-up Beeper folder)
         run: cargo test -p weft-beeper
@@ -54,6 +82,24 @@ jobs:
       - name: The shell's own rules (routes, identity, the call and follow windows' addresses)
         run: cargo test -p weft
 
+  shell-tests:
+    needs: build
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: weft-tauri
+          path: desktop/target/release
+
       - name: The page drives the shell (tests/shell.ts; a frame of another site cannot call it)
         timeout-minutes: 3
         run: bun tests/shell.ts target/release/weft.exe
@@ -62,10 +108,39 @@ jobs:
         timeout-minutes: 15
         run: bun tests/windows.ts target/release/weft.exe
 
-      # Speed: the same client against the pretend server of tests/fixtures (made-up chats), in the Electron shell of
-      # tag electron-last and in this one, alternately, three times each at CPU 4x; this one may not be more than 10 % slower.
+  # The Electron shell to compare with (tag electron-last) is prepared in each speed job, from the tag.
+  # Speed against Electron: five jobs, one round each, every job runs both shells at CPU 4x (tests/bench), the order alternating.
+  speed:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - round: 1
+            first: electron
+          - round: 2
+            first: tauri
+          - round: 3
+            first: electron
+          - round: 4
+            first: tauri
+          - round: 5
+            first: electron
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: weft-tauri
+          path: desktop/target/release
+
       - name: The Electron shell to compare with (tag electron-last)
-        if: ${{ !cancelled() }}
         working-directory: .
         run: |
           # the runner's network drops now and then: each download gets three tries
@@ -76,37 +151,99 @@ jobs:
           Again { node ../electron-last/desktop/node_modules/electron/install.js }
           dir ../electron-last/desktop/node_modules/electron/dist
           bun install --frozen-lockfile
+        shell: pwsh
 
-      - name: Speed against Electron (tests/bench)
-        if: ${{ !cancelled() }}
+      - name: Speed against Electron, one round (tests/bench)
         working-directory: .
-        timeout-minutes: 25
+        timeout-minutes: 15
         shell: bash
         run: |
           set -e
-          bun tests/bench/bench.ts --window electron:../electron-last/desktop --label electron --window tauri:desktop/target/release/weft.exe --label tauri --cpu 4 --rounds 5 --idle 15000 --csv tests/bench/out/windows.csv
-          bun tests/bench/bench.ts compare tests/bench/out/windows.csv electron tauri
+          E="--window electron:../electron-last/desktop --label electron"
+          T="--window tauri:desktop/target/release/weft.exe --label tauri"
+          if [ "${{ matrix.first }}" = electron ]; then W="$E $T"; else W="$T $E"; fi
+          bun tests/bench/bench.ts $W --cpu 4 --rounds 1 --idle 15000 --csv tests/bench/out/windows-${{ matrix.round }}.csv
+          # this round alone, for the record; the gate is speed-compare's, over all five
+          bun tests/bench/bench.ts compare tests/bench/out/windows-${{ matrix.round }}.csv electron tauri || true
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-windows
-          path: tests/bench/out/windows.csv
+          name: bench-windows-round-${{ matrix.round }}
+          path: tests/bench/out/windows-${{ matrix.round }}.csv
           if-no-files-found: ignore
 
-      # A friend's PC with the Electron Weft they have (desktop/ of this commit), open: this
-      # installer asks it to close as ✕ does, so it writes its export (desktop/windows/hooks.nsh), removes it and takes
-      # its place. One Weft in Apps, the Start menu opens this one, and the profile folder Správy keeps the export with
-      # what the page had in its localStorage.
-      - name: Installing over an open Electron Weft
-        if: ${{ !cancelled() }}
-        working-directory: .
-        timeout-minutes: 15
+  speed-compare:
+    needs: speed
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-windows-round-*
+          path: bench
+
+      - name: Compare the five rounds (fails when Tauri is more than 10 % slower)
+        shell: bash
+        run: |
+          set -e
+          mkdir -p tests/bench/out
+          first=$(ls bench/*/windows-*.csv | head -1)
+          { head -1 "$first"; for f in bench/*/windows-*.csv; do tail -n +2 "$f"; done; } > tests/bench/out/windows.csv
+          wc -l tests/bench/out/windows.csv
+          bun tests/bench/bench.ts compare tests/bench/out/windows.csv electron tauri
+
+  # Installer: Electron's (built here, in parallel with build) and Tauri's (from build), tested over an open Electron Weft.
+  electron-setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Electron's installer (the one the install check puts over)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           npm ci --prefix desktop --no-audit --no-fund
           npm run dist:win --prefix desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: electron-setup
+          path: desktop/dist/Weft-Setup.exe
+          if-no-files-found: error
+
+  # A friend's PC with the Electron Weft they have (desktop/ of this commit), open: this
+  # installer asks it to close as ✕ does, so it writes its export (desktop/windows/hooks.nsh), removes it and takes
+  # its place. One Weft in Apps, the Start menu opens this one, and the profile folder Správy keeps the export with
+  # what the page had in its localStorage.
+  installs-over-electron:
+    needs: [build, electron-setup]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: weft-tauri
+          path: desktop/target/release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: electron-setup
+          path: desktop/dist
+
+      - name: Installing over an open Electron Weft
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
           Start-Process desktop/dist/Weft-Setup.exe -ArgumentList '/S' -Wait
           $old = Join-Path $env:LOCALAPPDATA 'Programs\Weft\Uninstall Weft.exe'
           if (-not (Test-Path $old)) { Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs'); throw 'the Electron Weft did not install' }
@@ -138,17 +275,6 @@ jobs:
           }
           'installed over an open Electron Weft: it closed with its export, one Weft in Apps, shortcuts open the Tauri one'
 
-      - name: Replace Weft-Setup.exe in the release "windows"
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.WEFT_SERVER != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Copy-Item (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName Weft-Setup.exe
-          gh release upload windows Weft-Setup.exe --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'the upload failed' }
-
   # The board on Linux, and against the official LocalSend CLI in a network namespace of its own (tests/localsend/cli.sh).
   board-linux:
     runs-on: ubuntu-24.04
@@ -167,3 +293,30 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           tests/localsend/cli.sh
+
+  # Only here is contents: write. Every check above is a need, so a red one keeps the release as it was.
+  release:
+    needs: [build, rust-tests, shell-tests, speed-compare, installs-over-electron, board-linux]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.WEFT_SERVER != ''
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: weft-tauri
+          path: desktop/target/release
+
+      - name: Replace Weft-Setup.exe in the release "windows"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Copy-Item (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName Weft-Setup.exe
+          gh release upload windows Weft-Setup.exe --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'the upload failed' }
