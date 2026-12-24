@@ -406,7 +406,7 @@ describe('once, also when things break', () => {
     const a = world(); await a.go();
     const ev = a.post(GROUP, PETER, a.text('raz'));
     a.w.down = true;
-    expect(a.mirror.work()).rejects.toThrow();
+    await expect(a.mirror.work()).rejects.toThrow();
     await Bun.sleep(1);
     a.w.down = false;
     a.restart();

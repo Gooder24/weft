@@ -1,13 +1,8 @@
+import { account } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function ({ page, key }: Weft) {
-  const put = (type: string, content: unknown) => page.evaluate(async (t, c) => {
-    await fetch(`/_matrix/client/v3/user/me/account_data/${t}`, { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` }, body: JSON.stringify(c) });
-  }, type, content);
-  const get = (type: string) => page.evaluate(async (t) => {
-    const r = await fetch(`/_matrix/client/v3/user/me/account_data/${t}`, { headers: { authorization: `Bearer ${localStorage.getItem('ep_token')}` } });
-    return r.ok ? r.json() : {};
-  }, type);
+  const { put, get } = account(page);
   const arrive = () => page.evaluate(() => fetch('/_archive/test/arrive', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cid: 'kurz' }) }));
   const has = () => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].some((e) => e.innerText.includes('Fotky z kurzu'));
   const hasNot = () => document.querySelectorAll('.sidelist').length > 0 && ![...document.querySelectorAll<HTMLElement>('.sidelist .item')].some((e) => e.innerText.includes('Fotky z kurzu'));

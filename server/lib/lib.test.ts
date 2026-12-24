@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bearer, body, fail, json } from './http.ts';
+import { bearer, body, json } from './http.ts';
 import { Matrix, MatrixError } from './matrix.ts';
 import { isGlobal, publicGet, publicOnce, publicPost } from './public-net.ts';
 import { home, Limit, localpart, namespaces, pythonRegex, UnreadablePattern, Users } from './users.ts';
@@ -170,9 +170,7 @@ describe('http and matrix', () => {
     expect(bearer(new Request('http://x/'))).toBe('');
   });
 
-  test('json, fail and body', async () => {
-    expect(await json({ a: 1 }).json()).toEqual({ a: 1 });
-    expect(fail(403, 'no').status).toBe(403);
+  test('body', async () => {
     expect(await body(new Request('http://x/', { method: 'POST', body: '[1]' }))).toBeNull();
     expect(await body(new Request('http://x/', { method: 'POST', body: '{"a":1}' }))).toEqual({ a: 1 });
   });

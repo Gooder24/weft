@@ -1,25 +1,13 @@
+import { GROUP, readingWindow, skupina } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
-type Ev = { type: string; sender: string; content: Record<string, unknown> };
-const ME = '@you:demo.localhost', GROUP = '!krivan:demo.localhost';
-
-export default async function ({ page, base, openChat, texts }: Weft) {
-  const get = async <T>(path: string) => (await (await fetch(`${base}${path}`)).json()) as T;
-  const say = (chat: string, who: string, text: string, answer = '') => get(`/_demo/say?chat=${encodeURIComponent(chat)}&who=${who}&text=${encodeURIComponent(text)}&answer=${encodeURIComponent(answer)}`);
-  /** The texts sent in Karchi's name into a room. */
-  const sent = async (room: string) => (await get<{ timeline?: Ev[] }>(`/_demo/room?id=${encodeURIComponent(room)}`)).timeline
-    ?.filter((e) => e.sender === ME && e.type === 'm.room.message').map((e) => String(e.content.body)) ?? [];
+export default async function (w: Weft) {
+  const { page, openChat, texts } = w, { get, say, sent, click, made, COPY } = await skupina(w);
   const waitSent = async (room: string, words: string, what: string) => {
     for (let i = 0; i < 60; i++) { if ((await sent(room)).some((x) => x.includes(words))) return; await Bun.sleep(100); }
     fail(`${what}; prišlo: ${(await sent(room)).join(' | ') || 'nič'}`);
   };
-  const click = async (sel: string, words: string) => {
-    const hit = await page.evaluate((s, w) => { const el = [...document.querySelectorAll<HTMLElement>(s)].find((e) => e.innerText.includes(w)); el?.click(); return !!el; }, sel, words);
-    if (!hit) fail(`nie je tu „${words}“`);
-  };
   const shot = (name: string) => page.screenshot({ path: `features/out/skupina-pre-cloveka-bez-uctu-${name}.png` });
-  // The copy's room: the pretend server numbers the groups it makes, other checks may have made some.
-  const made = (await get<{ groups: unknown[] }>('/_demo/groups')).groups.length, COPY = `!group${made + 1}:demo.localhost`;
   const asked: string[] = [];
   page.on('dialog', (d) => { asked.push(d.message()); void d.accept().catch(() => {}); });
 
@@ -28,13 +16,7 @@ export default async function ({ page, base, openChat, texts }: Weft) {
   const set = await page.evaluate(async (room, url) => (await fetch(`/_matrix/client/v3/rooms/${encodeURIComponent(room)}/state/m.room.avatar`,
     { method: 'PUT', headers: { authorization: `Bearer ${localStorage.getItem('ep_token')}` }, body: JSON.stringify({ url }) })).status, GROUP, PICTURE);
   if (set !== 200) fail(`skúšobný server fotku skupiny nevzal (${set})`);
-  /** A reading window from now until `left` ms later (negative: it is over). */
-  const readingWindow = (left: number) => page.evaluate(async (ms) => {
-    const end = Date.now() + ms;
-    await fetch('/_matrix/client/v3/user/me/account_data/sk.karchi.window', { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` },
-      body: JSON.stringify({ day: new Date().toLocaleDateString('sv'), start: Math.min(Date.now(), end) - 500, end, used: 1, count: 3, minutes: 10 }) });
-  }, left);
-  await readingWindow(600_000);
+  await readingWindow(page, 600_000);
   await until(page, () => !!document.querySelector('.sidehead .reveal.on'), 'okno na čítanie sa neotvorilo');
   await openChat('Výlet na Kriváň');
   await page.click('.chead .more');
@@ -112,13 +94,13 @@ export default async function ({ page, base, openChat, texts }: Weft) {
   if ((await sent(GROUP)).some((x) => x.includes('Toto už len tebe'))) fail('s vypnutým písaním prišla Marekova správa do skupiny');
 
   // Outside a reading window what the group says waits in its copy too, though it goes out in Karchi's name.
-  await readingWindow(-500);
+  await readingWindow(page, -500);
   await until(page, () => !document.querySelector('.sidehead .reveal.on'), 'okno na čítanie neskončilo');
   await say('krivan', 'peter', 'Toto má čakať');
   await waitSent(COPY, 'Peter: Toto má čakať', 'mimo okna na čítanie prestali chodiť správy Marekovi');
   await until(page, () => !!document.querySelector('.held'), 'kópia mimo okna nehovorí, že správa čaká');
   if ((await page.evaluate(() => document.body.innerText)).includes('Toto má čakať')) fail('mimo okna na čítanie vidno v kópii, čo v skupine ešte čaká');
-  await readingWindow(600_000);
+  await readingWindow(page, 600_000);
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.msg.mirrored')].some((e) => e.innerText.includes('Toto má čakať')), 'v okne na čítanie sa správa v kópii neukázala');
 
   // Paused, then ended.

@@ -22,20 +22,11 @@ type Body = any;
 type Link = { id: string; state?: { state_event?: string } };
 type App = { id: string };
 type Room = { id: string; app?: string; name?: string; state?: Map<string, unknown> };
-type Group = { id: string; rooms: string[]; via?: string; viaAt?: number };
 type Weft = {
-  S: { selected: string | null; homeSynced?: boolean; links: Record<string, Link[]>; rooms: Map<string, Room> };
+  S: { selected: string | null; links: Record<string, Link[]>; rooms: Map<string, Room> };
   LINKS: App[];
   startLink(app: App): unknown;
   unlink(app: App, link: Link | undefined): unknown;
-  select(key: string): unknown;
-  render(): unknown;
-  mergeData(): { groups?: Group[] };
-  saveMerges(data: { groups?: Group[] }): unknown;
-  viaRoom(group: Group | undefined): Room | undefined;
-  roomModel(room: Room | undefined): { messages: { content?: { body?: string } }[] };
-  refreshLinks(): unknown;
-  downAccounts(): App[];
 };
 // window as the page has it here: a module declaration, so no runtime binding and no change to the global Window.
 declare const window: Window & { __weft: Weft };

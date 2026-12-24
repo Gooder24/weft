@@ -1,15 +1,12 @@
+import { openSettings } from './pomoc.ts';
 import { boxOf, fail, until, type Weft } from './weft.ts';
 
-export default async function ({ page, base, key, openChat }: Weft) {
-  const settings = async () => {
-    await key('Control+,');
-    await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-    await page.$eval('.setnav [data-tab="accounts"]', (e) => (e as HTMLElement).click());
-    await page.waitForSelector('[data-root="acct:teams"]', { timeout: 5000 }).catch(() => fail('v Účtoch nie je Teams'));
-  };
+export default async function (w: Weft) {
+  const { page, base, openChat } = w;
   const toggle = '[data-root="mschan:19:vseob@thread.tacv2"]';
   const more = (label: string) => page.waitForFunction((l) => { const b = [...document.querySelectorAll<HTMLElement>('button')].find((e) => e.innerText.trim().startsWith(l) && e.getAttribute('aria-expanded') === 'false'); b?.click(); return !!b; }, { timeout: 8000 }, label).catch(() => fail(`v Účty → Teams nie je ${label}`));
-  await settings();
+  await openSettings(w, 'accounts');
+  await page.waitForSelector('[data-root="acct:teams"]', { timeout: 5000 }).catch(() => fail('v Účtoch nie je Teams'));
   await page.$eval('[data-root="acct:teams"]', (e) => (e as HTMLElement).click());
   await more('Kanály');
   await page.waitForSelector(toggle, { timeout: 5000 }).catch(() => fail('v Kanáloch nie je kanál tímu'));

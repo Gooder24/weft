@@ -33,7 +33,7 @@ async function main(): Promise<number> {
   const results: { id: string; ok: boolean; evidence: string }[] = [];
   const check = (id: string, ok: unknown, evidence: string) => results.push({ id, ok: !!ok, evidence });
   try {
-    // A device that chose its language before opens on the login form (the welcome screen is axe.cjs's).
+    // A device that chose its language before opens on the login form (the welcome screen is axe.ts's).
     await app.page.evaluateOnNewDocument(() => localStorage.setItem('ep_lang', 'sk'));
     await app.page.goto(app.base + '/', { waitUntil: 'networkidle0' });
     await app.page.waitForSelector(PASSWORD);

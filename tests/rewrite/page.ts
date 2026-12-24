@@ -1,14 +1,14 @@
 // What the rewrite checks share (behave.ts, noop-mutations.ts; run by tests/rewrite/run.sh on real data from asus): the
-// login with LOGIN_TOKEN, Chromium, a local origin that serves the staged client (STAGE) and passes reads on to BASE,
-// and the page's own tracing. Every write but login, logout and search is answered with `{}` and counted; every request
-// outside the local origin is aborted, so nothing reaches real people. Logs out in a finally.
+// login with LOGIN_TOKEN, Chromium, and a local origin that serves the staged client (STAGE) and passes reads on to
+// BASE. Every write but login, logout and search is answered with `{}`; every request outside the local origin is
+// aborted, so nothing reaches real people. Logs out in a finally.
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import puppeteer, { type Browser, type CDPSession, type Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:18080';
 const CPU = Number(process.env.CPU || 1);
@@ -48,65 +48,18 @@ export type Dbg = {
 declare global {
   interface Window {
     __dbg: Dbg;
-    __perf: { phase: string; loaf: unknown[]; events: unknown[]; rebuilds: unknown[]; marks: object };
     __keep?: Element | null;
   }
 }
 
-/** One line per metric, as the benches printed it: n, median, p95 and max of the samples in ms. */
-function row(metric: string, xs: number[]): void {
-  const quant = (q: number): number => {
-    if (!xs.length) return NaN;
-    const s = [...xs].sort((a, b) => a - b);
-    return s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? NaN;
-  };
-  const n = xs.length;
-  console.log(`${metric.padEnd(22)} n=${String(n).padStart(3)} median=${Math.round(quant(0.5))} p95=${Math.round(quant(0.95))} max=${Math.round(n ? Math.max(...xs) : NaN)}`);
-}
-
-// The entry shapes the probe reads: TypeScript's DOM lib has no long-animation-frame type yet.
-type LoafEntry = {
-  startTime: number; duration: number; blockingDuration: number; styleAndLayoutStart: number;
-  scripts: { duration: number; invoker: string; sourceFunctionName: string }[];
-};
-type EventEntry = { name: string; duration: number; startTime: number };
-
-// Runs in the page before its own scripts: long frames, slow input and rebuilds of #app, per phase, in window.__perf.
-function instrument(): void {
-  const P: Window['__perf'] = (window.__perf = { phase: 'boot', loaf: [], events: [], rebuilds: [], marks: {} });
-  new PerformanceObserver((l) => {
-    for (const e of l.getEntries() as unknown as LoafEntry[]) {
-      P.loaf.push({
-        phase: P.phase, start: e.startTime, duration: e.duration, blocking: e.blockingDuration,
-        script: e.scripts.reduce((a, x) => a + x.duration, 0), layout: e.styleAndLayoutStart ? e.startTime + e.duration - e.styleAndLayoutStart : 0,
-        top: e.scripts.map((x): [number, string] => [Math.round(x.duration), `${x.invoker} ${x.sourceFunctionName}`]).sort((a, b) => b[0] - a[0]).slice(0, 2),
-      });
-    }
-  }).observe({ type: 'long-animation-frame', buffered: true });
-  new PerformanceObserver((l) => {
-    for (const e of l.getEntries() as unknown as EventEntry[]) P.events.push({ phase: P.phase, name: e.name, duration: e.duration, start: e.startTime });
-  }).observe({ type: 'event', durationThreshold: 16, buffered: true } as PerformanceObserverInit);
-  // A full rebuild = #app's children replaced. Count them per phase.
-  const watch = (): void => {
-    const root = document.getElementById('app');
-    if (!root) {
-      requestAnimationFrame(watch);
-      return;
-    }
-    new MutationObserver((recs) => { if (recs.some((r) => r.removedNodes.length)) P.rebuilds.push({ phase: P.phase, at: performance.now() }); }).observe(root, { childList: true });
-  };
-  document.addEventListener('DOMContentLoaded', watch);
-}
-
-export type Ctx = { browser: Browser; page: Page; cdp: CDPSession; origin: string; faked: () => number };
-export type Local = { origin: string; faked: () => number; close: () => void };
+export type Ctx = { browser: Browser; page: Page; origin: string };
+export type Local = { origin: string; close: () => void };
 
 /**
  * The page's own origin on 127.0.0.1. GET serves the files of `stage` (normal HTTP caching) and the API is passed to
- * `base` for GET, HEAD, login and search; every other write is answered with `{}` and counted.
+ * `base` for GET, HEAD, login and search; every other write is answered with `{}`.
  */
 export async function localOrigin(stage: string, base: string): Promise<Local> {
-  let faked = 0;
   const types: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', svg: 'image/svg+xml', ico: 'image/x-icon', json: 'application/json', webp: 'image/webp', woff2: 'font/woff2' };
   const srv = createServer((req, res) => {
     const u = new URL(req.url ?? '/', 'http://local');
@@ -116,7 +69,7 @@ export async function localOrigin(stage: string, base: string): Promise<Local> {
       return res.end(readFileSync(file));
     }
     if (!(req.method === 'GET' || req.method === 'HEAD' || /\/(login|search)$/.test(u.pathname))) {
-      faked++; req.resume(); res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{}');
+      req.resume(); res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{}');
     }
     const up = request(base + req.url, { method: req.method, headers: { ...req.headers, host: new URL(base).host } }, (r) => {
       res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res);
@@ -126,7 +79,7 @@ export async function localOrigin(stage: string, base: string): Promise<Local> {
     res.on('close', () => up.destroy());
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
-  return { origin: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, faked: () => faked, close: () => { srv.close(); } };
+  return { origin: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => { srv.close(); } };
 }
 
 /** Logs in with LOGIN_TOKEN, starts Chromium and the local origin, runs `run`, then closes the browser and logs out. */
@@ -155,7 +108,6 @@ export async function withPage(run: (c: Ctx) => Promise<void>): Promise<void> {
     await page.evaluateOnNewDocument((t: string, user: string) => {
       localStorage.setItem('ep_token', t); localStorage.setItem('ep_user', user); localStorage.setItem('ep_show_all', '1');
     }, token, String(login.user_id));
-    await page.evaluateOnNewDocument(instrument);
 
     local = await localOrigin(STAGE, BASE);
     const origin = local.origin;
@@ -184,7 +136,7 @@ export async function withPage(run: (c: Ctx) => Promise<void>): Promise<void> {
     }, 5000);
     sampler.unref();
 
-    await run({ browser, page, cdp, origin, faked: local.faked });
+    await run({ browser, page, origin });
   } finally {
     if (sampler) clearInterval(sampler);
     await browser.close();
@@ -205,5 +157,4 @@ export async function openStart(c: Ctx): Promise<void> {
   });
   const start = await c.page.evaluate(() => performance.now());
   console.log(`start ${Math.round(start)} ms (wall ${Date.now() - t0} ms)`);
-  row('start_ms', [start]);
 }

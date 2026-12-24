@@ -3,22 +3,13 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../api/main.ts';
-import { bearer, json } from '../lib/http.ts';
+import { fakeWhoami, PEOPLE } from '../lib/fake-whoami.ts';
+import { json } from '../lib/http.ts';
 import { whenService } from './index.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'weft-when-'));
 process.env.APPSERVICE_DIR = join(dir, 'appservices'); // none: every account of the fake server is a person
-const PEOPLE: Record<string, string> = { owner: '@owner:weft.test', anna: '@anna:weft.test', boris: '@boris:weft.test' };
-const hs = Bun.serve({
-  port: 0,
-  hostname: '127.0.0.1',
-  routes: {
-    '/_matrix/client/v3/account/whoami': (req) => {
-      const user = PEOPLE[bearer(req)];
-      return user ? json({ user_id: user }) : json({ errcode: 'M_UNKNOWN_TOKEN', error: 'nope' }, 401);
-    },
-  },
-});
+const hs = fakeWhoami();
 // The model: counts questions, answers after `delay` ms with `content`.
 const model = { asked: 0, delay: 0, content: JSON.stringify({ plan: true, title: '  Tréning \n večer ' }) as unknown };
 const llm = Bun.serve({
@@ -32,7 +23,7 @@ const llm = Bun.serve({
     return json({ choices: [{ message: { content: model.content } }] });
   },
 });
-const service = whenService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner!, port: 0, llm: `http://127.0.0.1:${llm.port}`, state: join(dir, 'state'), waitMs: 2_500, perMinute: 40 });
+const service = whenService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner, port: 0, llm: `http://127.0.0.1:${llm.port}`, state: join(dir, 'state'), waitMs: 2_500, perMinute: 40 });
 const server = serve(service);
 afterAll(() => {
   server.stop(true);
@@ -95,7 +86,7 @@ test("a slow model: friends' questions never make the owner wait past his limit,
 });
 
 test("friends' questions never use up the owner's minute", async () => {
-  const small = whenService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner!, port: 0, llm: `http://127.0.0.1:${llm.port}`, state: join(dir, 'small'), waitMs: 2_500, perMinute: 3 });
+  const small = whenService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner, port: 0, llm: `http://127.0.0.1:${llm.port}`, state: join(dir, 'small'), waitMs: 2_500, perMinute: 3 });
   const s = serve(small);
   const ask = (token: string, text: string) =>
     fetch(`http://127.0.0.1:${s.port}/_when/judge`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ text, when: 'x' }) }).then((r) => r.status);

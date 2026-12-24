@@ -11,8 +11,7 @@ async function main(): Promise<void> {
     const p = c.page;
     await openStart(c);
     // 2. idle with sync running: nothing is touched, so every long frame here is background work
-    const phase = (name: string) => { console.log(`-- ${name}`); return p.evaluate((n) => { window.__perf.phase = n; }, name); };
-    await phase('idle');
+    console.log('-- idle');
     // Behaviour checks for the patching render (no measuring): every write is faked by the proxy above.
     const fails: string[] = [];
     const ok = (name: string, cond: unknown, info: unknown = ''): void => {

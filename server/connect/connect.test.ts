@@ -33,7 +33,6 @@ describe('mail', () => {
 });
 
 describe('cofounder', () => {
-  const YC = 'YC Co-Founder Matching <no-reply@ycombinator.com>';
   const yc = (subject: string, text: string, ts = 1_800_000_000_000) => ({ id: 'y1', from: YC, ts, ...flatten(`${subject}\n${text}`) });
   const FOOTER = 'P.S. For your convenience, we\'ve made the links in this email automatically log you into your account. Y Combinator Logo ( https://www.startupschool.org/cofounder-matching )';
   test('takes only the matching service, not the rest of YC', () => {
@@ -168,7 +167,6 @@ describe('packeta', () => {
 });
 
 describe('orders', () => {
-  const ALI = 'AliExpress <transaction@notice.aliexpress.com>';
   const m = (subject: string, text: string, from = ALI, id = 'gmail:0123456789abcdef0123:42') => ({ id, from, ts: NOW, subject, text });
   const pkg = 'Hi buyer , Your package has an update. Track delivery . . Package details . Pixel Lamp Retro Desk Light... White x1 . . USB Cable Braided 2m Type C... 1m x2 . . . Ship to Somewhere';
   test('an AliExpress package goes into the chat of each thing in it, in Slovak, each news once', () => {
@@ -302,7 +300,6 @@ describe('track', () => {
     expect(lateBy(fold(null, { stage: 'delivered' }, T0), T0 + 9 * D)).toBeNull();
   });
   test('AliExpress\' package stages, the local courier included', () => {
-    const ALI = 'AliExpress <transaction@notice.aliexpress.com>';
     const pkg = 'Track delivery . . Package details . Pixel Lamp Retro Desk Light... White x1 . . Ship to x';
     const at = (subject: string) => orders({ id: 'gmail:0123456789abcdef0123:1', from: ALI, ts: T0, subject, text: pkg })[0];
     expect(at('Package LP9: with local carrier')).toMatchObject({ text: 'Balík LP9 prevzal kuriér na Slovensku.', track: { stage: 'local', abroad: true, parcel: 'LP9' }, ref: 'parcel:LP9' });
@@ -311,7 +308,6 @@ describe('track', () => {
     expect(at('Order 3000000000000009: awaiting payment')?.track).toEqual({ stage: 'ordered', abroad: true, needs: 'Zaplať objednávku 3000000000000009 na AliExpresse, inak ju zruší.' });
   });
   test('SPS: the courier\'s two mails by the parcel\'s number, without Karchi\'s address', () => {
-    const SPS = 'serv@sps-sro.sk';
     const text = 'Vážený zákazník, Dnes bola spracovaná vaša zásielka od spoločnosti Obchodík Ltd . Zásielka Číslo zásielky: SK0TEST123 Dodacia adresa: Hlavná 1, 000 00 Horná Dolná';
     expect(orders({ id: 'gmail:0123456789abcdef0123:2', from: SPS, ts: T0, subject: 'Spracovanie zasielky: SK0TEST123', text })).toEqual([{
       thread: 'parcel:SK0TEST123', ref: 'parcel:SK0TEST123', title: 'Zásielka SK0TEST123 od Obchodík Ltd', from: 'SPS',
@@ -398,9 +394,29 @@ function fakeBridge(opts: { refuse?: Set<string>; gone?: Set<string> } = {}) {
   servers.push(server);
   return { calls, url: `http://127.0.0.1:${server.port}/_matrix/provision/v3` };
 }
+type Asked = { path: string; body: Record<string, unknown> };
+/** A mail bridge that answers by `answer` and remembers every request. */
+function bridgeStub(answer: (path: string, body: Asked['body']) => Response) {
+  const calls: Asked[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const path = new URL(req.url).pathname.replace('/_matrix/provision/v3', '');
+      const body = (await req.json()) as Asked['body'];
+      calls.push({ path, body });
+      return answer(path, body);
+    },
+  });
+  servers.push(server);
+  return { calls, url: `http://127.0.0.1:${server.port}/_matrix/provision/v3` };
+}
 const G = (n: number) => `gmail:0123456789abcdef0123:${n}`;
 const PKG = (n: string) => `Package ${n}: out for delivery\n Track delivery . . Package details . Pixel Lamp Retro Desk Light... White x1 . . Ship to x`;
 const V = 'Vinted <no-reply@vinted.sk>';
+const ALI = 'AliExpress <transaction@notice.aliexpress.com>';
+const YC = 'YC Co-Founder Matching <no-reply@ycombinator.com>';
+const NEWS = 'Týždenník Kód <news@kod.example>';
+const SPS = 'serv@sps-sro.sk';
 const sends = (calls: Call[]) => calls.filter((c) => c.path.includes('/send/'));
 
 describe('host', () => {
@@ -434,28 +450,18 @@ describe('host', () => {
   });
 
   describe('co-founder chats', () => {
-    const YC = 'YC Co-Founder Matching <no-reply@ycombinator.com>';
     const MATCH = 'You matched with Peter Malý!\n-- Reply above this line --Hi Adam, Peter accepted your match request on co-founder matching! As a reminder, Peter\'s profile ( https://x.example/p ) is shown below: Peter MalýKošice, SlovakiaStavám appky.EducationTUKE, 2026 P.S. For your convenience';
     const MSG = (past: string) => `New message from Peter Malý!\n Hi Adam, You have a new message from Peter Malý! Peter says, Super, kedy? 3:53 PM on October 1, 2026 Report this message Past messages${past} P.S. For your convenience`;
     /** The Gmail bridge: headers (Reply-To by `replyTo`, 404 for ids in `gone`) and /send, each call remembered. */
     function gmail(opts: { replyTo?: string; gone?: Set<string>; send?: number } = {}) {
-      const calls: { path: string; body: Record<string, unknown> }[] = [];
-      const server = Bun.serve({
-        port: 0,
-        async fetch(req) {
-          const path = new URL(req.url).pathname.replace('/_matrix/provision/v3', '');
-          const body = (await req.json()) as Record<string, unknown>;
-          calls.push({ path, body });
-          if (path === '/unsubscribe/headers') {
-            if (opts.gone?.has(String(body.id))) return Response.json({ errcode: 'SK.KARCHI.NOT_FOUND', error: 'Gmail tento mail už nemá.' }, { status: 404 });
-            return Response.json({ login: 'ty@example.com', unsubscribe: '', post: '', reply_to: opts.replyTo ?? '"YC" <reply+t0k3n@cofounder.example>' });
-          }
-          if (path.startsWith('/send/')) return opts.send && opts.send !== 200 ? Response.json({ error: 'Gmail mail neprijal.' }, { status: opts.send }) : Response.json({});
-          return Response.json({ trashed: [], missing: [] });
-        },
+      return bridgeStub((path, body) => {
+        if (path === '/unsubscribe/headers') {
+          if (opts.gone?.has(String(body.id))) return Response.json({ errcode: 'SK.KARCHI.NOT_FOUND', error: 'Gmail tento mail už nemá.' }, { status: 404 });
+          return Response.json({ login: 'ty@example.com', unsubscribe: '', post: '', reply_to: opts.replyTo ?? '"YC" <reply+t0k3n@cofounder.example>' });
+        }
+        if (path.startsWith('/send/')) return opts.send && opts.send !== 200 ? Response.json({ error: 'Gmail mail neprijal.' }, { status: opts.send }) : Response.json({});
+        return Response.json({ trashed: [], missing: [] });
       });
-      servers.push(server);
-      return { calls, url: `http://127.0.0.1:${server.port}/_matrix/provision/v3` };
     }
     const typed = (room: string, event: string, body: string, ts = NOW) =>
       ({ type: 'm.room.message', event_id: event, room_id: room, sender: '@karchi:test', origin_server_ts: ts, content: { msgtype: 'm.text', body } });
@@ -679,8 +685,6 @@ describe('host', () => {
 });
 
 describe('shipments', () => {
-  const ALI = 'AliExpress <transaction@notice.aliexpress.com>';
-  const SPS = 'serv@sps-sro.sk';
   const two = 'Track delivery . . Package details . Pixel Lamp Retro Desk Light... White x1 . . USB Cable Braided 2m Type C... 1m x2 . . Ship to x';
   const states = (calls: Call[]) => calls.filter((c) => c.method === 'PUT' && c.path.includes('/state/sk.karchi.connect.track'));
   test('progress comes quiet and puts the state in the room; a courier\'s mail finds the things\' chats by the number', async () => {
@@ -744,7 +748,6 @@ describe('shipments', () => {
 });
 
 describe('trash', () => {
-  const ALI = 'AliExpress <transaction@notice.aliexpress.com>';
   test('the same news from three mails posts once; all three go to Trash as Karchi, a mail with a file stays', async () => {
     const { add, hs, host, archive } = setup();
     const bridge = fakeBridge({ gone: new Set([G(2)]) });
@@ -1199,26 +1202,16 @@ describe('unsubscribe', () => {
 
   /** A bridge with /unsubscribe/headers (`heads` by archive id), /send/<login> and /trash; every call remembered. */
   function unsubBridge(heads: Record<string, { unsubscribe: string; post: string }>) {
-    const calls: { path: string; body: Record<string, unknown> }[] = [];
-    const server = Bun.serve({
-      port: 0,
-      async fetch(req) {
-        const path = new URL(req.url).pathname.replace('/_matrix/provision/v3', '');
-        const body = (await req.json()) as Record<string, unknown>;
-        calls.push({ path, body });
-        if (path === '/unsubscribe/headers') {
-          const h = heads[String(body.id)];
-          return h ? Response.json({ login: 'ty@example.com', ...h }) : Response.json({ errcode: 'SK.KARCHI.NOT_FOUND', error: 'Gmail tento mail už nemá.' }, { status: 404 });
-        }
-        if (path.startsWith('/send/')) return Response.json({});
-        const ids = (body.ids ?? []) as string[];
-        return Response.json({ trashed: ids, missing: [] });
-      },
+    return bridgeStub((path, body) => {
+      if (path === '/unsubscribe/headers') {
+        const h = heads[String(body.id)];
+        return h ? Response.json({ login: 'ty@example.com', ...h }) : Response.json({ errcode: 'SK.KARCHI.NOT_FOUND', error: 'Gmail tento mail už nemá.' }, { status: 404 });
+      }
+      if (path.startsWith('/send/')) return Response.json({});
+      const ids = (body.ids ?? []) as string[];
+      return Response.json({ trashed: ids, missing: [] });
     });
-    servers.push(server);
-    return { calls, url: `http://127.0.0.1:${server.port}/_matrix/provision/v3` };
   }
-  const NEWS = 'Týždenník Kód <news@kod.example>';
 
   test('one click POSTs the header\'s address with RFC 8058\'s body; a refused one leaves the page for the browser', async () => {
     const { add, host } = setup();
@@ -1449,7 +1442,7 @@ describe('unsubscribe', () => {
   test('Trash waits until unsubscribing was tried; a sender whose mail was gone is tried again when a new one comes', async () => {
     const said = NOW - OPTOUT_GRACE - 60_000;
     const rules: Record<string, unknown> = { 'news@kod.example': { kind: 'hide', since: said } };
-    const { add, host, archive } = setup(rules);
+    const { add, host } = setup(rules);
     add(G(1), NEWS, 'Kód #411\n x', said + 1000); // after the word: for Trash, and the only mail to read headers from
     const heads: Record<string, { unsubscribe: string; post: string }> = {};
     const bridge = unsubBridge(heads);
@@ -1472,30 +1465,19 @@ describe('unsubscribe', () => {
     expect(posts).toEqual(['https://kod.example/u']);
     expect(h.optoutStatus()['news@kod.example']!.state).toBe('sent');
     expect(await h.unsubRound()).toBe(1);
-    void archive;
   });
 });
 
 describe('mail that cleans itself', () => {
-  const NEWS = 'Týždenník Kód <news@kod.example>';
   const said = NOW - OPTOUT_GRACE - 1000;
   /** A bridge that takes /trash and /forward (answering `status`) and remembers what it was asked. */
   function bridge() {
-    const calls: { path: string; body: Record<string, unknown> }[] = [];
     const answer = { forward: 200, unsubscribe: '', post: '' };
-    const server = Bun.serve({
-      port: 0,
-      async fetch(req) {
-        const path = new URL(req.url).pathname.replace('/_matrix/provision/v3', '');
-        const body = (await req.json()) as Record<string, unknown>;
-        calls.push({ path, body });
-        if (path === '/unsubscribe/headers') return Response.json({ login: 'ty@example.com', unsubscribe: answer.unsubscribe, post: answer.post });
-        if (path === '/forward') return Response.json(answer.forward === 200 ? {} : { errcode: answer.forward === 504 ? 'SK.KARCHI.MAYBE_SENT' : 'SK.KARCHI.UNREACHABLE', error: 'Gmail teraz neodpovedá.' }, { status: answer.forward });
-        return Response.json({ trashed: body.ids ?? [], missing: [] });
-      },
+    const { calls, url } = bridgeStub((path, body) => {
+      if (path === '/unsubscribe/headers') return Response.json({ login: 'ty@example.com', unsubscribe: answer.unsubscribe, post: answer.post });
+      if (path === '/forward') return Response.json(answer.forward === 200 ? {} : { errcode: answer.forward === 504 ? 'SK.KARCHI.MAYBE_SENT' : 'SK.KARCHI.UNREACHABLE', error: 'Gmail teraz neodpovedá.' }, { status: answer.forward });
+      return Response.json({ trashed: body.ids ?? [], missing: [] });
     });
-    servers.push(server);
-    const url = `http://127.0.0.1:${server.port}/_matrix/provision/v3`;
     return { calls, answer, trashed: () => calls.filter((c) => c.path === '/trash').flatMap((c) => c.body.ids as string[]), forwarded: () => calls.filter((c) => c.path === '/forward').map((c) => c.body), url };
   }
 

@@ -1,4 +1,4 @@
-import type { Page } from 'puppeteer-core';
+import { time } from './pomoc.ts';
 import { clickText, fail, until, type Weft } from './weft.ts';
 
 type Op = { op: string; id?: string; calendar?: string; answer?: string; event?: Record<string, unknown> };
@@ -101,11 +101,4 @@ export default async function ({ page, base, key }: Weft) {
   await drawn('Porada tímu', false);
   await settings();
   await until(page, () => [...document.querySelectorAll('.setmain, .settings, body')].some((e) => (e as HTMLElement).innerText.includes('Kalendár čaká na súhlas správcu firmy') && (e as HTMLElement).innerText.includes('Odkaz pre správcu')), 'Nastavenia nepovedia, že kalendár čaká na súhlas správcu');
-}
-
-async function time(page: Page, hm: string) {
-  await page.click('[data-root=__calTime]');
-  await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
-  await page.keyboard.type(hm);
-  await page.keyboard.press('Tab');
 }

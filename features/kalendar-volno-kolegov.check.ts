@@ -1,4 +1,4 @@
-import type { Page } from 'puppeteer-core';
+import { time } from './pomoc.ts';
 import { clickText, fail, until, type Weft } from './weft.ts';
 
 export default async function ({ page, key }: Weft) {
@@ -46,11 +46,4 @@ export default async function ({ page, key }: Weft) {
   await page.screenshot({ path: 'features/out/kalendar-volno-kolegov-03.png' });
   await page.keyboard.press('Enter');
   await until(page, () => document.querySelector<HTMLInputElement>('[data-root="mail:to"]')!.value.startsWith('vargova@skola.example.org'), 'Enter v Komu nevyberie človeka');
-}
-
-async function time(page: Page, hm: string) {
-  await page.click('[data-root=__calTime]');
-  await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
-  await page.keyboard.type(hm);
-  await page.keyboard.press('Tab');
 }

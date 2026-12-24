@@ -1,8 +1,10 @@
+import { openSettings } from './pomoc.ts';
 import { boxOf, fail, until, type Weft } from './weft.ts';
 
 // Telegram messages through mautrix-telegram: the pretend server's chat „Miro Kráľ“ (m.bridge protocol „telegram“)
 // and the Telegram login +421 900 111 222 under /_bridges/telegram/ (QR + phone login flows).
-export default async function ({ page, openChat, key }: Weft) {
+export default async function (w: Weft) {
+  const { page, openChat } = w;
   const shot = (name: string) => page.screenshot({ path: `features/out/telegram-spravy-${name}.png` });
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.side .item')].some((e) => e.innerText.includes('Miro Kráľ')
     && !!e.querySelector('img[src*="telegram.svg"]')), 'Telegram chat „Miro Kráľ“ nie je v inboxe so značkou Telegramu');
@@ -15,9 +17,7 @@ export default async function ({ page, openChat, key }: Weft) {
     { timeout: 8000 }).catch(() => fail('správa v Telegram chate neodišla so značkou ✓'));
   await shot('01-chat');
 
-  await key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  await page.$eval('.setnav [data-tab="accounts"]', (e) => (e as HTMLElement).click());
+  await openSettings(w, 'accounts');
   await page.waitForSelector('[data-root="acct:telegram"]', { timeout: 5000 }).catch(() => fail('v Účtoch nie je Telegram'));
   const row = await page.$eval('[data-root="acct:telegram"]', (e) => (e as HTMLElement).innerText);
   if (!/^Telegram/.test(row.trim()) || !row.includes('+421 900 111 222')) fail(`riadok Telegram v Účtoch: „${row.replace(/\s+/g, ' ')}“`);

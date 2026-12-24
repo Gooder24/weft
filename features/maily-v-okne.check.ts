@@ -1,3 +1,4 @@
+import { account } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 // The two mail threads by their subjects, as their inbox rows show them.
@@ -6,14 +7,7 @@ const KURZ = 'Fotky z kurzu';
 const inInbox = (subject: string) => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].some((e) => e.innerText.includes(subject));
 
 export default async function ({ page, key }: Weft) {
-  const put = (type: string, content: unknown) => page.evaluate(async (t, c) => {
-    const r = await fetch(`/_matrix/client/v3/user/me/account_data/${t}`, { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` }, body: JSON.stringify(c) });
-    return r.status;
-  }, type, content);
-  const get = (type: string) => page.evaluate(async (t) => {
-    const r = await fetch(`/_matrix/client/v3/user/me/account_data/${t}`, { headers: { authorization: `Bearer ${localStorage.getItem('ep_token')}` } });
-    return r.ok ? r.json() : {};
-  }, type);
+  const { put, get } = account(page);
   // A reading window runs (an earlier check may have ended it): from a moment ago, for an hour.
   const now = Date.now();
   await put('sk.karchi.window', { day: new Date().toLocaleDateString('sv'), start: now - 1000, end: now + 3600e3, used: 1, count: 3, minutes: 60 });

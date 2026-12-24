@@ -1,15 +1,10 @@
+import { skupina } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
-export default async function ({ page, base, openChat }: Weft) {
-  const get = async <T>(path: string) => (await (await fetch(`${base}${path}`)).json()) as T;
+export default async function (w: Weft) {
+  const { page, openChat } = w, { get, click, made, COPY } = await skupina(w);
   const shot = (name: string) => page.screenshot({ path: `features/out/skupina-hlavicky-${name}.png` });
-  const click = async (sel: string, words: string) => {
-    const hit = await page.evaluate((s, w) => { const el = [...document.querySelectorAll<HTMLElement>(s)].find((e) => e.innerText.includes(w)); el?.click(); return !!el; }, sel, words);
-    if (!hit) fail(`nie je tu „${words}“`);
-  };
   page.on('dialog', (d) => void d.accept().catch(() => {}));
-  // The pretend server numbers the groups it makes; other checks may have made some.
-  const made = (await get<{ groups: unknown[] }>('/_demo/groups')).groups.length, COPY = `!group${made + 1}:demo.localhost`;
   await get('/_demo/facegroup');
   const faces = (sel: string) => page.waitForFunction((s) => { const p = [...document.querySelectorAll(s)].map((e) => [...e.querySelectorAll<HTMLImageElement>('.av.faces > img.face')]).find((x) => x.length); return p?.length === 2 && p.every((i) => i.complete && i.naturalWidth > 0); }, { timeout: 8000 }, sel);
   await faces('.side .item').catch(() => fail('v inboxe nemá skupina bez fotky dve tváre'));

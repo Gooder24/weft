@@ -1,12 +1,10 @@
+import { account } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 const rowWith = (text: string) => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].some((e) => e.innerText.includes(text));
 
 export default async function ({ page }: Weft) {
-  const put = (type: string, content: unknown) => page.evaluate(async (t, c) => {
-    const r = await fetch(`/_matrix/client/v3/user/me/account_data/${t}`, { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` }, body: JSON.stringify(c) });
-    return r.status;
-  }, type, content);
+  const { put } = account(page);
   // The chat's room, as its inbox row carries it.
   const room = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].find((e) => e.innerText.includes('Kurz kreslenia'))?.dataset.key || '');
   if (!room) fail('v inboxe nie je Kurz kreslenia');

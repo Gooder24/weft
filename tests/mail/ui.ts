@@ -20,7 +20,6 @@ const sleep = (ms: number) => Bun.sleep(ms);
 const text = (p: Page, sel: string) => p.$$eval(sel, (els) => els.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim()));
 const senders = (p: Page) => p.$$eval('.side .item.mailsender', (els) => els.map((e) => (e.querySelector('.who span') as HTMLElement).innerText));
 const sel = (p: Page) => p.$eval('.side .item.mailsender.sel .who span', (e) => (e as HTMLElement).innerText).catch(() => '');
-// A filter chip's words without its key.
 /** Settings → Účty → Maily, a page of its own inside Účty. */
 async function openMailSettings(p: Page) {
   await p.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 5000 });

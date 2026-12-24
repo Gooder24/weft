@@ -1,3 +1,4 @@
+import { openSettings } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 // The pretend server: Ema shares a live location over Matrix (MSC3489 beacons), Tomáš sent a location on WhatsApp
@@ -66,9 +67,7 @@ export default async function (w: Weft) {
   await put(w, 'sk.karchi.window', { day: new Date().toLocaleDateString('sv'), start, end: start + 8 * 3600e3, used: 2, count: 3, minutes: 480 }); // later checks share this server
 
   // Off in Settings → Správy: the list says so; on again.
-  await w.key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="messages"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  await page.$eval('.setnav [data-tab="messages"]', (e) => (e as HTMLElement).click());
+  await openSettings(w, 'messages');
   const toggle = async () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.setpane .set-toggle')].find((e) => e.innerText.includes('Ukázať, kde sú ľudia'))?.querySelector('input')?.click());
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.setpane .set-toggle')].some((e) => e.innerText.includes('Ukázať, kde sú ľudia')), 'Nastavenia → Správy nemajú „Ukázať, kde sú ľudia“');
   await toggle();

@@ -1,13 +1,8 @@
+import { GROUP, readingWindow, skupina } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
-type Ev = { event_id: string; type: string; sender: string; content: Record<string, unknown>; redacts?: string };
-const ME = '@you:demo.localhost', GROUP = '!krivan:demo.localhost';
-
-export default async function ({ page, base, openChat }: Weft) {
-  const get = async <T>(path: string) => (await (await fetch(`${base}${path}`)).json()) as T;
-  const say = (chat: string, who: string, text: string, answer = '') => get(`/_demo/say?chat=${encodeURIComponent(chat)}&who=${who}&text=${encodeURIComponent(text)}&answer=${encodeURIComponent(answer)}`);
-  const line = async (room: string) => (await get<{ timeline?: Ev[] }>(`/_demo/room?id=${encodeURIComponent(room)}`)).timeline ?? [];
-  const sent = async (room: string) => (await line(room)).filter((e) => e.sender === ME && e.type === 'm.room.message').map((e) => String(e.content.body));
+export default async function (w: Weft) {
+  const { page, openChat } = w, { get, say, line, sent, wait, told, click, COPY } = await skupina(w);
   /** Karchi's reactions in the copy that say who of the group read a message, as „message key“. */
   const keys = async (copy: string) => {
     const all = await line(copy), gone = new Set(all.filter((e) => e.type === 'm.room.redaction').map((e) => String(e.redacts ?? e.content.redacts)));
@@ -16,21 +11,11 @@ export default async function ({ page, base, openChat }: Weft) {
       return `${all.find((x) => x.event_id === r.event_id)?.content.body} ${r.key}`;
     });
   };
-  const wait = async (ok: () => Promise<boolean>, what: () => Promise<string>) => { for (let i = 0; i < 80; i++) { if (await ok()) return; await Bun.sleep(100); } fail(await what()); };
-  const told = (room: string, words: string) => wait(async () => (await sent(room)).some((x) => x.includes(words)), async () => `neprišlo „${words}“, prišlo: ${(await sent(room)).join(' | ')}`);
   const react = (copy: string, want: string) => wait(async () => (await keys(copy)).join() === want, async () => `v kópii má byť „${want || 'žiadna reakcia'}“, je: ${(await keys(copy)).join(' | ') || 'nič'}`);
-  const click = async (sel: string, words: string) => {
-    if (!await page.evaluate((s, w) => { const el = [...document.querySelectorAll<HTMLElement>(s)].find((e) => e.innerText.includes(w)); el?.click(); return !!el; }, sel, words)) fail(`nie je tu „${words}“`);
-  };
   const shot = (name: string) => page.screenshot({ path: `features/out/skupina-kto-cital-${name}.png` });
   const shown = (words: string) => wait(async () => await page.evaluate((w) => [...document.querySelectorAll<HTMLElement>('.msg')].some((e) => e.innerText.includes(w)), words), async () => `v chate nevidno „${words}“`);
-  const made = (await get<{ groups: unknown[] }>('/_demo/groups')).groups.length, COPY = `!group${made + 1}:demo.localhost`;
   page.on('dialog', (d) => { void d.accept().catch(() => {}); });
-  await page.evaluate(async () => {
-    const now = Date.now();
-    await fetch('/_matrix/client/v3/user/me/account_data/sk.karchi.window', { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` },
-      body: JSON.stringify({ day: new Date().toLocaleDateString('sv'), start: now - 500, end: now + 600_000, used: 1, count: 3, minutes: 10 }) });
-  });
+  await readingWindow(page, 600_000);
   await until(page, () => !!document.querySelector('.sidehead .reveal.on'), 'okno na čítanie sa neotvorilo');
 
   // Turned on when the copy is made.

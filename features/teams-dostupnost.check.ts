@@ -1,12 +1,12 @@
+import { openSettings } from './pomoc.ts';
 import { boxOf, fail, until, type Weft } from './weft.ts';
 
-export default async function ({ page, base, key, openChat }: Weft) {
+export default async function (w: Weft) {
+  const { page, base, openChat } = w;
   await openChat('Jana Vargová');
   await until(page, () => document.querySelector<HTMLElement>('.mspres')?.innerText.trim() === 'na stretnutí', 'vedľa mena v Teams chate nestojí, že je človek na stretnutí');
   await page.screenshot({ path: 'features/out/teams-dostupnost-01.png' });
-  await key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  await page.$eval('.setnav [data-tab="accounts"]', (e) => (e as HTMLElement).click());
+  await openSettings(w, 'accounts');
   await page.waitForSelector('[data-root="acct:teams"]', { timeout: 5000 }).catch(() => fail('v Účtoch nie je Teams'));
   await page.$eval('[data-root="acct:teams"]', (e) => (e as HTMLElement).click());
   const mine = 'select[aria-label="Môj stav v Teams"]';

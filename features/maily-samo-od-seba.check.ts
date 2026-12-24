@@ -1,12 +1,10 @@
+import { account } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 type Rule = { from: string; words: string; to: string[]; since: number; off?: boolean };
 
 export default async function ({ page, key, texts }: Weft) {
-  const get = (type: string) => page.evaluate(async (t) => {
-    const r = await fetch(`/_matrix/client/v3/user/me/account_data/${t}`, { headers: { authorization: `Bearer ${localStorage.getItem('ep_token')}` } });
-    return r.ok ? r.json() : {};
-  }, type);
+  const { get } = account(page);
   const rules = async () => Object.values((await get('sk.karchi.mail.forward')) as Record<string, Rule>);
   /** Waits until the account data are as wanted (Weft saves them a moment later). */
   const saved = async (what: string, ok: () => Promise<boolean>) => {

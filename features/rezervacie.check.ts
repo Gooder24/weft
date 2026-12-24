@@ -1,7 +1,9 @@
+import { openSettings } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 // The pretend server keeps a link „Konzultácia“ (slug demokonzult, video with Teams) and Eva's request that waits.
-export default async function ({ page, base, key }: Weft) {
+export default async function (w: Weft) {
+  const { page, base } = w;
   // The visitor's page: free times only, a booking that waits.
   const visitor = await page.browser().newPage();
   try {
@@ -22,9 +24,7 @@ export default async function ({ page, base, key }: Weft) {
   await until(page, () => [...document.querySelectorAll('.calev.booking')].some((e) => (e as HTMLElement).innerText.includes('Eva Nová')), 'čakajúca rezervácia Evy nie je v kalendári');
 
   // Settings → Kalendár: the link and the requests; Potvrdiť makes the Teams meeting and puts the event in.
-  await key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="calendar"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  await page.$eval('.setnav [data-tab="calendar"]', (e) => (e as HTMLElement).click());
+  await openSettings(w, 'calendar');
   await until(page, () => [...document.querySelectorAll('.booktype')].some((e) => (e as HTMLElement).innerText.includes('Konzultácia')), 'v Nastaveniach → Kalendár nie je odkaz Konzultácia');
   await until(page, () => [...document.querySelectorAll('.bookreq')].some((e) => (e as HTMLElement).innerText.includes('Eva Nová')), 'v Nastaveniach nečaká rezervácia Evy');
   await page.$eval('[data-focus="book-yes:demoreq"]', (e) => (e as HTMLElement).click());

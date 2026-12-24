@@ -31,9 +31,6 @@ type Room = { id: string; app?: string; name?: string; state?: Map<string, unkno
 type Group = { id: string; rooms: string[]; via?: string; viaAt?: number };
 type Weft = {
   S: { selected: string | null; homeSynced?: boolean; links: Record<string, Link[]>; rooms: Map<string, Room> };
-  LINKS: App[];
-  startLink(app: App): unknown;
-  unlink(app: App, link: Link | undefined): unknown;
   select(key: string): unknown;
   render(): unknown;
   mergeData(): { groups?: Group[] };

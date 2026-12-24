@@ -26,7 +26,7 @@ async function until<T>(what: string, get: () => T | undefined | false | null, m
 type Put = { room: string; type: string; user: string; ts: number; content: Record<string, any>; event: string };
 async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'discord-bot-'));
-  const puts: Put[] = [], rooms: Record<string, any>[] = [], names = new Map<string, string>();
+  const puts: Put[] = [], rooms: Record<string, any>[] = [];
   let n = 0;
   const hs = Bun.serve({
     port: 0,
@@ -36,7 +36,6 @@ async function setup() {
       if (path.includes('/media/')) return Response.json({ content_uri: `mxc://test/${++n}` });
       const body = (await req.json().catch(() => ({}))) as Record<string, any>;
       if (path === '/createRoom') return Response.json({ room_id: `!r${rooms.push(body)}:test` });
-      if (path.endsWith('/displayname')) names.set(path.split('/')[2]!, body.displayname);
       const send = path.match(/^\/rooms\/([^/]+)\/send\/([^/]+)\//);
       if (!send) return Response.json({});
       const event = `$e${++n}`;
@@ -64,15 +63,15 @@ async function setup() {
   await until('the gateway', () => bot.status().live);
   const said = () => puts.filter((p) => p.type === 'm.room.message' && p.user !== '@connectbot:test');
   /** Karchi writes in Weft; what Weft hears about it. */
-  const write = async (b: DiscordBot, room: string, body: string, reply?: string, event = `$mine${++n}`) => {
+  const write = async (room: string, body: string, reply?: string, event = `$mine${++n}`) => {
     // The homeserver has a message a moment before the host wrote down that it posted it; nobody answers that fast.
     const newest = said().findLast((p) => p.room === room)?.event;
     if (newest) await until('the host to note its message', () => host.db.query('SELECT 1 FROM posted WHERE event = ?').get(newest));
-    await b.heardFromWeft([{ type: 'm.room.message', event_id: event, room_id: room, sender: '@me:test', origin_server_ts: Date.now(),
+    await bot.heardFromWeft([{ type: 'm.room.message', event_id: event, room_id: room, sender: '@me:test', origin_server_ts: Date.now(),
       content: { msgtype: 'm.text', body, ...(reply ? { 'm.relates_to': { 'm.in_reply_to': { event_id: reply } } } : {}) } }]);
     return until('how it went', () => puts.find((p) => p.user === '@connectbot:test' && JSON.stringify(p.content['m.relates_to']).includes(`"${event}"`)));
   };
-  return { discord, puts, rooms, names, said, write, bot, host, make, file, files };
+  return { discord, puts, rooms, said, write, bot, host, make, file, files };
 }
 
 let next = 1000;
@@ -107,14 +106,14 @@ test('who writes to the bot is a chat of their own, and Karchi answers there as 
   expect(first!.user).not.toBe(second!.user); // two people of one name
   expect(first!.content).toMatchObject({ msgtype: 'm.text', body: 'the app crashes on start' });
 
-  expect((await s.write(s.bot, first!.room, 'Fixed in 1.2 @everyone')).content.status).toBe('SUCCESS');
-  await s.write(s.bot, first!.room, 'and this one', first!.event);
+  expect((await s.write(first!.room, 'Fixed in 1.2 @everyone')).content.status).toBe('SUCCESS');
+  await s.write(first!.room, 'and this one', first!.event);
   expect(posts(s.discord).map((c) => [c.path, c.body.content, c.body.allowed_mentions.parse, c.body.message_reference?.message_id])).toEqual([
     ['/channels/301/messages', 'Fixed in 1.2 @everyone', [], undefined], ['/channels/301/messages', 'and this one', [], m.id]]);
 
   // The homeserver hands the same transaction over again: nothing goes out twice.
-  await s.write(s.bot, first!.room, 'only once', undefined, '$same');
-  await s.write(s.bot, first!.room, 'only once', undefined, '$same');
+  await s.write(first!.room, 'only once', undefined, '$same');
+  await s.write(first!.room, 'only once', undefined, '$same');
   expect(posts(s.discord)).toHaveLength(3);
 });
 
@@ -123,13 +122,13 @@ test('a refusal says why; Discord down for a moment gets the same message again,
   s.discord.dispatch('MESSAGE_CREATE', msg());
   const room = (await until('the message', () => s.said()[0])).room;
   s.discord.answers.push({ status: 403, body: { code: 50007, message: 'Cannot send messages to this user' } });
-  expect((await s.write(s.bot, room, 'hey')).content.body).toBe('⚠️ Your message was not bridged: Tento človek správy od bota neprijíma.');
+  expect((await s.write(room, 'hey')).content.body).toBe('⚠️ Your message was not bridged: Tento človek správy od bota neprijíma.');
   s.discord.answers.push({ status: 502, body: {} });
-  expect((await s.write(s.bot, room, 'again')).content.status).toBe('SUCCESS');
+  expect((await s.write(room, 'again')).content.status).toBe('SUCCESS');
   const [, a, b] = posts(s.discord);
   expect(a!.body.nonce).toBe(b!.body.nonce);
   expect(b!.body.enforce_nonce).toBe(true);
-  expect((await s.write(s.bot, room, 'x'.repeat(2001))).content.body).toContain('2000');
+  expect((await s.write(room, 'x'.repeat(2001))).content.body).toContain('2000');
   expect(posts(s.discord)).toHaveLength(3);
 });
 
@@ -152,7 +151,7 @@ test('„Send to my agent“ in a chat of two people brings the message with its
   expect(done()).toEqual(['Your agent can see it now.', 'Your agent already has it.']);
   expect(s.said()).toHaveLength(1);
 
-  expect((await s.write(s.bot, got.room, 'on it')).content.body).toContain(`Odpovedz v Discorde: https://discord.com/channels/@me/555/${m.id}`);
+  expect((await s.write(got.room, 'on it')).content.body).toContain(`Odpovedz v Discorde: https://discord.com/channels/@me/555/${m.id}`);
   expect(posts(s.discord)).toHaveLength(0);
 });
 

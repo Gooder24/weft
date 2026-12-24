@@ -3,25 +3,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../api/main.ts';
-import { bearer, json } from '../lib/http.ts';
+import { fakeWhoami, PEOPLE } from '../lib/fake-whoami.ts';
 import { parse, record, Reports, typingService, UNITS } from './index.ts';
 
 // No appservice registrations: every account of the fake server is a person.
 const empty = mkdtempSync(join(tmpdir(), 'weft-typing-'));
 process.env.APPSERVICE_DIR = empty;
-const PEOPLE: Record<string, string> = { owner: '@owner:weft.test', anna: '@anna:weft.test', boris: '@boris:weft.test' };
-const hs = Bun.serve({
-  port: 0,
-  hostname: '127.0.0.1',
-  routes: {
-    '/_matrix/client/v3/account/whoami': (req) => {
-      const user = PEOPLE[bearer(req)];
-      return user ? json({ user_id: user }) : json({ errcode: 'M_UNKNOWN_TOKEN', error: 'nope' }, 401);
-    },
-  },
-});
+const hs = fakeWhoami();
 const reports = new Reports(300);
-const server = serve(typingService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner!, port: 0, reports, follow: false }));
+const server = serve(typingService({ hs: `http://127.0.0.1:${hs.port}`, owner: PEOPLE.owner, port: 0, reports, follow: false }));
 afterAll(() => {
   server.stop(true);
   hs.stop(true);

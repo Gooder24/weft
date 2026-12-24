@@ -410,7 +410,6 @@ describe('feed', () => {
   test('a refresh answers with RSS before a slow X, which joins for whoever waits for the rest', async () => {
     const blog = 'https://example.org/moved.xml';
     const x = 'https://api.fxtwitter.com/2/profile/SomeOne/statuses';
-    const before = [pages.get(blog)!, pages.get(x)!] as const;
     const held = () => {
       let open = (_: Reply) => {};
       const answer = new Promise<Reply>((r) => (open = r));
@@ -454,8 +453,5 @@ describe('feed', () => {
     r = await call('owner', 'POST', 'refresh', { rest: true });
     expect(titles(r)).toContain('Post 4');
     expect(titles(r)).toContain('quick');
-    soon = new Promise(() => {});
-    pages.set(blog, before[0]);
-    pages.set(x, before[1]);
   });
 });
