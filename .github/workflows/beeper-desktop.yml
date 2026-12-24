@@ -3,6 +3,8 @@ name: beeper-desktop
 # „Prejsť z Beeperu“ in the desktop app on each system Beeper Desktop runs on: where its folder is, how a running
 # Beeper is seen, what is copied and read (a made-up Beeper folder, no Beeper needed): the Electron shell by
 # tests/beeper/desktop.cjs, the Tauri shell's crate desktop/beeper by its own tests.
+# macos-15, not macos-latest (macOS 26): GitHub gave that one a machine after 5 to 15 minutes and cancelled the job at 15,
+# macos-15 starts in seconds (2026-12-24).
 on:
   pull_request:
     paths: [desktop/**, tests/beeper/**, .github/workflows/beeper-desktop.yml]
@@ -19,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-24.04]
+        os: [windows-latest, macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-24.04]
+        os: [windows-latest, macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
