@@ -56,7 +56,7 @@ type CalEdit = CalRef & {
 };
 /** The detail of one occurrence (cal.detail): where it is, its start, and what is open on it. */
 type CalDetail = { key: string; start: number; coloring: boolean; asking: boolean };
-type CalSearch = { query: string; picked: number; seq: number; pool: Occ[]; box?: () => HTMLElement | undefined };
+type CalSearch = { query: string; picked: number; seq: number; pool: Occ[]; plain: Map<string, string>; box?: () => HTMLElement | undefined };
 type CalEditing = { id: string; name: string; category: string; color: string; autoAccent: boolean; note: string };
 type CalNewCal = { name: string; color: string; asking: string | null; editing: CalEditing | null; url: string; busy: boolean; note: string };
 type CalPhone = { open: boolean; profile: string; range: 'upcoming' | 'all'; chosen: Set<string> | null; alarm: number | '' | null };
@@ -119,6 +119,8 @@ export const calDocShown = (): CalFile => {
 };
 /** Calendars a new event may go to: Weft's own, then those of Outlook and Teams he may write to. */
 export const calTargets = (): Cal.Cal[] => [...calWritable(), ...msWritable()];
+/** Every event of the shown calendars once, at its next occurrence within the time the search looks through. */
+const calNearest = (now: number, from: number, to: number): Occ[] => calSubjectsShown(Cal.nearest(calDocShown(), now, from, to, calShown)) as Occ[];
 export const calExpand = (from: number, to: number): Occ[] => calSubjectsShown(Cal.expand(calDocShown(), from, to, calShown)) as Occ[];
 
 export function toggleCalendar() {
@@ -795,7 +797,7 @@ export function calOpenSearch() {
   cal.edit = null;
   cal.detail = null;
   msTasksShut();
-  cal.search = { query: '', picked: 0, seq: -1, pool: [] };
+  cal.search = { query: '', picked: 0, seq: -1, pool: [], plain: new Map() };
   render();
   cal.search.box?.()?.querySelector<HTMLElement>('input')?.focus();
 }
@@ -803,8 +805,8 @@ export function calSearchBox() {
   const sr = cal.search!;
   if (!sr.box) sr.box = () => [...document.querySelectorAll<HTMLElement>('.calsearch')].pop();
   // A year back and two ahead: wide enough to find things, narrow enough to stay quick.
-  if (sr.seq !== cal.seq) { sr.seq = cal.seq; sr.pool = calExpand(Cal.addDays(Date.now(), -365).getTime(), Cal.addDays(Date.now(), 730).getTime()); }
-  const results = Files.search(sr.query, sr.pool, Date.now());
+  if (sr.seq !== cal.seq) { sr.seq = cal.seq; sr.pool = calNearest(Date.now(), Cal.addDays(Date.now(), -365).getTime(), Cal.addDays(Date.now(), 730).getTime()); }
+  const results = Files.search(sr.query, sr.pool, Date.now(), 30, sr.plain);
   sr.picked = Math.min(sr.picked, Math.max(0, results.length - 1));
   const go = (i: Occ) => { cal.cursor = Cal.startOfDay(i.start); cal.view = 'day'; calShow(i); calScroll(); };
   return h('div', { class: 'caledit calsearch', role: 'dialog', 'aria-label': T('Hľadať v kalendári') },

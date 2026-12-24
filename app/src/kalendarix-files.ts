@@ -424,9 +424,8 @@ export function splitCancelled(title: string) {
 // ------------------------------------------------------------------ finding events
 
 /** How well a query matches a text: higher is better, -1 is no match. Diacritics do not matter. */
-export function score(query: string, text: unknown) {
-  const needle = normaliseName(query);
-  const hay = normaliseName(text ?? '');
+export const score = (query: string, text: unknown) => scorePlain(normaliseName(query), normaliseName(text ?? ''));
+function scorePlain(needle: string, hay: string) {
   if (!needle) return 0;
   if (!hay) return -1;
   const at = hay.indexOf(needle);
@@ -445,15 +444,18 @@ export function score(query: string, text: unknown) {
 
 /** Best matches first; a repeating event is one result, its next occurrence (or its last, when all are past). */
 type Found = { start: number; end: number; event: FileEvent; cal: { id: string; name?: string } };
-export function search<T extends Found>(query: string, items: T[], now: number, limit = 30) {
+/** `plain`: the texts already read, kept by the caller from one letter to the next. */
+export function search<T extends Found>(query: string, items: T[], now: number, limit = 30, plain = new Map<string, string>()) {
   if (!query.trim()) return [];
+  const needle = normaliseName(query);
+  const read = (text: unknown) => { const t = String(text ?? ''); let s = plain.get(t); if (s === undefined) plain.set(t, s = normaliseName(t)); return s; };
   const best = new Map<string, { i: T; score: number }>();
   const ahead = (i: T) => i.end >= now;
   const closer = (a: T, b: T) => (ahead(a) !== ahead(b) ? ahead(a) : ahead(a) ? a.start < b.start : a.start > b.start);
   for (const i of items) {
     let value = -1;
     for (const [text, weight] of [[i.event.title, 3], [i.event.location, 2], [i.event.notes || i.event.description, 1.5], [i.cal.name, 1]] as const) {
-      const s = score(query, text);
+      const s = scorePlain(needle, read(text));
       if (s >= 0) value = Math.max(value, s * weight);
     }
     if (value < 0) continue;

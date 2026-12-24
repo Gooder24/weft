@@ -57,10 +57,10 @@ export function parseUntil(value: unknown) {
   return m[7] ? Date.UTC(...parts) : new Date(...parts).getTime();
 }
 
-/** Occurrences of an event that overlap [from, to), in order: [{ start, end }] in ms, end exclusive. */
-export function occurrences(event: Pick<CalEvent, 'start' | 'end' | 'allDay' | 'rrule' | 'exdates'>, from: number, to: number) {
+/** Occurrences of an event that overlap [from, to), in order: [{ start, end }] in ms, end exclusive; the first `most`. */
+export function occurrences(event: Pick<CalEvent, 'start' | 'end' | 'allDay' | 'rrule' | 'exdates'>, from: number, to: number, most = Infinity) {
   const first = Date.parse(event.start);
-  if (Number.isNaN(first)) return [];
+  if (Number.isNaN(first) || first >= to) return [];
   const lastRaw = Date.parse(event.end);
   const length = Number.isNaN(lastRaw) ? 0 : Math.max(0, lastRaw - first);
   // A whole-day event covers the days it touches, whatever hours the file holds.
@@ -69,7 +69,7 @@ export function occurrences(event: Pick<CalEvent, 'start' | 'end' | 'allDay' | '
   const overlaps = (s: number, e: number) => (e > s ? s < to && e > from : s >= from && s < to);
   const rule = event.rrule;
   if (!rule || !rule.FREQ) {
-    const end = endOf(new Date(first));
+    const end = days ? endOf(new Date(first)) : first + length;
     return overlaps(first, end) ? [{ start: first, end }] : [];
   }
   const out: { start: number; end: number }[] = [];
@@ -86,7 +86,7 @@ export function occurrences(event: Pick<CalEvent, 'start' | 'end' | 'allDay' | '
       const e = endOf(candidate);
       if (overlaps(s, e)) out.push({ start: s, end: e });
     }
-    return true;
+    return out.length < most;
   };
   let step = 0;
   for (const period of periods(rule, start, firstUsefulPeriod(rule, first, endOf(start) - first, from))) {
@@ -259,7 +259,7 @@ export function guessCategory(name: string, list: Category[]) {
 }
 
 /** Every occurrence overlapping [from, to) of the shown calendars (by default the ones the file has visible), earliest first. */
-export function expand(doc: CalDoc, from: number, to: number, shown = (cal: Cal) => cal.visible !== false) {
+export function expand(doc: CalDoc, from: number, to: number, shown = (cal: Cal) => cal.visible !== false, of = (event: CalEvent) => occurrences(event, from, to)) {
   const cats = categoryColors(doc);
   const out = [];
   for (const cal of doc.calendars || []) {
@@ -268,16 +268,26 @@ export function expand(doc: CalDoc, from: number, to: number, shown = (cal: Cal)
     // Legacy timetable files predate autoAccent; Kalendarix's upgraded school view supplies it.
     const auto = (cal.autoAccent ?? cal.category === 'school') ? autoAccents(cal, calColor) : null;
     for (const event of cal.events || []) {
+      const found = of(event);
+      if (!found.length) continue;
       const color = (event.category && cats.get(event.category)) || calColor;
       const accent = eventAccent(cal, event, auto);
       const managed = isManaged(event, cal.id);
-      for (const { start, end } of occurrences(event, from, to)) {
+      for (const { start, end } of found) {
         out.push({ key: `${cal.id}|${event.uid}|${start}`, cal, event, start, end, allDay: !!event.allDay, recurring: !!event.rrule?.FREQ,
           firstDay: dayNumber(start), lastDay: dayNumber(end > start ? end - 1 : start), color, accent: accent && accent !== color.toLowerCase() ? accent : null, calendarColor: calColor, managed });
       }
     }
   }
   return out.sort((a, b) => a.start - b.start || b.end - a.end || a.event.title.localeCompare(b.event.title));
+}
+
+/** Of every event in [from, to) one occurrence: the next one that has not ended at `now`, else the last one before it. */
+export function nearest(doc: CalDoc, now: number, from: number, to: number, shown?: (cal: Cal) => boolean) {
+  return expand(doc, from, to, shown, (event) => {
+    const next = occurrences(event, now - 1, to, 2).find((o) => o.end >= now);
+    return next ? [next] : occurrences(event, from, now).slice(-1);
+  });
 }
 
 /** Drawn in the strip above the hours: whole-day, or a day long or more. */
