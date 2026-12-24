@@ -1,5 +1,5 @@
 import type { Ev, Room } from '../types.ts';
-import { S, blankRoom, bubbleMemo, bubbleView, chatView, h, roomModel, runFor } from './all.ts';
+import { S, blankRoom, bubbleMemo, bubbleView, chatView, h, nameSteps, roomModel, runFor } from './all.ts';
 // ------------------------------------------------------------------ the first chat after a start
 
 // The browser makes a view's code ready the first time it runs and a font's letters the first time they are laid out,
@@ -33,6 +33,7 @@ function layOut(el: HTMLElement) {
 }
 
 function* drawIt() {
+  yield* nameSteps(); // whose chat this may be on another network
   const r = madeUp(), m = roomModel(r);
   yield;
   for (const ev of m.messages) { bubbleView(r, m, ev, false, true); yield; }

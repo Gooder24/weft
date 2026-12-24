@@ -188,11 +188,15 @@ export const inName = (a: Set<string>, b: Set<string>) => [...a].every((x) => b.
 export const alikeNames = (a: Set<string>, b: Set<string>): boolean => (a.size >= 2 && b.size >= 2 ? inName(a, b) || inName(b, a)
   : a.size + b.size > 2 && (([one, full]: [Set<string>, Set<string>]) => one.has([...full][0]!) || one.has([...full].at(-1)!))(a.size === 1 ? [a, b] : [b, a]));
 /** For each chat with name words, the chats of other networks whose names are alike. */
-export function alikeChats(words: Map<Room, Set<string>>): Map<Room, Room[]> {
+function* alikeChats(words: Map<Room, Set<string>>): Generator<void, Map<Room, Room[]>> {
   const byWord = new Map<string, Room[]>();
   for (const [r, w] of words) for (const x of w) { const rs = byWord.get(x); if (rs) rs.push(r); else byWord.set(x, [r]); }
   const near = new Map<Room, Room[]>();
-  for (const [r, w] of words) near.set(r, [...new Set([...w].flatMap((x) => byWord.get(x)!))].filter((y) => y !== r && y.app !== r.app && alikeNames(w, words.get(y)!)));
+  let n = 0;
+  for (const [r, w] of words) {
+    if (!(++n % 32)) yield;
+    near.set(r, [...new Set([...w].flatMap((x) => byWord.get(x)!))].filter((y) => y !== r && y.app !== r.app && alikeNames(w, words.get(y)!)));
+  }
   return near;
 }
 
@@ -201,24 +205,27 @@ const nameOf = new WeakMap<Room, { version: number; sig: string; words: { exact:
 /** Each live one-to-one chat's name words, computed again only when chats change. `exact` and `near`: the names as
  *  written, for automatic merging. `likely`: with short first names too, the chats to suggest, each the only such chat
  *  of its network both ways. */
-export const nameIndex = () => perDraw('names', namesNow);
-function namesNow() {
-  let key = S.rooms.size;
-  for (const r of S.rooms.values()) key += r.version || 0;
+export const nameIndex = () => perDraw('names', () => finished(nameSteps()));
+const nameKey = () => { let key = S.rooms.size; for (const r of S.rooms.values()) key += r.version || 0; return key; };
+let nameNew = false; // a name in `nameOf` that nameMemo does not know yet
+/** The same worked out in steps, so it is ready before the first chat is opened (69-first-chat.ts). */
+export function* nameSteps(): Generator<void, NameIndex> {
+  const key = nameKey(), was = nameMemo;
   if (nameMemo.key === key) return nameMemo;
   // A message changes its room, not its people's names: the chats are compared again only when a name did.
-  let named = 0, same = true;
-  for (const r of S.rooms.values()) {
+  let named = 0, n = 0;
+  for (const r of [...S.rooms.values()]) {
+    if (!(++n % 32)) yield;
     const had = nameOf.get(r);
     if (had?.version === (r.version || 0)) { if (had.words) named++; continue; }
     const w = canMerge(r) ? nameWords(r) : [];
     const words = w.length ? { exact: w, loose: nameWords(r, true) } : null;
     const sig = `${r.app}|${canMerge(r)}|${words ? `${words.exact.join(' ')}|${words.loose.join(' ')}` : ''}`;
-    if (had?.sig !== sig) same = false;
+    if (had?.sig !== sig) nameNew = true;
     nameOf.set(r, { version: r.version || 0, sig, words });
     if (words) named++;
   }
-  if (same && nameMemo.exact?.size === named) { nameMemo.key = key; return nameMemo; }
+  if (!nameNew && nameMemo.exact?.size === named) { nameMemo.key = key; return nameMemo; }
   const exact = new Map<Room, Set<string>>();
   const loose = new Map<Room, Set<string>>();
   for (const r of S.rooms.values()) {
@@ -227,10 +234,13 @@ function namesNow() {
     exact.set(r, new Set(words.exact));
     loose.set(r, new Set(words.loose));
   }
-  const near = alikeChats(exact);
-  const all = alikeChats(loose);
+  const near = yield* alikeChats(exact);
+  const all = yield* alikeChats(loose);
   const likely = new Map<Room, Room[]>();
   for (const [r, ys] of all) likely.set(r, ys.filter((y) => ys.filter((z) => z.app === y.app).length === 1 && all.get(y)!.filter((z) => z.app === r.app).length === 1));
+  // A chat changed or somebody else worked it out between the steps: what is here may be old already.
+  if (nameMemo !== was || nameKey() !== key) return nameMemo;
+  nameNew = false;
   nameMemo = { key, exact, near, likely };
   return nameMemo;
 }
