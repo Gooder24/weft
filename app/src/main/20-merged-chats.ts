@@ -3,7 +3,7 @@ import type { Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomMode
 import type { InboxPatch } from './19-inbox.ts';
 import { T } from '../i18n.ts';
 import * as Cal from '../calendar.ts';
-import { inIdle, renderChat, mirrorMark, shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomPic, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl, unsentIn, draftAt, entryRooms, stashFor, MAIL, EDU_NEW } from './all.ts';
+import { inIdle, refreshNews, renderChat, mirrorMark, shipmentAway, APPS, FRIENDS, FRIEND_EDITS, INBOX, MAIL_APPS, NICKS, S, SEEN, batchWindow, bubbleMemo, cal, cmdInput, deleteDraft, dmPartner, downAccounts, endEdit, entryOf, entryStash, entryWork, h, hasDraft, highlighted, inboxLast, inboxState, isRedacted, isChat, isUnread, listScroll, markRoomRead, mutedRooms, networkName, nickOf, norm, openOverlay, patchInbox, putAccount, refresh, render, resultRow, roomPic, roomModel, roomNick, roomTitle, roomUnread, rowMemo, saveInboxSoon, saveSeen, select, selectAfter, serverOff, serversOff, setChatState, setDraft, stashedRooms, threads, titleOf, workMailNew, workMailUnread, workTimes, workspaceUrl, unsentIn, draftAt, entryRooms, stashFor, MAIL, EDU_NEW } from './all.ts';
 // ------------------------------------------------------------------ merged chats
 /** Account data sk.karchi.merges (the header below): `groups` is missing until the first merge. */
 type MergeData = { groups?: MergeGroup[]; dismissed?: string[]; auto?: boolean };
@@ -259,18 +259,22 @@ export function* nameSteps(): Generator<void, NameIndex> {
 }
 export const hash36 = (text: string): string => { let x = 2166136261; for (const c of text) x = Math.imul(x ^ c.codePointAt(0)!, 16777619) >>> 0; return x.toString(36); };
 
+type MergePlan = { id: string; rooms: string[]; add: string[]; auto: Clue | null }[];
 /** The merges automatic merging would make from `data`, in order: [{ id, rooms, add, auto }]. Pure: writes nothing. */
-export function autoMergePlan(data: MergeData = mergeData()): { id: string; rooms: string[]; add: string[]; auto: Clue | null }[] {
+function* autoMergePlan({ exact, near }: NameIndex, data: MergeData = mergeData()): Generator<void, MergePlan> {
   const live = [...S.rooms.values()].filter(canMerge);
   const sets: { why: Clue; rooms: Room[] }[] = [];
   const oneEach = (list: Room[]) => list.length > 1 && new Set(list.map((r) => r.app)).size === list.length;
   // Full names: the same one, or one inside the other, and the chat's only such match on every network (two
   // „Peter Novák“ on Messenger make every Peter Novák unclear). A first name alone is never clear.
-  const { exact, near } = nameIndex();
   const full = (r: Room) => (exact.get(r)?.size || 0) >= 2;
   const fullNear = (r: Room): Room[] => (full(r) ? near.get(r)!.filter(full) : []);
   const clear = (r: Room) => fullNear(r).length === new Set(fullNear(r).map((y) => y.app)).size;
-  for (const r of live) for (const y of fullNear(r)) if (r.id < y.id && clear(r) && clear(y)) sets.push({ why: 'name', rooms: [r, y] });
+  let n = 0;
+  for (const r of live) {
+    if (!(++n % 32)) yield;
+    for (const y of fullNear(r)) if (r.id < y.id && clear(r) && clear(y)) sets.push({ why: 'name', rooms: [r, y] });
+  }
   const inPeople = new Set();
   for (const person of (S.account[FRIENDS]?.people || []) as Person[]) {
     const list = (person.rooms || []).map((id) => S.rooms.get(id)).filter(canMerge) as Room[];
@@ -279,17 +283,19 @@ export function autoMergePlan(data: MergeData = mergeData()): { id: string; room
   // Sets that share a chat are one person; a person with two chats on one network is not clear.
   const comps: { ids: Set<string>; why: Clue }[] = [];
   for (const set of sets) {
+    if (!(++n % 16)) yield;
     const ids = new Set(set.rooms.map((r) => r.id));
     const hit = comps.filter((c) => [...ids].some((id) => c.ids.has(id)));
     const comp: { ids: Set<string>; why: Clue } = { ids: new Set([...ids, ...hit.flatMap((c) => [...c.ids])]), why: hit.some((c) => c.why === 'people') || set.why === 'people' ? 'people' : 'name' };
     for (const c of hit) comps.splice(comps.indexOf(c), 1);
     comps.push(comp);
   }
-  const plan: { id: string; rooms: string[]; add: string[]; auto: Clue | null }[] = [];
+  const plan: MergePlan = [];
   let groups = data.groups || [];
   const dismissed = new Set(data.dismissed || []);
   const appOfRoom = (id: string) => S.rooms.get(id)?.app;
   for (const comp of comps.map((c) => ({ ...c, ids: [...c.ids].sort() })).sort((a, b) => (a.ids[0]! < b.ids[0]! ? -1 : 1))) {
+    if (!(++n % 16)) yield;
     if (new Set(comp.ids.map(appOfRoom)).size !== comp.ids.length) continue;
     // „Martin Horák“ is in both „Martin Ján Horák“ and „Martin Peter Horák“, who need not be one person: a chat
     // only a name brought in stays out unless its name is alike with every full name of the person.
@@ -317,26 +323,34 @@ let nonePlanned: unknown[] | null = null;
 export let autoTimer: ReturnType<typeof setTimeout> | 0 = 0;
 /** After a sync: merge what has become clear, a moment later and once for many syncs. */
 export function autoMergeSoon() {
-  if (!autoTimer && S.homeSynced && mergeData().auto !== false) autoTimer = setTimeout(() => warmNames(autoMerge), 2000);
+  if (!autoTimer && S.homeSynced && mergeData().auto !== false) autoTimer = setTimeout(autoMerge, 2000);
 }
 export function autoMerge() {
   autoTimer = 0;
   if (!S.homeSynced || mergeData().auto === false) return;
-  // The chat Karchi is typing in changes under him only after he leaves it (the next sync tries again).
-  const typing = document.activeElement?.closest?.('.ccompose') ? S.selected : null;
-  // Nothing to merge last time, and since then no chat, name or person of the map changed: still nothing.
-  const from = [nameIndex(), S.account[MERGES], S.account[FRIENDS], S.rooms.size];
-  if (nonePlanned?.every((x, i) => x === from[i])) return;
-  const all = autoMergePlan();
-  nonePlanned = all.length ? null : from;
-  const plan = all.filter((x) => !x.rooms.includes(typing as string));
-  if (!plan.length) return;
-  let data = mergeData();
-  let inbox = inboxState();
-  for (const x of plan) ({ data, inbox } = mergeInto(data, inbox, x.rooms, x.auto ? { id: x.id, auto: x.auto } : {}));
-  saveMerges(data);
-  S.account[INBOX] = inbox;
-  saveInboxSoon();
+  inIdle((function* () {
+    let names: NameIndex;
+    do names = yield* nameSteps(); while (names.key === -1);
+    // The chat Karchi is typing in changes under him only after he leaves it (the next sync tries again).
+    const typing = document.activeElement?.closest?.('.ccompose') ? S.selected : null;
+    // Nothing to merge last time, and since then no chat, name or person of the map changed: still nothing.
+    const from = [names, S.account[MERGES], S.account[FRIENDS], S.rooms.size];
+    if (nonePlanned?.every((x, i) => x === from[i])) return;
+    const all = yield* autoMergePlan(names);
+    const plan = all.filter((x) => !x.rooms.includes(typing as string));
+    let data = mergeData();
+    let inbox = inboxState();
+    const was = S.account[INBOX];
+    for (const x of plan) { yield; ({ data, inbox } = mergeInto(data, inbox, x.rooms, x.auto ? { id: x.id, auto: x.auto } : {})); }
+    // Something changed between the steps: what was worked out may be old, the next round starts anew.
+    if ([nameMemo, S.account[MERGES], S.account[FRIENDS], S.rooms.size].some((x, i) => x !== from[i]) || S.account[INBOX] !== was) return autoMergeSoon();
+    nonePlanned = all.length ? null : from;
+    if (!plan.length) return;
+    putMerges(data);
+    S.account[INBOX] = inbox;
+    saveInboxSoon();
+    refreshNews();
+  })());
 }
 
 /** Takes one chat out of its group, or (`roomId` null) the whole group apart. Each chat that leaves gets the group's
@@ -355,9 +369,12 @@ export function unmergeChats(g: MergeGroup, roomId: string | null = null) {
   if (!keep) setChatState(mergeKey(g), Object.fromEntries([...ENTRY_FIELDS, 'held'].map((f) => [f, null])));
 }
 
-export function saveMerges(next: Obj) {
+function putMerges(next: Obj) {
   for (const k of Object.keys(next)) if (next[k] == null) delete next[k];
   putAccount(MERGES, next).catch(() => alert(T('Spojenie chatov sa neuložilo.')));
+}
+export function saveMerges(next: Obj) {
+  putMerges(next);
   render();
 }
 
