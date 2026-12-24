@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon } from './all.ts';
+import { peopleChanged, msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -36,7 +36,7 @@ export function loadDiscord(force = false) {
     dc.failed = false;
     for (const [room, ch] of Object.entries(dc.channels)) {
       const r = S.rooms.get(room);
-      if (r && r.dcType !== ch.type) { r.dcType = ch.type; r.version++; }
+      if (r && r.dcType !== ch.type) { r.dcType = ch.type; r.version++; peopleChanged(); }
     }
     if (was !== JSON.stringify([false, dc.dms, dc.channels])) refresh();
   }).catch(() => {

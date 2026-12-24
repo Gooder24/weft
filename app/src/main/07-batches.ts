@@ -709,7 +709,11 @@ export const isRedacted = (m: RoomModel, ev: Ev) => m.redacted.has(ev.event_id) 
 /** What a message says now: its last edit, if any. */
 export const contentOf = (m: RoomModel, ev: Ev): Content => m.edits.get(ev.event_id)?.content?.['m.new_content'] || ev.content || {};
 
-export const joinedPeople = (r: Room) => [...r.members].filter(([id, mem]) => mem.membership === 'join' && id !== S.userId && !isBot(id));
+/** Everyone in the chat but Karchi and bots. Every redraw asks it of every chat: kept until a member changes. */
+export function joinedPeople(r: Room): readonly [string, Member][] {
+  if (r.people?.me !== S.userId) r.people = { me: S.userId, list: [...r.members].filter(([id, mem]) => mem.membership === 'join' && id !== S.userId && !isBot(id)) };
+  return r.people!.list;
+}
 /** The other person of a one-to-one chat, or null for a group. */
 export function dmPartner(r: Room | null | undefined): [string, Member] | null {
   // A Discord server's channel is never someone's DM, however few of its people the bridge has in it.

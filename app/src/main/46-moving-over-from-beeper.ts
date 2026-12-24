@@ -3,7 +3,7 @@ import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
 import type { LookPerson } from './all.ts';
 import { icon } from '../icons.ts';
-import { msPresenceRows, msChannelRows, discordStrangers, mirrorSettings, locationSettings, isMarked, sk, ringRow, timeFormatRow, snoozeSettings, BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh, lookSheet, bgClass, lookClassesOf, hexClass, lookShapeClass, mailSending } from './all.ts';
+import { peopleSeq, msPresenceRows, msChannelRows, discordStrangers, mirrorSettings, locationSettings, isMarked, sk, ringRow, timeFormatRow, snoozeSettings, BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh, lookSheet, bgClass, lookClassesOf, hexClass, lookShapeClass, mailSending } from './all.ts';
 // ------------------------------------------------------------------ moving over from Beeper Desktop
 // Beeper: the pieces sent (a File's slice or the desktop copy's bytes), the archive's answers and the page's state.
 type BeeperPiece = Blob | ArrayBuffer | Uint8Array | string;
@@ -23,7 +23,7 @@ type LookData = { mode?: string; people?: Record<string, LookPerson> };
  *  Karchi's own (54-look-custom.ts), radius: corners of his own; such a look is never moved by the placement. */
 type Look = { color: number; hex?: string; shape: number; radius?: number | null; pickedColor: boolean; pickedShape: boolean; fixedColor: boolean; pick: number; pickColor: number; pickShape: number; slot: number | null };
 type LookKeys = { idx: ReturnType<typeof mergeIndex> | null; sig: string; channels: unknown; map: Map<string, string>; dm: Set<string> };
-type LookMemo = { data: LookData; keys: LookKeys; version: number; size: number; looks: Map<string, string> };
+type LookMemo = { data: LookData; keys: LookKeys; seq: number; looks: Map<string, string> };
 type MsChoice = { id: string; name: string; on: boolean; admin?: boolean; work?: boolean };
 type MsMissing = { feature: string; what?: string };
 type MsLogin = { id: string; name: string; error?: string; missing?: MsMissing[] };
@@ -376,16 +376,13 @@ export function setLook(key: string, patch: LookPerson) {
   if (Object.keys(next).length) people[key] = next; else delete people[key];
   saveLook({ ...data, people });
 }
-/** Who wears a merged chat's look and who has a one-to-one chat with Karchi. Rebuilt when any room changes (its
- *  version or members: a DM's person may arrive after the room) or Discord's channel list comes. */
+/** Who wears a merged chat's look and who has a one-to-one chat with Karchi. Rebuilt when the people of any room
+ *  change (a DM's person may arrive after the room), a chat comes or goes, or Discord's channel list comes. */
 export let lookKeys: LookKeys = { idx: null, sig: '', channels: null, map: new Map<string, string>(), dm: new Set<string>() };
 export const lookIndex = () => perDraw('look', lookIndexNow);
 function lookIndexNow() {
   const idx = mergeIndex();
-  let versions = 0;
-  let members = 0;
-  for (const r of S.rooms.values()) { versions += r.version; members += r.members?.size || 0; }
-  const sig = `${S.rooms.size}|${versions}|${members}`;
+  const sig = `${S.rooms.size}|${peopleSeq}|${S.userId}`;
   if (lookKeys.idx !== idx || lookKeys.sig !== sig || lookKeys.channels !== dc.channels) {
     const map = new Map<string, string>();
     const dm = new Set<string>();
@@ -423,15 +420,15 @@ export const chatTint = (r: Room) => {
 export const lookClasses = (l: Look) => `${l.hex ? ` tinted ${hexClass(l.hex)}` : l.color != null ? ` tinted look-c${l.color}` : ''}${lookShapeClass(l)}`;
 /** A shape of Karchi's own (the octagon, his corners): the placement shares colours around it and leaves the shape. */
 const ownShape = (l: Look) => l.radius != null || (l.shape ?? 0) >= LOOK_SHAPES.length;
-export const lookMemo = new Map<string, LookMemo>(); // room id -> { data, keys, version, size, looks: Map(user -> class names) }
+export const lookMemo = new Map<string, LookMemo>(); // room id -> { data, keys, seq, looks: Map(user -> class names) }
 /** The classes of a person's look in a room ('' for Karchi and while all look alike). */
 export function lookClass(r: Room, user: string) {
   if (user === S.userId) return '';
   const data = lookData();
   const keys = lookIndex();
   let memo = lookMemo.get(r.id);
-  if (!memo || memo.data !== data || memo.keys !== keys || memo.version !== r.version || memo.size !== r.members.size) {
-    memo = { data, keys, version: r.version, size: r.members.size, looks: roomLooks(r) };
+  if (!memo || memo.data !== data || memo.keys !== keys || memo.seq !== peopleSeq) {
+    memo = { data, keys, seq: peopleSeq, looks: roomLooks(r) };
     lookMemo.set(r.id, memo);
   }
   if (!memo.looks.has(user)) { lookSheet(); memo.looks.set(user, lookClasses(lookOf(lookKey(user)))); }

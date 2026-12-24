@@ -64,6 +64,8 @@ export interface Room {
   app: string | null;
   space: boolean; created: number;
   state: Map<string, Content>; members: Map<string, Member>; events: Map<string, Ev>; pending: Map<string, Ev>;
+  /** Who is in it, bots and Karchi aside (joinedPeople), until a member changes. */
+  people?: { me: string | null; list: [string, Member][] } | null;
   receipts: Map<string, string>; receiptAt: Map<string, number>;
   sent: Map<string, { ok: boolean; to: string[]; fail?: { reason: string; sure: boolean } }>;
   bridgebot: string; readAt: number; readTo: number; typing: string[]; unread: number; prevBatch: string | null;

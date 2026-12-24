@@ -40,11 +40,16 @@ export function roomOf(id: string): Room {
   return r;
 }
 
+/** Counts what changed in who is in the chats and what chats they are, on all of them together. */
+export let peopleSeq = 0;
+export const peopleChanged = () => { peopleSeq++; };
 export function roomState(r: Room, ev: Ev) {
   r.state.set(`${ev.type}|${ev.state_key}`, ev.content || {});
+  if (['m.room.member', 'm.bridge', 'm.room.create'].includes(ev.type)) peopleChanged();
   if (ev.type === 'm.room.member') {
     const c: Content = ev.content || {};
     r.members.set(ev.state_key!, { name: c.displayname, avatar: c.avatar_url, membership: c.membership });
+    r.people = null;
     // A plain Matrix chat with one of Karchi's agents on this homeserver is that agent's own app.
     if (!r.app && AGENTS[ev.state_key!.split(':')[0]!]) r.app = AGENTS[ev.state_key!.split(':')[0]!]!;
   } else if (ev.type === 'm.bridge' && NETWORKS[ev.content?.protocol?.id as string]) {
