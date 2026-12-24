@@ -127,8 +127,9 @@ function* searchRows(m: RoomModel): Generator<void, SearchHit[], void> {
   const had = searchRowsOf.get(m);
   if (had) return had;
   const rows: SearchHit[] = [];
-  let made = 0;
+  let done = 0; // since the last pause: a row made takes as long as eight only looked at
   for (const ev of m.messages) {
+    if (++done >= 256) { done = 0; yield; }
     if (ev.pending || isRedacted(m, ev)) continue;
     const content = contentOf(m, ev);
     let row = rowOf.get(ev);
@@ -136,7 +137,7 @@ function* searchRows(m: RoomModel): Generator<void, SearchHit[], void> {
     if (!row || row.content !== content || content.msgtype === 'm.audio') {
       const text = messageSummary(m, ev);
       rowOf.set(ev, row = { ev, text, words: wordsOf(text), content });
-      if (!(++made % 32)) yield;
+      done += 7;
     }
     rows.push(row);
   }
