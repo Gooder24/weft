@@ -2,7 +2,7 @@ import { canCategorize, editCommunities } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, Child, Entry, LinkApp, Login, MailDraft, Overlay, Room, StashFile } from '../types.ts';
 import { icon } from '../icons.ts';
-import { msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, takeFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon } from './all.ts';
+import { msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, takeFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon, renderMail } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -45,9 +45,8 @@ export function addMail(m: Partial<MailDraft>) {
 /** Opens a mail's form with the keys in its first empty field. */
 export function showMail(key: string) {
   S.overlay = null;
-  select(key);
   S.focusComposer = false;
-  render();
+  select(key); // draws it
   const m = S.mails.get(key);
   const first = !m?.to ? 'to' : m.subject ? 'text' : 'subject'; // now: what he types meanwhile must not move the keys on
   setTimeout(() => document.querySelector<HTMLElement>(`[data-root="mail:${first}"]`)?.focus());
@@ -74,7 +73,7 @@ export function mailView(key: string) {
   const people = (id: 'to' | 'cc', props: Record<string, unknown> = {}) => {
     const root = `mail:${id}`, offer = msPeopleOffer(root, m[id] || '', (v) => { m[id] = v; wrote(); });
     return [field(id, id === 'to' ? 'Komu' : T('Kópia'), { ...props, ...offer.input,
-      oninput: (e: { target: HTMLInputElement }) => { m[id] = e.target.value; wrote(); offer.typed(e.target.value); if (offer.list) render(); },
+      oninput: (e: { target: HTMLInputElement }) => { m[id] = e.target.value; wrote(); offer.typed(e.target.value); if (offer.list) renderMail(); },
       onkeydown: (e: KeyboardEvent) => { if (!offer.key(e)) keys(e); } }), offer.list];
   };
   const field = (id: string, label: string, props: Record<string, unknown> = {}) => h('label', { class: 'mfield' }, h('span', {}, label),

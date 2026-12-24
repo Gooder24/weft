@@ -3,7 +3,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import { addressesIn, commonTimes, touches, typedPerson, withPerson, type Span } from '../ms-calendar.ts';
 import type { CallError, Child } from '../types.ts';
-import { S, calDate, calExpand, calHm, calYmd, h, msAccountOf, msApp, msEventOf, prov, renderHome, showDay } from './all.ts';
+import { isMailKey, renderMail, S, calDate, calExpand, calHm, calYmd, h, msAccountOf, msApp, msEventOf, prov, renderHome, showDay } from './all.ts';
 // ------------------------------------------------------------------ people of the company: whom to invite, when they have time
 
 /* While Karchi types whom to invite (or whom a mail goes to), the Microsoft bridge names people: his contacts, those he
@@ -15,6 +15,8 @@ type Person = { name: string; address: string; from: string };
 const names = new Map<string, string>(); // by address, of people the bridge named
 const who: { field: string; q: string; hits: Person[]; index: number; timer: ReturnType<typeof setTimeout> | undefined; off: boolean } = { field: '', q: '', hits: [], index: 0, timer: undefined, off: false };
 const known = new Map<string, Person[]>();
+/** People are offered in an event's editor and in a new mail. */
+const draw = () => (isMailKey(S.selected) ? renderMail() : renderHome());
 
 function look(field: string, value: string) {
   const q = typedPerson(value), app = msApp();
@@ -26,7 +28,7 @@ function look(field: string, value: string) {
       const { people = [] } = await prov<{ people?: Person[] }>(app, 'GET', `/people?q=${encodeURIComponent(q)}`);
       known.set(q.toLowerCase(), people);
       for (const p of people) if (p.name) names.set(p.address.toLowerCase(), p.name);
-      if (who.field === field && who.q === q) { who.hits = people; who.index = 0; renderHome(); }
+      if (who.field === field && who.q === q) { who.hits = people; who.index = 0; draw(); }
     } catch (e) {
       const { status } = e as CallError;
       if (status === 404 || status === 403) { who.off = true; setTimeout(() => { who.off = false; }, 5 * Cal.MS_MINUTE); } // no such bridge, turned off, or no consent yet
@@ -43,13 +45,13 @@ export function msPeopleOffer(field: string, value: string, put: (v: string) => 
     const v = withPerson(el?.value ?? value, p.address);
     Object.assign(who, { q: '', hits: [], index: 0 });
     put(v);
-    renderHome();
+    draw();
     if (el) { el.focus(); el.value = ''; el.value = v; } // the keys after what was picked, also in a mail's field, which takes no selection
   };
   return {
     input: {
       autocomplete: 'off', role: 'combobox', 'aria-expanded': String(hits.length > 0), 'aria-controls': `${field}-people`,
-      onblur: () => { setTimeout(() => { if (who.field === field && document.activeElement?.getAttribute('data-root') !== field) { who.q = ''; renderHome(); } }, 150); },
+      onblur: () => { setTimeout(() => { if (who.field === field && document.activeElement?.getAttribute('data-root') !== field) { who.q = ''; draw(); } }, 150); },
     },
     typed: (v: string) => look(field, v),
     /** true when the key was the list's. */
@@ -61,7 +63,7 @@ export function msPeopleOffer(field: string, value: string, put: (v: string) => 
       else return false;
       e.preventDefault();
       e.stopPropagation();
-      renderHome();
+      draw();
       return true;
     },
     list: hits.length ? h('ul', { class: 'mswho', id: `${field}-people`, role: 'listbox', 'aria-label': T('Ľudia') }, hits.map((p, n) =>
@@ -112,7 +114,7 @@ export function msFreeTime(ed: Draft): Child {
       catch (e) { next.error = (e as CallError).status === 404 ? '' : (e as Error).message; next.got = plan?.got || null; }
       plans.set(key, next);
       if (planning === key) planning = '';
-      renderHome();
+      draw();
     }, plan ? 0 : 400);
   }
   if (!plan) return h('p', { class: 'bline msfree-wait' }, T('Zisťujem, kedy majú čas…'));
@@ -123,7 +125,7 @@ export function msFreeTime(ed: Draft): Child {
   const move = (at: number) => () => {
     const last = at + (end - start);
     Object.assign(ed, { date: calYmd(at), time: hm(at), endDate: calYmd(last), endTime: hm(last), error: '' });
-    renderHome();
+    draw();
   };
   const today = Cal.dayNumber(Date.now());
   const label = (at: number) => { const n = Cal.dayNumber(at) - today; return `${n === 0 ? T('dnes') : n === 1 ? T('zajtra') : showDay(calYmd(at)).replace(/\d{4}$/, '')} ${calHm(at)}`; };
@@ -142,7 +144,7 @@ export function msPeopleField(ed: Draft, changed: () => void): Child {
   return [
     h('div', { class: 'mspeople' }, icon('users'),
       h('input', { value: ed.people || '', placeholder: T('Pozvať: meno alebo e-mail'), 'aria-label': T('Pozvaní'), 'data-root': '__calPeople', ...offer.input,
-        oninput: (e: Event) => { const had = addressesIn(ed.people || '').join(); ed.people = (e.currentTarget as HTMLInputElement).value; changed(); offer.typed(ed.people); if (offer.list || had !== addressesIn(ed.people).join()) renderHome(); },
+        oninput: (e: Event) => { const had = addressesIn(ed.people || '').join(); ed.people = (e.currentTarget as HTMLInputElement).value; changed(); offer.typed(ed.people); if (offer.list || had !== addressesIn(ed.people).join()) draw(); },
         onkeydown: (e: KeyboardEvent) => { offer.key(e); } })),
     offer.list, msFreeTime(ed)];
 }

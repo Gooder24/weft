@@ -600,9 +600,9 @@ export function renderPanelSoon() {
   panelDue = true;
   requestAnimationFrame(() => { panelDue = false; if (S.panel && S.panel !== 'link') renderPanel(); });
 }
+export let listWaits = false; // the list is about to be drawn: what the opening changes in it needs no draw of its own
 /** A chat was just picked in the list: it is drawn first, alone with its row marked, and the list beside it (one less
  *  unread, another title) right after it is on the screen. */
-export let listWaits = false; // the list is about to be drawn: what the opening changes in it needs no draw of its own
 export function renderOpened() {
   const open = lastDrawn?.list.find((e) => e.key === selKey());
   if (open?.kind !== 'room' || newsWaits()) return render();
@@ -646,6 +646,17 @@ function mailyAgain(): Child[] | null {
   if (!root.querySelector(':scope > .shell > .workarea > .workspace-message:only-child > .mailpane') || root.querySelector(':scope > .veil')) return null;
   return [h('div', { class: 'shell has-sel' }, sideView(null), h('div', { class: 'workarea' }, openView(senderPane(), null))), ...[...root.children].slice(1).map(ref)];
 }
+/** Only the new mail's form changed (the people offered under Komu): it is drawn alone. */
+export let mailAlone = false;
+export function renderMail() {
+  mailAlone = S.view === 'main' && isMailKey(S.selected) && !S.panel && !S.overlay && S.surface !== 'feed' && !!lastDrawn && !lastDrawn.open && lastDrawn.box === S.box;
+  try { render(); } finally { mailAlone = false; }
+}
+function mailAgain(): Child[] | null {
+  const root = document.getElementById('app')!, side = root.querySelector(':scope > .shell > .side'), form = root.querySelector(':scope > .shell > .workarea > .workspace-message:only-child');
+  if (!side || form?.getAttribute('data-key') !== `open:${S.selected}` || root.querySelector(':scope > .veil')) return null;
+  return [h('div', { class: 'shell has-sel' }, ref(side), h('div', { class: 'workarea' }, openView(mailView(S.selected as string), S.selected))), ...[...root.children].slice(1).map(ref)];
+}
 const sideView = (foot: Child) => h('div', { class: 'side' }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()), foot);
 /** Keyed by the open chat: another chat starts from a fresh pane (its own scroll), the same one is patched. */
 const openView = (message: Child, key: string | null) => h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${key}` }, message);
@@ -664,7 +675,7 @@ function chatAgain(): Child[] | null {
 }
 
 export function mainView(): Child[] {
-  const again = (chatAlone && chatAgain()) || (homeAlone && homeAgain()) || (mailyAlone && mailyAgain());
+  const again = (chatAlone && chatAgain()) || (homeAlone && homeAgain()) || (mailyAlone && mailyAgain()) || (mailAlone && mailAgain());
   if (again) return again;
   if (panelAlone) return [ref(document.querySelector('#app > .shell')!), ...panels()];
   opening = false;
