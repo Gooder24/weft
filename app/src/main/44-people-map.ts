@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { S, h, putAccount, render, select } from './all.ts';
+import { S, h, putAccount, render, runFor, select } from './all.ts';
 
 /** A sub-group of a branch (a class's choir, a family's branch), as server/people names it. */
 export type MapSub = { id: string; name: string };
@@ -17,7 +17,7 @@ export type PeopleData = { at?: unknown; branches: MapBranch[]; people: MapPerso
 export type PersonEdit = { name?: string; b?: string[]; was?: string[]; hide?: boolean };
 /** A hub on the map: a branch (`sub` unset) or a sub-group, placed at angle `a`. */
 export type MapHub = { x: number; y: number; a: number; span?: number; sub?: MapSub; b: MapBranch };
-/** A person's circle: their hubs `an` (`past`: the ones they left), where it sits and its radius; `el`, `t` and `w` are set when drawn. */
+/** A person's circle: their hubs `an` (`past`: the ones they left), where it sits and its radius; `el` and `w` are set when drawn, `t` once their name shows. */
 export type MapNode = {
   p: MapPerson; an: MapHub[]; past: Set<MapHub>; pullOf: (x: MapHub) => number; x: number; y: number; r: number;
   el?: SVGGElement; t?: SVGTextElement; w?: number;
@@ -27,11 +27,14 @@ export type MapView = { k: number; x: number; y: number };
 type BranchRow = { id: string; name: string; color: string; subs?: MapSub[]; ref?: string; sub?: boolean };
 type LabelRect = { x: number; y: number; w: number; h: number };
 type Pt = { x: number; y: number; x0: number; y0: number };
+type PersonWords = { direct: string; all: string };
 /** The map's state (`pm`): the search, the open person and the drawing. peopleView() sets the drawing's fields before anything reads them. */
 export interface PeopleMap {
   shown: boolean; el: HTMLElement; view: MapView; sel: string | null; query: string; hits: string[]; hit: number; off: Set<string>;
   key: string; nodes: Map<string, MapNode>; hubs: Map<string, MapHub>; people: MapPerson[]; size: Map<string, number>;
   svg: SVGSVGElement; world: SVGElement; card: HTMLElement; input: HTMLInputElement; none: HTMLElement; tip: SVGTextElement;
+  /** Each person's threads on the map, and the words a person is found by: `direct` without the note. */
+  threads: { el: SVGPathElement; of: string[] }[]; words: Map<string, PersonWords>; names: SVGGElement; box: DOMRect | null; k: number;
   hover: string | null; labels: number; moved: boolean; resize: ResizeObserver; size2: string;
   naming: boolean; drafts: Record<string, string>; renaming: string | null; renameText: string | null;
 }
@@ -64,10 +67,9 @@ export function mapPeople(): MapPerson[] {
 
 /** Positions for everyone: Karchi in the middle, a hub per branch on a ring, a sub-hub per group around it, and each
  *  person pulled by a thread to every (sub)hub they belong to. People of several branches settle between them, as in
- *  Kumu or Obsidian's graph. Computed once per map; nothing moves afterwards. */
-const cell = (x: number, y: number) => x * 65536 + y; // a grid square's number
-const NOBODY: MapNode[] = [];
-export function layoutPeople(branches: MapBranch[], people: MapPerson[]): MapLayout {
+ *  Kumu or Obsidian's graph. Computed once per map; nothing moves afterwards.
+ *  Yields as it goes, so an idle moment can take a part of it. */
+export function* layoutPeople(branches: MapBranch[], people: MapPerson[]): Generator<void, MapLayout, void> {
   const seed = (s: string) => { let x = 2166136261; for (const ch of s) x = Math.imul(x ^ ch.charCodeAt(0), 16777619); return ((x >>> 0) % 1000) / 1000; };
   const count = new Map<string, number>(branches.map((b): [string, number] => [b.id, 0]));
   for (const p of people) for (const ref of new Set(p.b.map(branchOf))) count.set(ref, (count.get(ref) || 0) + 1);
@@ -108,43 +110,53 @@ export function layoutPeople(branches: MapBranch[], people: MapPerson[]): MapLay
     const d = 30 + seed(`${p.id}.`) * 90;
     return { p, an, past, pullOf, x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d, r: 4 + 3 * Math.log10(1 + (p.n || 0)) };
   });
-  // Springs to the anchors, and no two people overlap (a grid keeps it linear).
-  for (let step = 0; step < 160; step++) {
-    const heat = 1 - step / 160;
-    for (const n of nodes) {
-      for (const an of n.an) {
-        const dx = an.x - n.x;
-        const dy = an.y - n.y;
-        const d = Math.hypot(dx, dy) || 1;
-        const pull = (d - (an.sub ? 60 : 90)) * 0.03 * heat * n.pullOf(an);
-        n.x += (dx / d) * pull;
-        n.y += (dy / d) * pull;
-      }
+  // Springs to the anchors, and no two people overlap (a grid keeps it linear). The numbers live in flat arrays: this
+  // runs hundreds of thousands of times.
+  const N = nodes.length;
+  const X = Float64Array.from(nodes, (n) => n.x), Y = Float64Array.from(nodes, (n) => n.y), R = Float64Array.from(nodes, (n) => n.r);
+  const from = new Int32Array(N + 1);
+  nodes.forEach((n, i) => { from[i + 1] = from[i]! + n.an.length; });
+  const all = nodes.flatMap((n) => n.an.map((an) => ({ x: an.x, y: an.y, rest: an.sub ? 60 : 90, pull: n.pullOf(an) })));
+  const AX = Float64Array.from(all, (a) => a.x), AY = Float64Array.from(all, (a) => a.y), rest = Float64Array.from(all, (a) => a.rest), pulls = Float64Array.from(all, (a) => a.pull);
+  const next = new Int32Array(N), EDGE = 8;
+  let grid = new Int32Array(0);
+  const settle = (heat: number) => {
+    for (let i = 0; i < N; i++) for (let k = from[i]!; k < from[i + 1]!; k++) {
+      const dx = AX[k]! - X[i]!, dy = AY[k]! - Y[i]!;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const pull = (d - rest[k]!) * 0.03 * heat * pulls[k]!;
+      X[i]! += (dx / d) * pull;
+      Y[i]! += (dy / d) * pull;
     }
-    const grid = new Map<number, MapNode[]>();
-    for (const n of nodes) {
-      const k = cell(Math.floor(n.x / 40), Math.floor(n.y / 40)), here = grid.get(k);
-      if (here) here.push(n); else grid.set(k, [n]);
+    // Who stands in each square of the grid: its first one, each next one by `next`.
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < N; i++) { x0 = Math.min(x0, X[i]!); x1 = Math.max(x1, X[i]!); y0 = Math.min(y0, Y[i]!); y1 = Math.max(y1, Y[i]!); }
+    // Room around everybody: a push of this step may carry somebody a few squares out.
+    const left = Math.floor(x0 / 40) - EDGE, top = Math.floor(y0 / 40) - EDGE, wide = Math.floor(x1 / 40) + EDGE - left + 1, high = Math.floor(y1 / 40) + EDGE - top + 1;
+    if (grid.length < wide * high) grid = new Int32Array(wide * high);
+    grid.fill(-1);
+    for (let i = N - 1; i >= 0; i--) {
+      const k = (Math.floor(X[i]! / 40) - left) * high + Math.floor(Y[i]! / 40) - top;
+      next[i] = grid[k]!;
+      grid[k] = i;
     }
-    for (const n of nodes) {
-      const gx = Math.floor(n.x / 40);
-      const gy = Math.floor(n.y / 40);
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of grid.get(cell(gx + i, gy + j)) || NOBODY) {
+    for (let n = 0; n < N; n++) {
+      const gx = Math.floor(X[n]! / 40) - left, gy = Math.floor(Y[n]! / 40) - top;
+      for (let i = Math.max(0, gx - 1); i <= gx + 1 && i < wide; i++) for (let j = Math.max(0, gy - 1); j <= gy + 1 && j < high; j++) for (let m = grid[i * high + j]!; m >= 0; m = next[m]!) {
         if (m === n) continue;
-        const dx = n.x - m.x;
-        const dy = n.y - m.y;
-        const d = Math.hypot(dx, dy) || 0.01;
-        const min = n.r + m.r + 6;
-        if (d < min) {
-          const push = (min - d) / 2;
-          n.x += (dx / d) * push;
-          n.y += (dy / d) * push;
-          m.x -= (dx / d) * push;
-          m.y -= (dy / d) * push;
-        }
+        const dx = X[n]! - X[m]!, dy = Y[n]! - Y[m]!, min = R[n]! + R[m]! + 6;
+        const dd = dx * dx + dy * dy;
+        if (dd >= min * min) continue;
+        const d = Math.sqrt(dd) || 0.01, push = (min - d) / 2;
+        X[n]! += (dx / d) * push;
+        Y[n]! += (dy / d) * push;
+        X[m]! -= (dx / d) * push;
+        Y[m]! -= (dy / d) * push;
       }
     }
-  }
+  };
+  for (let step = 0; step < 160; step++) { settle(1 - step / 160); yield; }
+  nodes.forEach((n, i) => { n.x = X[i]!; n.y = Y[i]!; });
   return { hubs, nodes };
 }
 
@@ -164,10 +176,10 @@ export function slices(x: number, y: number, r: number, colors: string[], past: 
 /** Branches a person has left entirely: every ref of it is in `was` (out of the choir but still in the class keeps the school). */
 export const leftBranches = (p: MapPerson) => new Set([...new Set(p.b.map(branchOf))].filter((id) => p.b.filter((r) => branchOf(r) === id).every((r) => p.was?.includes(r))));
 
-/** The map's SVG markup, from data that came from the homeserver; every text goes through xml(). */
-export function mapMarkup(branches: MapBranch[], lay: MapLayout): string {
+/** The map's SVG markup layer by layer, from data that came from the homeserver; every text goes through xml(). */
+export function* mapMarkup(branches: MapBranch[], lay: MapLayout): Generator<string, void, void> {
   const color = new Map<string, string>(branches.map((b): [string, string] => [b.id, b.color]));
-  const out: string[] = ['<g class="threads">'];
+  let out: string[] = ['<g class="threads">'];
   const f = (v: number) => v.toFixed(1);
   for (const [ref, hub] of lay.hubs) {
     const from = hub.sub ? lay.hubs.get(hub.b.id)! : { x: 0, y: 0 };
@@ -185,12 +197,14 @@ export function mapMarkup(branches: MapBranch[], lay: MapLayout): string {
     const [a, b]: [MapNode, MapNode] = [group[i - 1]!, group[i]!];
     out.push(`<path class="sib${a.p.sibq || b.p.sibq ? ' guess' : ''}" data-of="${xml(a.p.id)} ${xml(b.p.id)}" d="M${f(a.x)} ${f(a.y)}L${f(b.x)} ${f(b.y)}"/>`);
   }
-  out.push('</g><g class="hubs">');
+  yield `${out.join('')}</g>`;
+  out = ['<g class="hubs">'];
   out.push(`<circle class="me" cx="0" cy="0" r="22"/><text class="mename" x="0" y="0">${T('Ty')}</text>`);
   for (const [ref, hub] of lay.hubs) {
     out.push(`<circle class="${hub.sub ? 'subhub' : 'hub'}" data-hub="${xml(ref)}" cx="${f(hub.x)}" cy="${f(hub.y)}" r="${hub.sub ? 7 : 13}" fill="${hub.b.color}"/>`);
   }
-  out.push('</g><g class="people">');
+  yield `${out.join('')}</g>`;
+  out = ['<g class="people">'];
   for (const n of lay.nodes) {
     // Someone who has left every branch is a faded circle; someone who left one of several, a faded slice.
     const ids = [...new Set(n.p.b.map(branchOf))].filter((id) => color.has(id));
@@ -198,11 +212,10 @@ export function mapMarkup(branches: MapBranch[], lay: MapLayout): string {
     const past = new Set(ids.filter((id) => left.has(id) && left.size < ids.length).map((id) => color.get(id)!));
     out.push(`<g class="pnode${n.r >= 9 ? ' big' : ''}${n.p.hide ? ' gone' : ''}${left.size === ids.length ? ' former' : ''}" data-id="${xml(n.p.id)}">${slices(n.x, n.y, n.r, ids.map((id) => color.get(id)!), past)}</g>`);
   }
-  // People's names in a layer of their own, above every circle, so no one's circle covers a name.
-  out.push('</g><g class="pnames">');
-  for (const n of lay.nodes) out.push(`<text data-id="${xml(n.p.id)}" x="${f(n.x)}" y="${f(n.y + n.r + 2)}" dominant-baseline="hanging">${xml(n.p.name)}</text>`);
+  yield `${out.join('')}</g>`;
+  // People's names in a layer of their own, above every circle, so no one's circle covers a name; nameOf puts them in.
   // Branch names last, so a person's name never covers one.
-  out.push('</g><g class="hubnames">');
+  out = ['<g class="pnames"></g><g class="hubnames">'];
   // Each name points away from the middle, so neighbouring branches' names spread apart instead of colliding.
   for (const [ref, hub] of lay.hubs) {
     const [c, s]: [number, number] = [Math.cos(hub.a), Math.sin(hub.a)];
@@ -213,18 +226,75 @@ export function mapMarkup(branches: MapBranch[], lay: MapLayout): string {
       + `dx="${(anchor === 'middle' ? 0 : c * 0.3).toFixed(2)}em" dy="${dy.toFixed(2)}em" style="text-anchor:${anchor}">${xml(hub.sub ? hub.sub.name : hub.b.name)}</text>`);
   }
   out.push('</g><text class="tip" dominant-baseline="hanging" visibility="hidden"></text>');
-  return out.join('');
+  yield out.join('');
 }
+
+const SVG = 'http://www.w3.org/2000/svg';
+/** A map ready to be shown: everybody's place, the drawing and the words each is found by. */
+type DrawnMap = { people: MapPerson[]; lay: MapLayout; world: SVGGElement; threads: PeopleMap['threads']; words: Map<string, PersonWords> };
+/** The map being drawn ahead, or drawn and not opened yet. */
+type Drawing = { key: string; work: Generator<void, void, void>; map: DrawnMap | null };
+let ahead: Drawing | null = null;
+const mapKey = (data: PeopleData) => [data.at, JSON.stringify(S.account[FRIEND_EDITS] || {}), [...pm.off].join(), pm.shown, pm.naming].join('|');
+function drawMap(data: PeopleData, key: string): Drawing {
+  const it = { key, map: null } as unknown as Drawing;
+  it.work = (function* () {
+    const people = mapPeople();
+    const lay = yield* layoutPeople(data.branches, people);
+    const world = document.createElementNS(SVG, 'g'); // ui-ignore: the people map
+    for (const layer of mapMarkup(data.branches, lay)) {
+      yield;
+      const g = document.createElementNS(SVG, 'g'); // ui-ignore: the people map
+      g.innerHTML = layer; // escaped by mapMarkup
+      world.append(...g.childNodes);
+      yield;
+    }
+    const nodes = new Map(lay.nodes.map((n): [string, MapNode] => [n.p.id, n]));
+    for (const g of world.querySelectorAll<SVGGElement>('.pnode')) nodes.get(g.dataset.id!)!.el = g;
+    yield;
+    const threads = [...world.querySelectorAll<SVGPathElement>('.threads path[data-of]')].map((el) => ({ el, of: el.dataset.of!.split(' ') }));
+    const words = new Map<string, PersonWords>();
+    for (const p of people) { yield; words.set(p.id, wordsOf(p)); }
+    it.map = { people, lay, world, threads, words };
+  })();
+  return it;
+}
+/** Draws the map in idle moments once its data came, so opening it does not wait for that. */
+let aheadOf: unknown[] = [];
+export function warmMap() {
+  const data = S.account[FRIENDS] as PeopleData | undefined;
+  const of = [data, S.account[FRIEND_EDITS]];
+  if (!data?.people?.length || S.panel === 'people' || of.every((x, i) => x === aheadOf[i])) return;
+  aheadOf = of;
+  const key = mapKey(data);
+  if (key === pm.key || key === ahead?.key) return;
+  const it = ahead = drawMap(data, key);
+  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 } as IdleDeadline), 50));
+  const step = (deadline: IdleDeadline) => { if (ahead === it && !runFor(it.work, Math.min(8, deadline.timeRemaining() - 2))) idle(step); };
+  idle(step);
+}
+/** A person's name on the map, there from the first time it shows, under the name `before`. */
+const nameOf = (n: MapNode, before: SVGTextElement | null = null): SVGTextElement => {
+  if (n.t) return n.t;
+  const t = document.createElementNS(SVG, 'text');
+  t.dataset.id = n.p.id;
+  for (const [k, v] of [['x', n.x.toFixed(1)], ['y', (n.y + n.r + 2).toFixed(1)], ['dominant-baseline', 'hanging']] as const) t.setAttribute(k, v);
+  t.textContent = n.p.name;
+  pm.names.insertBefore(t, before);
+  return n.t = t;
+};
 
 /** The map element is built once per map and kept across renders, so its zoom, scroll and search stay put. */
 export function peopleView(): HTMLElement {
   const data = S.account[FRIENDS] as PeopleData | undefined;
   if (!data?.people?.length) return h('div', { class: 'empty' }, T('Mapa ľudí ešte nie je. Vytvára ju server/people na asuse.'));
-  const key = [data.at, JSON.stringify(S.account[FRIEND_EDITS] || {}), [...pm.off].join(), pm.shown, pm.naming].join('|');
+  const key = mapKey(data);
   if (pm.el && pm.key === key) { syncPeopleCard(); return pm.el; }
   pm.key = key;
-  const people = mapPeople();
-  const lay = layoutPeople(data.branches, people);
+  const it = ahead?.key === key ? ahead : drawMap(data, key);
+  runFor(it.work, Infinity);
+  ahead = null;
+  const { people, lay, world, threads, words } = it.map!;
   const was = pm.sel && pm.nodes?.get(pm.sel);
   pm.nodes = new Map(lay.nodes.map((n): [string, MapNode] => [n.p.id, n]));
   pm.hubs = lay.hubs;
@@ -235,13 +305,13 @@ export function peopleView(): HTMLElement {
   // A correction moves the open person between branches: the view follows them, so they stay where they were.
   const now = pm.sel && pm.nodes.get(pm.sel);
   if (was && now && pm.view) pm.view = { ...pm.view, x: pm.view.x - (now.x - was.x) * pm.view.k, y: pm.view.y - (now.y - was.y) * pm.view.k };
-  const svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); // ui-ignore: the people map is a drawing, not an icon
+  const svgEl = document.createElementNS(SVG, 'svg'); // ui-ignore: the people map is a drawing, not an icon
   svgEl.setAttribute('class', 'pmap');
-  const world = document.createElementNS('http://www.w3.org/2000/svg', 'g'); // ui-ignore: the people map
-  world.innerHTML = mapMarkup(data.branches, lay); // escaped by mapMarkup
   svgEl.append(world);
-  for (const g of world.querySelectorAll<SVGGElement>('.pnode')) pm.nodes.get(g.dataset.id!)!.el = g;
-  for (const t of world.querySelectorAll<SVGTextElement>('.pnames text')) pm.nodes.get(t.dataset.id!)!.t = t;
+  Object.assign(pm, { threads, words, names: world.querySelector('.pnames') });
+  mapFont = '';
+  pm.box = null;
+  pm.k = 0;
   const chips = h('div', { class: 'pchips' }, data.branches.map((b) => colored(b.color, h('button', {
     class: `pchip${pm.off.has(b.id) ? ' off' : ''}`, title: pm.off.has(b.id) ? T('Zobraziť') : T('Skryť'),
     onclick: () => { pm.off.has(b.id) ? pm.off.delete(b.id) : pm.off.add(b.id); localStorage.setItem('ep_people_off', JSON.stringify([...pm.off])); render(); },
@@ -272,17 +342,27 @@ export function peopleView(): HTMLElement {
   return pm.el;
 }
 
+let mapFont = '';
 export const ruler = document.createElement('canvas').getContext('2d')!;
 /** Width on screen of a map text, whose size does not change with the zoom. */
 export function textWidth(text: string, font: string) {
-  ruler.font = `${font} ${getComputedStyle(document.body).fontFamily}`;
+  ruler.font = `${font} ${mapFont ||= getComputedStyle(document.body).fontFamily}`;
   return ruler.measureText(text).width;
 }
 export const hubFont = (t: SVGTextElement) => (t.classList.contains('hub') ? (pm.svg.classList.contains('narrow') ? '700 14px' : '700 17px') : '600 13px');
 
+/** The map's box on the screen, read once a frame: reading it after each change would lay the whole map out again. */
+function mapBox(): DOMRect {
+  if (!pm.box?.width) {
+    pm.box = pm.svg.getBoundingClientRect();
+    requestAnimationFrame(() => { pm.box = null; });
+  }
+  return pm.box;
+}
+
 /** The whole map in view. Branch names keep their size on screen, so the map shrinks until each one fits too. */
 export function fitMap() {
-  const box = pm.svg.getBoundingClientRect();
+  const box = mapBox();
   if (!box.width) return;
   const all = [...pm.nodes.values(), ...pm.hubs.values()];
   if (!all.length) return; // every branch switched off
@@ -311,7 +391,7 @@ export function fitMap() {
 export function applyView() {
   // The map never scrolls away into emptiness, corners included: someone is always within 40 % of the view's smaller
   // side from its middle. When no one is, the view moves just enough toward the nearest person.
-  const box = pm.svg.getBoundingClientRect();
+  const box = mapBox();
   if (box.width && pm.nodes?.size) {
     const v = pm.view;
     const [cx, cy]: [number, number] = [(box.width / 2 - v.x) / v.k, (box.height / 2 - v.y) / v.k];
@@ -327,7 +407,10 @@ export function applyView() {
   }
   const { k, x, y } = pm.view;
   pm.world.setAttribute('transform', `translate(${x} ${y}) scale(${k})`);
-  pm.svg.style.setProperty('--k', k as unknown as string); // text keeps one size on screen
+  // Text keeps one size on screen. Only its layers know the zoom: on the whole map a new one would restyle every thread
+  // and circle too, and moving the map changes none.
+  if (pm.k !== k) for (const g of pm.world.querySelectorAll<SVGElement>(':scope > .hubs, :scope > .pnames, :scope > .hubnames, :scope > .tip')) g.style.setProperty('--k', k as unknown as string);
+  pm.k = k;
   pm.labels ||= requestAnimationFrame(placeLabels);
 }
 /** Which names show and where. Found and open people first (a search is for their names), then branch names, then
@@ -337,45 +420,57 @@ export function placeLabels() {
   pm.labels = 0;
   if (!pm.view || !pm.svg.isConnected) return;
   const { k, x: vx, y: vy } = pm.view;
-  const box = pm.svg.getBoundingClientRect();
+  const box = mapBox();
   const taken: LabelRect[] = [];
   const free = (r: LabelRect) => r.x >= 0 && r.x + r.w <= box.width && r.y >= 0 && r.y + r.h <= box.height
     && !taken.some((t) => r.x < t.x + t.w && t.x < r.x + r.w && r.y < t.y + t.h && t.y < r.y + r.h);
-  // Puts a name at the first free spot (or in place when it must show anyway) and says whether it shows.
-  const put = (el: SVGTextElement, r: LabelRect, must: boolean) => {
+  // How far from its place a name's first free spot is (0 when it must show anyway); undefined: it stays hidden.
+  const spot = (r: LabelRect, must: boolean) => {
     let d = [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75].find((dy) => free({ ...r, y: r.y + dy }));
     if (d === undefined && must) d = 0;
-    el.dataset.dw = ((d || 0) / k) as unknown as string; // the nudge in map units, as the transform holds it
+    if (d !== undefined) taken.push({ ...r, y: r.y + d });
+    return d;
+  };
+  const put = (el: SVGTextElement, d: number) => {
+    el.dataset.dw = (d / k) as unknown as string; // the nudge in map units, as the transform holds it
     if (d) el.setAttribute('transform', `translate(0 ${(d / k).toFixed(2)})`);
     else el.removeAttribute('transform');
-    if (d !== undefined) taken.push({ ...r, y: r.y + d });
-    return d !== undefined;
   };
+  // Measured before anything moves: each read after a change would lay the map out again.
+  const hubs = [...pm.world.querySelectorAll<SVGTextElement>('.hubnames text')].map((t) => ({ t, b: t.getBoundingClientRect() }));
   const finding = pm.svg.classList.contains('finding');
   const narrow = pm.svg.classList.contains('narrow');
   const marked = (n: MapNode) => n.el!.classList.contains('hit') || n.el!.classList.contains('on');
-  const shown = new Set<MapNode>();
+  const shown = new Map<MapNode, number>();
   const person = (n: MapNode, must: boolean) => {
     n.w ??= textWidth(n.p.name, '400 12px');
     const r = { x: vx + n.x * k - n.w / 2 - 2, y: vy + (n.y + n.r + 2) * k, w: n.w + 4, h: 15 };
-    if (r.x + r.w > 0 && r.x < box.width && r.y > -20 && r.y < box.height && put(n.t!, r, must)) shown.add(n);
+    const d = r.x + r.w > 0 && r.x < box.width && r.y > -20 && r.y < box.height ? spot(r, must) : undefined;
+    if (d !== undefined) shown.set(n, d);
   };
   const order = [...pm.nodes.values()].sort((a, b) => (b.p.n || 0) - (a.p.n || 0));
   for (const n of order) if (marked(n)) person(n, true);
   // Main branches before sub-branches, bigger before smaller. A main branch shows even when crowded; on a phone's
   // overview the sub-branches wait for a zoom, so the main ones get the room.
   const rank = (t: SVGTextElement) => (t.classList.contains('hub') ? 1e6 : 0) + (pm.size.get(t.dataset.hub!) || 0);
-  for (const t of [...pm.world.querySelectorAll<SVGTextElement>('.hubnames text')].sort((a, b) => rank(b) - rank(a))) {
-    const b = t.getBoundingClientRect();
+  for (const { t, b } of hubs.sort((x, y) => rank(y.t) - rank(x.t))) {
     const r = { x: b.x - box.x, y: b.y - box.y - (+t.dataset.dw! || 0) * k, w: b.width, h: b.height };
     const main = t.classList.contains('hub');
-    t.classList.toggle('cut', !((main || !narrow || k > 0.5) && put(t, r, main)));
+    const d = main || !narrow || k > 0.5 ? spot(r, main) : undefined;
+    put(t, d || 0);
+    t.classList.toggle('cut', d === undefined);
   }
   // Overview: branch names only. Searching: only the people found.
   if (!finding && k > 0.7) for (const n of order) if (!marked(n) && !n.el!.classList.contains('gone')) person(n, false);
-  for (const n of pm.nodes.values()) {
+  // From the last one, so each new name goes under the one after it: crowded names cover each other in the people's order.
+  let above: SVGTextElement | null = null;
+  for (const n of [...pm.nodes.values()].reverse()) {
+    const d = shown.get(n);
+    if (d === undefined && !n.t) continue;
+    const t = above = nameOf(n, above);
+    if (d !== undefined) put(t, d);
     const c = n.el!.classList;
-    n.t!.setAttribute('class', [shown.has(n) && 'lbl', pm.hover === n.p.id && 'hov', ...['on', 'cur', 'hit', 'gone'].filter((x) => c.contains(x))].filter(Boolean).join(' '));
+    t.setAttribute('class', [shown.has(n) && 'lbl', pm.hover === n.p.id && 'hov', ...['on', 'cur', 'hit', 'gone'].filter((x) => c.contains(x))].filter(Boolean).join(' '));
   }
 }
 export function mapZoom(px: number, py: number, factor: number) {
@@ -414,7 +509,7 @@ export function wireMap(stage: HTMLElement) {
     if (pm.hover) pm.nodes.get(pm.hover)?.t?.classList.remove('hov');
     pm.hover = id;
     const n = (id && pm.nodes.get(id)) as MapNode | null | undefined;
-    n?.t?.classList.add('hov');
+    if (n) nameOf(n).classList.add('hov');
     // The name of whoever the pointer is on, above everything (other names, branch names, the dimming of a search).
     pm.tip.setAttribute('visibility', n ? 'visible' : 'hidden');
     // Where the name shows now (placeLabels may have moved it off a crowded spot), so it does not jump.
@@ -473,6 +568,7 @@ export function wireMap(stage: HTMLElement) {
     const { width, height } = stage.getBoundingClientRect();
     if (pm.size2 === `${width}x${height}`) return; // a rebuilt map, not a new size
     pm.size2 = `${width}x${height}`;
+    pm.box = null;
     if (!pm.view || !pm.moved) return fitMap();
     pm.svg.classList.toggle('narrow', pm.svg.getBoundingClientRect().width < 600);
     pm.labels ||= requestAnimationFrame(placeLabels);
@@ -486,19 +582,21 @@ export const hubName = (ref: string): string => {
 };
 /** Names and groups a person is found by: name, real name, every name they used, their branches and groups. */
 export const personWords = (p: MapPerson) => fold([p.name, ...(p.alias || []), ...p.b.map(hubName), p.rel, p.note].filter(Boolean).join(' '));
+const wordsOf = (p: MapPerson): PersonWords => ({ direct: fold([p.name, ...(p.alias || []), ...p.b.map(hubName), p.rel].filter(Boolean).join(' ')), all: personWords(p) });
 
 /** Highlights the people matching the search; the arrows walk through them, Enter opens one. */
 export function findPeople(move = true) {
+  mapBox(); // read before the classes below change: after them the whole map would be laid out for it
   const words = fold(pm.query).split(/\s+/).filter(Boolean);
   // Who matches by name or branch comes before who only mentions the word in a note ("rodina" → family first).
-  const direct = (p: MapPerson) => words.every((w) => fold([p.name, ...(p.alias || []), ...p.b.map(hubName), p.rel].filter(Boolean).join(' ')).includes(w));
-  pm.hits = words.length ? pm.people.filter((p) => words.every((w) => personWords(p).includes(w)))
-    .sort((a, b) => (direct(b) as unknown as number) - (direct(a) as unknown as number) || (b.n || 0) - (a.n || 0)).map((p) => p.id) : [];
+  const found = words.length ? pm.people.filter((p) => { const { all } = pm.words.get(p.id)!; return words.every((w) => all.includes(w)); }) : [];
+  const direct = new Map(found.map((p) => { const x = pm.words.get(p.id)!.direct; return [p.id, words.every((w) => x.includes(w)) ? 1 : 0]; }));
+  pm.hits = found.sort((a, b) => direct.get(b.id)! - direct.get(a.id)! || (b.n || 0) - (a.n || 0)).map((p) => p.id);
   pm.hit = 0;
   const hits = new Set(pm.hits);
   pm.svg.classList.toggle('finding', words.length > 0);
-  for (const g of pm.svg.querySelectorAll<SVGGElement>('.pnode')) g.classList.toggle('hit', hits.has(g.dataset.id!));
-  for (const t of pm.svg.querySelectorAll<SVGPathElement>('.threads path[data-of]')) t.classList.toggle('hit', t.dataset.of!.split(' ').some((id) => hits.has(id)));
+  for (const [id, n] of pm.nodes) n.el!.classList.toggle('hit', hits.has(id));
+  for (const t of pm.threads) t.el.classList.toggle('hit', t.of.some((id) => hits.has(id)));
   pm.none.hidden = !(words.length && !pm.hits.length);
   if (move && pm.hits.length === 1) centerOn(pm.hits[0]!);
   else if (move && pm.hits.length) showNodes(pm.hits);
@@ -507,7 +605,7 @@ export function findPeople(move = true) {
 /** Zooms so that all these people are in view (a group or družina that was searched for). */
 export function showNodes(ids: string[]) {
   let ns = ids.map((id) => pm.nodes.get(id)).filter(Boolean) as MapNode[];
-  const box = pm.svg.getBoundingClientRect();
+  const box = mapBox();
   if (!ns.length || !box.width) return;
   // Zoom on where most of them are: a few far away (a teacher who is also in another branch) would otherwise keep the
   // view so wide that the names of the rest pile up. The far ones stay highlighted and named, a drag away.
@@ -538,7 +636,7 @@ export function stepHit(step: number) {
 export function centerOn(id: string) {
   const n = pm.nodes.get(id);
   if (!n || !pm.view) return;
-  const box = pm.svg.getBoundingClientRect();
+  const box = mapBox();
   const k = Math.max(pm.view.k, 1.4);
   pm.view = { k, x: box.width / 2 - n.x * k, y: box.height / 2 - n.y * k };
   applyView();
@@ -553,14 +651,14 @@ export function pickPerson(id: string | null) {
 export function syncPeopleCard() {
   if (!pm.svg) return;
   // A search shows the first one's card, except on a phone, where the card would cover the others found.
-  const roomy = pm.svg.getBoundingClientRect().width > 700 || pm.hits.length === 1;
+  const roomy = mapBox().width > 700 || pm.hits.length === 1;
   const id = pm.sel || (pm.hits.length && roomy ? pm.hits[pm.hit] : null);
   const p = id && pm.people.find((x) => x.id === id);
   const near = new Set(p ? [p.id, ...pm.people.filter((x) => p.sib && x.sib === p.sib).map((x) => x.id)] : []);
   pm.svg.classList.toggle('focus', !!p);
-  for (const g of pm.svg.querySelectorAll<SVGGElement>('.pnode')) { g.classList.toggle('on', near.has(g.dataset.id!)); g.classList.toggle('cur', g.dataset.id === id); }
+  for (const [who, n] of pm.nodes) { n.el!.classList.toggle('on', near.has(who)); n.el!.classList.toggle('cur', who === id); }
   pm.labels ||= requestAnimationFrame(placeLabels);
-  for (const t of pm.svg.querySelectorAll<SVGPathElement>('.threads path[data-of]')) t.classList.toggle('on', t.dataset.of!.split(' ').some((x) => x === id));
+  for (const t of pm.threads) t.el.classList.toggle('on', t.of.some((x) => x === id));
   pm.card.hidden = !p;
   if (!p) return pm.card.replaceChildren();
   // While Karchi renames someone, a re-render (a sync) leaves the field alone: rebuilding it would blur it, and a blur
