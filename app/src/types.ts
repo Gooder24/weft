@@ -337,7 +337,7 @@ export interface State {
 /** An "@Name" picked into a draft at `at` (main/00-head.ts picked). */
 export type Pick = { at: number; key: string; id: string };
 /** main/07-batches.ts firstNew() and the pages findNewStart() took to reach it. */
-export type NewFrom = { room: string; event: string | undefined; receipt: string | undefined; count: number; short: boolean; pages: number; version: number };
+export type NewFrom = { room: string; event: string | undefined; receipt: string | undefined; to: number; count: number; short: boolean; pages: number; version: number };
 /** main/18-model.ts threads(): an EduPage thread, its first message, its replies and the newest of them (or the root). */
 export interface Thread { id: string; root: Ev; replies: Ev[]; last: number; newest: Ev }
 /** A merged chat's group as account data keeps it (main/20-merged-chats.ts). */

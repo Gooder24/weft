@@ -186,7 +186,7 @@ export function searchBase(o: Overlay, recent = false): SearchBase {
   if (!recent) {
     // A key never waits for all chats to be gathered again: it searches what was, and what came since follows
     // (searchRedrawSoon).
-    const was = o.base?.all ? o.base : last;
+    const was = o.base?.all && o.base.user === S.userId ? o.base : last;
     if (was) { searchRedrawSoon(o); return (o.base = was); }
     return (o.base = lastBase = finished(searchBaseSteps()));
   }
@@ -244,10 +244,11 @@ export function warmSearch() {
   if (warmQueued) return;
   warmQueued = true;
   inIdle((function* () {
-    // the chats' names for the first Ctrl+K; later ones start from what the one before gathered
-    if (lastBase?.user !== S.userId) lastBase = yield* searchBaseSteps();
-    for (const r of [...S.rooms.values()]) if (isChat(r) && !previewOnly(r)) { yield; yield* searchRows(roomModel(r)); }
-    warmQueued = false;
+    try {
+      // the chats' names for the first Ctrl+K; later ones start from what the one before gathered
+      if (lastBase?.user !== S.userId) lastBase = yield* searchBaseSteps();
+      for (const r of [...S.rooms.values()]) if (isChat(r) && !previewOnly(r)) { yield; yield* searchRows(roomModel(r)); }
+    } finally { warmQueued = false; }
   })());
 }
 
@@ -659,7 +660,7 @@ export function searchDrawRest(n = 16) {
 }
 
 /** What the list shows of its results: the same text again draws the same rows. */
-const rowsSig = (o: Overlay, sections: Section[]) => JSON.stringify([o.query, o.index, !!o.grow, o.scan?.done, sections.map(([title, rows]) =>
+const rowsSig = (o: Overlay, sections: Section[]) => JSON.stringify([o.query, o.index, !!o.grow, o.whole, sections.map(([title, rows]) =>
   [title, rows.map((x) => [x.e.key, x.e.title, x.e.sortTs, x.e.apps, x.ev?.event_id, x.text, x.sender, x.who, x.person, x.ev ? 0 : x.e.last])])]);
 export function searchView(o: Overlay, sections = searchResults(o)) {
   o.shows = rowsSig(o, sections);
@@ -703,7 +704,7 @@ export function searchView(o: Overlay, sections = searchResults(o)) {
   if (o.index! >= o.flat!.length) o.index = 0;
   // The rest comes when the list is scrolled towards its end or the highlight moves past the first screenful.
   const box = h('div', { class: 'results', ...growsAtEnd(o), onscroll: (e: Event) => { const b = e.currentTarget as HTMLElement; if (searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 300) searchDrawRest(); growAtEnd(o, e); } },
-    body.length || (o.query!.trim() && o.scan?.done === false) ? body : h('div', { class: 'empty' }, T('Nič sa nenašlo.')));
+    body.length || (o.query!.trim() && !o.whole) ? body : h('div', { class: 'empty' }, T('Nič sa nenašlo.')));
   searchRest = later.length ? { box, make: later } : null;
   return [cmdInput(o, T('Hľadať chaty, ľudí a správy')), box];
 }

@@ -334,6 +334,7 @@ export function chatNearTop(r: Room) {
  *  messages from there `px` up have their real height, or the place moves away as they get it: from `el`, or its end. */
 export function laidOut(box: HTMLElement, px = box.clientHeight, el: Element | null = box.lastElementChild) {
   while (el && el.parentElement !== box) el = el.parentElement;
+  if (el?.matches('.tonew')) el = el.previousElementSibling; // the arrow stands in the view, not after the messages
   for (let done = 0; el && done < px;) {
     const from = el;
     let top = el;

@@ -288,7 +288,7 @@ window.addEventListener('popstate', () => {
   S.surface = feedFromLocation() ? 'feed' : 'calendar';
   S.selected = selectedFromHash();
   if (S.surface === 'feed') feed.enter();
-  if (S.selected !== S.shownThread) { S.focusEvent = null; chatFind.room = null; } // a search hit belongs to the chat it opened
+  if (S.selected !== S.shownThread) { S.focusEvent = null; chatFind.room = chatFind.work = null; } // a search hit belongs to the chat it opened
   noteOpened(S.selected);
   const was = S.shownThread;
   render();

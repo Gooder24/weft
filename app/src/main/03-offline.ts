@@ -280,7 +280,7 @@ async function keepPieces() {
   const edu = [S.events, S.events.ver, S.names.ver, S.eduPartial];
   if (!same(snapParts[1], edu)) {
     let list: Ev[] = [...S.events.values()];
-    if (S.eduPartial) { const have = new Set(list.map((ev) => ev.event_id)); list = [...((await readSnapshot())?.edu || []).filter((ev) => !have.has(ev.event_id)), ...list]; }
+    if (S.eduPartial) { const have = new Set(list.map((ev) => ev.event_id)); list = [...((await kvDo('readonly', (st) => st.get('snap-edu') as IDBRequest<Pick<Snapshot, 'edu'> | undefined>) || await readSnapshot())?.edu || []).filter((ev) => !have.has(ev.event_id)), ...list]; }
     await write('snap-edu', { edu: list, names: new Map(S.names) });
     snapParts[1] = edu;
   }

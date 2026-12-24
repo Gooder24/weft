@@ -56,6 +56,25 @@ export default async function ({ page, base, key, openChat }: Weft) {
   await demo('paged', { n: '0' });
   await seen('krivan', 'Kúpim lístky.');
   await expect(group, 0, 'na mobile dočítané');
+  // … and one more came after he read there: the server counts only that one. Opened, the chat goes back for the first
+  // one he did not read.
+  await page.goto('about:blank');
+  for (const text of ['Zoberiem čaj.', 'Kto berie mapu?', 'Mapu mám.', 'A čelovky?']) await demo('say', { chat: 'krivan', who: 'peter', text });
+  await seen('krivan', 'Zoberiem čaj.');
+  await demo('say', { chat: 'krivan', who: 'zuzka', text: 'Čelovky mám.' });
+  await demo('paged', { n: '3' });
+  await page.goto(base);
+  await page.waitForSelector('.side .item', { timeout: 10000 });
+  await expect(group, 3, 'na mobile prečítaná prvá z piatich, posledná prišla potom');
+  await openChat(group);
+  await page.waitForFunction(() => {
+    let el = document.querySelector('.cnew')?.nextElementSibling;
+    while (el && !el.textContent?.trim()) el = el.nextElementSibling;
+    return el?.textContent?.includes('Kto berie mapu?');
+  }, { timeout: 8000 }).catch(() => fail('čiara „Nové správy“ nestojí nad prvou správou, ktorú na mobile nečítal'));
+  await demo('paged', { n: '0' });
+  await openChat('Rodina');
+  await expect(group, 0, 'po otvorení');
 
   // His own „neprečítané“ is his: reading elsewhere does not take it off.
   await openChat(group);

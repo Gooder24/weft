@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, Login } from '../types.ts';
-import { roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd, afterEvents } from './all.ts';
+import { roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeFrom, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd, afterEvents } from './all.ts';
 // ------------------------------------------------------------------ boot
 
 export let bootRun = 0;
@@ -29,7 +29,7 @@ export async function boot() {
     let from = performance.now();
     for (const r of [...S.rooms.values()]) {
       if (performance.now() - from > 8) { await new Promise<void>((done) => afterEvents(done)); from = performance.now(); }
-      if (run !== bootRun || S.view === 'main') return; // drawn meanwhile (asus answered, or it is away)
+      if (run !== bootRun || S.view === 'main' || S.userId !== keptUser) return; // drawn meanwhile (asus answered, or it is away), or signed out
       roomModel(r);
     }
     cal.view = calDefault();
@@ -103,7 +103,7 @@ export function clearSession() {
   for (const it of S.forwards || []) clearTimeout(it.gone as ReturnType<typeof setTimeout>);
   S.forwards = [];
   keepWorkerEnd(); S.archiveAt = 0;
-  S.fromSnapshot = false;
+  S.fromSnapshot = false; resumeFrom(null, 0); // the next sign-in has none of the copy's chats: all of them come
   cal.doc = null; cal.loaded = false; msForget(); msTasksForget();
   cal.absent = false; S.feedAbsent = S.feedGone = false; S.automationsAbsent = false; S.edupage = undefined; S.linksAbsent.clear();
   forgetCodes();

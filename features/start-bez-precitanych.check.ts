@@ -17,14 +17,22 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
     const real = window.fetch;
     window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (sessionStorage.getItem('slow') && /\/sync\?/.test(String(input))) { sessionStorage.removeItem('slow'); await new Promise((r) => setTimeout(r, 2500)); }
+      if (sessionStorage.getItem('ended') && /account\/whoami/.test(String(input))) { // the session ended while the copy already shows
+        sessionStorage.removeItem('ended');
+        while (!document.querySelector('.side .sidelist')) await new Promise((r) => setTimeout(r, 50));
+        return Response.json({ errcode: 'M_UNKNOWN_TOKEN' }, { status: 401 });
+      }
       return real(input, init);
     }) as typeof fetch;
   });
   await page.evaluate(() => localStorage.setItem('ep_show_all', '0'));
   await page.reload();
   await until(page, () => document.querySelectorAll('.side .item.unread').length > 5, 'v inboxe nie sú neprečítané chaty');
-  const started = await page.evaluate(() => Date.now());
-  for (let i = 0; !((await page.evaluate(COPY)) as number > started - 1000); i++) { if (i > 120) fail('Weft si do 30 s neuložil kópiu inboxu'); await Bun.sleep(250); }
+  const copied = async () => {
+    const started = await page.evaluate(() => Date.now());
+    for (let i = 0; !((await page.evaluate(COPY)) as number > started - 1000); i++) { if (i > 120) fail('Weft si do 30 s neuložil kópiu inboxu'); await Bun.sleep(250); }
+  };
+  await copied();
   await page.bringToFront();
   const before = await page.evaluate(names);
   const archived = before[before.indexOf('Hermes') + 1]!; // the one after it opens next; Hermes stays for later
@@ -98,4 +106,20 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
   const after = await fetch(url, { headers: auth }).then((r) => r.json()) as Record<string, { done?: number }>;
   if (!after[mine[0]]?.done) fail(`archivovanie ${mine[1]} tesne pred zavretím sa stratilo`);
   if (!after[theirs[0]]?.done) fail(`archivovanie ${theirs[1]} na mobile sa pri štarte prepísalo`);
+
+  // Signed out by asus right after the copy showed, and signed in again in the same window: every chat comes, not only what is new.
+  await page.evaluate(() => localStorage.setItem('ep_show_all', '1'));
+  await page.reload();
+  await until(page, () => document.querySelectorAll('.side .item').length > 15, 'v inboxe nie sú všetky chaty', 15000);
+  const all = await page.$$eval('.side .item', (l) => l.length);
+  await copied();
+  await page.evaluate(() => sessionStorage.setItem('ended', '1'));
+  await page.reload();
+  await page.waitForSelector('input[name=password]', { timeout: 10000 }).catch(() => fail('po skončení relácie sa neukázalo prihlásenie'));
+  await page.evaluate(() => localStorage.setItem('ep_show_all', '1'));
+  await page.type('input[name=user]', 'you');
+  await page.type('input[name=password]', 'x');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((n) => document.querySelectorAll('.side .item').length >= n, { timeout: 15000 }, all)
+    .catch(async () => fail(`po novom prihlásení je v inboxe ${await page.$$eval('.side .item', (l) => l.length)} chatov z ${all}`));
 }

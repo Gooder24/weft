@@ -133,16 +133,18 @@ test('weft chats reads the last messages of a room whose limited /sync held none
 });
 
 test('a chat read elsewhere up to an older message is unread, though the server counts nothing after the receipt', async () => {
-  const post = (id: string, ts: number, msgtype = 'm.text') => ({ type: 'm.room.message', event_id: id, origin_server_ts: ts, sender: '@e', content: { msgtype, body: id } });
+  const post = (id: string, ts: number, msgtype = 'm.text', more = {}, type = 'm.room.message') => ({ type, event_id: id, origin_server_ts: ts, sender: '@e', content: { msgtype, body: id, ...more } });
+  const edit = { 'm.new_content': { msgtype: 'm.text', body: 'x' }, 'm.relates_to': { rel_type: 'm.replace', event_id: '$1' } };
   const room = (on: string, events: unknown[], state: unknown[] = []) => ({ timeline: { events }, state: { events: state }, unread_notifications: { notification_count: 0 },
     ephemeral: { events: [{ type: 'm.receipt', content: { [on]: { 'm.read': { '@karchi:x': { ts: 99 } } } } }] } });
   const vinted = { type: 'm.bridge', state_key: '', content: { protocol: { id: 'vinted' } } };
   const join = { '!part': room('$1', [post('$1', 1), post('$2', 2)]), '!all': room('$2', [post('$1', 1), post('$2', 2)]),
     '!far': room('$0', [post('$2', 2)]), '!muted': room('$1', [post('$1', 1), post('$2', 2)]), '!notice': room('$1', [post('$1', 1), post('$2', 2, 'm.notice')]),
+    '!before': room('$1', [post('$1', 1), post('$2', 2), post('$3', 3, 'm.notice')]), '!edit': room('$1', [post('$2', 2, 'm.text', edit)]), '!sticker': room('$1', [post('$1', 1), post('$2', 2, '', {}, 'm.sticker')]),
     '!mails': room('$1', [post('$1', 1), post('$2', 2)], [vinted]), '!never': { timeline: { events: [post('$1', 1)] } } };
   const mx = { user: '@karchi:x', account: async () => ({}), call: async (_m: string, path: string) => path.startsWith('/sync') ? { rooms: { join } }
     : path === '/pushrules/' ? { global: { room: [{ rule_id: '!muted', actions: [] }] } } : post('$0', 0.5) } as unknown as Matrix;
   const rooms = await new Rooms(mx).load();
   const fresh = await Promise.all([...rooms.rooms].map(async ([id, it]) => [id, await rooms.isNew(id, it)]));
-  expect(Object.fromEntries(fresh)).toEqual({ '!part': true, '!all': false, '!far': true, '!muted': true, '!notice': false, '!mails': false, '!never': false });
+  expect(Object.fromEntries(fresh)).toEqual({ '!part': true, '!all': false, '!far': true, '!muted': true, '!notice': false, '!before': true, '!edit': false, '!sticker': false, '!mails': false, '!never': false });
 });

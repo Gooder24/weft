@@ -611,7 +611,8 @@ export function chatView(r: Room, e: Entry | null = null) {
       h('button', { class: 'more', title: T('Možnosti'), onclick: (ev: MouseEvent) => openMenu(ev, entryOf(r.id)) }, '⋯')),
     chatFindBar(r),
     // tabindex: the chat itself holds the keys while a message is picked.
-    h('div', { class: `msgs${chatTint(r)}`, 'data-scroll': 'chat', 'data-cut': cut ? '' : null, tabindex: -1, onscroll: (ev: Event & { target: HTMLElement }) => { chatAwayCheck(ev.target); railMark(ev.target); chatScrolled(r, ev.target); } },
+    // The last scroll of a chat just left still comes once it is gone: it says nothing of the one open now.
+    h('div', { class: `msgs${chatTint(r)}`, 'data-scroll': 'chat', 'data-cut': cut ? '' : null, tabindex: -1, onscroll: ({ target }: Event & { target: HTMLElement }) => { if (!target.isConnected) return; chatAwayCheck(target); railMark(target); chatScrolled(r, target); } },
       from > 0 ? h('div', { class: 'cstart' }) : done ? chatIntro(r, app, group) : h('div', { class: 'cstart' }, t.parts.some((x) => x.loading) ? T('Načítavam staršie správy…') : ''),
       items,
       cut ? null : heldBar(r, held === m.held ? m : { held } as RoomModel),

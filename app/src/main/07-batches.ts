@@ -491,19 +491,20 @@ export function roomUnread(r: Room, m: RoomModel, muted: Set<string>) {
 }
 
 /** Where a chat's unread messages start: others' first message after Karchi's read receipt and his own last one.
- *  `receipt` is his receipt as it was when the chat opened (reading it moves the live one to the end).
- *  Without the receipt's message the badge's `count` stands in; `short` means more are unread than loaded. */
-export function firstNew(r: Room, count: number, receipt: string | undefined) {
+ *  `receipt` is his receipt as it was when the chat opened, `to` how far it reads when its message is not loaded
+ *  (reading the chat moves the live ones to the end). Without either the badge's `count` stands in; `short` means more
+ *  are unread than loaded. */
+export function firstNew(r: Room, count: number, receipt: string | undefined, to = r.readId === receipt ? r.readTo : 0) {
   const list = roomModel(r).messages;
   const mine = list.findLastIndex((ev) => ev.sender === S.userId && !mirrorMark(ev));
-  const read = r.events.get(receipt!)?.origin_server_ts;
+  const read = r.events.get(receipt!)?.origin_server_ts || to;
   // By position, not time: an album's photos share one timestamp. A receipt on a reaction falls back to its time.
   // Looked for from the newest one: that is where a receipt nearly always is.
   const at = receipt ? list.findLastIndex((ev) => ev.event_id === receipt) : -1;
   const after = read ? Math.max(mine, at >= 0 ? at : list.findLastIndex((ev) => ev.origin_server_ts <= read)) : mine;
   const others = list.slice(after + 1).filter((ev) => ev.sender !== S.userId);
   const ev = read ? others[0] : others.at(-Math.min(count, others.length));
-  return { room: r.id, event: ev?.event_id, receipt, count, short: !read && mine < 0 && count > others.length && !r.matrixDone };
+  return { room: r.id, event: ev?.event_id, receipt, to, count, short: after < 0 && !r.events.has(receipt!) && (!!read || count > others.length) && !r.matrixDone };
 }
 
 /** The bridge filling in media Weft asked for (a reel's video, a shared post's photos): the same sender replaces

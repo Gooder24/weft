@@ -5,5 +5,5 @@ import { fail } from './weft.ts';
 export default async function () {
   const run = Bun.spawn(['bun', join(import.meta.dir, '../tests/speed/speed.ts'), '--check'], { stdout: 'pipe', stderr: 'ignore', timeout: 170_000 });
   const said = await new Response(run.stdout).text();
-  if (await run.exited) fail((said.split('SEKÁ SA\n')[1] ?? said).trim().split('\n').join('; ').slice(0, 600) || 'meranie spadlo alebo nedobehlo do 170 s');
+  if (await run.exited) fail((/(?:SEKÁ SA|Chyby:)\n([^]*)/.exec(said)?.[1] ?? said).trim().split('\n').join('; ').slice(0, 600) || 'meranie spadlo alebo nedobehlo do 170 s');
 }

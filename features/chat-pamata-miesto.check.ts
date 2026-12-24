@@ -15,7 +15,8 @@ export default async function (w: Weft) {
   await until(page, () => { const b = document.querySelector<HTMLElement>('[data-scroll=chat]')!; return b.scrollHeight - b.scrollTop - b.clientHeight < 3; }, 'chat sa neotvoril na konci');
   const newest = (await page.evaluate(place)).last;
   // up through the history, a screen at a time
-  for (let i = 0; i < 80 && (await page.evaluate(place)).n < 130; i++) { await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 0; }); await Bun.sleep(80); }
+  const up = async () => { for (let i = 0; i < 80 && (await page.evaluate(place)).n < 130; i++) { await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 0; }); await Bun.sleep(80); } };
+  await up();
   await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 400; });
   await Bun.sleep(400);
   const was = await page.evaluate(place);
@@ -45,6 +46,15 @@ export default async function (w: Weft) {
   await openChat(LONG);
   for (let i = 0; i < 60 && (await page.evaluate(place)).last !== newest; i++) await Bun.sleep(100);
 
+  // Left while it still rolls: the last scroll of the chat he left comes after the next one is drawn.
+  await openChat(OTHER);
+  await page.evaluate((name) => {
+    document.querySelector('[data-scroll=chat]')!.scrollTop = 0;
+    [...document.querySelectorAll<HTMLElement>('.side .item')].find((x) => x.innerText.includes(name))!.click();
+  }, LONG);
+  await Bun.sleep(500);
+  same(await page.evaluate(place), 'po prepnutí uprostred rolovania');
+
   await openChat(OTHER);
   await openChat(LONG);
   await key('Control+ArrowDown');
@@ -58,4 +68,12 @@ export default async function (w: Weft) {
   await Bun.sleep(300);
   const again = await page.evaluate(place);
   if (again.last !== newest || again.left > 3) fail('chat nechaný na konci sa neotvoril na konci');
+
+  // From far up with everything drawn: only what he comes to is laid out, not all he skips.
+  await up();
+  await key('Control+ArrowDown');
+  await Bun.sleep(200);
+  const down = await page.evaluate(place), near = await page.evaluate(() => document.querySelectorAll('[data-scroll=chat] .msg[data-near]').length);
+  if (down.last !== newest || down.left > 3) fail('Ctrl+↓ z histórie nešiel na koniec chatu');
+  if (down.n < 130 || near > 60) fail(`Ctrl+↓ z histórie rozložil ${near} z ${down.n} správ, stačí obrazovka`);
 }

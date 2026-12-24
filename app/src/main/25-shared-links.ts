@@ -10,20 +10,27 @@ import { S, call, h, media, q, render, refreshNews } from './all.ts';
  * nobody looks at. The text and its link stay as they were above the card. */
 export const linkReader = createLinkReader({
   request: (url) => call<LinkRead>('GET', `/resolve?url=${q(url)}`, undefined, '/_links', AbortSignal.timeout(30000)),
-  changed: (url) => { for (const id of linkEvents.get(url) || []) linkVer.set(id, (linkVer.get(id) || 0) + 1); refreshNews(); },
+  changed: (url) => cardsChanged(linkEvents.get(url)),
 });
 export const linkEvents = new Map<string, Set<string>>(); // url -> event ids whose bubble shows it
 export const linkVer = new Map<string, number>(); // event id -> how often its cards changed (part of the bubble's memo)
 export const linkOpen = new Set<string>(); // `${event}|${url}` whose description is shown whole
 export const linkPics = new Map<string, string>(); // preview image url -> blob url, '' while loading or when it failed
+const picEvents = new Map<string, Set<string>>(); // preview image url -> event ids whose bubble shows it
 export let linkSight: IntersectionObserver | null = null;
 
+function cardsChanged(events: Iterable<string> = []) {
+  for (const id of events) linkVer.set(id, (linkVer.get(id) || 0) + 1);
+  refreshNews();
+}
+
 export function linkPic(url: string, id: string) {
+  (picEvents.get(url) || picEvents.set(url, new Set()).get(url)!).add(id);
   if (!linkPics.has(url)) {
     linkPics.set(url, '');
     fetch(`/_links/image?url=${q(url)}`, { headers: { Authorization: `Bearer ${S.token}` }, signal: AbortSignal.timeout(20000) })
       .then((res) => (res.ok ? res.blob() : null))
-      .then((blob) => { if (blob) { linkPics.set(url, URL.createObjectURL(blob)); linkVer.set(id, (linkVer.get(id) || 0) + 1); refreshNews(); } })
+      .then((blob) => { if (blob) { linkPics.set(url, URL.createObjectURL(blob)); cardsChanged(picEvents.get(url)); } })
       .catch(() => {});
   }
   return linkPics.get(url);

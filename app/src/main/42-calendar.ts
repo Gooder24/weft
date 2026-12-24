@@ -6,7 +6,7 @@ import type { IconName } from '../icons.ts';
 import { findWhen } from '../when.ts';
 import { meetLink, meetMode, type MeetMode } from '../meet-mode.ts';
 import type { CallError, Child, Ev, Room } from '../types.ts';
-import { homeAlone, ref, refreshHome, renderHome, refreshNews, msTaskChips, msTasksBox, msTasksEnsure, msTasksLoadKept, msTasksOn, msTasksOpen, msTasksShut, isMsCal, msCalendarSettings, msCalendars, msDelete, msDeleteNote, msEditable, msEnsure, msEventOf, msFoot, msLoadKept, msMove, msMoves, msPeople, msPeopleField, msRows, msSave, msWaits, msWritable, sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
+import { besideOwed, homeAlone, ref, refreshHome, renderHome, refreshNews, msTaskChips, msTasksBox, msTasksEnsure, msTasksLoadKept, msTasksOn, msTasksOpen, msTasksShut, isMsCal, msCalendarSettings, msCalendars, msDelete, msDeleteNote, msEditable, msEnsure, msEventOf, msFoot, msLoadKept, msMove, msMoves, msPeople, msPeopleField, msRows, msSave, msWaits, msWritable, sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ calendar
 // Weft's own calendars, kept on asus (server/calendar/ in weft-api) in Kalendarix's calendars.json layout, with all
 // Kalendarix does, no Kalendarix needed: Settings → Kalendár adds, edits and deletes calendars and categories, imports,
@@ -446,10 +446,11 @@ export const calStripe = (i: Cal.Item) => (i.accent ? (calAccentFills() ? i.colo
 export const calChipStyle = (i: Cal.Item) => ({ background: calFill(i), color: inkOn(calFill(i)), borderLeft: calStripe(i) ? `6px solid ${calStripe(i)}` : '0' });
 export const calWhen = (i: Cal.Item) => (i.allDay ? T('celý deň') : `${calHm(i.start)} – ${calHm(i.end)}`);
 
-/** What only opens, closes or fills a box over the calendar (the detail, the editor, the search) leaves the days as they are. */
+/** What only opens, closes or fills a box over the calendar (the detail, the editor, the search) leaves the days as they
+ *  are, unless news still owes them a draw: this one stands in for it. */
 let boxAlone = false, daysSeq = -1; // daysSeq: the document (cal.seq) the days on screen were drawn from
 function renderBox() {
-  boxAlone = true;
+  boxAlone = !besideOwed;
   try { renderHome(); } finally { boxAlone = false; }
 }
 /** The days on screen, when they are the ones to show. */

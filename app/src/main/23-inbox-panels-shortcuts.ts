@@ -567,7 +567,7 @@ export function findNewStart(open: Entry) {
   const r = S.rooms.get(nf.room);
   if (!r) return;
   if (nf.version !== r.version) {
-    const next = firstNew(r, nf.count, nf.receipt);
+    const next = firstNew(r, nf.count, nf.receipt, nf.to);
     // The last allowed page came without the start: the line stays at the oldest message and loading stops for good.
     S.newFrom = { ...next, short: next.short && nf.pages + 1 < 6, pages: nf.pages + 1, version: r.version };
     // Found or given up, once: the chat moves to the line, unless search brought Karchi to a message.

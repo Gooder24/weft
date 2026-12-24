@@ -1,6 +1,6 @@
 import type { Entry, Ev } from '../types.ts';
 import { settleTies } from '../page-order.ts';
-import { keyWaits, viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, missedUnder, viewerNews, renderChat, entrySteps, mailBox, voice, bubbleMemo } from './all.ts';
+import { runFor, viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, missedUnder, viewerNews, renderChat, entrySteps, mailBox, voice, bubbleMemo } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -53,23 +53,16 @@ let newsWhole = false; // something but the open chat's older messages waits too
 let newsBeside = false; // … and it may show in what stands beside the chats
 /** The chats were drawn, what stands beside them (the open chat, the calendar) not yet: it comes next, before any newer
  *  news, in the next gap between the keys or after the next letter. */
-let besideOwed = false;
+export let besideOwed = false;
 /** The chats of the list, gathered for the next draw 8 ms at a time so a key never waits for them; `again`: news came
  *  meanwhile, which may not be in it. */
-let gather: { of: string; steps: Generator<void, Entry[], void>; list: Entry[] | null; again: boolean } | null = null;
+let gather: { of: string; steps: Generator<void, void, void>; list: Entry[] | null; again: boolean } | null = null;
 let gatherNext = false;
 /** The gathered list once it is whole, else null and it goes on by itself. */
 function gathered(): Entry[] | null {
   const of = `${S.selected}|${S.box}`;
-  if (gather?.of !== of) gather = { of, steps: entrySteps(mailBox()), list: null, again: false };
-  try {
-    const end = performance.now() + 8;
-    while (!gather.list) {
-      const x = gather.steps.next();
-      if (x.done) gather.list = x.value;
-      else if (performance.now() > end || keyWaits()) break;
-    }
-  } catch (err) { gather = null; throw err; }
+  if (gather?.of !== of) gather = { of, steps: (function* () { gather!.list = yield* entrySteps(mailBox()); })(), list: null, again: false };
+  try { runFor(gather.steps, 8); } catch (err) { gather = null; throw err; }
   if (!gather.list && !gatherNext) {
     gatherNext = true;
     afterEvents(() => {
@@ -173,6 +166,7 @@ export function media(mxc: string | null | undefined, size = 0, redraw = true, a
   if (redraw && mediaLoading.has(key)) { mediaRedraw.add(key); mediaAwaited = true; }
   const bytes = heldFiles.get(key);
   if (bytes !== undefined) { heldFiles.delete(key); heldFiles.set(key, bytes); } // drawn now, so let go last
+  if (mediaFailed.has(key) && !mediaCache.get(key)) mediaAwaited = true; // asked for again later, by a bubble built anew
   return mediaCache.get(key)!;
 }
 /** How many bytes of photos, videos and files may stay in memory for the next look at them. */
@@ -211,7 +205,7 @@ function letGo() {
     URL.revokeObjectURL(url);
   }
 }
-export let mediaAwaited = false; // set when a view asked for a file that will redraw the window on arrival
+export let mediaAwaited = false; // set when a view asked for a file that will redraw the window on arrival, or failed
 /** `make(url)` for a loaded file, or `empty()`, which is replaced by `make(url)` when the file arrives. */
 export function mediaInPlace(mxc: string | null | undefined, size: number, make: (url: string) => Element, empty: () => HTMLElement & { _id?: string }, avatar = false): Element {
   const url = media(mxc, size, false, avatar);
@@ -228,7 +222,10 @@ export function mediaArrived(key: string, url: string | null) {
   mediaLoading.delete(key);
   const spots = mediaSpots.get(key) || [];
   mediaSpots.delete(key);
-  if (!url) return void mediaRedraw.delete(key); // failed: nothing new to draw
+  if (!url) { // failed: nothing new to draw, but the message is built anew with the next draw, so that it asks again
+    for (const [el] of spots) bubbleMemo.delete(el.closest<HTMLElement>('.msg')?.dataset.event || '');
+    return void mediaRedraw.delete(key);
+  }
   for (const [el, make] of spots) if (el.isConnected) el.replaceWith(make(url));
   viewerArrived(key);
   if (mediaRedraw.delete(key)) renderSoon();

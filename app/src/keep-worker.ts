@@ -117,7 +117,7 @@ async function archive(n: number, user: string, token: string | undefined) {
     give(mine?.chats || []);
   }
   if (!token) return say({ n, ok: true, count: old.rows.size });
-  const res = await fetch(`/_archive/chats${old.mark ? `?since=${encodeURIComponent(old.mark)}` : ''}`, { cache: 'no-store',
+  const res = await fetch(`/_archive/chats${old.mark ? `?since=${encodeURIComponent(old.mark)}` : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(120_000),
     headers: { Authorization: `Bearer ${token}`, ...(old.etag ? { 'If-None-Match': old.etag } : {}) } });
   const done = { n, ok: res.ok || res.status === 304, imports: res.headers.get('X-Weft-Imports') || '' };
   if (res.status === 304) old.mark = res.headers.get('X-Weft-Mark') || old.mark; // the same list, maybe under another run of the archive
@@ -134,13 +134,16 @@ async function archive(n: number, user: string, token: string | undefined) {
   await kv('readwrite', (st) => st.put({ user, chats: [...old!.rows.values()].map((r) => r.chat), mark: old!.mark, etag: old!.etag } satisfies OldChats, 'archive')).catch(() => {});
 }
 
-let queue: Promise<unknown> = Promise.resolve(), resting: ReturnType<typeof setTimeout> | undefined;
+// One at a time, but the archive's list on its own: asus may take seconds with it, and no chat's older messages wait for that.
+const queues: Record<'chats' | 'archive', Promise<unknown>> = { chats: Promise.resolve(), archive: Promise.resolve() };
+let resting: ReturnType<typeof setTimeout> | undefined;
 self.onmessage = (e: MessageEvent<Ask>) => {
   const m = e.data;
   clearTimeout(resting);
   resting = setTimeout(() => { last = null; }, 60_000);
   if (m.op === 'part') { parts.set(m.id, [...(parts.get(m.id) || []), ...m.events]); return; }
-  queue = queue.then(async () => {
+  const of = m.op === 'archive' ? 'archive' : 'chats';
+  queues[of] = queues[of].then(async () => {
     if (m.op === 'add') { await add(m.id, m.sent); say({ n: m.n, ok: true }); }
     else if (m.op === 'archive') await archive(m.n, m.user, m.token);
     else say({ n: m.n, page: await page(m.id, new Set(m.have.split('\n')), m.need, m.limit) });

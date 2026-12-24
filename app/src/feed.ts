@@ -30,6 +30,7 @@ type FeedDoc = {
   users?: { username: string; following?: boolean }[];
 };
 type Media = { busy?: boolean; url?: string; error?: string };
+type Tile = HTMLElement & ViewNode & { _watched?: boolean };
 type Deps = {
   h: H; kv: Kv; refresh: () => void;
   /** Draws in the next frame, once for all that came before it: for answers nobody waits for in sight. */
@@ -518,15 +519,19 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
       onclick: (e: MouseEvent) => { if (!(e.target as Element).closest('a')) openReader(item.id); }, onfocus: () => { state.sel = item.id; } }, head(item), body, moreChip(item));
   }
   /** The tiles as they were last built, each kept until something it shows changes. */
-  const tileOf = new Map<string, { sig: string; el: HTMLElement & ViewNode }>();
+  const tileOf = new Map<string, { sig: string; el: Tile }>();
   const itemText = new WeakMap<FeedItem, string>();
   function keptTile(item: FeedItem, list: boolean): Node {
     let text = itemText.get(item);
     if (!text) itemText.set(item, text = JSON.stringify(item));
     const sig = [list, state.sel === item.id, new Date().toDateString(), moreWord(item), needed(item).map((n) => media.get(`${item.id}:${n}`)?.url || '').join(), text].join('|');
     const had = tileOf.get(item.id);
-    if (had?.sig === sig) return had.el.isConnected ? ref(had.el) : had.el;
-    const el = (list ? videoRow : tile)(item) as HTMLElement & ViewNode;
+    if (had?.sig === sig) {
+      if (had.el.isConnected) return ref(had.el);
+      had.el._watched = false; // back on the page: a picture it came without is asked for again
+      return had.el;
+    }
+    const el = (list ? videoRow : tile)(item) as Tile;
     const kept = { sig, el };
     el._live = (live) => { if (tileOf.get(item.id) === kept) kept.el = live; };
     tileOf.set(item.id, kept);
@@ -702,7 +707,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
     io ||= new IntersectionObserver((entries) => {
       for (const e of entries) if (e.isIntersecting) { io!.unobserve(e.target); const item = byId.get((e.target as HTMLElement).dataset.feedId!); if (item) for (const n of needed(item)) want(item, n); }
     }, { rootMargin: '300px' });
-    for (const el of document.querySelectorAll<HTMLElement & { _watched?: boolean }>('.feed-tile[data-feed-id]')) if (!el._watched) { el._watched = true; io.observe(el); }
+    for (const el of document.querySelectorAll<Tile>('.feed-tile[data-feed-id]')) if (!el._watched) { el._watched = true; io.observe(el); }
   }
   /** Feed's keys while it has the keyboard: 1–9 categories, arrows move between tiles, Enter reads, O opens the
    *  original; in the reader ←/→ move and Esc goes back. Returns whether the key was Feed's. */

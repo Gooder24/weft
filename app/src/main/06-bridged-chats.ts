@@ -3,7 +3,7 @@ import { BEACON, BEACON_INFO } from '../location.ts';
 import type { Child, Content, Ev, Member, Obj, Room } from '../types.ts';
 import type { RoomSync } from './05-sync.ts';
 import type { Sent } from './03-offline.ts';
-import { AGENTS, NETWORKS, POLL_TYPES, S, SEND_STATUS, call, h, isBot, isPriamo, leftOutbox, q, renderSoon, retryEchoed, typingSeen } from './all.ts';
+import { AGENTS, NETWORKS, POLL_TYPES, S, SEND_STATUS, call, h, isBot, isNetErr, isPriamo, leftOutbox, q, renderSoon, retryEchoed, typingSeen } from './all.ts';
 // ------------------------------------------------------------------ bridged chats
 
 /** A room nothing is known of yet. */
@@ -218,17 +218,20 @@ export function updateRoom(r: Room, data: RoomSync) {
 }
 
 /** His receipt is on message `id`, sent at `ts`. Without it the message came before what this sync brought (he read a
- *  part on his phone while Weft slept): the server, whose count starts over at a receipt, says when it was sent. */
+ *  part on his phone while Weft slept): the server says when it was sent, for its count starts over when a receipt is
+ *  sent, not at the message it stands on. */
 function readUpToEvent(r: Room, id: string, ts?: number) {
   if (ts) { r.readTo = Math.max(r.readTo, ts); r.readId = id; return; }
-  // What the server counts came after the receipt, and after his own last message nothing is unread.
-  if (r.unread || r.readId === id || [...r.events.values()].findLast((ev) => ev.type === 'm.room.message')?.sender === S.userId) return;
+  // After his own last message nothing is unread.
+  if (r.readId === id || [...r.events.values()].findLast((ev) => ev.type === 'm.room.message')?.sender === S.userId) return;
   call<Ev>('GET', `/rooms/${q(r.id)}/event/${q(id)}`).then((ev) => {
     if (!ev.origin_server_ts || ev.origin_server_ts < r.readTo) return; // a later receipt came meanwhile
     readUpToEvent(r, id, ev.origin_server_ts);
     r.version++;
     renderSoon();
-  }).catch(() => {}); // it stays as the server counts it
+  }).catch((err) => { // no network: asked again; refused: it stays as the server counts it
+    if (isNetErr(err) && S.rooms.get(r.id) === r) setTimeout(() => readUpToEvent(r, id), 15_000);
+  });
 }
 
 export const isChat = (r: Room) => r.app && !r.space && !r.statusRoom;

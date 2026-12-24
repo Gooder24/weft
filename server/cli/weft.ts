@@ -313,9 +313,9 @@ export function summary(c: unknown): string {
 const bare = (name: unknown) => str(or(name, '')).replace(new RegExp(`[${PY_SPACE}]+\\(WA\\)$`), '');
 const localOf = (u: string) => u.slice(1).split(':')[0]!;
 
-type Last = { ts: number; sender: string; text: string; edit?: true; notice?: true | undefined };
+type Last = { ts: number; sender: string; text: string; edit?: true };
 type Room = { id: string; name: unknown; net: string; bridge: string; members: Map<string, string>; last: Last | null; count?: number;
-  timeline?: Map<string, unknown>; receipt?: string; receipt_ts?: number; server?: string; server_id?: unknown; dm?: boolean };
+  counted?: number; timeline?: Map<string, unknown>; receipt?: string; receipt_ts?: number; server?: string; server_id?: unknown; dm?: boolean };
 type Row = Json & { room: string; title: string; network: string; ts: number };
 
 const FILTER = pyDumps({
@@ -437,7 +437,7 @@ export class Rooms {
     const receipt = it.receipt;
     const muted = (await this.muted()).has(rid);
     const connector = READ_ONLY.has(it.net) || PHONE.has(it.net) || it.net === 'discordbot'; // read in Weft alone, its mails out of order
-    if (!muted && (connector || !receipt || last.notice)) return false; // no notice is ever counted
+    if (!muted && (connector || !receipt || !it.counted)) return false;
     if (!receipt) return true;
     // Read up to the receipt's message; when it is gone, up to when the receipt was sent. Messages Weft still holds
     // for a reading window count here as unread.
@@ -450,7 +450,7 @@ export class Rooms {
         at = 0;
       }
     }
-    return last.ts > (Number(at) || (it.receipt_ts ?? 0));
+    return (muted ? last.ts : it.counted!) > (Number(at) || (it.receipt_ts ?? 0));
   }
 
   apply(it: Room, ev: Json) {
@@ -484,7 +484,9 @@ export class Rooms {
         if (!it.last) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(or(c['m.new_content'], c)), 300), edit: true };
         return;
       }
-      if (!it.last || it.last.edit || ts >= it.last.ts) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(c), 300), notice: c.msgtype === 'm.notice' || undefined };
+      if (!it.last || it.last.edit || ts >= it.last.ts) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(c), 300) };
+      // What the server counts: no notice, sticker or poll.
+      if (t === 'm.room.message' && c.msgtype !== 'm.notice' && ev.sender !== this.mx.user) it.counted = Math.max(it.counted ?? 0, ts);
     }
   }
 

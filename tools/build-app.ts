@@ -108,8 +108,8 @@ export async function build(out: string, commit: string) {
 }
 
 /** The client as one folder without a release (index.html loads /app.js): what tests serve. Replaces the folder. */
-export async function buildFlat(out: string, min = false) {
-  const files = await buildFiles(min);
+export async function buildFlat(out: string) {
+  const files = await buildFiles();
   rmSync(out, { recursive: true, force: true });
   for (const [rel, data] of files) {
     mkdirSync(dirname(join(out, rel)), { recursive: true });
@@ -123,7 +123,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args[0] === '--flat') {
     const out = args[1] ?? join(ROOT, 'dist', 'app');
-    await buildFlat(out, args.includes('--min'));
+    await buildFlat(out);
     console.log(out);
     process.exit(0);
   }
