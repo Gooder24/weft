@@ -21,4 +21,17 @@ export default async function ({ page, key }: Weft) {
   await page.keyboard.type('riv');
   await key('Enter');
   await until(page, () => document.querySelector('.ctitle b')?.textContent === 'Výlet na Kriváň', 'Enter hneď po napísaní otvorí iný chat');
+  // Opened this way and left at once, a chat marked as unread is read.
+  const unread = () => [...document.querySelectorAll('.side .item.unread')].some((e) => e.textContent!.includes('Výlet na Kriváň'));
+  await key('Control+Shift+U');
+  await until(page, unread, 'chat sa neoznačil ako neprečítaný');
+  await key('Control+k');
+  await page.keyboard.type('kriv');
+  await until(page, typed, 'Ctrl+K druhý raz nič nenašlo');
+  await Bun.sleep(1000); // no news waits, so the chat is drawn before the list
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.ctitle b')?.textContent === 'Výlet na Kriváň', { polling: 'mutation' });
+  await page.keyboard.press('Escape');
+  await Bun.sleep(1500);
+  if (await page.evaluate(unread)) fail('chat otvorený cez Ctrl+K a hneď zavretý ostal neprečítaný');
 }

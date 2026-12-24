@@ -42,6 +42,7 @@ const index = (id: string, events: KeptEv[]) => put(id, events.length ? chunkOf(
 /** What lies at words:<id>: a chat's index, or the number its copy was written under since. */
 type Words = { v: number; chunk: Chunk } | number | undefined;
 const mark = (w: Words) => (typeof w === 'number' ? w : 0);
+const isIndex = (w: Words): w is { v: number; chunk: Chunk } => typeof w === 'object' && w.v === WORDS_FORM;
 /** These chats' copies, and the mark each was read under. */
 async function read(ids: string[]) {
   const st = await store();
@@ -50,12 +51,13 @@ async function read(ids: string[]) {
     return { id, events: events || [], mark: mark(words) };
   }));
 }
-/** Keeps these chats' indexes on the device, unless a copy was written since it was read. */
+/** Keeps these chats' indexes on the device, unless a copy was written since it was read (or another window of Weft
+ *  kept its index meanwhile, which may be of a newer one). */
 async function keepWords(of: { id: string; mark: number }[]) {
   const st = await store('readwrite');
   await Promise.all(of.map(async ({ id, mark: was }) => {
-    const chunk = chunks.get(id), key = `words:${id}`;
-    if (chunk && mark(await ask(st.get(key) as IDBRequest<Words>)) === was) await ask(st.put({ v: WORDS_FORM, chunk } satisfies Words, key));
+    const chunk = chunks.get(id), key = `words:${id}`, now = await ask(st.get(key) as IDBRequest<Words>);
+    if (chunk && mark(now) === was && !isIndex(now)) await ask(st.put({ v: WORDS_FORM, chunk } satisfies Words, key));
   })).catch(() => {}); // no room on the device: indexed again at the next start
 }
 
@@ -66,7 +68,7 @@ async function load() {
   for (let after = '', more = true; more;) {
     const st = await store(), range = ofKind('words', after);
     const [keys, words] = await Promise.all([ask(st.getAllKeys(range, 200)) as Promise<string[]>, ask(st.getAll(range, 200) as IDBRequest<Words[]>)]);
-    words.forEach((w, i) => { const id = keys[i]!.slice(6); if (typeof w === 'object' && w.v === WORDS_FORM && lack.delete(id)) put(id, w.chunk); });
+    words.forEach((w, i) => { const id = keys[i]!.slice(6); if (isIndex(w) && lack.delete(id)) put(id, w.chunk); });
     more = keys.length === 200;
     after = keys.at(-1)?.slice(6) || '';
   }

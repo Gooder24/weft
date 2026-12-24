@@ -619,6 +619,7 @@ export function renderOpened() {
   opening = false;
   for (const x of document.querySelectorAll('.sidelist > .item.sel')) x.classList.remove('sel');
   row?.classList.add('sel');
+  if (!preview()) setTimeout(() => clearOnOpen(open)); // the list may wait for a gap between the keys, and the chat be left by then
   requestAnimationFrame(() => setTimeout(() => { listWaits = false; refreshNews('list'); }));
 }
 /** The calendar moved, opened something or takes letters: it is drawn alone where it stands at home, the chats beside
