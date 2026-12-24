@@ -4,7 +4,7 @@ import type { ChatSpot } from './all.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { chatFrom, chatLines, chatShown, chatTo, warmAvatars, laidOut, chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
+import { chatFrom, chatLines, chatShown, chatTo, warmAvatars, laidOut, chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, calSuggestions, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -428,6 +428,9 @@ export function drawOlder(r: Room): boolean {
   let at = from; // where the first one on the screen stands
   while (at < t.msgs.length && t.msgs[at]!.event_id !== first?.dataset.event) at++;
   if (!from || at === from || at + 1 >= chatTo(t.holder, t.msgs) || first!.parentNode !== chat) return false;
+  // An older message may name the same time better („Zajtra o 17:00 tréning“): the offer under a newer one goes away.
+  const offers = [...chat.querySelectorAll('.calsug')].map((x) => x.closest<HTMLElement>('[data-event]')!.dataset.event!);
+  if (offers.length) { const now = calSuggestions(t, t.msgs, from); if (offers.some((id) => !now.has(id))) return false; }
   const spot = spotOf(chat), under: Node[] = [];
   for (let n = first!.nextSibling; n; n = n.nextSibling) under.push(n);
   setRenderEpoch(renderEpoch + 1);

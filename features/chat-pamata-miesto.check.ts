@@ -21,14 +21,6 @@ export default async function (w: Weft) {
   await Bun.sleep(400);
   const was = await page.evaluate(place);
   if (was.n < 130) fail(`po rolovaní hore ukazuje chat len ${was.n} správ`);
-  // Older messages are drawn over those on the screen alone: the chat reads as when all of it is drawn.
-  const lines = () => page.$eval('[data-scroll=chat]', (e) => [...e.children].map((x) => x.outerHTML.replace(/ data-near=""/g, '')));
-  const parts = await lines();
-  await key('Control+k');
-  await key('Escape');
-  await until(page, () => !document.querySelector('.cmdinput'), 'Ctrl+K sa nezavrelo');
-  const whole = await lines(), other = parts.findIndex((x, i) => x !== whole[i]);
-  if (other >= 0 || parts.length !== whole.length) fail(`po rolovaní hore je v chate niečo iné ako po celom prekreslení (riadok ${other} z ${parts.length})`);
   const same = (now: typeof was, when: string) => { if (now.id !== was.id || Math.abs(now.y - was.y) > 3) fail(`${when} je hore iná správa alebo inde (posun ${now.id === was.id ? now.y - was.y : 'na inú správu'})`); };
 
   await openChat(OTHER);
@@ -84,4 +76,22 @@ export default async function (w: Weft) {
   const down = await page.evaluate(place), near = await page.evaluate(() => document.querySelectorAll('[data-scroll=chat] .msg[data-near]').length);
   if (down.last !== newest || down.left > 3) fail('Ctrl+↓ z histórie nešiel na koniec chatu');
   if (down.n < 130 || near > 60) fail(`Ctrl+↓ z histórie rozložil ${near} z ${down.n} správ, stačí obrazovka`);
+
+  // Older messages are drawn over those on the screen alone: the chat reads as when all of it is drawn. Not on the first
+  // way up, where the whole chat is drawn after each part, as its messages are read for times.
+  await openChat(OTHER);
+  await openChat(LONG);
+  for (let i = 0; i < 80 && (await page.evaluate(place)).n < 90; i++) { await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 0; }); await Bun.sleep(80); }
+  await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 1500; }); // far enough from the top that no more come
+  await Bun.sleep(400);
+  const lines = () => page.$eval('[data-scroll=chat]', (e) => [...e.children].filter((x) => !x.matches('.tonew')).map((x) => x.outerHTML.replace(/ data-near=""/g, '')));
+  const parts = await lines();
+  await page.focus('.ccompose textarea'); // the newest message picked with ↑ and let go again draws all of the chat
+  await key('ArrowUp');
+  await page.waitForSelector('.msg.picked', { timeout: 3000 }).catch(() => fail('↑ v prázdnom poli neoznačila správu'));
+  await key('Escape');
+  await until(page, () => !document.querySelector('.msg.picked'), 'Esc nezrušil označenie správy');
+  await Bun.sleep(150);
+  const whole = await lines(), other = parts.findIndex((x, i) => x !== whole[i]);
+  if (other >= 0 || parts.length !== whole.length) fail(`po rolovaní hore je v chate niečo iné ako po celom prekreslení (riadok ${other} z ${parts.length})`);
 }

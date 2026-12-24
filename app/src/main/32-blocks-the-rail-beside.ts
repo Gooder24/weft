@@ -525,7 +525,7 @@ export function chatLines(r: Room, t: ChatTimeline, from: number, to: number, jo
     notesUntil(ev.origin_server_ts);
     // Between the end of the exports and the bridge's first message nobody has the messages: say so.
     if (last?.archived && !ev.archived && lastRoom === er && er.archiveUntil && ev.origin_server_ts - er.archiveUntil > 6 * 3600e3) {
-      put(() => h('div', { class: 'cnote' }, T`Tu chýbajú správy od ${fullDate(er.archiveUntil!)} do ${fullDate(ev.origin_server_ts)}`));
+      put(() => h('div', { class: 'cnote', 'data-key': `gap:${ev.event_id}` }, T`Tu chýbajú správy od ${fullDate(er.archiveUntil!)} do ${fullDate(ev.origin_server_ts)}`));
       day = '';
     }
     const label = titleOf(ev.origin_server_ts);
