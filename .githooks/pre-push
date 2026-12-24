@@ -18,5 +18,5 @@ while read -r _local sha _remote remote_sha; do
   elif [ "$remote_sha" = "$zero" ] && git rev-parse -q --verify origin/main >/dev/null; then range="origin/main..$sha"
   else range="$sha~1..$sha"; fi
   bun features/strazca.ts "$range" || exit 1
-  tools/browser-slot bun features/run.ts --zmenene "$range" || exit 1
+  bun features/run.ts --zmenene "$range" || exit 1
 done < "$refs"

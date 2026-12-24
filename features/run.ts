@@ -74,6 +74,10 @@ if (at >= 0) {
   list = list.filter((f) => files.some((file) => file.startsWith(`features/${f.id}.`) || file === 'features/run.ts' || file === 'features/weft.ts' ||
     f.oblast.some((glob) => new Bun.Glob(glob).match(file))));
   if (!list.length) { console.log('features: táto zmena sa nedotýka žiadnej funkcie zo zoznamu'); process.exit(0); }
+  // The machine's one browser slot is taken only now: a change that touches no feature never waits for it.
+  if (!process.env.BROWSER_SLOT) {
+    process.exit(Bun.spawnSync([join(ROOT, 'tools/browser-slot'), process.execPath, ...process.argv.slice(1)], { cwd: ROOT, stdio: ['inherit', 'inherit', 'inherit'] }).exitCode ?? 1);
+  }
 } else if (args.length) {
   const want = new Set(args);
   list = list.filter((f) => want.has(f.id));
