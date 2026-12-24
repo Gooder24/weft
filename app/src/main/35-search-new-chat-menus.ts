@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import { plain, stemOf, wordsIn } from '../words.ts';
-import { APPS, BOXES, LINKS, S, archivedEvent, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryListSteps, entryPreview, finished, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads } from './all.ts';
+import { APPS, BOXES, LINKS, S, archivedEvent, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryListSteps, entryPreview, finished, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads, afterEvents } from './all.ts';
 import type { Archived } from './all.ts';
 import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow, NameParts, SearchScan } from '../types.ts';
 // ------------------------------------------------------------------ search, new chat, menus
@@ -366,7 +366,8 @@ function searchStart(o: Overlay, base: SearchBase, query: string): SearchScan {
 /** A letter was typed: it is on the screen first, then its search begins. */
 export function searchTyped(o: Overlay) {
   const query = norm(o.query).trim();
-  if (!query || !o.base?.all) return overlayRedraw(o); // what is searched is gathered with the first letter
+  // What is searched is gathered with the first letter, the recent chats come back with none.
+  if (!query || !o.base?.all) return requestAnimationFrame(() => afterEvents(() => { if (S.overlay === o && o.drawn !== o.query) overlayRedraw(o); }));
   const scan = searchStart(o, searchBase(o), query);
   requestAnimationFrame(() => searchOn(o, scan));
 }
@@ -450,12 +451,15 @@ function searchOn(o: Overlay, scan: SearchScan) {
     if (S.overlay !== o || o.scan !== scan || scan.done) return;
     const named = scan.named;
     if (!runFor(scan.work, 8)) searchOn(o, scan);
-    if (scan.done || (scan.named && !named)) overlayRedraw(o); // the names first, the messages once all are looked through
+    // The names first, the messages once all are looked through; a letter typed meanwhile goes before them.
+    if (scan.done || (scan.named && !named)) afterEvents(() => { if (S.overlay === o && o.scan === scan) overlayRedraw(o); });
   });
 }
 /** Enter opens the first result, so what is still being looked through is finished first. */
 export function searchFinish(o: Overlay) {
-  if (!o.scan || o.scan.done) return;
+  const query = norm(o.query).trim();
+  if (o.drawn !== o.query && (!query || o.scan?.query !== query)) overlayRedraw(o); // typed a moment ago
+  if (!query || !o.scan || o.scan.done) return;
   runFor(o.scan.work, Infinity);
   overlayRedraw(o);
 }
