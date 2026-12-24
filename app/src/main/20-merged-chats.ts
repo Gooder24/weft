@@ -201,7 +201,8 @@ const nameOf = new WeakMap<Room, { version: number; sig: string; words: { exact:
 /** Each live one-to-one chat's name words, computed again only when chats change. `exact` and `near`: the names as
  *  written, for automatic merging. `likely`: with short first names too, the chats to suggest, each the only such chat
  *  of its network both ways. */
-export function nameIndex() {
+export const nameIndex = () => perDraw('names', namesNow);
+function namesNow() {
   let key = S.rooms.size;
   for (const r of S.rooms.values()) key += r.version || 0;
   if (nameMemo.key === key) return nameMemo;
