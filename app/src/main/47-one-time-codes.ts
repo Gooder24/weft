@@ -4,7 +4,7 @@ import type { ChatSpot } from './all.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone } from './all.ts';
+import { missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, drawnChat, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, mergeViews, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -408,7 +408,7 @@ export function focusBox() {
 export let patching = false;
 export function render() {
   setRenderEpoch(renderEpoch + 1);
-  if (!panelAlone) newsDrawn(chatAlone);
+  if (!panelAlone) newsDrawn(chatAlone || homeAlone);
   if (S.overlay?.kind !== 'search') setSearchRest(null); // rows not drawn yet belong to a closed search
   if (S.view === 'main') warmSearch();
   // The gallery covers the whole window: what changes under it is drawn once it closes.
@@ -475,7 +475,7 @@ export function render() {
   S.shownKey = key as string;
   if (S.overlay?.kind !== 'image') setViewerVideo(null);
   let content: Child;
-  document.title = 'Weft';
+  if (S.view !== 'main') document.title = 'Weft'; // mainView names it, and a chat or the calendar drawn alone keeps the name
   if ((S.view as string) === 'welcome') content = welcomeView();
   else if ((S.view as string) === 'register') content = registerView();
   else if (S.view === 'login') content = loginView();

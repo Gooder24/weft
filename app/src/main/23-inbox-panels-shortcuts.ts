@@ -616,6 +616,18 @@ export function renderOpened() {
   row.classList.add('sel');
   requestAnimationFrame(() => setTimeout(refreshNews));
 }
+/** The calendar moved, opened something or takes letters: it is drawn alone where it stands at home, the chats beside
+ *  it stay as they are on the screen. With a chat, a panel, a window or Feed there everything is drawn. */
+export let homeAlone = false;
+export function renderHome() {
+  homeAlone = S.view === 'main' && !S.panel && !S.overlay && S.surface !== 'feed' && !S.selected && S.box !== 'mail' && !!lastDrawn && !lastDrawn.open && lastDrawn.box === S.box;
+  try { render(); } finally { homeAlone = false; }
+}
+function homeAgain(): Child[] | null {
+  const root = document.getElementById('app')!, side = root.querySelector(':scope > .shell > .side'), home = root.querySelector(':scope > .shell > .workarea > .home:only-child');
+  if (!side || !home || root.querySelector(':scope > .veil')) return null;
+  return [h('div', { class: 'shell' }, ref(side), h('div', { class: 'workarea' }, homeView())), ...[...root.children].slice(1).map(ref)];
+}
 let opening = false;
 function chatAgain(): Child[] | null {
   const root = document.getElementById('app')!, side = root.querySelector(':scope > .shell > .side'), chat = root.querySelector(':scope > .shell > .workarea > .workspace-message');
@@ -631,7 +643,7 @@ function chatAgain(): Child[] | null {
 }
 
 export function mainView(): Child[] {
-  const again = chatAlone && chatAgain();
+  const again = (chatAlone && chatAgain()) || (homeAlone && homeAgain());
   if (again) return again;
   if (panelAlone) return [ref(document.querySelector('#app > .shell')!), ...panels()];
   opening = false;
