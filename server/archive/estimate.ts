@@ -18,7 +18,8 @@ import { Database } from 'bun:sqlite';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Imap, quoted } from '../lib/imap.ts';
-import { isRecord, pyDumps } from '../lib/py.ts';
+import { pyDumps, field, obj } from '../lib/py.ts';
+import { networkOf, SKIP } from './beeper-import.ts';
 import { arrayRows } from '../lib/sqlite.ts';
 import { Zip } from '../lib/zip.ts';
 import { igThreads } from './instagram.ts';
@@ -94,7 +95,7 @@ export function summarize(items: Iterable<Item>, now = Date.now(), profiles = PR
   return { periods, oldest: Object.fromEntries(byName(oldest)) };
 }
 
-export type Totals = ReturnType<typeof finish>;
+type Totals = ReturnType<typeof finish>;
 function finish(c: Sums) {
   const archive_bytes = Math.round(c.archive_bytes), media_bytes = Math.round(c.media_bytes), thumb_bytes = Math.round(c.thumb_bytes);
   return {
@@ -263,13 +264,6 @@ export function* fromInstagram(zips: string[]): Generator<Item> {
   }
 }
 
-// Beeper's bridge protocol ids and the rows that are no message, as the Beeper import reads them.
-const BEEPER_NETWORKS: Record<string, string> = {
-  facebookgo: 'messenger', facebook: 'messenger', instagramgo: 'instagram', instagram: 'instagram', whatsapp: 'whatsapp', discordgo: 'discord', discord: 'discord',
-};
-const BEEPER_SKIP = new Set(['REACTION', 'MEMBERSHIP', 'HIDDEN']);
-const get = (o: unknown, k: string): unknown => (isRecord(o) ? o[k] : undefined);
-
 /** Beeper Desktop's index.db: each message of every chat, with the sizes of the files Beeper cached. */
 export function* fromBeeper(folder: string): Generator<Item> {
   const cached = join(folder, 'media', 'local.beeper.com');
@@ -278,23 +272,21 @@ export function* fromBeeper(folder: string): Generator<Item> {
     const nets = new Map<string, string>();
     for (const [id, thread] of b.query(`SELECT threadID, thread FROM threads WHERE COALESCE(room_type, '') NOT IN
         ('m.space', 'com.beeper.reminders', 'com.beeper.removed_messages', 'com.beeper.transcriptions')`).values()) {
-      const bridge = get(get(JSON.parse(String(thread)), 'extra') || {}, 'bridge') || {};
-      const proto = String(get(get(bridge, 'protocol') || {}, 'id') || '');
-      nets.set(String(id), Object.hasOwn(BEEPER_NETWORKS, proto) ? BEEPER_NETWORKS[proto]! : proto || 'beeper');
+      nets.set(String(id), networkOf(obj(field(field(JSON.parse(String(thread)), 'extra'), 'bridge')))[0]);
     }
     const rows = b.query('SELECT roomID, type, timestamp, message FROM mx_room_messages WHERE isDeleted = 0');
     for (const [room, type, ts, message] of arrayRows<[string, string, number, string]>(rows)) {
-      if (BEEPER_SKIP.has(type) || !ts || !nets.has(room)) continue;
+      if (SKIP.has(type) || !ts || !nets.has(room)) continue;
       const msg = JSON.parse(message);
       const files: (number | null)[] = [];
-      for (const a of (get(msg, 'attachments') || []) as unknown[]) {
-        const src = get(a, 'srcURL');
+      for (const a of (field(msg, 'attachments') || []) as unknown[]) {
+        const src = field(a, 'srcURL');
         if (!src) continue;
         const local = join(cached, String(src).split('?')[0]!.split('/').at(-1)!);
-        const size = get(a, 'fileSize');
+        const size = field(a, 'fileSize');
         files.push(isFileSize(local) ?? (typeof size === 'number' ? size : null));
       }
-      yield { network: nets.get(room)!, ts, body: utf8(String(get(msg, 'text') || '')), raw: utf8(message), media: files };
+      yield { network: nets.get(room)!, ts, body: utf8(String(field(msg, 'text') || '')), raw: utf8(message), media: files };
     }
   } finally {
     b.close();
@@ -310,7 +302,7 @@ const isFileSize = (path: string) => {
 };
 
 /** What the phone sent at pairing (3 months, or a year with a full sync); the bridge deletes it once bridged. */
-export function* fromWhatsapp(db: string): Generator<Item> {
+function* fromWhatsapp(db: string): Generator<Item> {
   const c = ro(db);
   try {
     const rows = c.query('SELECT timestamp, length(data) FROM whatsapp_history_sync_message');
@@ -322,7 +314,7 @@ export function* fromWhatsapp(db: string): Generator<Item> {
 
 /** What the archive takes now, to hold the estimate against: media files are stored once however many messages share
  *  them, and the homeserver's own media (media/matrix) belong to no archived message. */
-export function onDisk(db: string) {
+function onDisk(db: string) {
   const tree = (path: string): number => {
     if (!existsSync(path) || !statSync(path).isDirectory()) return 0;
     let n = 0;
@@ -355,7 +347,7 @@ export function text(result: ReturnType<typeof summarize>) {
 /** A refusal the command line prints as it is (SystemExit with a message). */
 export class Exit extends Error {}
 
-export type EstimateArgs = { source: string; paths: string[]; db: string; calibrate: boolean; text: boolean; spike: string };
+type EstimateArgs = { source: string; paths: string[]; db: string; calibrate: boolean; text: boolean; spike: string };
 
 export async function estimate(a: EstimateArgs) {
   const [profiles, overhead] = a.calibrate ? calibrate(a.db) : [PROFILES, OVERHEAD];

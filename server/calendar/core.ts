@@ -14,14 +14,11 @@ export class OpError extends Error {
   override name = 'ValueError';
 }
 
-/** The file as Python's json.dumps(indent=2, ensure_ascii=False) writes it. */
-export const dump = (doc: unknown) => pyDumps(doc);
-
 /** A calendars.json with nothing in it yet, in Kalendarix's current schema. */
 export const empty = (): Doc => ({ schema: 2, calendars: [] });
 
 export const version = (doc: unknown) =>
-  doc === null || doc === undefined ? '' : new Bun.CryptoHasher('sha1').update(dump(doc)).digest('hex').slice(0, 12);
+  doc === null || doc === undefined ? '' : new Bun.CryptoHasher('sha1').update(pyDumps(doc)).digest('hex').slice(0, 12);
 
 const get = (o: unknown, k: string) => {
   if (!isRecord(o)) throw new TypeError(`'${Array.isArray(o) ? 'list' : typeof o}' object has no attribute 'get'`);

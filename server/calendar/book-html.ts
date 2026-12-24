@@ -33,10 +33,10 @@ export const bookHtml = () => `<!DOCTYPE html>
 @font-face { font-family: 'Departure Mono'; src: url('/_calendar/book.woff2') format('woff2'); font-display: swap; }
 :root { --font: 'Departure Mono', ui-monospace, monospace; --fs: 14px; --lh: 19px; --radius: 10px; --radius-s: 6px; --bw: 2px;
   --page: #000a07; --panel: #0a1512; --soft: #1a2320; --hover: #26302c; --line: #26302c; --line-strong: #585f5d; --text: #f0f0eb;
-  --muted: #b4b4b0; --accent: #628790; --accent-text: #000a07; --link: #a2cdc4; --error: #e5786d; --notice: #a1d289; --warning: #e2c08d;
+  --muted: #b4b4b0; --accent: #628790; --accent-text: #000a07; --error: #e5786d; --notice: #a1d289; --warning: #e2c08d;
   color-scheme: dark; }
 @media (prefers-color-scheme: light) { :root { --page: #f4f6f3; --panel: #ffffff; --soft: #e4e9e5; --hover: #d8dfda; --line: #dde3de;
-  --line-strong: #8f9893; --text: #0a1512; --muted: #4c5753; --accent: #3d6670; --accent-text: #ffffff; --link: #2f6670; --error: #b8443a;
+  --line-strong: #8f9893; --text: #0a1512; --muted: #4c5753; --accent: #3d6670; --accent-text: #ffffff; --error: #b8443a;
   --notice: #3f7a2a; --warning: #8a6420; color-scheme: light; } }
 * { box-sizing: border-box; }
 body { margin: 0; font: var(--fs)/var(--lh) var(--font); color: var(--text); background: var(--page); }

@@ -7,7 +7,7 @@ export function zip(path: string, members: Record<string, string | Uint8Array>) 
   const parts: Buffer[] = [], central: Buffer[] = [];
   let at = 0;
   for (const [name, content] of Object.entries(members)) {
-    const data = typeof content === 'string' ? Buffer.from(content) : Buffer.from(content);
+    const data = Buffer.from(content);
     const packed = deflateRawSync(data), n = Buffer.from(name), crc = crc32(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x800, 6); local.writeUInt16LE(8, 8);

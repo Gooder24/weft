@@ -5,7 +5,7 @@ import { findCode } from '../../app/src/mail-code.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { splitext } from '../lib/mimetypes.ts';
-import { isoMs, isRecord, PY_SPACE, pyStr, pyStrip, unquote } from '../lib/py.ts';
+import { isoMs, isRecord, PY_SPACE, pyStr, pyStrip, unquote, field } from '../lib/py.ts';
 import { hasHistory, type Row } from './db.ts';
 
 type Json = Record<string, unknown>;
@@ -22,7 +22,6 @@ export const PROTOCOLS: Record<string, string> = {
 const S = `[${PY_SPACE}]`;
 export const DISCORD_CDN = new RegExp(`^https://cdn\\.discordapp\\.com/attachments/\\p{Nd}+/\\p{Nd}+/[^?#/${PY_SPACE}]+$`, 'u');
 
-const get = (v: unknown, k: string): unknown => (isRecord(v) ? v[k] : undefined);
 /** Python's isinstance(v, int) as SQLite stores it (True is 1). */
 const pyIntOf = (v: unknown) => (typeof v === 'boolean' ? Number(v) : typeof v === 'number' && Number.isInteger(v) ? v : null);
 const positive = (v: unknown) => {
@@ -34,9 +33,9 @@ const lookup = <T>(table: Record<string, T>, k: unknown) => (typeof k === 'strin
 // ---------------------------------------------------------------- Discord attachments and polls of collected history
 
 /** message_media rows, without a file yet, for a collected Discord message's attachments. */
-export function discordMediaRows(message: string, raw: unknown): Row[] {
+function discordMediaRows(message: string, raw: unknown): Row[] {
   const out: Row[] = [];
-  const list = get(raw, 'attachments');
+  const list = field(raw, 'attachments');
   if (list !== undefined && list !== null && !Array.isArray(list) && list !== '' && list !== 0 && list !== false) throw new TypeError('attachments');
   for (const [i, a] of (Array.isArray(list) ? list : []).entries()) {
     if (!isRecord(a)) throw new TypeError('attachment');
@@ -71,7 +70,7 @@ export function indexDiscordMedia(c: Database) {
 }
 
 /** A collected Discord poll as Weft draws it: answers with Discord's counts as they stood when collected. */
-export function discordPoll(p: unknown) {
+function discordPoll(p: unknown) {
   if (!isRecord(p)) return null;
   const text = (m: unknown) => {
     if (!isRecord(m)) throw new TypeError('poll media');
@@ -82,7 +81,7 @@ export function discordPoll(p: unknown) {
     return t ? pyStr(t) : e.name ? `:${pyStr(e.name)}:` : '';
   };
   const items = (v: unknown) => (Array.isArray(v) ? v : v ? (() => { throw new TypeError('list'); })() : []);
-  const answers = items(p.answers).filter((a) => isRecord(a) && 'answer_id' in a).map((a) => ({ id: pyStr(get(a, 'answer_id')), text: text(get(a, 'poll_media') || {}) }));
+  const answers = items(p.answers).filter((a) => isRecord(a) && 'answer_id' in a).map((a) => ({ id: pyStr(field(a, 'answer_id')), text: text(field(a, 'poll_media') || {}) }));
   const results = p.results || {};
   if (!isRecord(results)) throw new TypeError('results');
   const counts: Json = {};
@@ -98,7 +97,7 @@ export function discordPoll(p: unknown) {
   }
   return {
     question: text(p.question || {}), answers, multi: Boolean(p.allow_multiselect), counts,
-    mine: items(results.answer_counts).filter((c) => isRecord(c) && c.me_voted).map((c) => pyStr(get(c, 'id'))),
+    mine: items(results.answer_counts).filter((c) => isRecord(c) && c.me_voted).map((c) => pyStr(field(c, 'id'))),
     closed: Boolean(results.is_finalized), expiry,
   };
 }
@@ -107,12 +106,12 @@ export function discordPoll(p: unknown) {
 const or = (f: Json, k: string) => pyStr(Object.hasOwn(f, k) ? f[k] : '?');
 
 /** What Discord's poll result message (type 46) says, from its poll_result embed. */
-export function pollEndBody(m: Json) {
+function pollEndBody(m: Json) {
   const f: Json = {};
   for (const e of Array.isArray(m.embeds) ? m.embeds : []) {
-    if (get(e, 'type') !== 'poll_result') continue;
-    const fields = get(e, 'fields');
-    for (const x of Array.isArray(fields) ? fields : []) f[pyStr(get(x, 'name') ?? null)] = get(x, 'value') ?? null;
+    if (field(e, 'type') !== 'poll_result') continue;
+    const fields = field(e, 'fields');
+    for (const x of Array.isArray(fields) ? fields : []) f[pyStr(field(x, 'name') ?? null)] = field(x, 'value') ?? null;
   }
   if (!f.poll_question_text) return null;
   let win = f.victor_answer_text ? pyStr(f.victor_answer_text) : '';
@@ -184,11 +183,11 @@ export function messageExtras(c: Database, ids: string[]) {
 /** The attachment of a homeserver message as a message_media row, or null. */
 export function matrixMedia(ev: Json): Row | null {
   const c = ev.content || {};
-  const kind = lookup(MEDIA_KINDS, get(c, 'msgtype'));
-  if (!kind || !pyStr(get(c, 'url') || '').startsWith('mxc://')) return null;
-  const info = isRecord(get(c, 'info')) ? (get(c, 'info') as Json) : {};
+  const kind = lookup(MEDIA_KINDS, field(c, 'msgtype'));
+  if (!kind || !pyStr(field(c, 'url') || '').startsWith('mxc://')) return null;
+  const info = isRecord(field(c, 'info')) ? (field(c, 'info') as Json) : {};
   const thumb = pyStr(info.thumbnail_url || '').startsWith('mxc://') ? (info.thumbnail_url as string) : null;
-  return [String(ev.event_id), 0, null, kind, pyStr(info.mimetype || 'application/octet-stream'), pyIntOf(info.size), String(get(c, 'url')),
+  return [String(ev.event_id), 0, null, kind, pyStr(info.mimetype || 'application/octet-stream'), pyIntOf(info.size), String(field(c, 'url')),
     pyIntOf(info.w), pyIntOf(info.h), pyIntOf(info.duration), thumb];
 }
 
@@ -197,10 +196,10 @@ const QUOTE = /^(> [^\n]*\n)+\n/;
 export function matrixBody(ev: Json) {
   const c = ev.content || {};
   if (ev.type === 'm.sticker') return '[Nálepka]';
-  const body = pyStrip(pyStr(get(c, 'body') || '').replace(QUOTE, ''));
-  const kind = lookup(KINDS, get(c, 'msgtype'));
+  const body = pyStrip(pyStr(field(c, 'body') || '').replace(QUOTE, ''));
+  const kind = lookup(KINDS, field(c, 'msgtype'));
   if (kind) {
-    const filename = get(c, 'filename');
+    const filename = field(c, 'filename');
     return filename && body !== filename ? pyStrip(`${kind} ${body}`) : kind;
   }
   return body;
@@ -436,11 +435,10 @@ export function roomMedia(c: Database, room: string, kind: string | null = null)
     .map(([i, mid, ts, sender, me, body, k, w, h, dur]) => ({ id: i as number, msg: mid, ts: ts as number, sender: me ? '' : sender, me: Boolean(me), body, kind: k, w, h, dur }));
 }
 
-const pad = (n: number, w = 2) => String(n).padStart(w, '0');
-/** The local time (asus's zone, Karchi's) of a ms timestamp. */
-export const local = (ms: number) => new Date(ms);
+export const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+/** The month of a ms timestamp, in local time (asus's zone, Karchi's). */
 export const month = (ms: number) => {
-  const d = local(ms);
+  const d = new Date(ms);
   return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1)}`;
 };
 
@@ -487,7 +485,7 @@ export function roomStats(c: Database, rooms: string[], today = new Date()) {
   const months = new Map<string, number>();
   let prev: readonly [number, number] | null = null;
   for (const [ts, me] of rows) {
-    const d = local(ts);
+    const d = new Date(ts);
     days.add(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
     const mon = month(ts);
     months.set(mon, (months.get(mon) ?? 0) + 1);
@@ -582,7 +580,7 @@ export function search(c: Database, text: string, limit: number, walkFrom = SEAR
 let ends: [number, Map<string, number>] = [0, new Map()];
 
 /** The newest message of each export, recounted every ten minutes (an import runs as another process). */
-export function exportEnds(c: Database) {
+function exportEnds(c: Database) {
   if (Date.now() / 1000 - ends[0] > 600) {
     ends = [Date.now() / 1000, new Map(c.query(`SELECT c.source, max(m.ts) FROM messages m JOIN chats c ON c.id = m.chat
         WHERE c.source NOT IN ('matrix', 'bridge') GROUP BY c.source`).values().map((r) => [String(r[0]), Number(r[1])]))];

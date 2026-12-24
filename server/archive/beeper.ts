@@ -10,7 +10,7 @@ import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, r
 import { join } from 'node:path';
 import { isRecord } from '../lib/py.ts';
 
-export const BEEPER_FILES: Record<string, Uint8Array[]> = {
+const BEEPER_FILES: Record<string, Uint8Array[]> = {
   'index.db': [new TextEncoder().encode('SQLite format 3\0')],
   'index.db-wal': [Uint8Array.of(0x37, 0x7f, 0x06, 0x82), Uint8Array.of(0x37, 0x7f, 0x06, 0x83)],
 };
@@ -34,7 +34,7 @@ export class DiskFull extends Error {}
 export class ImportFailed extends Error {}
 export class TooLong extends Error {}
 
-export type BeeperCfg = { uploads: string; db: string; spike: string; media: string; importer: string; spare: number; memory: string };
+type BeeperCfg = { uploads: string; db: string; spike: string; media: string; importer: string; spare: number; memory: string };
 
 const size = (path: string) => {
   try {
@@ -59,7 +59,7 @@ const walk = (dir: string): string[] => {
     }
   });
 };
-export const freeBytes = (dir: string) => {
+const freeBytes = (dir: string) => {
   const s = statfsSync(dir);
   return Number(s.bavail) * Number(s.bsize);
 };

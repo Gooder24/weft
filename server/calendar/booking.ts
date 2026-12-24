@@ -107,8 +107,8 @@ export function busySpans(doc: CalDoc | null, from: number, to: number): [number
 }
 
 /** Requests that hold their time: waiting for a yes or confirmed (a confirmed one is in the calendar too). */
-const holding = (b: Booking, except?: string): [number, number][] =>
-  b.requests.filter((r) => (r.state === 'pending' || r.state === 'confirmed') && r.id !== except).map((r) => [Date.parse(r.start), Date.parse(r.end)]);
+const holding = (b: Booking): [number, number][] =>
+  b.requests.filter((r) => (r.state === 'pending' || r.state === 'confirmed')).map((r) => [Date.parse(r.start), Date.parse(r.end)]);
 
 /** Free start times of a link on `days` days from `first`, as local dates and clocks (the service runs in Karchi's
  *  time zone). A time is free when the meeting with its buffer on both sides touches nothing busy. */
@@ -164,11 +164,11 @@ const view = (r: BookRequest) => ({ state: r.state, start: r.start, end: r.end, 
 /** The event a request becomes. */
 export function bookedEvent(r: BookRequest, t: BookType | undefined) {
   const place = r.joinUrl || (r.mode === 'inperson' ? t?.place ?? '' : r.mode === 'call' ? r.contact : t?.place ?? '');
+  const text = [`Rezervácia cez odkaz „${r.title}“`, `Kontakt: ${r.contact}`, r.note].filter(Boolean).join('\n');
   return {
     uid: `book-${r.id}`, title: `${r.title}: ${r.name}`, start: r.start, end: r.end, allDay: false, rrule: null, exdates: [],
     location: place, mode: r.mode, ...(r.joinUrl ? { joinUrl: r.joinUrl } : {}), booking: r.id,
-    notes: [`Rezervácia cez odkaz „${r.title}“`, `Kontakt: ${r.contact}`, r.note].filter(Boolean).join('\n'),
-    description: [`Rezervácia cez odkaz „${r.title}“`, `Kontakt: ${r.contact}`, r.note].filter(Boolean).join('\n'),
+    notes: text, description: text,
   };
 }
 

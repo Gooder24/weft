@@ -18,7 +18,7 @@ export const bump = (c: Counter, k: string, n = 1) => {
 };
 
 /** time.time_ns() as text, for backup names. */
-export const timeNs = () => (BigInt(Date.now()) * 1_000_000n + BigInt(Math.floor(performance.now() * 1000) % 1_000_000)).toString();
+const timeNs = () => (BigInt(Date.now()) * 1_000_000n + BigInt(Math.floor(performance.now() * 1000) % 1_000_000)).toString();
 
 /** A consistent copy of archive.db beside it before an import writes (`<db>.bak-<ns>-<what>`), or null without one. */
 export function backupBeside(db: string, what: string) {
@@ -75,7 +75,7 @@ export async function storeFile(pieces: AsyncIterable<Uint8Array>, folder: strin
   }
 }
 
-export async function fileSha256(path: string) {
+async function fileSha256(path: string) {
   const h = createHash('sha256');
   for await (const piece of createReadStream(path, { highWaterMark: 1 << 20 })) h.update(piece as Buffer);
   return h.digest('hex');

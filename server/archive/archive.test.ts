@@ -692,8 +692,9 @@ describe('imports', () => {
     expect(none).toEqual([]);
   });
 
-  test("Beeper: a chat is planned (with its network's oldest message) and imported", async () => {
-    const folder = join(dir, 'beeper-exact');
+  /** An empty Beeper index with one WhatsApp chat. */
+  const beeperIndex = (name: string): [string, Database] => {
+    const folder = join(dir, name);
     mkdirSync(folder, { recursive: true });
     const c = new Database(join(folder, 'index.db'), { create: true });
     c.exec(`CREATE TABLE threads (threadID TEXT, accountID TEXT, thread TEXT, room_type TEXT);
@@ -701,6 +702,11 @@ describe('imports', () => {
       CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
         isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
     c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ title: 'A', extra: { bridge: { protocol: { id: 'whatsapp' }, channel: { id: 'c1' } } } })]);
+    return [folder, c];
+  };
+
+  test("Beeper: a chat is planned (with its network's oldest message) and imported", async () => {
+    const [folder, c] = beeperIndex('beeper-exact');
     for (const [i, ts] of [1700000000002, 1700000000001].entries()) {
       c.query("INSERT INTO mx_room_messages VALUES ('!r', ?, ?, 'TEXT', ?, ?, 0, 0, 'p')").run(i, `$e${i}`, ts, JSON.stringify({ text: `t${i}` }));
     }
@@ -715,14 +721,7 @@ describe('imports', () => {
   });
 
   test("Beeper: what a live room's own history covers (from 3 s before its first message) is not imported", async () => {
-    const folder = join(dir, 'beeper-real-floor');
-    mkdirSync(folder, { recursive: true });
-    const c = new Database(join(folder, 'index.db'), { create: true });
-    c.exec(`CREATE TABLE threads (threadID TEXT, accountID TEXT, thread TEXT, room_type TEXT);
-      CREATE TABLE participants (room_id TEXT, id TEXT, full_name TEXT, nickname TEXT);
-      CREATE TABLE mx_room_messages (roomID TEXT, id INTEGER, eventID TEXT, type TEXT, timestamp INTEGER, message TEXT,
-        isDeleted INTEGER, isSentByMe INTEGER, senderContactID TEXT);`);
-    c.run("INSERT INTO threads VALUES ('!r', 'wa', ?, NULL)", [JSON.stringify({ title: 'A', extra: { bridge: { protocol: { id: 'whatsapp' }, channel: { id: 'c1' } } } })]);
+    const [folder, c] = beeperIndex('beeper-real-floor');
     c.query("INSERT INTO mx_room_messages VALUES ('!r', 0, '$e0', 'TEXT', ?, ?, 0, 0, 'p')").run(1700000000000, JSON.stringify({ text: 'nové' }));
     c.close();
     const db = join(dir, 'beeper-real-floor.db');

@@ -106,7 +106,7 @@ export function channels(b: Database, owner: string) {
 }
 
 /** Lowercase without accents, for matching a typed name. */
-export const fold = (s: string | null) => (s || '').normalize('NFD').toLowerCase().replace(/\p{Mn}/gu, '');
+const fold = (s: string | null) => (s || '').normalize('NFD').toLowerCase().replace(/\p{Mn}/gu, '');
 
 /** Who wrote on server `guild` in the collected history, by a name starting with `text` (any word of it). Each
  *  {user, name, username}; Karchi himself is left out. */

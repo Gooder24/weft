@@ -13,7 +13,7 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { isoMs, isRecord, pyDumps } from '../lib/py.ts';
+import { isoMs, isRecord, pyDumps, field } from '../lib/py.ts';
 import { HISTORY_WHATSAPP, open, write } from './db.ts';
 import { channelOfChat } from './discord.ts';
 import { backupBeside, packed, sha256 } from './importing.ts';
@@ -86,22 +86,21 @@ export class Reader {
   }
 }
 
-const g = (o: unknown, k: string): unknown => (isRecord(o) ? o[k] : undefined);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-export function discordBody(m: Json) {
+function discordBody(m: Json) {
   const parts = [String(m.content || '')];
   for (const a of list(m.attachments)) {
-    const kind = String(g(a, 'content_type') ?? '');
+    const kind = String(field(a, 'content_type') ?? '');
     const label = kind.startsWith('image/') ? '[Fotka]' : kind.startsWith('video/') ? '[Video]' : kind.startsWith('audio/') ? '[Zvuková správa]' : '[Súbor]';
-    parts.push(`${label} ${g(a, 'filename') ?? ''}`.trim());
+    parts.push(`${label} ${field(a, 'filename') ?? ''}`.trim());
   }
-  for (const s of list(m.sticker_items)) parts.push(`[Nálepka] ${g(s, 'name') ?? ''}`);
+  for (const s of list(m.sticker_items)) parts.push(`[Nálepka] ${field(s, 'name') ?? ''}`);
   for (const embed of list(m.embeds)) {
-    if (g(embed, 'description') && !m.content) parts.push(String(g(embed, 'description')));
-    if (g(embed, 'title') && !m.content) parts.push(String(g(embed, 'title')));
+    if (field(embed, 'description') && !m.content) parts.push(String(field(embed, 'description')));
+    if (field(embed, 'title') && !m.content) parts.push(String(field(embed, 'title')));
   }
-  if (m.poll) parts.push(`[Anketa] ${g(g(m.poll, 'question') ?? {}, 'text') ?? ''}`);
+  if (m.poll) parts.push(`[Anketa] ${field(field(m.poll, 'question') ?? {}, 'text') ?? ''}`);
   return parts.filter(Boolean).join('\n') || `[Udalosť Discordu: ${m.type ?? 0}]`;
 }
 
@@ -134,32 +133,32 @@ export async function discord(c: Database, root: string, guild: string, dms = tr
     }
     // Current channels include DMs not yet known to the bridge; never create or join a channel.
     for (const d of dms ? list(await reader.get('/users/@me/channels')) : []) {
-      const type = Number(g(d, 'type'));
+      const type = Number(field(d, 'type'));
       if (type !== 1 && type !== 3) continue;
-      const id = String(g(d, 'id'));
+      const id = String(field(d, 'id'));
       if (!portals.has(id)) portals.set(id, { id, room: null, title: '', type, guild: null });
       const p = portals.get(id)!;
-      if (!p.title) p.title = String(g(d, 'name') || list(g(d, 'recipients')).map((x) => g(x, 'global_name') || g(x, 'username') || '').join(', ') || id);
+      if (!p.title) p.title = String(field(d, 'name') || list(field(d, 'recipients')).map((x) => field(x, 'global_name') || field(x, 'username') || '').join(', ') || id);
     }
     for (const d of list(await reader.get(`/guilds/${guild}/channels`))) {
-      const type = Number(g(d, 'type'));
+      const type = Number(field(d, 'type'));
       if (![0, 2, 5, 13, 15, 16].includes(type)) continue;
-      const id = String(g(d, 'id'));
+      const id = String(field(d, 'id'));
       if (!portals.has(id)) portals.set(id, { id, room: null, type, guild, title: '' });
       const p = portals.get(id)!;
-      p.title = String(g(d, 'name') || p.title || id);
+      p.title = String(field(d, 'name') || p.title || id);
     }
     if (only) {
       const missing = [...only].filter((id) => portals.get(id)?.guild !== guild);
       if (missing.length) throw new Error(`Not channels of guild ${guild}: ${missing.join(', ')}`);
       for (const [id, p] of portals) if (p.guild === guild && !only.has(id)) portals.delete(id);
     }
-    const wanted = (thread: unknown) => !only || only.has(String(g(thread, 'parent_id')));
+    const wanted = (thread: unknown) => !only || only.has(String(field(thread, 'parent_id')));
     // One denied channel must not suppress discovery in every later channel.
     const discoveryErrors: Json[] = [];
     let threads: unknown[] = [];
     try {
-      threads = list(g(await reader.get(`/guilds/${guild}/threads/active`), 'threads')).filter(wanted);
+      threads = list(field(await reader.get(`/guilds/${guild}/threads/active`), 'threads')).filter(wanted);
     } catch (e) {
       if (!(e instanceof HttpError) || ![403, 404].includes(e.code)) throw e;
       discoveryErrors.push({ scope: 'active_threads', http: e.code });
@@ -178,20 +177,20 @@ export async function discord(c: Database, root: string, guild: string, dms = tr
             discoveryErrors.push({ channel: parent.id, scope, http: e.code });
             break;
           }
-          const chunk = list(g(result, 'threads'));
+          const chunk = list(field(result, 'threads'));
           threads.push(...chunk.filter(wanted));
-          if (!g(result, 'has_more') || !chunk.length) break;
+          if (!field(result, 'has_more') || !chunk.length) break;
           // Joined private archives use a thread ID cursor; public archives use archive time.
           const last = chunk.at(-1);
-          const cursor = String(scope.startsWith('users/') ? g(last, 'id') : g(g(last, 'thread_metadata'), 'archive_timestamp'));
+          const cursor = String(scope.startsWith('users/') ? field(last, 'id') : field(field(last, 'thread_metadata'), 'archive_timestamp'));
           if (cursor === before) throw new Error('Archived thread cursor did not advance');
           before = cursor;
         }
       }
     }
     for (const d of threads) {
-      const id = String(g(d, 'id'));
-      if (!portals.has(id)) portals.set(id, { id, room: null, type: Number(g(d, 'type')), guild, title: String(g(d, 'name') || id) });
+      const id = String(field(d, 'id'));
+      if (!portals.has(id)) portals.set(id, { id, room: null, type: Number(field(d, 'type')), guild, title: String(field(d, 'name') || id) });
     }
     const counts: Json = { channels: portals.size, complete: 0, unavailable: 0, messages: 0 };
     const add = (k: string, n = 1) => (counts[k] = Number(counts[k]) + n);
@@ -330,7 +329,7 @@ function interactiveBody(raw: Uint8Array) {
   return parts.filter(Boolean).join('\n') || '[Interaktívna správa WhatsAppu]';
 }
 
-export function waBody(raw: Uint8Array, depth = 0): string {
+function waBody(raw: Uint8Array, depth = 0): string {
   if (depth > 10) throw new Error('Nested WhatsApp message is too deep');
   const f = fields(raw);
   if (f.has(1)) return text(f, 1);

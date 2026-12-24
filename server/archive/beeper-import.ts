@@ -31,7 +31,7 @@ const NETWORKS: Record<string, [string, string]> = {
   facebookgo: ['messenger', 'messenger'], facebook: ['messenger', 'messenger'], instagramgo: ['instagram', 'instagram'],
   instagram: ['instagram', 'instagram'], whatsapp: ['whatsapp', 'whatsapp'], discordgo: ['discord', 'discord'], discord: ['discord', 'discord'],
 };
-const SKIP = new Set(['REACTION', 'MEMBERSHIP', 'HIDDEN']);
+export const SKIP = new Set(['REACTION', 'MEMBERSHIP', 'HIDDEN']);
 const SAFE_ID = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$/; // a cached file's name that is safe as a path
 const BATCH = 2000; // messages per write transaction: the archive service keeps writing in between
 const LABELS: Record<string, string> = {
@@ -44,7 +44,7 @@ const obj = (d: Json, key: string): Json => (isRecord(d[key]) ? (d[key] as Json)
 const string = (d: Json, key: string) => (typeof d[key] === 'string' ? (d[key] as string) : '');
 const intIn = (v: unknown, lo: number, hi: number): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) < hi;
 
-function networkOf(bridge: Json): [string, string | null] {
+export function networkOf(bridge: Json): [string, string | null] {
   const proto = string(obj(bridge, 'protocol'), 'id');
   if (has(NETWORKS, proto)) return NETWORKS[proto]!;
   return [proto || 'beeper', null];
@@ -109,7 +109,7 @@ export function sameMessage(have: Map<number, string[]>, ts: number, text: strin
 }
 
 /** A string without the key of an encrypted file it carries: cut where its query or the key's name begins. */
-export function cutKey(x: string) {
+function cutKey(x: string) {
   const low = x.toLowerCase();
   const at = low.indexOf('encryptedfileinfo');
   if (at < 0) return x;
@@ -119,7 +119,7 @@ export function cutKey(x: string) {
 /** Beeper's message JSON without the keys of encrypted files: every string that carries one loses it (a media address
  *  keeps the part before "?"), and so does every object that is one (Matrix's EncryptedFile: a JSON web key "k", "iv",
  *  "hashes"); a message that is no JSON is not kept at all. */
-export function scrub(raw: unknown) {
+function scrub(raw: unknown) {
   const secret = (k: string, v: unknown) => k.toLowerCase().includes('encryptedfileinfo') || (isRecord(v) && ('k' in v || 'iv' in v || 'kty' in v));
   const clean = (x: unknown): unknown => {
     if (isRecord(x)) return Object.fromEntries(Object.entries(x).filter(([k, v]) => !secret(k, v) && k !== 'iv' && k !== 'hashes').map(([k, v]) => [k, clean(v)]));

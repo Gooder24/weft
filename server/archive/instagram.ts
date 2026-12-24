@@ -34,7 +34,7 @@ const REACTION = new RegExp(`^(.+ )?(liked a message|reacted .{1,16} to your mes
 const text = (v: unknown) => (v ? String(v) : '');
 const count = (v: unknown) => (Array.isArray(v) ? v.length : isRecord(v) ? Object.keys(v).length : String(v).length);
 
-export function igBody(m: Json) {
+function igBody(m: Json) {
   if (m.is_unsent || REACTION.test(fix(text(m.content)))) return null;
   const parts: string[] = [];
   if (m.photos) parts.push(count(m.photos) === 1 ? '[Fotka]' : `[${count(m.photos)} fotky]`);
@@ -56,7 +56,7 @@ export function igBody(m: Json) {
 type Portal = { room: string; name: string | null; secs: Set<number> };
 
 /** Each portal of a bridge: its room, name and the seconds its messages were sent at. */
-export function bridgeRooms(spike: string, bridge: string): Portal[] {
+function bridgeRooms(spike: string, bridge: string): Portal[] {
   const c = new Database(join(spike, bridge, 'bridge.db'), { readonly: true });
   try {
     const portals = new Map<string, Portal>();
@@ -79,7 +79,7 @@ const shared = (a: Set<number>, b: Set<number>) => {
 
 /** The portal that shares the most send times with the thread; by name only when no message overlaps (a chat that
  *  started after the export): the group's title, or the other person of a one-to-one chat. */
-export function matchRoom(portals: Portal[], title: string, people: Set<string>, secs: Set<number>) {
+function matchRoom(portals: Portal[], title: string, people: Set<string>, secs: Set<number>) {
   const ranked = portals.map((p) => [shared(p.secs, secs), p] as const).sort((a, b) => b[0] - a[0]);
   const best = ranked[0]?.[0] ?? 0, runner = ranked[1]?.[0] ?? 0;
   // A few shared seconds can be chance: the winner needs them and twice as many as any other room.

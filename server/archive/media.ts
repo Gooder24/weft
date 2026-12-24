@@ -14,7 +14,7 @@ import { MAX_MEDIA } from './core.ts';
 export type Paths = { media: string; thumbs: string; hs: string; discordDb: string };
 type Json = Record<string, unknown>;
 
-export const THUMB = 320;
+const THUMB = 320;
 
 /** One holder at a time per key (Python's per-key threading.Lock). */
 export class Locks {
@@ -191,15 +191,15 @@ export async function square(input: string | Uint8Array, scaled = 0, video = fal
   throw new NotPicture('not a picture');
 }
 
-/** Bytes of the homeserver's `path`, at most `limit` of them. */
-export async function hsGet(hs: string, path: string, token: string | null, limit = MAX_MEDIA) {
+/** Bytes of the homeserver's `path`, at most MAX_MEDIA of them. */
+export async function hsGet(hs: string, path: string, token: string | null) {
   const res = await fetch(hs + path, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60_000) });
   if (!res.ok) throw new Error(`HTTP Error ${res.status}`);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of res.body ?? []) {
     size += chunk.length;
-    if (size > limit) throw new Error('too large');
+    if (size > MAX_MEDIA) throw new Error('too large');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);

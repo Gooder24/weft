@@ -4,10 +4,9 @@ import type { Database } from 'bun:sqlite';
 import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { splitext } from '../lib/mimetypes.ts';
-import { exportCaps, HISTORY_VISIBLE, NATIVE_DUPLICATE } from './core.ts';
+import { exportCaps, HISTORY_VISIBLE, NATIVE_DUPLICATE, pad } from './core.ts';
 import { backupTo } from './db.ts';
 
-const pad = (n: number) => String(n).padStart(2, '0');
 /** time.strftime of a ms time in the service's time zone (TZ=Europe/Bratislava), with %Y %m %d %H %M %S. */
 export function strftime(format: string, ms: number) {
   const d = new Date(ms);

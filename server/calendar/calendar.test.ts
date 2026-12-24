@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../api/main.ts';
 import { bearer, json } from '../lib/http.ts';
-import { applyOps, dump, empty, merge, putTimetable, utcMs, version, type Doc } from './core.ts';
+import { applyOps, empty, merge, putTimetable, utcMs, version, type Doc } from './core.ts';
+import { pyDumps } from '../lib/py.ts';
 import { calendarService, mirrorTimetable, read } from './index.ts';
 
 const ev = (uid: string, title = 't', more: Record<string, unknown> = {}) => ({ uid, title, start: '2026-12-01T08:00:00.000Z', end: '2026-12-01T09:00:00.000Z', ...more });
@@ -80,7 +81,7 @@ describe('edits', () => {
     expect(ids(doc)).toEqual(['hand', 'f2']);
     expect((doc.calendars as Record<string, unknown>[])[0]!.fetchedAt).toBe('NOW');
     applyOps(doc, [{ op: 'accent', cal: 's', key: '__proto__', color: '#ABCDEF' }]);
-    expect(JSON.parse(dump(doc)).calendars[0].accents).toEqual(JSON.parse('{"__proto__": "#abcdef"}'));
+    expect(JSON.parse(pyDumps(doc)).calendars[0].accents).toEqual(JSON.parse('{"__proto__": "#abcdef"}'));
   });
 });
 
@@ -214,7 +215,7 @@ describe('the merge CLI', () => {
   test('merges into the master and prints it', async () => {
     const data = mkdtempSync(join(tmpdir(), 'weft-cal-cli-'));
     try {
-      writeFileSync(join(data, 'calendars.json'), dump({ schema: 2, calendars: [cal('a', [ev('u1'), ev('w1')])] }));
+      writeFileSync(join(data, 'calendars.json'), pyDumps({ schema: 2, calendars: [cal('a', [ev('u1'), ev('w1')])] }));
       const base = { schema: 2, calendars: [cal('a', [ev('u1')])] };
       const local = { schema: 2, calendars: [cal('a', [ev('u1', 'x'), ev('l1')])] };
       const proc = Bun.spawn(['bun', join(import.meta.dir, 'index.ts'), 'merge'], { env: { ...process.env, CALENDAR_DATA: data }, stdin: new TextEncoder().encode(JSON.stringify({ base, local })), stdout: 'pipe' });

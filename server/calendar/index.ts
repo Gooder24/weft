@@ -39,9 +39,9 @@ import { bearer, body, fail, json } from '../lib/http.ts';
 import { withLock } from '../lib/lock.ts';
 import { isGlobal, publicGet } from '../lib/public-net.ts';
 import { isDeepStrictEqual } from 'node:util';
-import { isRecord, pyIter, pyStrip } from '../lib/py.ts';
+import { isRecord, pyDumps, pyIter, pyStrip } from '../lib/py.ts';
 import { home, Limit, Users } from '../lib/users.ts';
-import { applyOps, backendEvents, bratislavaDay, dump, empty, merge, OpError, putTimetable, version, type Doc } from './core.ts';
+import { applyOps, backendEvents, bratislavaDay, empty, merge, OpError, putTimetable, version, type Doc } from './core.ts';
 import { lookedAt, shownDay, answer, BookError, cancel, editTypes, emptyBooking, folderOfSlug, ownerView, request, slots, status, type Booking, type BookingStore } from './booking.ts';
 import { takenBy, type Span } from './taken.ts';
 import { bookAsset, bookHtml } from './book-html.ts';
@@ -64,7 +64,8 @@ export function read(path: string): Doc | null {
 
 export function write(path: string, doc: unknown) {
   const tmp = `${path}.tmp${process.pid}`;
-  writeFileSync(tmp, dump(doc), { mode: 0o600 });
+  // as Python's json.dumps(indent=2, ensure_ascii=False) writes it
+  writeFileSync(tmp, pyDumps(doc), { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, path);
 }
@@ -333,7 +334,7 @@ export function calendarService(opts: { hs: string; owner: string; port: number;
         } catch (e) {
           return fail(400, e instanceof Error ? e.message : String(e));
         }
-        const text = dump(doc);
+        const text = pyDumps(doc);
         if (folder !== data && codePoints(text) > maxDoc) return fail(413, 'calendar too large');
         write(master, doc);
         return json({ version: version(doc), doc });
@@ -381,5 +382,5 @@ if (import.meta.main && process.argv[2] === 'merge') {
     if (!isDeepStrictEqual(merged, master)) write(path, merged);
     return merged;
   });
-  process.stdout.write(dump(out));
+  process.stdout.write(pyDumps(out));
 }
