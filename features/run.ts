@@ -14,11 +14,13 @@
 //
 // It builds the client from app/src, serves it with the pretend server of tests/fixtures (made-up chats, one of them
 // 200 messages long; not one request leaves 127.0.0.1) and drives Chromium. On Karchi's machines run it inside
-// tools/browser-slot. Screenshots go to features/out/<id>.png (ignored by git).
+// tools/browser-slot. Several features run at once, each with a server and a browser window of its own: a third of the
+// machine's cores, at most 4 (WEFT_FEATURES_NARAZ=1 one by one, as --naozaj always does); what fails there is checked
+// once more alone. Screenshots go to features/out/<id>.png (ignored by git).
 // Exit 1 when a feature marked `Stav: funguje` fails. A feature marked `Stav: chýba` is reported, never fails the run,
 // and says so when it starts to work.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { buildApp, serve } from '../tests/fixtures/homeserver.ts';
@@ -72,14 +74,14 @@ if (!CHROME) { console.error('features: chýba Chromium (/usr/bin/chromium alebo
 
 mkdirSync(OUT, { recursive: true });
 const stage = mkdtempSync(join(tmpdir(), 'weft-features-'));
-let demo: ReturnType<typeof serve> | null = null;
-let base: string;
+let real = '';
 let login: Login | null = null;
 buildApp(ROOT, stage);
 if (naozaj) {
-  base = realBase();
-  login = await realLogin(base);
-} else base = '';
+  real = realBase();
+  login = await realLogin(real);
+}
+const atOnce = naozaj ? 1 : Number(process.env.WEFT_FEATURES_NARAZ) || Math.max(1, Math.min(4, Math.floor(availableParallelism() / 3)));
 // Each feature gets a pretend server of its own, as made: what one check read, archived or sent never changes the next
 // one's chats (a check after others that read its chat failed on 2026-12-17).
 const browser = await puppeteer.launch({
@@ -88,13 +90,26 @@ const browser = await puppeteer.launch({
     ...(naozaj ? ['--ignore-certificate-errors'] : [])], // asus's Caddy has its own CA
 });
 let broken = 0;
+const queue = [...list];
+const again: Feature[] = []; // failed beside others: on a busy machine a check can miss its few seconds
 try {
-  for (const f of list) {
-    if (!naozaj) {
-      demo?.server.stop(true);
-      demo = serve({ app: stage, extra: 1, perChat: 200 });
-      base = demo.url;
-    }
+  await Promise.all(Array.from({ length: Math.min(atOnce, list.length) }, async () => {
+    for (let f = queue.shift(); f; f = queue.shift()) await checkOne(f, atOnce > 1 && list.length > 1);
+  }));
+  for (const f of again) await checkOne(f, false);
+} finally {
+  await browser.close();
+  rmSync(stage, { recursive: true, force: true });
+  if (login) await realLogout(real, login);
+}
+if (naozaj && !list.length) console.log('features: žiadna funkcia nemá Naozaj: áno');
+console.log(broken ? `features: ${broken} z ${list.length} nefunguje` : `features: ${list.length} skontrolovaných, žiadna fungujúca sa nepokazila`);
+process.exit(broken ? 1 : 0);
+
+async function checkOne(f: Feature, more: boolean) {
+  const demo = naozaj ? null : serve({ app: stage, extra: 1, perChat: 200 });
+  const base = demo?.url ?? real;
+  try {
     const ctx = await browser.createBrowserContext();
     const page = await ctx.newPage();
     const cut = { api: false };
@@ -145,20 +160,15 @@ try {
     await ctx.close();
     if (blocked.size) console.log(`        zastavené (nič neodišlo): ${[...blocked].join(', ')}`);
     const s = ((Date.now() - started) / 1000).toFixed(1);
-    if (!error && f.stav === 'funguje') console.log(`ok      ${f.id} – ${f.nazov} (${s} s)`);
+    if (error && f.stav === 'funguje' && more) { again.push(f); console.log(`znova   ${f.id} – ${error} (na konci ešte raz sama)`); }
+    else if (!error && f.stav === 'funguje') console.log(`ok      ${f.id} – ${f.nazov} (${s} s)`);
     else if (!error) console.log(`FUNGUJE ${f.id} – už funguje: zmeň v features/${f.id}.md Stav na funguje (${s} s)`);
     else if (f.stav === 'chýba') console.log(`chýba   ${f.id} – ${f.nazov}: ${error}`);
     else { broken++; console.log(`FAIL    ${f.id} – ${f.nazov}: ${error} (features/out/${f.id}.png)`); }
+  } finally {
+    demo?.server.stop(true);
   }
-} finally {
-  await browser.close();
-  demo?.server.stop(true);
-  rmSync(stage, { recursive: true, force: true });
-  if (login) await realLogout(base, login);
 }
-if (naozaj && !list.length) console.log('features: žiadna funkcia nemá Naozaj: áno');
-console.log(broken ? `features: ${broken} z ${list.length} nefunguje` : `features: ${list.length} skontrolovaných, žiadna fungujúca sa nepokazila`);
-process.exit(broken ? 1 : 0);
 
 type Login = { token: string; user: string };
 

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "tsc -p . && bun test --timeout 30000 ./server ./tests/when ./tests/broadcast ./tests/mail ./tests/device-search ./tests/board ./tests/id3 ./tests/snooze ./tests/mail-code ./tests/page-order ./tests/prehlad ./tests/ms-calendar && bun tools/ui-check.ts && bun tools/build-app.ts --flat",
+    "check": "tools/check",
     "build": "bun tools/build-app.ts --flat",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "features": "bun features/run.ts"

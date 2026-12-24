@@ -3,7 +3,8 @@
 # One browser run at a time per machine, capped in memory. Dell and e540 have 3.7 GB; two agent threads each
 # starting Chromium pushed dell into swap until it froze (2026-11-07). A run over the cap is killed; the machine
 # and the other threads keep working. The lock is per user and machine, so other projects can share it.
-# BROWSER_SLOT_WAIT: seconds to wait for the slot (default 900). BROWSER_SLOT_MEM: memory cap (default 1500M).
+# BROWSER_SLOT_WAIT: seconds to wait for the slot (default 900). BROWSER_SLOT_MEM: memory cap (default 1500M, 2500M
+# with 12 GB or more, where features/run.ts checks four features at once).
 set -u
 [ -n "${BROWSER_SLOT:-}" ] && exec "$@"   # already inside a slot (run.sh calling node): don't wait on ourselves
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
@@ -13,6 +14,7 @@ if ! flock -n 9; then
   flock -w "${BROWSER_SLOT_WAIT:-900}" 9 || { echo "browser-slot: slot sa neuvoľnil, skús to neskôr" >&2; exit 75; }
 fi
 export BROWSER_SLOT=1
+mem=1500M; [ "$(awk '/^MemTotal/{print $2}' /proc/meminfo)" -gt 12000000 ] && mem=2500M
 # The lock (fd 9) is inherited by the command and its children and released when the last of them exits.
 exec systemd-run --user --scope --quiet --collect \
-  -p MemoryMax="${BROWSER_SLOT_MEM:-1500M}" -p MemorySwapMax=256M -- "$@"
+  -p MemoryMax="${BROWSER_SLOT_MEM:-$mem}" -p MemorySwapMax=256M -- "$@"
