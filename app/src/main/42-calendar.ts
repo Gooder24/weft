@@ -6,7 +6,7 @@ import type { IconName } from '../icons.ts';
 import { findWhen } from '../when.ts';
 import { meetLink, meetMode, type MeetMode } from '../meet-mode.ts';
 import type { CallError, Child, Ev, Room } from '../types.ts';
-import { msTaskChips, msTasksBox, msTasksEnsure, msTasksLoadKept, msTasksOn, msTasksOpen, msTasksShut, isMsCal, msCalendarSettings, msCalendars, msDelete, msDeleteNote, msEditable, msEnsure, msEventOf, msFoot, msLoadKept, msMove, msMoves, msPeople, msPeopleField, msRows, msSave, msWaits, msWritable, sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
+import { refreshNews, msTaskChips, msTasksBox, msTasksEnsure, msTasksLoadKept, msTasksOn, msTasksOpen, msTasksShut, isMsCal, msCalendarSettings, msCalendars, msDelete, msDeleteNote, msEditable, msEnsure, msEventOf, msFoot, msLoadKept, msMove, msMoves, msPeople, msPeopleField, msRows, msSave, msWaits, msWritable, sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ calendar
 // Weft's own calendars, kept on asus (server/calendar/ in weft-api) in Kalendarix's calendars.json layout, with all
 // Kalendarix does, no Kalendarix needed: Settings → Kalendár adds, edits and deletes calendars and categories, imports,
@@ -1868,8 +1868,8 @@ export const calSugKey = (w: Whn) => `${calWhenKey(w)}|${(w.title || '').toLower
 export const calSuggestsIn = (r: Room) => r.app !== 'edupage' && !r.server && joinedPeople(r).length <= 8;
 
 export const whenMemo = new Map<string, { text: string; w: Whn | null }>(); // event id -> { text, w }
-/** The time a message names, read once per text (an edit reads it again). */
-export function messageWhen(r: Room, ev: Ev): Whn | null {
+/** The time a message names, read once per text (an edit reads it again); undefined: not read yet, and `read` is off. */
+export function messageWhen(r: Room, ev: Ev, read = true): Whn | null | undefined {
   if (ev.type !== 'm.room.message' || ev.pending || isBot(ev.sender)) return null;
   const m = roomModel(r);
   if (isRedacted(m, ev)) return null;
@@ -1878,12 +1878,25 @@ export function messageWhen(r: Room, ev: Ev): Whn | null {
   const text = plainBody(c);
   const hit = whenMemo.get(ev.event_id);
   if (hit?.text === text) return hit!.w;
+  if (!read) return undefined;
   // Enough for the longest history drawn; the oldest read goes first.
   if (whenMemo.size >= 100000) whenMemo.delete(whenMemo.keys().next().value!);
   // Whether the time is over is asked at each draw, not here.
   const w = findWhen(text, { ref: ev.origin_server_ts, now: 0 });
   whenMemo.set(ev.event_id, { text, w: w && { ...w, text } });
   return whenMemo.get(ev.event_id)!.w;
+}
+
+/** Reading a text for a time takes milliseconds, so a chat just opened never waits for it: its messages are read after
+ *  it is on the screen, a few at a time, newest first, and it is drawn again when one of them names a time. */
+let whenUnread: [Room, Ev][] = [];
+let whenReading = false;
+function readWhens() {
+  const until = performance.now() + 8;
+  let found = false;
+  while (whenUnread.length && performance.now() < until) found = !!messageWhen(...whenUnread.shift()!) || found;
+  if (found) refreshNews(true);
+  if (whenUnread.length) setTimeout(readWhens); else whenReading = false;
 }
 
 /** The messages of a chat that carry a suggestion: a time still to come, once, under the newest message that names
@@ -1894,6 +1907,7 @@ export function calSuggestions(t: { roomOf(ev: Ev): Room }, msgs: Ev[], from: nu
   if (!calSuggestOn() || (cal.doc && !calWritable().length)) return out;
   const off = new Set((S.account[CAL_PREFS] as CalPrefs | undefined)?.dismissed || []);
   const found: [Ev, Whn][] = []; // [event, time], newest first
+  const unread: [Room, Ev][] = [];
   const now = Date.now();
   const today = Cal.startOfDay(now).getTime();
   const rooms = new Map<string, boolean>(); // room id -> whether it gets suggestions, asked once per draw
@@ -1902,9 +1916,12 @@ export function calSuggestions(t: { roomOf(ev: Ev): Room }, msgs: Ev[], from: nu
     const r = t.roomOf(ev);
     if (!rooms.has(r.id)) rooms.set(r.id, calSuggestsIn(r));
     if (!rooms.get(r.id)) continue;
-    const w = messageWhen(r, ev);
+    const w = messageWhen(r, ev, false);
+    if (w === undefined) unread.push([r, ev]);
     if (w && (w.allDay ? +w.start >= today : +w.start > now)) found.push([ev, w]);
   }
+  whenUnread = unread;
+  if (unread.length && !whenReading) { whenReading = true; requestAnimationFrame(() => setTimeout(readWhens)); }
   // Only what is in sight waits for the judge: a chat left behind does not hold up the open one.
   judgeKeep(new Set(found.map(([ev]) => ev.event_id)));
   // The judge on asus says whether it is a plan (without it a doubted one, "nemôžem", "presúva sa", is not offered);
@@ -1962,12 +1979,12 @@ export async function judgeNext() {
       judgeDownUntil = Date.now() + ((e as CallError).status === 503 ? 60e3 : 10 * 60e3);
       judgeMemo.delete(id);
     }
-    render();
+    refreshNews(true);
   }
   // Suggestions switched off, the chat closed, or no judge for a while: nothing waits to be asked.
   for (const [id] of judgeQueue.splice(0)) if (judgeMemo.get(id)?.said === undefined) judgeMemo.delete(id);
   judgeBusy = false;
-  render();
+  refreshNews(true);
 }
 
 export const calHasMemo: { seq: number; until: number; map: Map<string, boolean>; days: Map<number, Cal.Item[]>; notes: string } = { seq: -1, until: 0, map: new Map(), days: new Map(), notes: '' };
