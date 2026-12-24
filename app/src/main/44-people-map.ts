@@ -65,6 +65,8 @@ export function mapPeople(): MapPerson[] {
 /** Positions for everyone: Karchi in the middle, a hub per branch on a ring, a sub-hub per group around it, and each
  *  person pulled by a thread to every (sub)hub they belong to. People of several branches settle between them, as in
  *  Kumu or Obsidian's graph. Computed once per map; nothing moves afterwards. */
+const cell = (x: number, y: number) => x * 65536 + y; // a grid square's number
+const NOBODY: MapNode[] = [];
 export function layoutPeople(branches: MapBranch[], people: MapPerson[]): MapLayout {
   const seed = (s: string) => { let x = 2166136261; for (const ch of s) x = Math.imul(x ^ ch.charCodeAt(0), 16777619); return ((x >>> 0) % 1000) / 1000; };
   const count = new Map<string, number>(branches.map((b): [string, number] => [b.id, 0]));
@@ -119,16 +121,15 @@ export function layoutPeople(branches: MapBranch[], people: MapPerson[]): MapLay
         n.y += (dy / d) * pull;
       }
     }
-    const grid = new Map<string, MapNode[]>();
+    const grid = new Map<number, MapNode[]>();
     for (const n of nodes) {
-      const k = `${Math.floor(n.x / 40)},${Math.floor(n.y / 40)}`;
-      if (!grid.has(k)) grid.set(k, []);
-      grid.get(k)!.push(n);
+      const k = cell(Math.floor(n.x / 40), Math.floor(n.y / 40)), here = grid.get(k);
+      if (here) here.push(n); else grid.set(k, [n]);
     }
     for (const n of nodes) {
       const gx = Math.floor(n.x / 40);
       const gy = Math.floor(n.y / 40);
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of grid.get(`${gx + i},${gy + j}`) || []) {
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of grid.get(cell(gx + i, gy + j)) || NOBODY) {
         if (m === n) continue;
         const dx = n.x - m.x;
         const dy = n.y - m.y;
