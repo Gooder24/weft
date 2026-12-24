@@ -195,13 +195,20 @@ type SnapHead = Omit<Snapshot, 'rooms' | 'edu' | 'names' | 'account'> & { rooms:
 export async function readSnapshot(): Promise<Snapshot | null | undefined> {
   try {
     let head: SnapHead | undefined, old: Snapshot | undefined, account: Snapshot['account'] | undefined, edu: Pick<Snapshot, 'edu' | 'names'> | undefined;
-    const rooms = await kvDo<SnapRoom[]>('readonly', (st) => {
+    const rooms: SnapRoom[] = [];
+    await kvDo('readonly', (st) => {
       const a = st.get('snap-head'), b = st.get('snap-account'), c = st.get('snap-edu'), d = st.get('snapshot');
       a.onsuccess = () => { head = a.result; };
       d.onsuccess = () => { old = d.result; };
       b.onsuccess = () => { account = b.result; };
       c.onsuccess = () => { edu = c.result; };
-      return st.getAll(SNAP_ROOMS()) as IDBRequest<SnapRoom[]>;
+      // a few chats at a time: unpacking them all at once held the window for a second
+      const next = (from: string) => {
+        const some = st.getAll(IDBKeyRange.bound(from, 'snap:\uffff', from !== 'snap:'), 12) as IDBRequest<SnapRoom[]>;
+        some.onsuccess = () => { rooms.push(...some.result); if (some.result.length === 12) next(`snap:${some.result.at(-1)!.id}`); };
+        return some;
+      };
+      return next('snap:');
     });
     if (!head) return old?.user ? old : undefined;
     const ids = new Set((head as SnapHead).rooms);
