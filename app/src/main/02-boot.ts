@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, Login } from '../types.ts';
-import { msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd } from './all.ts';
+import { renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd } from './all.ts';
 // ------------------------------------------------------------------ boot
 
 export let bootRun = 0;
@@ -69,7 +69,7 @@ export async function boot() {
   S.waiting = null;
   // Shown from the kept copy already, the window stays: a bridge that did not answer is no reason to leave it.
   if (!(S.fromSnapshot && S.view === 'main')) show(S.logins.length || S.edupage === false ? 'main' : 'connect');
-  refreshLinks().then(refresh); // chat accounts' states, for the disconnected bar
+  refreshLinks().then(renderSoon); // chat accounts' states, for the disconnected bar
   await kept; // sync goes on from the copy when there is one
   if (run !== bootRun) return;
   syncLoop();

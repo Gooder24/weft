@@ -5,7 +5,7 @@ import { setKit } from '../set-kit.ts';
 import type { IconName } from '../icons.ts';
 import type { ApiError } from './01-api.ts';
 import type { CallError, Child, Ev, LinkApp, LinkAgain, LinkField, LinkFlow, LinkStep, Login, Obj, Room } from '../types.ts';
-import { show, labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, weftBrowser, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
+import { renderSoon, show, labsSettings, offered, mailSettings, setKeys, BROWSER_PREF, weftBrowser, CONNECTORS, DISCORD_BETA, EDU_ICONS, EDU_KINDS, MADE_BY_PREF, MARK, RULES, S, appAccounts, signOutWeft, appLabel, appOf, batchSettings, beeperSettings, cal, calendarSettings, call, callWindow, canFollowWindow, closeThread, discordBeta, downAccounts, downKey, eduAll, eduFacts, eduRules, eduState, edupageLogout, feed, h, kindIcon, kindRule, msFeat, notOffered, noticeFact, noticeLook, putAccount, q, render, seenLabel, setPref, subjectColor, subjectMine, timeLabel } from './all.ts';
 import { botSettings } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ chat accounts
 
@@ -139,7 +139,7 @@ export async function refreshLinks() {
   // A bar hidden for one breakage shows again when the account breaks the next time.
   if (S.dismissed) { const now = new Set(downAccounts().map(downKey)); for (const k of S.dismissed) if (!now.has(k)) S.dismissed.delete(k); }
   // The inbox bar follows a login that broke or came back, not only Settings; never under a login form.
-  if (S.panel === 'settings' || (S.view === 'main' && S.panel !== 'link' && JSON.stringify(S.links) !== before)) render();
+  if (S.panel === 'settings' || (S.view === 'main' && S.panel !== 'link' && JSON.stringify(S.links) !== before)) renderSoon();
 }
 
 /** Bridge states change without Weft asking: the Meta and WhatsApp bridges' bots post each change into their rooms

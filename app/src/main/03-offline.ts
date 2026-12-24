@@ -3,7 +3,7 @@ import { BEACON_INFO } from '../location.ts';
 import type { KeptPage } from '../keep-worker.ts';
 import type { ArchiveChat } from './05-sync.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf, olderOnly, atKeys } from './all.ts';
+import { renderSoon, roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf, olderOnly, atKeys } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -168,7 +168,7 @@ export function reconnected() {
   if (S.panel === 'calendar' || !S.selected) loadCalendar();
   feed.load();
   if (S.bootedOffline) { S.bootedOffline = false; refreshLogins().then(refresh); }
-  refreshLinks().then(refresh);
+  refreshLinks().then(renderSoon);
 }
 
 export let kvDb: Promise<IDBDatabase> | null = null;
@@ -673,7 +673,7 @@ export function queueOut(r: Room, txn: string, content: Content) {
 
 export let flushing = false;
 export async function flushOut() {
-  if (flushing) return;
+  if (flushing || !outbox().length) return; // nothing waits: nothing to draw either
   flushing = true;
   for (const it of outbox()) {
     if (!outbox().some((x) => x.txn === it.txn)) continue; // its copy came meanwhile (leftOutbox)

@@ -3,7 +3,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { MeetMode } from '../meet-mode.ts';
 import type { CallError, Child } from '../types.ts';
-import { sk, LINKS, S, cal, calWritable, call, dayLabel, h, prov, readJson, render, setCalDoc, timeLabel } from './all.ts';
+import { renderSoon, sk, LINKS, S, cal, calWritable, call, dayLabel, h, prov, readJson, render, setCalDoc, timeLabel } from './all.ts';
 // ------------------------------------------------------------------ booking links (Weft's own cal.com)
 
 /* Settings → Kalendár → Rezervácie: links that let anyone pick a free time in Karchi's calendar (server/calendar/
@@ -40,10 +40,11 @@ export async function loadBooking() {
   try {
     const res = await call<BookView>('GET', '/booking', undefined, '/_calendar', AbortSignal.timeout(15000));
     const before = book.data;
+    const changed = !!book.error || JSON.stringify(res) !== JSON.stringify(before); // asked every two minutes, seldom new
     book.data = res;
     book.error = '';
     bookRing(before);
-    render();
+    if (changed) renderSoon();
   } catch (err) {
     const e = err as CallError;
     if (e.status === 404) book.absent = true; // a calendar service from before booking links

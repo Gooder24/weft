@@ -31,7 +31,9 @@ type FeedDoc = {
 };
 type Media = { busy?: boolean; url?: string; error?: string };
 type Deps = {
-  h: H; kv: Kv; refresh: () => void; offline: () => boolean; user: () => string; settingsPanel: () => void;
+  h: H; kv: Kv; refresh: () => void;
+  /** Draws in the next frame, once for all that came before it: for answers nobody waits for in sight. */
+  soon?: () => void; offline: () => boolean; user: () => string; settingsPanel: () => void;
   schedule: (item: FeedItem) => void; close: () => void; isOpen?: () => boolean; readingWindow: () => ReadingWindow | null;
   onWindow: (w: ReadingWindow) => void; windowsLeft: () => number;
   /** Feed opens a window for itself only; the waiting messages stay for the eye. */
@@ -43,7 +45,7 @@ type Deps = {
 const PAGE = 120;
 /** What the feed service answers a refused setting with. */
 type SettingsError = CallError & { status: number; details?: { field?: string; invalidIndices?: number[] } };
-export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, schedule, close, isOpen = () => false, readingWindow, onWindow, windowsLeft, feedOnly }: Deps) {
+export function createFeed({ h, api, kv, refresh, soon = refresh, offline, user, settingsPanel, schedule, close, isOpen = () => false, readingWindow, onWindow, windowsLeft, feedOnly }: Deps) {
   const sk = setKit(h, () => refresh());
   const state: {
     doc: FeedDoc | null; busy: boolean; error: string; open: string | null; addUrl: string; addName: string; addCat: string;
@@ -83,7 +85,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
         const saved = await kv<{ user: string; doc: FeedDoc } | undefined>('readonly', (st) => st.get('feed')).catch(() => null);
         if (run !== generation) return;
         if (saved?.user === user()) state.doc = saved.doc;
-        refresh();
+        soon();
       }
       if (!offline()) {
         let settingError = '';
@@ -100,11 +102,11 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
         void readRest();
       }
     } catch (err) { if (run === generation) state.error = T`Feed sa nenačítal: ${(err as Error).message}`; }
-    finally { if (run === generation) { state.busy = false; refresh(); } }
+    finally { if (run === generation) { state.busy = false; soon(); } }
   }
   /** After a refresh answered with its quick part: X and Instagram join by themselves once the server has read them. */
   async function readRest() {
-    if (state.rest) return;
+    if (state.rest || !state.doc?.busy || !isOpen() || !active() || offline()) return;
     const run = generation;
     state.rest = true;
     try {

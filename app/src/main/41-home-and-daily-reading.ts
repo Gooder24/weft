@@ -3,11 +3,11 @@ import type { FeedItem } from '../feed.ts';
 import type { Room } from '../types.ts';
 import { T, LOCALE } from '../i18n.ts';
 import { createBoard, onePerPerson } from '../board.ts';
-import { shipmentsNeeding, shipmentsFeedView, LINKS, S, feedOpensMessages, cal, calNew, calendarView, call, dmPartner, fileContent, h, keepAbsent, kvDo, liveChat, notOffered, q, readingWindow, refresh, render, roomTitle, takeWindow, togglePanel, txnId, windowsLeft, workspaceStatus, workspaceUrl } from './all.ts';
+import { shipmentsNeeding, shipmentsFeedView, LINKS, S, feedOpensMessages, cal, calNew, calendarView, call, dmPartner, fileContent, h, keepAbsent, kvDo, liveChat, notOffered, q, readingWindow, refresh, render, renderSoon, roomTitle, takeWindow, togglePanel, txnId, windowsLeft, workspaceStatus, workspaceUrl } from './all.ts';
 // ------------------------------------------------------------------ home and daily reading
 
 export const feed = createFeed({
-  h, kv: kvDo, refresh, offline: () => !!S.offline, user: () => S.userId!, windowsLeft,
+  h, kv: kvDo, refresh, soon: () => renderSoon(), offline: () => !!S.offline, user: () => S.userId!, windowsLeft,
   settingsPanel: () => togglePanel('settings', 'feed'), close: () => closeFeed(),
   isOpen: () => S.surface === 'feed', readingWindow, onWindow: takeWindow, feedOnly: () => !feedOpensMessages(),
   api: (async (method: string, path: string, body?: unknown) => {

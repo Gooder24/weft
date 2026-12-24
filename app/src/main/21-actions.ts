@@ -132,7 +132,7 @@ export function eduOutShow() {
 let eduFlushing = false;
 /** Sends what waits, oldest first; stops at the first one asus does not answer. */
 export async function flushEdu() {
-  if (eduFlushing) return;
+  if (eduFlushing || !eduOutbox().length) return; // nothing waits: nothing to draw either
   eduFlushing = true;
   eduOutShow();
   try {
