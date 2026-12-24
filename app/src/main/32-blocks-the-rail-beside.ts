@@ -295,14 +295,12 @@ export function railMark(box: HTMLElement) {
     const at = new Map(railItems.map((x, k) => [x.id, k]));
     let cur: number | undefined;
     const seen = new Set<number>();
-    for (const sep of box.querySelectorAll<HTMLElement>('.cday[data-block]')) {
-      const y = sep.getBoundingClientRect().top;
-      const k = at.get(sep.dataset.block!);
-      if (k === undefined) continue;
-      if (y <= top) cur = k;
-      else if (y < b.bottom) seen.add(k);
-      else break;
-    }
+    // They stand one under another: the first one under the top is found by halves.
+    const seps = box.querySelectorAll<HTMLElement>('.cday[data-block]'), y = (i: number) => seps[i]!.getBoundingClientRect().top;
+    let low = 0, high = seps.length;
+    while (low < high) { const mid = (low + high) >> 1; if (y(mid) > top) high = mid; else low = mid + 1; }
+    for (let i = low - 1; i >= 0 && cur === undefined; i--) cur = at.get(seps[i]!.dataset.block!);
+    for (let i = low; i < seps.length && y(i) < b.bottom; i++) { const k = at.get(seps[i]!.dataset.block!); if (k !== undefined) seen.add(k); }
     // No separator above the view: the block of the first message drawn.
     if (cur === undefined) {
       const r = S.rooms.get(S.selected!);
@@ -491,6 +489,15 @@ export function chatView(r: Room, e: Entry | null = null) {
   const read = readMarks(t);
   if (from > 0) while (n < notes.length && notes[n]!.ts <= last!.origin_server_ts) n++;
   let open: { at: number; room: Room; ev: Ev; grouped: boolean } | null = null; // the bubble waiting for its next message
+  // Messages come by day: the title is worked out once for each.
+  let dayFrom = 0, dayTo = 0, dayName = '';
+  const titleOf = (ts: number) => {
+    if (ts < dayFrom || ts >= dayTo) {
+      const d = new Date(ts), at = (n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
+      dayFrom = at(0); dayTo = at(1); dayName = dayTitle(ts);
+    }
+    return dayName;
+  };
   const finish = (more: boolean) => {
     if (!open) return;
     const { at, room, ev, grouped } = open;
@@ -500,7 +507,7 @@ export function chatView(r: Room, e: Entry | null = null) {
   const notesUntil = (ts: number) => {
     for (; n < notes.length && notes[n]!.ts <= ts; n++) {
       const note = notes[n]!;
-      if (dayTitle(note.ts) !== day) { day = dayTitle(note.ts); items.push((dayLine = h('div', { class: 'cday' }, day))); }
+      if (titleOf(note.ts) !== day) { day = titleOf(note.ts); items.push((dayLine = h('div', { class: 'cday' }, day))); }
       items.push(h('div', { class: 'cnote' }, note.text));
       prev = null;
     }
@@ -515,7 +522,7 @@ export function chatView(r: Room, e: Entry | null = null) {
       prev = null;
       day = '';
     }
-    const label = dayTitle(ev.origin_server_ts);
+    const label = titleOf(ev.origin_server_ts);
     // A block (blocksOf) starts under its separator: the day, or after an hour of silence its time. railMark finds them.
     const block = startsBlock(msgs, i) ? ev.event_id : null;
     if (label !== day) { items.push(h('div', { class: 'cday', 'data-block': block }, label)); prev = null; }

@@ -198,6 +198,7 @@ export function ctxMenu(o: Overlay, groups: Child[][]) {
 // older ones before asking the server for history.
 export const CHAT_FIRST = 15;
 export const CHAT_MORE = 10;
+let moreNow = CHAT_MORE; // fewer on a computer that draws them slowly, so the wheel never waits long
 let nearQueued = 0;
 export let drawnChat: string | null = null;
 // Where Karchi was in each chat (by inbox key): the message at the top, how far below the top it was and where the
@@ -274,8 +275,11 @@ export function chatNearTop(r: Room) {
       if (S.selected !== r.id) return;
       const v = timelineOf(r), at = chatFrom(v.holder, v.msgs);
       if (at <= 0) return;
-      v.holder.drawFrom = v.msgs[Math.max(0, at - CHAT_MORE)]!.event_id;
+      v.holder.drawFrom = v.msgs[Math.max(0, at - moreNow)]!.event_id;
+      const began = performance.now();
       renderChat();
+      const took = performance.now() - began;
+      moreNow = took > 12 ? Math.max(4, moreNow >> 1) : took < 6 ? Math.min(CHAT_MORE, moreNow + 2) : moreNow;
     }));
     return;
   }
