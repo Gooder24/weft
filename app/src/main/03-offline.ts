@@ -249,7 +249,7 @@ async function keepPieces() {
   for (const r of [...S.rooms.values()]) {
     if (r.archiveOnly) continue; // old chats only in the archive (thousands) come back from asus
     ids.push(r.id);
-    const version = `${r.version}|${r.unread}|${r.readAt}|${r.readTo}|${r.receipts.get(S.userId!)}`;
+    const version = `${r.version}|${r.unread}|${r.readAt}|${r.readTo}`;
     if (snapKept.get(r.id) === version) continue;
     if (performance.now() - busy > 6) { await new Promise((done) => setTimeout(done)); busy = performance.now(); } // the keys and the screen go between
     const chat = !!r.app && !r.space && !r.statusRoom;

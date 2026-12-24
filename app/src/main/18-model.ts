@@ -28,7 +28,8 @@ export function eduAll(): Ev[] {
 const keptThreads = keptFor<{ list: Thread[]; rootOf: Map<string, string> }>();
 /** EduPage's messages as threads, newest first; worked out again only when they, their rules or the batch change. */
 export function threads(): Thread[] {
-  const { list, rootOf } = keptThreads([S.events, S.events.ver, S.pending, S.pending.ver, S.account[RULES], S.account[FACTS], eduCut(), workTimes(), S.userId], threadsNow);
+  const { pending: waiting } = S;
+  const { list, rootOf } = keptThreads([S.events, S.events.ver, waiting, waiting.ver, S.account[RULES], S.account[FACTS], eduCut(), workTimes(), S.userId], threadsNow);
   S.rootOf = rootOf; // event id -> its thread, for search results
   return [...list];
 }

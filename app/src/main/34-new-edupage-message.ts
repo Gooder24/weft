@@ -287,10 +287,7 @@ const SIZES_ITSELF = !!globalThis.CSS?.supports?.('field-sizing', 'content');
 export function autosize(el: HTMLTextAreaElement) {
   // The browser sizes a one-line box by its text alone; measuring it here would lay the window out three times a key.
   if (SIZES_ITSELF && el.rows === 1) {
-    if (el.style.getPropertyValue('field-sizing') !== 'content') {
-      el.style.setProperty('field-sizing', 'content');
-      Object.assign(el.style, { height: 'auto', maxHeight: '200px', overflowY: 'auto' });
-    }
+    if (el.style.getPropertyValue('field-sizing') !== 'content') Object.assign(el.style, { fieldSizing: 'content', height: 'auto', maxHeight: '200px', overflowY: 'auto' });
     (el as HTMLTextAreaElement & ViewNode)._sized = el.value;
     return;
   }
