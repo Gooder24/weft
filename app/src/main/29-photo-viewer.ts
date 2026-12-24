@@ -67,8 +67,14 @@ export function openViewer(r: Room, eventId: string) {
   root.append(opaque(overlayView()!));
 }
 /** The window under the viewer or the gallery missed something: it is drawn once they close. */
-let under = false;
-export const missedUnder = () => { under = true; };
+let under: '' | 'chat' | 'all' = '';
+export const missedUnder = () => { under = 'all'; };
+/** Older messages of the open chat came: the viewer may page to their pictures, the chat draws them once it closes. */
+export function viewerNews() {
+  if (!cover()) return render();
+  under ||= 'chat';
+  renderViewer();
+}
 const cover = () => document.querySelector<HTMLElement>('#app > .veil.viewer');
 /** Draws the viewer or the gallery alone. Either covers the whole window, so opening a picture, paging, its file
  *  coming and going back to the grid leave the chat and the list under it as they are. */
@@ -88,12 +94,13 @@ export function renderViewer() {
 export function closeViewer() {
   const was = cover();
   S.overlay = null;
-  if (!was || S.view !== 'main' || S.panel || S.menu) { under = false; return render(); }
+  if (!was || S.view !== 'main' || S.panel || S.menu) { under = ''; return render(); }
   viewerVideo = null;
   was.remove();
   if (S.focusComposer) focusBox();
-  if (under || copyNote) requestAnimationFrame(() => setTimeout(refreshNews));
-  under = false;
+  if (copyNote) under = 'all';
+  if (under) { const chatOnly = under === 'chat'; requestAnimationFrame(() => setTimeout(() => refreshNews(chatOnly))); }
+  under = '';
 }
 /** Pictures a teacher pinned to an EduPage homework, as the viewer's picture events `<notice id>#<n>`. */
 export function eduPictures(ev: Ev | null | undefined) {

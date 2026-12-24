@@ -1,6 +1,6 @@
 import type { Ev } from '../types.ts';
 import { settleTies } from '../page-order.ts';
-import { viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen } from './all.ts';
+import { viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, viewerNews, renderChat } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -44,6 +44,7 @@ function newsDraw() {
   if (S.view !== 'main' || S.panel === 'link') return newsDrawn();
   const due = newsDue, owed = besideOwed || !newsWhole, more = newsWhole && besideOwed;
   newsDrawn();
+  if (owed && S.overlay?.kind === 'image') return viewerNews(); // older messages: the chat under the viewer waits for its end
   if (owed) renderBeside();
   else if (renderList()) besideOwed = true;
   if (!besideOwed && !more) return;
