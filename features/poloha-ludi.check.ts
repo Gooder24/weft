@@ -1,4 +1,4 @@
-import { openSettings } from './pomoc.ts';
+import { openSettings, readingWindow } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 // The pretend server: Ema shares a live location over Matrix (MSC3489 beacons), Tomáš sent a location on WhatsApp
@@ -55,8 +55,7 @@ export default async function (w: Weft) {
   await until(page, () => /Zdieľa živú polohu[\s\S]*vo WhatsAppe/.test(document.querySelector<HTMLElement>('[data-scroll=chat] .mloc.live')?.innerText || ''), 'v Rodine nie je karta „Zdieľa živú polohu … vo WhatsAppe“');
 
   // A location that waits for a reading window is not in the list: the window ends, Lucia sends one.
-  const end = Date.now() - 500;
-  if (await put(w, 'sk.karchi.window', { day: new Date().toLocaleDateString('sv'), start: end - 500, end, used: 1, count: 3, minutes: 10 }) !== 200) fail('okno sa nedalo skončiť');
+  if (await readingWindow(w.page, -500) !== 200) fail('okno sa nedalo skončiť');
   await until(page, () => !document.querySelector('.sidehead .reveal.on'), 'okno na čítanie neskončilo');
   if (!(await page.evaluate(async () => (await (await fetch('/_demo/location?chat=lucia&who=lucia&geo=geo:48.15,17.11&name=Kaviare%C5%88%20na%20rohu')).json()).sent))) fail('falošný server neposlal Luciinu polohu');
   await Bun.sleep(1500);

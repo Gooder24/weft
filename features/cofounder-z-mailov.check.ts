@@ -1,10 +1,9 @@
+import { openSettings } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
-export default async function ({ page, base, key, texts, openChat }: Weft) {
-  await key('Control+,');
-  await page.waitForSelector('.setnav [data-tab="accounts"]', { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
-  // Settings is drawn whole on each render: the click finds the tab in the page, not a handle a render may have replaced.
-  await page.$eval('.setnav [data-tab="accounts"]', (e) => (e as HTMLElement).click());
+export default async function (w: Weft) {
+  const { page, base, key, texts, openChat } = w;
+  await openSettings(w, 'accounts');
   await until(page, () => /Posledný mail|prihlásiť/.test((document.querySelector('[data-key="connector:cofounder"]') as HTMLElement | null)?.innerText ?? ''),
     'v Nastaveniach → Účty nie je Co-Founder Matching s tým, kedy prišiel posledný mail');
   const row = (await texts('[data-key="connector:cofounder"]')).join(' ');

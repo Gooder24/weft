@@ -24,6 +24,7 @@ export function readingWindow(page: Page, left: number) {
 export async function openSettings({ page, key }: Weft, tab: string) {
   await key('Control+,');
   await page.waitForSelector(`.setnav [data-tab="${tab}"]`, { timeout: 8000 }).catch(() => fail('Ctrl+, neotvorí Nastavenia'));
+  // Settings is drawn whole on each render: the click finds the tab in the page, not a handle a render may have replaced.
   await page.$eval(`.setnav [data-tab="${tab}"]`, (e) => (e as HTMLElement).click());
 }
 

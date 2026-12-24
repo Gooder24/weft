@@ -1,12 +1,9 @@
+import { readingWindow } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function ({ page, base, openChat }: Weft) {
   // A reading window is open (another check may have ended it): outside one nobody is shown typing either.
-  await page.evaluate(async () => {
-    const now = Date.now();
-    await fetch('/_matrix/client/v3/user/me/account_data/sk.karchi.window', { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` },
-      body: JSON.stringify({ day: new Date().toLocaleDateString('sv'), start: now - 1000, end: now + 3600e3, used: 1, count: 3, minutes: 60 }) });
-  });
+  await readingWindow(page, 3600e3);
   await until(page, () => !!document.querySelector('.sidehead .reveal.on'), 'okno na čítanie sa neotvorilo');
   await openChat('Výlet na Kriváň');
   const typing = (who: string) => page.evaluate(async (url) => (await fetch(url)).json(), `${base}/_demo/typing?chat=krivan&who=${who}`);

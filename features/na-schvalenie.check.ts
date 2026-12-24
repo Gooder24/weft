@@ -1,3 +1,4 @@
+import { readingWindow } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 type Later = { id: string; room: string; at: number; content: { body?: string }; sent?: number };
@@ -55,8 +56,7 @@ export default async function ({ page, key, base }: Weft) {
   // Either way it goes only on the second press.
   await fetch(`${base}/_demo/say?chat=kurz&who=dano&text=${encodeURIComponent('Ideme až o šiestej')}`);
   await until(page, () => /pribudla správa/.test(document.querySelector('.apwarn')?.textContent || '') && document.querySelector('.aptalk')!.textContent!.includes('Ideme až o šiestej'), 'karta nepovie, že pribudla správa, alebo ju neukáže');
-  const end = Date.now() - 500;
-  await account('sk.karchi.window', { day: new Date().toLocaleDateString('sv'), start: end - 500, end, used: 1, count: 3, minutes: 10 });
+  await readingWindow(page, -500);
   await until(page, () => !document.querySelector('.sidehead .reveal.on'), 'okno na čítanie neskončilo');
   await fetch(`${base}/_demo/say?chat=kurz&who=jana&text=${encodeURIComponent('Tajná zmena času')}`);
   await until(page, () => /na okno na čítanie/i.test(document.querySelector('.apwarn')?.textContent || ''), 'karta nepovie, že správa čaká na okno');

@@ -1,3 +1,4 @@
+import { readingWindow } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -6,11 +7,7 @@ const mid = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 export default async function ({ page, openChat }: Weft) {
   // A reading window is open (an earlier check may have ended it): outside one the answer to the long message below
   // would wait under it as „Nové správy čakajú“ and move the chat while the mouse measures.
-  await page.evaluate(async () => {
-    const now = Date.now();
-    await fetch('/_matrix/client/v3/user/me/account_data/sk.karchi.window', { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` },
-      body: JSON.stringify({ day: new Date().toLocaleDateString('sv'), start: now - 1000, end: now + 3600e3, used: 1, count: 3, minutes: 60 }) });
-  });
+  await readingWindow(page, 3600e3);
   await until(page, () => !!document.querySelector('.sidehead .reveal.on'), 'okno na čítanie sa neotvorilo');
   await openChat('Výlet na Kriváň');
   const frame = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));

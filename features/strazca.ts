@@ -10,7 +10,7 @@ const git = (...args: string[]) => {
   if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString().trim()}`);
   return r.stdout.toString();
 };
-const LIST = /^features\/(?!README\.md$|KANDIDATI\.md$|run\.ts$|weft\.ts$|pomoc\.ts$|strazca\.ts$)[^/]+$/;
+const LIST = /^features\/(?!README\.md$|KANDIDATI\.md$)[^/]+\.(md|check\.ts)$/;
 // what may go away without his yes: the missing mark of a feature that now works, where its code lives, empty lines
 const FREE = /^(Stav:\s*chýba|Oblasť:.*|\s*)$/;
 

@@ -1,12 +1,9 @@
+import { readingWindow } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function ({ page, key, texts }: Weft) {
   // The Maily row is there only in a reading window (an earlier check may have ended it): one from a moment ago.
-  await page.evaluate(async () => {
-    const now = Date.now();
-    await fetch('/_matrix/client/v3/user/me/account_data/sk.karchi.window', { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` },
-      body: JSON.stringify({ day: new Date().toLocaleDateString('sv'), start: now - 1000, end: now + 3600e3, used: 1, count: 3, minutes: 60 }) });
-  });
+  await readingWindow(page, 3600e3);
   await page.waitForSelector('.mailbtn', { timeout: 10000 }).catch(() => fail('nad inboxom nie je riadok Maily'));
   await page.$eval('.mailbtn', (e) => (e as HTMLElement).click());
   await page.waitForSelector('[data-key="sender:novinky@komponenty.example"]', { timeout: 8000 }).catch(() => fail('v Maily nie je odosielateľ E-shop Komponenty'));
