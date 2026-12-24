@@ -22,8 +22,9 @@ const walk = (dir: string): string[] => readdirSync(dir).sort().flatMap((n) => {
   return statSync(p).isDirectory() ? walk(p) : [p];
 });
 
-/** The client's files as served, unpinned: path under the root -> bytes. */
-export async function buildFiles() {
+/** The client's files as served, unpinned: path under the root -> bytes. `min`: a release's code is minified (sw.js is
+ *  not, `fill` writes into it); the tests' hooks need the names as written. */
+export async function buildFiles(min = false) {
   const files = new Map<string, Uint8Array>();
   // static files beside the source (index.html and sw.js are made below)
   for (const p of walk(APP)) {
@@ -42,7 +43,7 @@ export async function buildFiles() {
     ];
     for (const [i, [into, opts]] of builds.entries()) {
       const outdir = join(tmp, String(i));
-      const r = await Bun.build({ ...opts, outdir, target: 'browser', minify: false, sourcemap: 'none' });
+      const r = await Bun.build({ ...opts, outdir, target: 'browser', minify: min && opts.entrypoints[0] !== join(SRC, 'sw.ts'), sourcemap: 'none' });
       if (!r.success) throw new AggregateError(r.logs, 'bun build failed');
       for (const p of walk(outdir)) files.set(join(into, relative(outdir, p)), readFileSync(p));
     }
@@ -72,7 +73,7 @@ function pin(text: string, assets: string[], id: string) {
 
 export async function build(out: string, commit: string) {
   if (existsSync(out)) throw new Error(`${out} exists; give a new folder`);
-  const files = await buildFiles();
+  const files = await buildFiles(true);
   const sw = new TextDecoder().decode(files.get('sw.js')!);
   files.delete('sw.js');
   const hash = createHash('sha256');
@@ -101,8 +102,8 @@ export async function build(out: string, commit: string) {
 }
 
 /** The client as one folder without a release (index.html loads /app.js): what tests serve. Replaces the folder. */
-export async function buildFlat(out: string) {
-  const files = await buildFiles();
+export async function buildFlat(out: string, min = false) {
+  const files = await buildFiles(min);
   rmSync(out, { recursive: true, force: true });
   for (const [rel, data] of files) {
     mkdirSync(dirname(join(out, rel)), { recursive: true });
@@ -116,7 +117,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args[0] === '--flat') {
     const out = args[1] ?? join(ROOT, 'dist', 'app');
-    await buildFlat(out);
+    await buildFlat(out, args.includes('--min'));
     console.log(out);
     process.exit(0);
   }
