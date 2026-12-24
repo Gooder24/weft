@@ -29,6 +29,7 @@ export function loadDiscord(force = false) {
   if (dc.loading) return dc.loading;
   if (!force && Date.now() - dc.at < 5 * 60e3) return Promise.resolve();
   dc.loading = Promise.all([archiveGet<{ dms?: Dm[] }>('/_archive/discord/dms'), archiveGet<{ channels?: Record<string, { type?: number }> }>('/_archive/discord/channels')]).then(([d, c]) => {
+    const was = JSON.stringify([dc.failed, dc.dms, dc.channels]);
     dc.dms = d.dms || [];
     dc.channels = c.channels || {};
     dc.at = Date.now();
@@ -37,7 +38,7 @@ export function loadDiscord(force = false) {
       const r = S.rooms.get(room);
       if (r && r.dcType !== ch.type) { r.dcType = ch.type; r.version++; }
     }
-    refresh();
+    if (was !== JSON.stringify([false, dc.dms, dc.channels])) refresh();
   }).catch(() => {
     // An archive without these endpoints (older deploy) or without the bridge's database: ask again in a minute.
     dc.at = Date.now() - 4 * 60e3;
