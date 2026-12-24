@@ -1912,14 +1912,17 @@ export function messageWhen(r: Room, ev: Ev, read = true): Whn | null | undefine
   return whenMemo.get(ev.event_id)!.w;
 }
 
+/** The time is still to come (a whole day: today too). */
+const whenAhead = (w: Whn) => (w.allDay ? +w.start >= Cal.startOfDay(Date.now()).getTime() : +w.start > Date.now());
+
 /** Reading a text for a time takes milliseconds, so a chat just opened never waits for it: its messages are read after
- *  it is on the screen, a few at a time, newest first, and it is drawn again when one of them names a time. */
+ *  it is on the screen, a few at a time, newest first, and it is drawn again when one of them names a time still to come. */
 let whenUnread: [Room, Ev][] = [];
 let whenReading = false;
 function readWhens() {
   const until = performance.now() + 8;
   let found = false;
-  while (whenUnread.length && performance.now() < until) found = !!messageWhen(...whenUnread.shift()!) || found;
+  while (whenUnread.length && performance.now() < until) { const w = messageWhen(...whenUnread.shift()!); found ||= !!w && whenAhead(w); }
   if (found) refreshNews('chat');
   if (whenUnread.length) setTimeout(readWhens); else whenReading = false;
 }
@@ -1933,8 +1936,6 @@ export function calSuggestions(t: { roomOf(ev: Ev): Room }, msgs: Ev[], from: nu
   const off = new Set((S.account[CAL_PREFS] as CalPrefs | undefined)?.dismissed || []);
   const found: [Ev, Whn][] = []; // [event, time], newest first
   const unread: [Room, Ev][] = [];
-  const now = Date.now();
-  const today = Cal.startOfDay(now).getTime();
   const rooms = new Map<string, boolean>(); // room id -> whether it gets suggestions, asked once per draw
   for (let i = msgs.length - 1; i >= from; i--) {
     const ev = msgs[i]!;
@@ -1943,7 +1944,7 @@ export function calSuggestions(t: { roomOf(ev: Ev): Room }, msgs: Ev[], from: nu
     if (!rooms.get(r.id)) continue;
     const w = messageWhen(r, ev, false);
     if (w === undefined) unread.push([r, ev]);
-    if (w && (w.allDay ? +w.start >= today : +w.start > now)) found.push([ev, w]);
+    if (w && whenAhead(w)) found.push([ev, w]);
   }
   whenUnread = unread;
   if (unread.length && !whenReading) { whenReading = true; requestAnimationFrame(() => setTimeout(readWhens)); }
