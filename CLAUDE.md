@@ -30,7 +30,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`query-worker.ts`), so they never hold other requests. Its importers are commands of the same `main.ts`
   (`instagram`, `messenger`, `beeper`, `collect`, `import-history`, `estimate`; list at its top), each backing up
   archive.db first. `server/archive/import-messenger-from-x270` (deployed beside it) takes Messenger's export from x270.
-  Check `bun test server/archive`; Python against TS on real exports `overenie/prepis-faza3/imports.ts`, `beeper-diff.ts`.
+  Check `bun test server/archive`.
 - `app/` is the live client: TypeScript without a framework in `app/src/` (`app.ts` the entry, `main/NN-*.ts` the
   sections of the old app.js in their order through the barrel `main/all.ts`, beside them the modules that were files
   of their own: calendar, stash, when, feed, board…), static files (`app.css`, `index.html`, icons, fonts) beside it.
