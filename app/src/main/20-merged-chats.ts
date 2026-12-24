@@ -1,4 +1,4 @@
-import { perDraw } from '../keep.ts';
+import { keptFor, perDraw } from '../keep.ts';
 import type { Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomModel } from '../types.ts';
 import type { InboxPatch } from './19-inbox.ts';
 import { T } from '../i18n.ts';
@@ -362,6 +362,13 @@ export function writeIn(r: Room) {
 
 /** Other chats that are likely the same person as `r` (its group): from the people map, else a matching name on
  *  another network (`nameIndex`), also a first name alone. Merged only by Karchi's click; „Nie“ is remembered. */
+const keptPeople = keptFor<Map<string, Person>>();
+/** Whose chat each room is, by the people map. */
+const personOf = () => keptPeople([S.account[FRIENDS]], () => {
+  const of = new Map<string, Person>();
+  for (const p of (S.account[FRIENDS]?.people || []) as Person[]) for (const id of p.rooms || []) if (!of.has(id)) of.set(id, p);
+  return of;
+});
 export let hintMemo = { key: '', hints: [] } as HintMemo;
 export function mergeHints(r: Room): Room[] {
   if (!canMerge(r)) return [];
@@ -375,7 +382,9 @@ export function mergeHints(r: Room): Room[] {
   const consider = (x: Room) => {
     if (canMerge(x) && !mine.has(x.id) && !apps.has(x.app) && !groupOf(x.id) && ![...mine].some((id) => dismissed.has(pairKey(id, x.id)))) found.set(x.id, x);
   };
-  const person = ((S.account[FRIENDS]?.people || []) as Person[]).find((p) => p.rooms?.some((id) => mine.has(id)));
+  const people = personOf(), whose = [...mine].map((id) => people.get(id)).filter(Boolean) as Person[];
+  // Chats of several people of the map: the first of them there, as the map lists them.
+  const person = whose.length < 2 ? whose[0] : ((S.account[FRIENDS]?.people || []) as Person[]).find((p) => whose.includes(p));
   for (const id of person?.rooms || []) consider(S.rooms.get(id) as Room);
   const { likely } = nameIndex();
   for (const id of mine) for (const x of likely.get(S.rooms.get(id) as Room) || []) consider(x);
