@@ -506,10 +506,12 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     if (scroll) el?.scrollIntoView({ block: 'nearest' });
     el?.focus({ preventScroll: true });
   }
-  function openReader(id: string) { state.reader = id; state.sel = id; refresh(); requestAnimationFrame(() => document.querySelector<HTMLElement>('.feed-read')?.focus()); }
+  function openReader(id: string) {
+    yt.id = ''; // the same video opened again gets a new address, which starts where it was left
+    state.reader = id; state.sel = id; refresh(); requestAnimationFrame(() => document.querySelector<HTMLElement>('.feed-read')?.focus());
+  }
   function closeReader() {
     const id = state.reader; state.reader = null;
-    yt.id = ''; // the same video opened again gets a new address, which starts where it was left
     // A post read past the drawn tiles gets its page drawn, so the focus has somewhere to land.
     const own = (id && profileOf.get(id)?.[0]?.id) || id;
     const at = tiles.findIndex((x) => x.id === own);

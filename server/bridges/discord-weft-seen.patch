@@ -105,9 +105,6 @@ index 0000000..576bff6
 +// homeserver itself refuses a receipt older than the one it has.
 +func (portal *Portal) weftSeen(user *User, ack *discordgo.MessageAck) {
 +	log := portal.log.With().Str("action", "discord message ack").Str("message_id", ack.MessageID).Logger()
-+	if compareMessageIDs(ack.MessageID, portal.weftSeenTo) <= 0 {
-+		return
-+	}
 +	dp := user.GetIDoublePuppet()
 +	if dp == nil {
 +		return
@@ -125,11 +122,14 @@ index 0000000..576bff6
 +		log.Debug().Msg("Dropping message ack event, nothing before it was bridged")
 +		return
 +	}
++	if compareMessageIDs(msg.DiscordID, portal.weftSeenTo) <= 0 {
++		return
++	}
 +	if err := dp.CustomIntent().SetReadMarkers(portal.MXID, user.makeReadMarkerContent(msg.MXID)); err != nil {
 +		log.Err(err).Stringer("event_id", msg.MXID).Msg("Failed to mark event as read")
 +		return
 +	}
-+	portal.weftSeenTo = ack.MessageID
++	portal.weftSeenTo = msg.DiscordID
 +	log.Debug().Stringer("event_id", msg.MXID).Str("read_message_id", msg.DiscordID).Msg("Marked event as read after Discord message ack")
 +}
 diff --git a/weft_seen_test.go b/weft_seen_test.go
@@ -137,7 +137,7 @@ new file mode 100644
 index 0000000..321dcaa
 --- /dev/null
 +++ b/weft_seen_test.go
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,180 @@
 +package main
 +
 +import (
@@ -285,6 +285,22 @@ index 0000000..321dcaa
 +	settle(t, portal)
 +	if got := w.list(); got != "$one" {
 +		t.Fatalf("a read the homeserver refused was lost: %q", got)
++	}
++}
++
++func TestWeftSeenSameAckAfterItsMessageCame(t *testing.T) {
++	f := newWeftFake(t)
++	w := newWeftReads(t, f)
++	portal := f.dm(t)
++	f.bridged(portal, flake(t0), "$one", t0)
++	ack := &discordgo.MessageAck{ChannelID: "100", MessageID: flake(t0 + 60_000)}
++	f.user.messageAckHandler(ack) // the catch-up after an outage failed: the message is not there yet
++	settle(t, portal)
++	f.bridged(portal, flake(t0+60_000), "$two", t0+60_000)
++	f.user.messageAckHandler(ack) // as the next READY brings it
++	settle(t, portal)
++	if got := w.list(); got != "$one $two" {
++		t.Fatalf("want $one $two read, got %q", got)
 +	}
 +}
 +

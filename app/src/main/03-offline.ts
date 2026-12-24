@@ -94,7 +94,7 @@ function resumeReads() {
     if (r.receiptAt.has(S.userId!) && (known === x.ev || (r.receiptAt.get(S.userId!) || 0) >= x.at || (to && (r.events.get(known!)?.origin_server_ts || 0) >= to))) { noteRead(id, x.ev, true); continue; }
     (S.readLater ||= new Map<string, string>()).set(id, x.ev);
     // Nothing came after it: the chat is read here at once, not only when the receipt comes back.
-    if (to && ![...r.events.values()].some((ev) => ev.sender !== S.userId && ev.origin_server_ts > to)) { r.unread = 0; r.readAt = Math.max(r.readAt, x.at); r.version++; }
+    if (to && ![...r.events.values()].some((ev) => ev.sender !== S.userId && ev.origin_server_ts > to)) { r.unread = 0; r.readAt = Math.max(r.readAt, x.at); r.readTo = Math.max(r.readTo, to); r.version++; }
   }
 }
 // Closed while a change waited for its debounce or the server's answer: it goes out after the next first sync, laid over
