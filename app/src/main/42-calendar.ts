@@ -6,7 +6,7 @@ import type { IconName } from '../icons.ts';
 import { findWhen } from '../when.ts';
 import { meetLink, meetMode, type MeetMode } from '../meet-mode.ts';
 import type { CallError, Child, Ev, Room } from '../types.ts';
-import { renderHome, refreshNews, msTaskChips, msTasksBox, msTasksEnsure, msTasksLoadKept, msTasksOn, msTasksOpen, msTasksShut, isMsCal, msCalendarSettings, msCalendars, msDelete, msDeleteNote, msEditable, msEnsure, msEventOf, msFoot, msLoadKept, msMove, msMoves, msPeople, msPeopleField, msRows, msSave, msWaits, msWritable, sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
+import { homeAlone, ref, refreshHome, renderHome, refreshNews, msTaskChips, msTasksBox, msTasksEnsure, msTasksLoadKept, msTasksOn, msTasksOpen, msTasksShut, isMsCal, msCalendarSettings, msCalendars, msDelete, msDeleteNote, msEditable, msEnsure, msEventOf, msFoot, msLoadKept, msMove, msMoves, msPeople, msPeopleField, msRows, msSave, msWaits, msWritable, sk, BOOK_CAL, MEET_ICONS, MEET_LABELS, bookAnswer, book, bookingCalendar, bookingOf, bookingSettings, loadBooking, teamsConnected, teamsMeeting, DAYS, MONTHS, MONTH_NAMES, S, TIMETABLE_CAL, call, fileContent, mediaInPlace, openOverlay, closeFeed, closeThread, contentOf, dayLabel, eventsWord, goOffline, h, isBot, isNetErr, isRedacted, joinedPeople, keepAbsent, kvDo, memberName, notOffered, pad, patching, plainBody, putAccount, readJson, refresh, render, roomModel, roomTitle, timeLabel, togglePanel } from './all.ts';
 // ------------------------------------------------------------------ calendar
 // Weft's own calendars, kept on asus (server/calendar/ in weft-api) in Kalendarix's calendars.json layout, with all
 // Kalendarix does, no Kalendarix needed: Settings → Kalendár adds, edits and deletes calendars and categories, imports,
@@ -243,14 +243,15 @@ export function calApplyCategory(doc: CalFile, op: CalOp) {
   }
 }
 
+/** An event is only in the calendar; a calendar's or a subject's colour also in the school's notices beside it. */
+const eventOnly = (op: CalOp) => op.op === 'put' || op.op === 'del';
 export function calSave(ops: CalOp[], keepEdit = false) {
   cal.doc ||= { schema: 2, calendars: [] }; // nothing on asus yet: the first change starts the file there too
   for (const op of ops) calApply(cal.doc, op);
   localStorage.setItem('ep_cal_out', JSON.stringify([...calOut(), ...ops]));
   calRemindCheck();
   if (!keepEdit) cal.edit = null;
-  // An event is only in the calendar; a calendar's or a subject's colour also in the school's notices beside it.
-  if (ops.every((op) => ['add', 'upd', 'del'].includes(op.op))) renderHome(); else render();
+  if (ops.every(eventOnly)) renderHome(); else render();
   flushCal();
 }
 
@@ -375,7 +376,7 @@ export async function flushCal() {
     }
   }
   calFlushing = false;
-  refresh();
+  if (cal.doc && ops.every(eventOnly)) refreshHome(); else refresh();
   // An edit made while this one was on its way goes right after it.
   if (next && calOut().length) next();
 }

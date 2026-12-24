@@ -623,6 +623,8 @@ export function renderHome() {
   homeAlone = S.view === 'main' && !S.panel && !S.overlay && S.surface !== 'feed' && !S.selected && S.box !== 'mail' && !!lastDrawn && !lastDrawn.open && lastDrawn.box === S.box;
   try { render(); } finally { homeAlone = false; }
 }
+/** refresh() for news that only the calendar shows. */
+export const refreshHome = () => { if (S.view === 'main' && S.panel !== 'link') renderHome(); };
 function homeAgain(): Child[] | null {
   const root = document.getElementById('app')!, side = root.querySelector(':scope > .shell > .side'), home = root.querySelector(':scope > .shell > .workarea > .home:only-child');
   if (!side || !home || root.querySelector(':scope > .veil')) return null;
