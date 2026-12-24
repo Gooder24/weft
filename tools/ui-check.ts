@@ -5,18 +5,16 @@
 // A deliberate exception carries `/* brand */` (a network's own colour) or `ui-ignore: <why>` on its line.
 // Usage: bun tools/ui-check.ts
 import { join } from 'node:path';
-import { B, byPathParts, D, readText, repr, S, splitLines, strip } from './py-text.ts';
+import { byPathParts, readText, splitLines } from './text.ts';
 
-// The rules' patterns with Python's \s, \b and \d (tools/py-text.ts), as the Python tool before it read them.
-const ROOT_OPEN = new RegExp(`^${S}*:root${S}*\\{`, 'u');
-const COLOUR = new RegExp(`#[0-9a-fA-F]{3,8}${B}|${B}rgba?\\(|${B}hsla?\\(`, 'u');
-const SHADOW = new RegExp(`box-shadow:${S}*([^;]+)`, 'gu');
-const ENDLESS = new RegExp(`animation[^;]*infinite|animation-iteration-count:${S}*infinite`, 'u');
-// re.M's ^ starts a line only after \n
-const ICON_NAME = new RegExp(`(?:^|(?<=\\n))${S}*'([a-z0-9-]+)': '`, 'gu');
-const COMMENT = new RegExp(`^${S}*(\\/\\/|\\/\\*|\\*|import )`, 'u');
-const ICON_VAR = new RegExp(`(?:[\\[(,{]${S}*|${B}(?:const|let|var)${S}+)icon${S}*(?:[\\]),}]|=(?!=))`, 'u');
-const ICON_CALL = new RegExp(`${B}icon\\('([^']+)'(?:,${S}*(${D}+))?\\)`, 'gu');
+const ROOT_OPEN = new RegExp(`^\\s*:root\\s*\\{`, 'u');
+const COLOUR = new RegExp(`#[0-9a-fA-F]{3,8}\\b|\\brgba?\\(|\\bhsla?\\(`, 'u');
+const SHADOW = new RegExp(`box-shadow:\\s*([^;]+)`, 'gu');
+const ENDLESS = new RegExp(`animation[^;]*infinite|animation-iteration-count:\\s*infinite`, 'u');
+const ICON_NAME = new RegExp(`(?:^|(?<=\\n))\\s*'([a-z0-9-]+)': '`, 'gu');
+const COMMENT = new RegExp(`^\\s*(\\/\\/|\\/\\*|\\*|import )`, 'u');
+const ICON_VAR = new RegExp(`(?:[\\[(,{]\\s*|\\b(?:const|let|var)\\s+)icon\\s*(?:[\\]),}]|=(?!=))`, 'u');
+const ICON_CALL = new RegExp(`\\bicon\\('([^']+)'(?:,\\s*(\\d+))?\\)`, 'gu');
 
 const ROOT = join(import.meta.dir, '..');
 const APP = join(ROOT, 'app');
@@ -30,7 +28,7 @@ splitLines(readText(join(APP, 'app.css'))).forEach((line, i) => {
   if (!inTokens && !ok) {
     if (COLOUR.test(line)) bad.push(`app.css:${n}: a colour that is not a token (add it to :root or use one)`);
     for (const m of line.matchAll(SHADOW)) {
-      if (!m[1]!.split(',').every((part) => /^(inset|none|0 0 0 )/u.test(strip(part)))) bad.push(`app.css:${n}: a shadow (only rings: inset or 0 0 0 <width>)`);
+      if (!m[1]!.split(',').every((part) => /^(inset|none|0 0 0 )/u.test(part.trim()))) bad.push(`app.css:${n}: a shadow (only rings: inset or 0 0 0 <width>)`);
     }
     if (/text-shadow|drop-shadow/u.test(line)) bad.push(`app.css:${n}: a shadow`);
     if (ENDLESS.test(line)) bad.push(`app.css:${n}: an endless animation`);
@@ -54,7 +52,7 @@ for (const rel of files) {
     if (!COMMENT.test(line) && ICON_VAR.test(line)) bad.push(`${where}:${n}: a variable named icon hides icon() from icons.js`);
     if (/class: ['`](bcheck|toggle)\b/u.test(line)) bad.push(`${where}:${n}: a row of its own; Settings and forms build rows with app/src/set-kit.ts (sk.toggle, sk.row)`);
     for (const m of line.matchAll(ICON_CALL)) {
-      if (!names.has(m[1]!)) bad.push(`${where}:${n}: no icon ${repr(m[1]!)} in icons.js`);
+      if (!names.has(m[1]!)) bad.push(`${where}:${n}: no icon '${m[1]}' in icons.js`);
       if (m[2] && m[2] !== '24' && m[2] !== '48') bad.push(`${where}:${n}: icon size ${m[2]} (only 24 or 48)`);
     }
   });

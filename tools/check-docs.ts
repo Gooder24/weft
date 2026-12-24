@@ -12,21 +12,19 @@
 // Known problems live in .github/a11y-baseline.json and do not fail the check; anything new does.
 // --update-baseline rewrites that file from the current state. Exits 1 on a new problem.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { byCodePoint, lower, rstrip, S, splitLines, strip, WORD } from './py-text.ts';
+import { byCodePoint, splitLines, WORD } from './text.ts';
 
 const BASELINE = '.github/a11y-baseline.json';
 const VAGUE = new Set(['here', 'click here', 'link', 'this link', 'read more', 'more', 'this', 'click',
   'tu', 'sem', 'tu.', 'kliknite sem', 'klikni sem', 'viac', 'odkaz', 'tento odkaz']);
-const HEADING = new RegExp(`^(#{1,6})(?:${S}+(.*?))?${S}*#*${S}*$`, 'u');
+const HEADING = /^(#{1,6})(?:\s+(.*?))?\s*#*\s*$/u;
 const IMG_MD = /!\[([^\]]*)\]\(/gu;
-// Python's re.I without its \b: case by hand (its `i` also matches İ and ı), so a lookaround never case-folds U+0345
-const IMG_HTML = new RegExp(`<[iIİı][mM][gG](?![${WORD}])[^>]*>`, 'gu');
+const IMG_HTML = /<img\b[^>]*>/giu;
 const LINK_MD = /(?<!!)\[([^\]]+)\]\([^)]+\)/gu;
-const LINK_HTML = new RegExp(`<[aA](?![${WORD}])[^>]*>(.*?)</[aA]>`, 'gu');
-// Python's \s and \b (a boundary of its \w), which reach past ASCII: a YAML key as [\w-]+\s*: reads it
-const KEY = new RegExp(`^[${WORD}-]+${S}*:`, 'u');
-const YAMLISH = new RegExp(`^(${S}|-(${S}|$)|#)`, 'u');
-const ALT = new RegExp(`(?<![${WORD}])[aA][lL][tT]${S}*=`, 'u');
+const LINK_HTML = /<a\b[^>]*>(.*?)<\/a>/giu;
+const KEY = new RegExp(`^[${WORD}-]+\\s*:`, 'u');
+const YAMLISH = /^(\s|-(\s|$)|#)/u;
+const ALT = /\balt\s*=/iu;
 
 function markdownFiles(): string[] {
   const out = Bun.spawnSync(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '*.md'], { stderr: 'inherit' });
@@ -46,13 +44,13 @@ function problems(path: string): Problem[] {
   // YAML front matter is metadata, not rendered Markdown: a first line ---, a key: on the next line, then only
   // key:, indented, list, comment or blank lines up to a closing --- or ... at the start of a line (as in
   // SKILL.md). Anything else is a thematic break and the text after it is checked.
-  const closing = lines.slice(1).findIndex((l) => ['---', '...'].includes(rstrip(l)));
+  const closing = lines.slice(1).findIndex((l) => ['---', '...'].includes(l.trimEnd()));
   const end = closing < 0 ? 0 : closing + 1;
-  const yamlish = (l: string) => !strip(l) || KEY.test(l) || YAMLISH.test(l);
-  const front = lines.length > 1 && rstrip(lines[0]!) === '---' && KEY.test(lines[1]!) && lines.slice(1, end).every(yamlish) ? end : 0;
+  const yamlish = (l: string) => !l.trim() || KEY.test(l) || YAMLISH.test(l);
+  const front = lines.length > 1 && lines[0]!.trimEnd() === '---' && KEY.test(lines[1]!) && lines.slice(1, end).every(yamlish) ? end : 0;
   lines.forEach((line, i) => {
     const n = i + 1;
-    const stripped = strip(line);
+    const stripped = line.trim();
     if (front && n <= front + 1) return;
     const m = /^(```+|~~~+)/u.exec(stripped);
     if (m) {
@@ -64,14 +62,14 @@ function problems(path: string): Problem[] {
     const h = HEADING.exec(line);
     if (h && !line.startsWith('#!')) {
       const depth = h[1]!.length;
-      if (!strip(h[2] ?? '')) found.push([n, 'heading-empty', stripped]);
+      if (!h[2]?.trim()) found.push([n, 'heading-empty', stripped]);
       if (level && depth > level + 1) found.push([n, 'heading-skip', stripped]);
       level = depth;
     }
-    for (const [, alt] of text.matchAll(IMG_MD)) if (!strip(alt!)) found.push([n, 'img-alt', stripped]);
+    for (const [, alt] of text.matchAll(IMG_MD)) if (!alt!.trim()) found.push([n, 'img-alt', stripped]);
     for (const [tag] of text.matchAll(IMG_HTML)) if (!ALT.test(tag)) found.push([n, 'img-alt', stripped]);
     for (const [, label] of [...text.matchAll(LINK_MD), ...text.matchAll(LINK_HTML)]) {
-      const plain = lower(strip(label!.replace(/<[^>]+>|[*_`]/gu, '')));
+      const plain = label!.replace(/<[^>]+>|[*_`]/gu, '').trim().toLowerCase();
       if (VAGUE.has(plain)) found.push([n, 'link-text', stripped]);
     }
   });

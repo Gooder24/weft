@@ -9,7 +9,7 @@
 // than MAX_VERSION, which fonts do not draw yet.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { lower, splitLines, stripMarks, WORD } from './py-text.ts';
+import { splitLines, WORD } from './text.ts';
 
 const EMOJI = '18.0.0';
 const CLDR = '49.0.0';
@@ -42,7 +42,7 @@ const cldr = (kind: 'full' | 'derived-full', dir: string, lang: string) =>
   `https://raw.githubusercontent.com/unicode-org/cldr-json/${CLDR}/cldr-json/cldr-annotations-${kind}/${dir}/${lang}/annotations.json`;
 
 // lower case without accents, as the picker's search compares
-const norm = (text: string) => stripMarks(lower(text));
+const norm = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
 const notes: Record<string, Annotations> = {};
 for (const lang of ['sk', 'en']) {

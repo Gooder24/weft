@@ -4,7 +4,7 @@
 // uses. A string that must stay Slovak (data sent to people, a key the bridge compares) gets `// i18n-ignore` on its
 // line. Usage: bun tools/i18n-check.ts [--stale]
 import { join, relative } from 'node:path';
-import { ALPHA, byCodePoint, byPathParts, D, lower, readText, S, splitLines, WORD } from './py-text.ts';
+import { byCodePoint, byPathParts, readText, splitLines, WORD } from './text.ts';
 
 const APP = join(import.meta.dir, '..', 'app', 'src');
 // mirror-text.ts: what a group's copy says to the people in it, always Slovak; the sentences Weft itself shows are in main/.
@@ -13,23 +13,17 @@ const FILES = [...new Bun.Glob('**/*.ts').scanSync({ cwd: APP, dot: true })]
   .sort(byPathParts)
   .map((p) => join(APP, p));
 const SK = /[áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ]/u;
-// Slovak's short words that a sentence without diacritics still has („8 z 10“, „denne po“). Python's re.I also took
-// İ and ı for i, which the u flag's case folding does not (it already takes ſ for s and K for k).
-const SMALL_WORDS = 'z|zo|v|vo|do|od|pre|po|je|sa|nie|alebo|cez|za|pri|ku|so|aj|ani|ako|už|len|dnes|teraz'.replaceAll('i', '[iİı]');
-const SMALL = new RegExp(`(?:^|${S})(${SMALL_WORDS})${S}`, 'iu');
+// Slovak's short words that a sentence without diacritics still has („8 z 10“, „denne po“).
+const SMALL_WORDS = 'z|zo|v|vo|do|od|pre|po|je|sa|nie|alebo|cez|za|pri|ku|so|aj|ani|ako|už|len|dnes|teraz';
+const SMALL = new RegExp(`(?:^|\\s)(${SMALL_WORDS})\\s`, 'iu');
 const REGEX_BEFORE = new Set([...'(,=:[!&|?{};+-*%<>~^', 'return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'new', 'throw', '']);
 const WORDS = new RegExp(`[${WORD}]{3,}`, 'gu');
 const IDENT = new RegExp(`[${WORD}$]+`, 'uy');
-const EN_LINE = new RegExp(`^${S}*("(?:[^"\\\\]|\\\\.)*"): ("(?:[^"\\\\]|\\\\.)*"),$`, 'u');
-// str.isalnum() and str.isalpha() in Python's Unicode: \w without the underscore
-const ALNUM = new RegExp(`^(?!_)[${WORD}]$`, 'u');
+const EN_LINE = new RegExp(`^\\s*("(?:[^"\\\\]|\\\\.)*"): ("(?:[^"\\\\]|\\\\.)*"),$`, 'u');
+const ALNUM = /^[\p{L}\p{N}]$/u;
 const isAlnum = (c: string) => ALNUM.test(c);
-const ISALPHA = new RegExp(`^${ALPHA}$`, 'u');
-// str.isspace() and str.strip(): Python's whitespace, which has \x1c-\x1f and not \ufeff
-const SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\p{Zs}\\u2028\\u2029';
-const isSpace = (c: string) => new RegExp(`^[${SPACE}]$`, 'u').test(c);
-const strip = (s: string) => s.replace(new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, 'gu'), '');
-const lstrip = (s: string) => s.replace(new RegExp(`^[${SPACE}]+`, 'u'), '');
+const ISALPHA = /^\p{L}$/u;
+const isSpace = (c: string) => /^\s$/u.test(c);
 
 type Literal = [start: number, end: number, kind: 'str' | 'tpl', parts: string[], prev: string];
 
@@ -127,7 +121,7 @@ function unescape(s: string): string {
 }
 
 const json = (s: string) => JSON.stringify(s);
-const words = (s: string) => lower(s).match(WORDS) ?? [];
+const words = (s: string) => s.toLowerCase().match(WORDS) ?? [];
 
 const en = new Map<string, string>();
 for (const line of splitLines(readText(join(APP, 'i18n-en.ts')))) {
@@ -151,20 +145,20 @@ for (const path of FILES) {
     if ((lines[line - 1] ?? '').includes('i18n-ignore')) continue;
     const text = parts.map(unescape).join('{}');
     const wrapped = (prev === 'T' && kind === 'tpl') || src.slice(Math.max(0, start - 2), start) === 'T(';
-    const after = lstrip(src.slice(end, end + 40));
+    const after = src.slice(end, end + 40).trimStart();
     if (after.startsWith(':') && (prev === '{' || prev === ',')) continue; // an object key
-    if (prev === 'import' || strip(src.slice(Math.max(0, start - 5), start)).endsWith('from')) continue;
+    if (prev === 'import' || src.slice(Math.max(0, start - 5), start).trim().endsWith('from')) continue;
     if (wrapped) {
       used.add(text);
       const english = en.get(text);
       if (english === undefined) bad.push(`${name}:${line}: no English for ${json(text)}`);
-      else if (text.split('{}').length - 1 !== (english.match(new RegExp(`\\{${D}*\\}`, 'gu')) ?? []).length) bad.push(`${name}:${line}: English has other placeholders than ${json(text)}`);
+      else if (text.split('{}').length - 1 !== (english.match(new RegExp(`\\{\\d*\\}`, 'gu')) ?? []).length) bad.push(`${name}:${line}: English has other placeholders than ${json(text)}`);
       continue;
     }
     const ws = words(text);
     if (/^[a-z0-9 ]+$/u.test(text) && text.split(' ').length - 1 >= 2) continue; // search keywords (Ctrl+K), both languages
     const bare = text.replace(/\{\}/gu, ' ');
-    if (SK.test(bare) || (ws.length && ws.some((w) => vocab.has(w)) && strip(text).includes(' ')) || SMALL.test(bare)
+    if (SK.test(bare) || (ws.length && ws.some((w) => vocab.has(w)) && text.trim().includes(' ')) || SMALL.test(bare)
       || (en.has(text.replace(/[.:…]+$/u, '')) && !en.has(text))) {
       bad.push(`${name}:${line}: not wrapped in T: ${[...json(text)].slice(0, 90).join('')}`);
     }
