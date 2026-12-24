@@ -33,3 +33,10 @@ export function keptFor<T>() {
     return answer;
   };
 }
+/** Whether two pieces of JSON say the same (the order of an object's keys does not matter). */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>, keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => k in y && sameData(x[k], y[k]));
+}
