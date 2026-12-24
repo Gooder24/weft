@@ -13,7 +13,7 @@ const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', cs
 const typeOf = (path: string) => TYPES[path.split('.').pop()!] ?? 'application/octet-stream';
 const walk = (dir: string): string[] => readdirSync(dir).sort().flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
 export type Files = Map<string, Uint8Array>;
-const read = (dir: string): Files => new Map(walk(dir).map((p) => [relative(dir, p), readFileSync(p)]));
+const read = (dir: string): Files => new Map(walk(dir).filter((p) => !p.endsWith('.br')).map((p) => [relative(dir, p), readFileSync(p)])); // .br: only how Caddy sends a file
 
 const K = 8, TRIES = 48;
 /** What of `target` is copied from `base` and what is new. */

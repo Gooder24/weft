@@ -1,6 +1,7 @@
 // Builds Weft's client into a staging folder the way asus serves it (tools/deploy-app publishes it):
 //   <out>/releases/<id>/   the immutable release: bun build of app/src, app/'s static files, absolute asset paths
-//                          pinned to /releases/<id>/ (also in index.html), so an open window never mixes releases
+//                          pinned to /releases/<id>/ (also in index.html), so an open window never mixes releases;
+//                          beside each text file its .br, which Caddy sends instead (a fifth less than its gzip)
 //   <out>/                 the same files unpinned (stable copies for old windows), index.html and sw.js of the
 //                          release, release.json ({ id }) and build.json ({ id, commit }: what --check rebuilds)
 // The id is the first 20 hex of a SHA-256 over every release file and this builder, so the same source gives the same
@@ -13,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { brotliCompressSync, constants } from 'node:zlib';
 
 const ROOT = join(import.meta.dir, '..');
 const APP = join(ROOT, 'app'), SRC = join(APP, 'src');
@@ -95,6 +97,10 @@ export async function build(out: string, commit: string) {
   put(join('releases', id, 'index.html'), html);
   put('index.html', html);
   const releaseFiles = walk(join(out, 'releases', id)).map((p) => `/${relative(out, p)}`);
+  for (const f of releaseFiles) if (/\.(js|css|json|svg|html)$/.test(f)) {
+    const data = readFileSync(join(out, f));
+    put(`${f}.br`, brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_SIZE_HINT]: data.length, [constants.BROTLI_PARAM_LGWIN]: 24 } }));
+  }
   put('sw.js', fill(fill(fill(sw, 'RELEASE', id), 'RELEASE_FILES', releaseFiles), 'FILES', ['/', ...assets]));
   put('release.json', `${JSON.stringify({ id })}\n`);
   put('build.json', `${JSON.stringify({ id, commit })}\n`);
