@@ -2,7 +2,7 @@ import { canCategorize, editCommunities } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, Child, Entry, LinkApp, Login, MailDraft, Overlay, Room, StashFile } from '../types.ts';
 import { icon } from '../icons.ts';
-import { msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, renderSoon, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, takeFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats } from './all.ts';
+import { msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, takeFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -65,7 +65,7 @@ export function mailView(key: string) {
   const m = S.mails.get(key)!;
   if (m.lost?.length && !tried.has(key)) void bringFiles(key);
   // What Karchi writes is kept at once, and its row in the inbox says it.
-  const wrote = () => { m.changed = true; m.failed = false; saveNew(); renderSoon(); };
+  const wrote = () => { m.changed = true; m.failed = false; saveNew(); typedSoon(); };
   const accounts = mailAccounts();
   const sender = mailFrom(m);
   const files = S.attach.get(key) || [];
