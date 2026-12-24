@@ -99,6 +99,8 @@ export interface Room {
   orderOf?: { version: number; map: Map<string, number> };
   /** main/18-model.ts roomModel(): what the inbox and the chat show of it, kept per version. */
   model?: RoomModel | null;
+  /** The redraw (renderEpoch) its model was last looked at in. */
+  modelAt?: number;
 }
 /** main/07-batches.ts roomModel(): a room's messages as the chat shows them, rebuilt when the room changes. */
 export interface RoomModel {
@@ -157,6 +159,8 @@ export interface Overlay {
   contacts?: BridgeContact[]; found?: BridgeContact[]; only?: string | null;
   /** Ctrl+K's search (main/35-search-new-chat-menus.ts): what it gathered, what a longer query reuses, the server's, the archive's and the device's messages, the rows still to draw. */
   base?: SearchBase | null; narrow?: SearchNarrow | null; scan?: SearchScan; sections?: [string, SearchRow[]][];
+  /** Ctrl+K: what its rows show now (rowsSig). */
+  shows?: string;
   /** When its field was typed into last. */
   typed?: number; server?: Ev[]; archive?: Ev[]; device?: { ev: Ev; text: string; by?: string }[];
   /** results of `server` (by their id) whose message is not loaded -> that message as the device's copy holds it (main/52-search-in-the-device.ts DeviceSaid) */

@@ -197,7 +197,8 @@ export function ctxMenu(o: Overlay, groups: Child[][]) {
 // opened, when those are older), and more right after it is on screen; scrolling near the top draws CHAT_MORE
 // older ones before asking the server for history.
 export const CHAT_FIRST = 15;
-export const CHAT_MORE = 25;
+export const CHAT_MORE = 10;
+let nearQueued = 0;
 export let drawnChat: string | null = null;
 // Where Karchi was in each chat (by inbox key): the message at the top, how far below the top it was and where the
 // chat was drawn from. Kept when he leaves the chat or it is merged, so coming back shows the same place; a chat left
@@ -252,12 +253,32 @@ export function spotCanCome(r: Room) {
   return t.holder.drawFrom !== t.msgs[0]?.event_id || t.parts.some((x) => !x.historyDone);
 }
 
+/** Scrolling up nears the first message drawn: older ones already here are drawn before he gets to them. */
+let lastTop = 0;
+export function chatScrolled(r: Room, box: HTMLElement) {
+  const top = box.scrollTop, up = top < lastTop;
+  lastTop = top;
+  if (top < 300 || (up && top < 1200 && box.querySelector(':scope > .cstart:empty'))) chatNearTop(r);
+}
+
 /** Near the top of the open chat: older messages already here are drawn, else the server is asked for more (in a
  *  merged chat, by the chat that has loaded the least far back). */
 export function chatNearTop(r: Room) {
   const t = timelineOf(r);
   const from = chatFrom(t.holder, t.msgs);
-  if (from > 0) { t.holder.drawFrom = t.msgs[Math.max(0, from - CHAT_MORE)]!.event_id; renderChat(); return; }
+  if (from > 0) {
+    // A few at a time, one time a frame, so the wheel never waits; a remembered place comes in larger steps.
+    if (spotWant) { t.holder.drawFrom = t.msgs[Math.max(0, from - 25)]!.event_id; renderChat(); return; }
+    nearQueued ||= requestAnimationFrame(() => {
+      nearQueued = 0;
+      if (S.selected !== r.id) return;
+      const v = timelineOf(r), at = chatFrom(v.holder, v.msgs);
+      if (at <= 0) return;
+      v.holder.drawFrom = v.msgs[Math.max(0, at - CHAT_MORE)]!.event_id;
+      renderChat();
+    });
+    return;
+  }
   t.holder.revealOlder = true;
   const next = t.parts.filter((x) => !x.historyDone).sort((a, b) => oldestTs(b) - oldestTs(a))[0];
   if (next) loadRoomHistory(next);

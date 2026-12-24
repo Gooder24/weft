@@ -3,7 +3,7 @@ import type { SideSections } from './53-sidebar.ts';
 import type { Child, Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { ref, copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle } from './all.ts';
+import { ref, copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle, newsWaits, refreshNews } from './all.ts';
 import { loadBot } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
@@ -583,10 +583,27 @@ export function renderChat() {
   chatAlone = !S.panel && !S.overlay && S.surface !== 'feed' && lastDrawn?.open?.kind === 'room' && lastDrawn.open.key === selKey() && lastDrawn.box === S.box;
   try { render(); } finally { chatAlone = false; }
 }
+/** A chat was just picked in the list: it is drawn first, alone with its row marked, and the list beside it (one less
+ *  unread, another title) right after it is on the screen. */
+export function renderOpened() {
+  const open = lastDrawn?.list.find((e) => e.key === selKey());
+  const row = open?.kind === 'room' && !newsWaits() && document.querySelector<HTMLElement>(`.sidelist > .item[data-key="${CSS.escape(open.key)}"]`);
+  if (!row) return render();
+  const was = lastDrawn!;
+  lastDrawn = { ...was, open: open! };
+  opening = true;
+  renderChat();
+  if (!opening) return; // the whole window was drawn
+  opening = false;
+  for (const x of document.querySelectorAll('.sidelist > .item.sel')) x.classList.remove('sel');
+  row.classList.add('sel');
+  requestAnimationFrame(() => setTimeout(refreshNews));
+}
+let opening = false;
 function chatAgain(): Child[] | null {
   const root = document.getElementById('app')!, side = root.querySelector(':scope > .shell > .side'), chat = root.querySelector(':scope > .shell > .workarea > .workspace-message');
   const { list, open } = lastDrawn!;
-  if (!side || chat?.getAttribute('data-key') !== `open:${open!.key}` || root.querySelector('.home')) return null;
+  if (!side || (!opening && (chat?.getAttribute('data-key') !== `open:${open!.key}` || root.querySelector('.home')))) return null;
   keepDraw('entries', list);
   if (!preview()) { findNewStart(open!); for (const r of (open!.rooms || [open!.room]) as Room[]) markRoomRead(r); }
   return [
@@ -599,6 +616,7 @@ function chatAgain(): Child[] | null {
 export function mainView(): Child[] {
   const again = chatAlone && chatAgain();
   if (again) return again;
+  opening = false;
   let list = entries(mailBox());
   let open = list.find((e) => e.key === selKey()) || null;
   if (open?.kind !== 'room') S.newFor = null;

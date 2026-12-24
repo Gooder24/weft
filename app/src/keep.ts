@@ -4,6 +4,7 @@
 let drawing = false;
 const answers = new Map<string, unknown>();
 export function startDraw() { drawing = true; answers.clear(); }
+export const isDrawing = () => drawing;
 export function endDraw() { drawing = false; answers.clear(); }
 /** `make()`, once per redraw under this `key`; outside a redraw always made anew. */
 export function perDraw<T>(key: string, make: () => T): T {

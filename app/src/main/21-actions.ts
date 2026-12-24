@@ -1,6 +1,6 @@
 import type { CallError, Content, Ev, Login, Obj, Thread } from '../types.ts';
 import { T } from '../i18n.ts';
-import { noteAccount, accountPending, EDU_FILES, EDU_REPLIES, OPENED, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduTakeBackTo, eduUpload, goOffline, isNetErr, readJson, refresh, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl, chatFind, isEduNew, newHas, addEdu, takeStashKey } from './all.ts';
+import { noteAccount, accountPending, EDU_FILES, EDU_REPLIES, OPENED, PREFS, REPLY_TO_KEY, S, SEEN, boxNow, bridge, call, deleteDraft, eduTakeBackTo, eduUpload, goOffline, isNetErr, readJson, refresh, feed, feedFromLocation, groupOf, isUnread, keepRetry, mergeData, mergeKey, noteOpened, prefs, putAccount, q, refreshLogins, render, retryOf, saveSession, selectedFromHash, setDraft, show, txnId, viaRoom, workspaceUrl, chatFind, isEduNew, newHas, addEdu, takeStashKey, renderOpened } from './all.ts';
 // ------------------------------------------------------------------ actions
 /** The sign-in steps of the EduPage bridge: its step id, instructions and the fields Karchi types. */
 type EduStep = { step_id?: string; type?: string; login_id?: string; instructions?: string; user_input?: { fields?: { id: string; [k: string]: unknown }[]; [k: string]: unknown }; [k: string]: unknown };
@@ -239,7 +239,7 @@ export function select(id: string | null) {
   if (id) history.pushState({ thread: id }, '', workspaceUrl(id, false));
   else if (was) history.pushState({ closed: true }, '', workspaceUrl(null, false));
   else history.replaceState(null, '', workspaceUrl(null, false));
-  render();
+  if (id) renderOpened(); else render();
   focusOpened();
 }
 

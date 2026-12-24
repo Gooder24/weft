@@ -263,13 +263,16 @@ export function loadRoomHistory(r: Room) {
   if (!r.loading) {
     r.historyPage = historyPage(r);
     const open = r.loading && S.rooms.get(S.selected!);
-    if (open && timelineOf(open).parts.includes(r)) requestAnimationFrame(() => { if (r.loading) refreshNews(true); }); // the rail's arrow shows it is loading
+    if (open && timelineOf(open).parts.includes(r)) setTimeout(() => { if (r.loading) refreshNews(true); }, 150); // the rail's arrow shows it is loading
   }
   return r.historyPage;
 }
 /** One page further back: from the device's copy while it reaches the chat's loaded messages (keptReaches), else from
  *  asus. `stored` (the copy's own paging, keepAllHistory): always asus, bigger pages, only what it has (no bridge is
  *  asked), nothing is drawn, and a failure is only returned, never tried again by itself. */
+const pause = () => new Promise<void>((ok) => { setTimeout(ok); });
+/** Whether a page of older messages changes the open chat alone: the chat's newest message, which the list shows, stays. */
+export const olderOnly = (r: Room) => { const tip = roomModel(r).messages.at(-1); return () => !!tip && !r.unread && roomModel(r).messages.at(-1) === tip; };
 export async function historyPage(r: Room, stored = false): Promise<boolean | void> {
   if (r.loading || r.historyDone) return;
   r.paged = true;
@@ -286,7 +289,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   if (r.loading || r.historyDone) return;
   if (Date.now() < (r.archiveRetry || 0)) return;
   r.loading = true;
-  const alone = roomModel(r).messages.length >= 30;
+  const alone = olderOnly(r);
   const epoch = r.epoch; // a limited sync empties the room meanwhile: an answer from before it is dropped
   let ok = true;
   try {
@@ -312,8 +315,10 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
     ok = false;
   }
   if (!ok && !stored) retryHistory(r);
+  // What the chat now holds is worked out apart from drawing it, so neither holds up a key or the wheel for long.
+  if (!stored) { await pause(); roomModel(r); await pause(); }
   r.loading = false;
-  if (!stored) refreshNews(alone);
+  if (!stored) refreshNews(alone());
   return ok;
 }
 

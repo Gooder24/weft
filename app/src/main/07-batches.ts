@@ -1,7 +1,8 @@
+import { isDrawing } from '../keep.ts';
 import { T } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import type { Content, Ev, Member, Obj, Room, RoomModel, Entry } from '../types.ts';
-import { mirrorMark, mirrorRoom, mirrorWords, codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isConnector, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf } from './all.ts';
+import { mirrorMark, mirrorRoom, mirrorWords, codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isConnector, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf, ownLast, renderEpoch } from './all.ts';
 // ------------------------------------------------------------------ batches
 
 /** Messages from others come when Karchi wants them: when he asks ('manual': the eye) or at the times he sets
@@ -510,6 +511,9 @@ export function mediaFillIn(r: Room, ev: Ev) {
 
 /** Messages of a room with edits, reactions and deletions applied; cached per room version. */
 export function roomModel(r: Room): RoomModel {
+  // One redraw asks for every chat's model many times: what reading windows and work let in is looked at once in it.
+  if (r.model && r.modelAt === renderEpoch && isDrawing() && r.model.version === r.version) return r.model;
+  r.modelAt = renderEpoch;
   const cut = roomCut(r);
   const work = workTimes();
   const talk = talkOf(r);
