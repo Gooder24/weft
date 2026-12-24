@@ -51,10 +51,21 @@ export default async function ({ page, key, texts }: Weft) {
 
   await clickText(page, '.feed-yt button', 'Zastaviť čas');
   await until(page, () => !document.querySelector('.feed-yt iframe') && !!document.querySelector('.feed-yt-closed button'), 'po Zastaviť čas video ostalo');
-  await page.evaluate(() => document.querySelector<HTMLElement>('.feed-read')!.focus());
-  await key('Enter');
+  await key('Enter'); // the button is gone, the keyboard stayed in the reader
   await until(page, () => !!document.querySelector('.feed-yt iframe'), 'hodina sa po zastavení nedá spustiť znova');
   if (!(await player()).includes('start=42')) fail(`video nepokračuje, kde skončilo: ${await player()}`);
+
+  // Closed with the hour running and opened again: where it was left.
+  await page.evaluate(() => {
+    const f = document.querySelector<HTMLIFrameElement>('.feed-yt iframe')!;
+    window.dispatchEvent(new MessageEvent('message', { origin: 'https://www.youtube-nocookie.com', source: f.contentWindow, data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 300.5, playerState: 1 } }) }));
+  });
+  await key('Escape');
+  await until(page, () => !document.querySelector('.feed-read'), 'Escape čítačku nezavrie');
+  await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.feed-row')].find((r) => r.textContent!.includes('Kreslíme svetlom naživo'))!.focus());
+  await key('Enter');
+  await until(page, () => !!document.querySelector('.feed-yt iframe'), 'znova otvorené video sa neukáže');
+  if (!(await player()).includes('start=300')) fail(`znova otvorené video nezačína, kde skončilo: ${await player()}`);
 
   await page.evaluate(() => { Object.assign((window as unknown as W).__hour, { open: false, left: 0 }); });
   await until(page, () => !document.querySelector('.feed-yt iframe') && (document.querySelector('.feed-yt')?.textContent ?? '').includes('Dnešná hodina YouTube je minutá'), 'po hodine video ostalo otvorené');

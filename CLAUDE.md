@@ -706,7 +706,7 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   or `weft file ID` asks, after Discord re-signs its expired link (`POST /attachments/refresh-urls`). A server's
   channels are titled „#kanál · Server“. Check: `overenie/discord-files/run.sh`. Collected Discord polls show as
   polls with Discord's counts as collected (archive `poll`, read-only); live ones come from the bridge patch
-  `server/bridges/discord-polls.patch` on v0.7.7 (MSC3381 start with counts in `sk.karchi.discord.poll`, kept current
+  `server/bridges/discord-polls.patch` (MSC3381 start with counts in `sk.karchi.discord.poll`, kept current
   by edits, Karchi's vote sent to Discord). `server/bridges/build-discord-weft` builds the running bridge: polls,
   `discord-weft.patch` (friends for Ctrl+N), `discord-weft-profile.patch` and `discord-weft-strangers.patch` (replies to non-friends Karchi allowed: the first message asks „Poslať aj tak?“, Settings → Účty → Discord takes it back; list in `discord/weft-strangers.json`; check `features/discord-cudzim-odpovedat`) and `discord-weft-blocked.patch` (error 40333 is Cloudflare refusing the bridge's TLS fingerprint before Discord sees the request: tried again after 5, 15 and 40 s; when it lasts, take a newer uTLS from upstream, `BASE` in the script; check `features/stav-spravy-neznamy`) and `discord-weft-seen.patch` (below), in that order, with `-tags nocrypto`, into asus
   `~/matrix-spike/bin/mautrix-discord` (the plain 0.7.7 is `mautrix-discord.bak-20261119-polls`). Check: `overenie/discord-ankety/run.sh`. Settings → Účty → Discord (its row
@@ -861,7 +861,7 @@ Real data through a tunnel, every write faked:
       NODE_PATH=/tmp/acc-test/node_modules tools/browser-slot node <test>.cjs
 
 Every run that starts a browser goes through `tools/browser-slot` (`overenie/run.sh` does it by itself): one
-browser per machine at a time, capped at 1.5 GB, so parallel threads queue instead of freezing a 3.7 GB machine.
+browser per machine at a time, capped at 1.5 GB (2.5 GB with 12 GB of memory or more), so parallel threads queue instead of freezing a 3.7 GB machine.
 Weft is developed on asus in `~/weft` (T3 project „Weft“ on asus), next to the server it serves, not on dell or
 e540: their 3.7 GB could not hold several Weft threads with their browsers (dell froze on 2026-11-07 and again
 later). Start a verifier (skill `overenie`) only with `tools/verify-on-asus <brief> [verdict]`: it runs as a

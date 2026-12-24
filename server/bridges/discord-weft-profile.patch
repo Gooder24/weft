@@ -9,7 +9,7 @@ servers, connected accounts, through the bridge's own session like Discord's pro
 A profile Discord does not show (not friends, no shared server) answers 403. Activity from the gateway's presences
 (PRESENCE_UPDATE and READY_SUPPLEMENTAL merged_presences, which discordgo drops for friends), kept in memory only.
 
-Build on asus (v0.7.7, encryption is off there): go build -tags nocrypto -o mautrix-discord .
+Build on asus: server/bridges/build-discord-weft.
 
 Applies after discord-polls.patch and discord-weft.patch (server/bridges/build-discord-weft); its type of
 connected accounts is weftLinkedAccount, since discord-weft.patch has a weftAccount.

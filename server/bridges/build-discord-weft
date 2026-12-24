@@ -16,8 +16,8 @@ export PATH=$HOME/sdk/go1.27.3/bin:$PATH
 if [ ! -d "$SRC" ]; then git clone -q https://github.com/mautrix/discord "$SRC"; fi
 cd "$SRC"
 git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q https://github.com/mautrix/discord main
+git reset -q --hard && git clean -qfd # the patches of the build before
 git checkout -q --detach "$BASE"
-git reset -q --hard && git clean -qfd
 for p in discord-polls discord-weft discord-weft-profile discord-weft-strangers discord-weft-blocked discord-weft-seen; do git apply "$HERE/$p.patch"; done
 # encryption.allow is false in the bridge's config; nocrypto needs no libolm on asus.
 go vet -tags nocrypto .

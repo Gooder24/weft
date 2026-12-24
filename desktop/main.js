@@ -1361,15 +1361,22 @@ function lockLink(contents, entry) {
   // A scroll counts: the next short or reel comes by the wheel or touchpad.
   const TOUCH = ['mouseDown', 'mouseWheel', 'rawKeyDown', 'keyDown', 'touchStart', 'gestureTapDown', 'gestureScrollBegin', 'gestureFlingStart', 'gesturePinchBegin'];
   contents.on('input-event', (_e, input) => { if (TOUCH.includes(input.type)) entry.touched = true; });
+  // The link itself leads to YouTube (t.co): YouTube never goes over asus, so it opens as every YouTube link does.
+  const tube = (event, url) => {
+    if (entry.route === YT_ROUTE || entry.touched || !isYoutube(url)) return false;
+    event.preventDefault();
+    setImmediate(() => { if (!entry.win.isDestroyed()) entry.win.destroy(); openOutside(url); });
+    return true;
+  };
   // From a sign-in page, the network's next page (its feed) is refused and the window loads the link again.
   contents.on('will-navigate', (event, url) => {
-    if (home(url) || signIn(url) || own(url)) return;
+    if (tube(event, url) || home(url) || signIn(url) || own(url)) return;
     event.preventDefault();
     away(url);
     back();
   });
   contents.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
-    if (!isMainFrame || home(url) || signIn(url) || own(url, true)) return;
+    if (!isMainFrame || tube(event, url) || home(url) || signIn(url) || own(url, true)) return;
     event.preventDefault();
     away(url);
     back();

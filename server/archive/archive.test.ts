@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { Call } from '../lib/hs.ts';
 import { Beeper, BadPiece, OtherOffset } from './beeper.ts';
 import { BRIDGES, bridgeState, fetchMore } from './bridges.ts';
-import { acceptsGzip, conversations, etagMatches, historyPage, linkChat, roomStats, search, unlinkChat } from './core.ts';
+import { acceptsGzip, conversations, etagMatches, historyPage, joinChat, linkChat, messagePolls, roomStats, search, unlinkChat } from './core.ts';
 import { open, write } from './db.ts';
 import { Archive, config } from './index.ts';
 import { archiveTitles } from './discord.ts';
@@ -44,7 +44,7 @@ function archive(name: string) {
 describe('the chat list', () => {
   // It is made again after every new message: a walk over the whole collected history
   // read more than the unit's memory keeps, some 300 MB from the disk each time (2026-12-24).
-  test('never walks the collected history', () => {
+  test('never walks the collected history, nor does a question for a few of its messages', () => {
     const file = join(dir, 'chat-list.db');
     const first = open(file);
     first.exec(`CREATE TABLE history_data (message TEXT PRIMARY KEY, network TEXT NOT NULL, account TEXT NOT NULL,
@@ -55,7 +55,10 @@ describe('the chat list', () => {
     const spy = new Proxy(c, { get: (t, k) => k === 'query' ? (sql: string) => (asked.push(sql), t.query(sql)) : Reflect.get(t, k).bind?.(t) ?? Reflect.get(t, k) });
     conversations(spy);
     const plan = (table: string) => asked.flatMap((sql) => c.query(`EXPLAIN QUERY PLAN ${sql}`).values().map((r) => String(r[3]))).filter((l) => l.split(' ')[1] === table);
-    expect(plan('h')).toEqual(['SEARCH h USING COVERING INDEX history_data_network (network=?)']);
+    expect(plan('h')).toEqual(['SCAN h USING COVERING INDEX history_data_whatsapp']);
+    asked.length = 0;
+    messagePolls(spy, Array.from({ length: 200 }, (_, i) => `m${i}`));
+    expect(c.query(`EXPLAIN QUERY PLAN ${asked.at(-1)}`).values(...Array(200).fill('m')).map((r) => String(r[3]))).toEqual(['SEARCH history_data USING INDEX sqlite_autoindex_history_data_1 (message=?)']);
     c.close();
   });
 });
@@ -349,6 +352,19 @@ describe('HTTP', async () => {
     c.run("INSERT INTO messages VALUES ('gmail:b:1', 'gmail:b:t', 1710000000000, 'news@shop.example', 0, 'nový mail')");
     expect(await (await get('/_archive/chats')).text()).toContain('nový mail');
     expect(built).toBe(1);
+    c.run("UPDATE chats SET room = 'archive:ig1' WHERE id = 'ig1'");
+    c.run("INSERT INTO chats VALUES ('ig9', 'instagram', 'Janka', 'archive:ig9', 'instagram-export')");
+    c.run("INSERT INTO messages VALUES ('ig9:1', 'ig9', 1720000000000, 'Janka', 0, 'z druhého exportu')");
+    const jankas = async () => ((await (await get('/_archive/chats')).json()) as { chats: { id: string }[] }).chats.filter((x) => /ig[19]$/.test(x.id)).length;
+    expect(await jankas()).toBe(2);
+    built = 0;
+    expect(joinChat(c, 'ig9', 'ig1')).toBe(true); // by another process (main.ts join)
+    expect(await jankas()).toBe(1);
+    expect(built).toBe(1);
+    c.run("UPDATE chats SET room = NULL WHERE id = 'ig1'");
+    c.run("DELETE FROM messages WHERE chat = 'ig9'");
+    c.run("DELETE FROM chats WHERE id = 'ig9'");
+    c.run("DELETE FROM joined WHERE chat = 'ig9'");
     a.chatReader.ask = ask;
     c.run("DELETE FROM messages WHERE chat IN ('gmail:b:t', '!live:test')");
     c.run("DELETE FROM chats WHERE id IN ('gmail:b:t', '!live:test')");

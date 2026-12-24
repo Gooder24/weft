@@ -509,6 +509,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   function openReader(id: string) { state.reader = id; state.sel = id; refresh(); requestAnimationFrame(() => document.querySelector<HTMLElement>('.feed-read')?.focus()); }
   function closeReader() {
     const id = state.reader; state.reader = null;
+    yt.id = ''; // the same video opened again gets a new address, which starts where it was left
     // A post read past the drawn tiles gets its page drawn, so the focus has somewhere to land.
     const own = (id && profileOf.get(id)?.[0]?.id) || id;
     const at = tiles.findIndex((x) => x.id === own);
@@ -541,23 +542,31 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   const player = () => document.querySelector<HTMLIFrameElement>('.feed-yt iframe');
   const tell = (message: Record<string, unknown>) => player()?.contentWindow?.postMessage(JSON.stringify({ id: 1, channel: 'widget', ...message }), PLAYER);
   const minutesLeft = () => Math.ceil((yt.hour?.left ?? 0) / 60);
+  let presses = 0; // of start and pause
   async function askHour(what: 'status' | 'start' | 'pause' | 'seen') {
+    const pressed = what === 'start' || what === 'pause';
+    if (pressed) presses++;
+    const press = presses;
     const shows = () => JSON.stringify([yt.hour?.open, yt.hour?.broken, yt.hour?.error, minutesLeft(), yt.busy]);
     const was = shows();
-    yt.hour = await window.desktop!.youtube!(what).catch(() => ({ counted: true, open: false, left: 0, broken: true }));
+    const hour = await window.desktop!.youtube!(what).catch(() => ({ counted: true, open: false, left: 0, broken: true }));
+    if (press !== presses) return; // asked before the last press: its answer is old
+    yt.hour = hour;
     yt.busy = false;
     if (shows() !== was) refresh();
+    // The pressed button is gone; without this Enter and Space would have no reader to land in.
+    if (pressed && document.activeElement === document.body) document.querySelector<HTMLElement>('.feed-read')?.focus();
   }
   /** Every 2 s while a YouTube item is read: the hour may start, pause or end elsewhere, and it runs only while a video
-   *  is on the screen or plays. */
+   *  plays or stands in the focused window, as in the browser (a minimized Weft still says it is visible). */
   function followHour() {
     if (yt.timer) return;
     const look = async () => {
       const item = isOpen() && state.reader ? byId.get(state.reader) : null;
-      if (!item || cat(item) !== 'youtube') { yt.timer = 0; yt.plays = false; return; }
+      if (!item || cat(item) !== 'youtube') { Object.assign(yt, { timer: 0, plays: false, id: '', hour: null }); return; }
       const on = !!player();
       if (on && !yt.heard) tell({ event: 'listening' });
-      await askHour(on && (yt.plays || document.visibilityState === 'visible') ? 'seen' : 'status');
+      if (!yt.busy) await askHour(on && (yt.plays || document.hasFocus()) ? 'seen' : 'status');
       yt.timer = window.setTimeout(look, 2000);
     };
     yt.timer = window.setTimeout(look, 0);

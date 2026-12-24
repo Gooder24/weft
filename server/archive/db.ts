@@ -61,15 +61,17 @@ export function open(path: string) {
           INSERT INTO messages_fts (rowid, body) VALUES (new.rowid, new.body); END;
       INSERT INTO messages_fts (messages_fts) VALUES ('rebuild');`);
   }
-  if (hasHistory(c)) c.exec(HISTORY_NETWORK);
+  if (hasHistory(c)) c.exec(HISTORY_WHATSAPP);
   chmodSync(path, 0o600);
   return c;
 }
 
-/** One network's rows of the collected history without walking the others' raw messages. The chat list asks for WhatsApp's
- *  few after every new message; on asus that read 180 MB of Discord each time, more than the unit's memory keeps, about
- *  400 GB from the disk a day (2026-12-24). */
-export const HISTORY_NETWORK = 'CREATE INDEX IF NOT EXISTS history_data_network ON history_data (network, chat, message)';
+/** WhatsApp's few rows of the collected history without walking Discord's raw messages. The chat list asks for them after
+ *  every new message; on asus that read 180 MB of Discord each time, more than the unit's memory keeps, about 400 GB
+ *  from the disk a day (2026-12-24). Only WhatsApp's: an index by network also drew the questions for a few Discord
+ *  messages by id, which then read every Discord row (history_data_network, which goes). */
+export const HISTORY_WHATSAPP = `DROP INDEX IF EXISTS history_data_network;
+  CREATE INDEX IF NOT EXISTS history_data_whatsapp ON history_data (chat, message) WHERE network = 'whatsapp'`;
 
 const columns = (c: Database, table: string) => c.query(`PRAGMA table_info(${table})`).values().map((r) => String(r[1]));
 

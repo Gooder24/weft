@@ -250,12 +250,9 @@ export class Beeper {
    *  its rows (as the count said; without one, at most what was sent), first into the -wal and then into archive.db. */
   roomForImport(folder: string) {
     const backup = size(this.cfg.db) + size(`${this.cfg.db}-wal`);
-    const rows = this.planned.get(folder) ?? BigInt(Object.keys(BEEPER_FILES).reduce((n, f) => n + size(join(folder, f)), 0));
+    const rows = this.planned.get(folder) ?? Object.keys(BEEPER_FILES).reduce((n, f) => n + size(join(folder, f)), 0);
     const media = walk(join(folder, 'media')).reduce((n, f) => n + size(f), 0);
-    const free = freeBytes(join(this.cfg.db, '..'));
-    // As Python adds them: exactly while the count's sum is an int (past 2^53 too), in floats once it is a float.
-    if (typeof rows === 'bigint') return BigInt(free) >= BigInt(backup) + 2n * rows + BigInt(media) + BigInt(this.cfg.spare);
-    return free >= backup + 2 * rows + media + this.cfg.spare;
+    return freeBytes(join(this.cfg.db, '..')) >= backup + 2 * rows + media + this.cfg.spare;
   }
 
   /** systemd-run's prefix that gives the importer its own scope and memory limit, outside this service's cgroup (an

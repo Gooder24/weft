@@ -1362,6 +1362,8 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .caldual-sample { padding: 3px 10px; border-radius: 4px; font-size: 13px; font-weight: 600; }
 @media (max-width: 700px) {
   .calhead .caltitle { order: -1; flex-basis: 100%; margin: 0 0 4px; }
+  /* the class is made in calendarView: cal-${cal.view} */
+  .cal-week .calname { font-size: 11px; padding: 6px 0; }
   .calev small { display: none; }
   .calmonth { grid-auto-rows: minmax(64px, 1fr); }
 }

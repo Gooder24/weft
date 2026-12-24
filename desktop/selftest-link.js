@@ -220,7 +220,7 @@ module.exports = async function selftestLink(t) {
       if (u.pathname === '/accounts/login/') return r.end(page(big('login', 'Log in', 'href="#" onclick="document.cookie=\'signed=1; Path=/\'; location.href=\'/\'; return false"')));
       return r.end(page(`gram feed ${u.pathname}`));
     }
-    if (host === 'short.test') { r.writeHead(302, { location: 'http://book.test/story.php?story_fbid=5&id=7&tracking=1' }); return r.end(); }
+    if (host === 'short.test') { r.writeHead(302, { location: u.pathname === '/yt' ? 'https://youtu.be/abc' : 'http://book.test/story.php?story_fbid=5&id=7&tracking=1' }); return r.end(); }
     if (host === 'book.test') {
       if (u.pathname === '/story.php') return r.end(page(`<h1 id="story">story</h1>`));
       if (u.pathname === '/u/status/1' || u.pathname.startsWith('/u/status/1/')) return r.end(page(`<h1 id="post">post</h1>${big('photo', 'fotka', 'href="#" onclick="history.pushState({}, \'\', \'/u/status/1/photo/1\'); return false"')}`));
@@ -331,6 +331,10 @@ module.exports = async function selftestLink(t) {
     await t.openOutside('http://short.test/abc');
     const landed = await until(async () => at() === 'book.test/story.php?story_fbid=5&id=7&tracking=1' && await run('!!document.querySelector("#story")'));
     check('presmerovaný odkaz: okno ostane tam, kam viedol', landed && t.getLink().win === win(), at());
+    external.length = 0;
+    await t.openOutside('http://short.test/yt');
+    await until(() => external.length);
+    check('presmerovaný odkaz na YouTube: nikdy cez asus, ide ako každý odkaz na YouTube', external.join() === 'https://youtu.be/abc' && !t.getLink(), `${external.join(' ')} ${hits.at(-1)}`);
     await t.openOutside('http://book.test/u/status/1');
     await until(async () => at() === 'book.test/u/status/1' && await run('!!document.querySelector("#post")'));
     await click('#photo');

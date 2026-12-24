@@ -124,13 +124,15 @@ export function webUrl(url: unknown) {
   }
 }
 
-/** A feed's date as milliseconds: ISO 8601, else RFC 2822; 0 when it is neither. */
+/** A feed's date as milliseconds: ISO 8601, else RFC 2822; 0 when it is neither. Feeds also write two spaces, a weekday
+ *  in their own language, Central European time by its name and a space before the offset of an ISO time. */
 export function timestamp(text: unknown) {
-  const s = pyStr(truthy(text) ? text : '').trim();
+  const s = pyStr(truthy(text) ? text : '').trim().replace(/\s+/g, ' ').replace(/^[^\s\d,]+,? ?(?=\d)/, '')
+    .replace(/ CET$/, ' +0100').replace(/ CEST$/, ' +0200').replace(/^(\d{4}-\S+(?: \S+)?) (?=[+-]\d)/, '$1');
   try {
     return isoMs(s);
   } catch {
-    return (/^(\w+, *)?\d{1,2} \w{3,} \d{2,4} /.test(s) && Date.parse(s)) || 0;
+    return (/^\d{1,2}[ -]\w{3,}[ -]\d{2,4} /.test(s) && Date.parse(s)) || 0;
   }
 }
 

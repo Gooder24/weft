@@ -38,10 +38,11 @@ const SPACES = new RegExp(`${S}+`, 'g');
 const SKIP = /^(\+|instagram user|pouzivatel facebooku|wordle|webhook)|\(bot\)$/iu;
 const sorted = (xs: Iterable<string>) => [...xs].sort(byCodePoint);
 
-/** One key for a person's names across networks: 'Tomáš Kováč (WA)' and 'Tomas Kovac' meet. */
+/** One key for a person's names across networks: 'Tomáš Kováč (WA)' and 'Tomas Kovac' meet. The person's id, by which his
+ *  corrections are kept, comes from it, so what it takes for an accent (Latin, Arabic, Japanese) stays: not the ❤️ form of an emoji or a Thai vowel. */
 export function norm(name: string | null | undefined) {
   const n = pyStrip((name || '').replace(TAG, ''));
-  const plain = n.normalize('NFKD').replace(/\p{M}/gu, '');
+  const plain = n.normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0655\u3099\u309a]/g, '');
   return pyStrip(plain.toLowerCase().replace(SPACES, ' '));
 }
 

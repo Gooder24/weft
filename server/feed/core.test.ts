@@ -42,6 +42,10 @@ describe('feeds', () => {
     expect(timestamp('2026-03-29T02:30:00')).toBe(1774747800000); // in the spring gap
     expect(timestamp('Sun, 25 Oct 2026 02:30:00 +0000')).toBe(1792895400000);
     expect(timestamp('nope')).toBe(0);
+    for (const loose of ['Thu, 24 Dec 2026 10:00:00 CET', 'Thu, 24  Dec\n2026 10:00:00 +0100', 'Thu 24 Dec 2026 10:00:00 +0100', 'Št, 24 Dec 2026 10:00:00 +0100', '2026-12-24 10:00:00 +0100', '2026-12-24T10:00:00 +01:00']) {
+      expect(timestamp(loose)).toBe(1798102800000);
+    }
+    expect(timestamp('Fri, 24 Jul 2026 10:00:00 CEST')).toBe(1784880000000);
     expect(clean('<p>a&nbsp;&amp;b</p>\n\n\n\n  c &copy d &notit;')).toBe('a &b\n\nc © d ¬it;');
     expect(xHandle('https://mobile.twitter.com/Some_1/status/5')).toBe('Some_1');
     expect(xHandle('https://x.com/home')).toBeNull();

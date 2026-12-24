@@ -22,7 +22,7 @@ Kontrola je `features/<id>.check.ts`: dostane Weft otvorený v Chromiu proti fal
     bun features/run.ts --zmenene origin/main..HEAD     tie, ktorých Oblasti sa zmena dotkla (pre-push)
     tools/browser-slot bun features/run.ts --naozaj     tie s `Naozaj: áno` na Karchiho skutočných dátach
 
-`ok` funguje, `FAIL` pokazená fungujúca funkcia (beh skončí 1), `chýba` známa diera, `FUNGUJE` diera, ktorá už
+`ok` funguje, `FAIL` pokazená fungujúca funkcia (beh skončí 1), `znova` spadla popri iných a na konci pôjde ešte raz sama, `chýba` známa diera, `FUNGUJE` diera, ktorá už
 funguje: zmeň jej Stav. Screenshoty sú v `features/out/` (mimo gitu). Žiadna požiadavka neodíde mimo 127.0.0.1.
 
 `--naozaj` spustí klienta z tohto checkoutu na skutočnom Wefte na asuse ako Karchi (vlastné zariadenie „Weft:

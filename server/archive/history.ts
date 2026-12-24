@@ -14,7 +14,7 @@ import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { isoMs, isRecord, pyDumps } from '../lib/py.ts';
-import { HISTORY_NETWORK, open, write } from './db.ts';
+import { HISTORY_WHATSAPP, open, write } from './db.ts';
 import { channelOfChat } from './discord.ts';
 import { backupBeside, packed, sha256 } from './importing.ts';
 
@@ -463,7 +463,7 @@ export function importHistory(source: string, target: string, dryRun = false) {
         CREATE TABLE IF NOT EXISTS history_native (
             message TEXT NOT NULL, native_id TEXT NOT NULL, PRIMARY KEY(message,native_id));
         CREATE INDEX IF NOT EXISTS history_native_message ON history_native(message);
-        ${HISTORY_NETWORK};`);
+        ${HISTORY_WHATSAPP};`);
       write(c, () => {
         // The collector keeps each channel's current room in `channels`; its items keep the room of their day.
         let learned = new Map<string, string>();

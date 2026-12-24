@@ -1,7 +1,10 @@
 // What Weft's calendar does to a calendars.json, without files or network: the three-way merge with a computer's copy,
 // the edits Weft sends (ops), and the EduPage timetable put in.
 import { isDeepStrictEqual as same } from 'node:util';
-import { isoMs, isRecord, pyDumps, pyIter, pyRepr, pyStr, pyStrip, sortedJson, truthy } from '../lib/py.ts';
+import { isoMs, isRecord, pyDumps, pyIter, pyRepr, pyStr, pyStrip, truthy } from '../lib/py.ts';
+
+/** One spelling per JSON value: the identity of an event without a uid. */
+const sortedJson = (v: unknown) => pyDumps(v, null, { compact: true, sortKeys: true });
 
 export type Doc = Record<string, unknown>;
 type Obj = Record<string, unknown>;

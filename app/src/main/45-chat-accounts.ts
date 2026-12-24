@@ -719,7 +719,7 @@ export function accessSettings() {
         : inWeft ? T('Blokovaný odkaz a profil otvorí okno Weftu cez asus, len tú stránku. Len na tomto zariadení.')
           : T('Odkazy aj profily idú do tvojho prehliadača, blokované ostanú blokované. Len na tomto zariadení.') }),
     inWeft ? sk.more({ id: 'browser-how', label: T('Ako funguje okno Weftu') }, () => [
-      h('p', {}, T('Odkaz, ktorý tento počítač blokuje (Instagram, YouTube, Facebook, X), sa otvorí v okne, ktoré ide cez asus a ukáže len tú stránku. Klik inam ide do prehliadača, ak ho neblokuje, inak nikam.')),
+      h('p', {}, T('Odkaz, ktorý tento počítač blokuje (Instagram, Facebook, X), sa otvorí v okne, ktoré ide cez asus a ukáže len tú stránku. Klik inam ide do prehliadača, ak ho neblokuje, inak nikam.')),
       h('p', {}, T('Profil z Ctrl+N → Hľadať mimo kontaktov ukáže len meno a Sledovať či Pridať priateľa. Prihlásenie zdieľajú s oknom hovorov.'))]) : null);
 }
 

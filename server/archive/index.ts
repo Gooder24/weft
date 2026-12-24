@@ -110,7 +110,7 @@ export class Archive {
    *  at most ten minutes (another process that rewrites a message in place). Built in its own worker; requests
    *  meanwhile share the build. */
   async chatsBody(): Promise<ChatsBody> {
-    const [chats, gone] = this.c.query(`SELECT (SELECT count(*) || '/' || total(length(title)) || '/' || count(room) FROM chats WHERE room IS NULL OR room LIKE 'archive:%'),
+    const [chats, gone] = this.c.query(`SELECT (SELECT count(*) || '/' || total(length(title)) || '/' || count(DISTINCT coalesce(room, 'archive:' || id)) FROM chats WHERE room IS NULL OR room LIKE 'archive:%'),
         (SELECT count(*) || '/' || coalesce(max(at), 0) FROM mail_gone)`).values()[0]!;
     const key = `${this.chats.gen}|${this.arrived().old}|${chats}|${gone}`;
     if (this.chats.key === key && performance.now() - this.chats.at <= 600_000) return this.chats;
@@ -499,7 +499,6 @@ export class Archive {
       const report = await bp.run(folder, what === 'plan');
       if (report === null) return fail(409, 'another count or import is running');
       if (what === 'import') this.chatsChanged();
-      // json.dumps of what json.loads read: ints past 2^53 exact
       return new Response(pyDumps(report, null), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     } catch (e) {
       if (e instanceof TooLong) return fail(504, e.message);

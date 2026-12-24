@@ -90,7 +90,7 @@ if (naozaj) {
   real = realBase();
   login = await realLogin(real);
 }
-const atOnce = naozaj ? 1 : Number(process.env.WEFT_FEATURES_NARAZ) || Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
+const atOnce = naozaj ? 1 : Math.max(1, Math.floor(Number(process.env.WEFT_FEATURES_NARAZ) || Math.min(4, availableParallelism() / 2)));
 // Each feature gets a pretend server of its own, as made: what one check read, archived or sent never changes the next
 // one's chats (a check after others that read its chat failed on 2026-12-17).
 const browser = await puppeteer.launch({

@@ -87,7 +87,7 @@ export const failReason = (reason: string) => (/aren't on your friends list|not 
   : /did not start the thread/i.test(reason) ? T('Discord nezaložil vlákno, takže správa neodišla.')
   // Cloudflare in front of Discord stopped it (40333; discord-weft-blocked.patch tried again by itself first).
   : /40333|internal network error/i.test(reason) ? T('Discord teraz odmieta správy z Weftu, preto neodišla. Skús ju o chvíľu poslať znova alebo ju napíš v appke Discord.')
-  : /^HTTP 50[234]\b/.test(reason) ? T('Sieť má práve výpadok, preto neodišla. Skús ju o chvíľu poslať znova.')
+  : /^HTTP 50[234]\b/.test(reason) ? T('Sieť má práve výpadok. Pozri v čete na tej sieti, či správa neodišla, až potom ju pošli znova.')
   : /^You don't have the permissions to do that/i.test(reason) ? T('Na toto tu nemáš na Discorde práva, preto neodišla.')
   : /^Attachment is too large/i.test(reason) ? T('Súbor je pre Discord priveľký, preto neodišla.')
   : /^Message is too long/i.test(reason) ? T('Správa je pre Discord pridlhá, preto neodišla. Rozdeľ ju na kratšie.')

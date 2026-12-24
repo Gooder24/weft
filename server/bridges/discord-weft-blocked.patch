@@ -1,24 +1,35 @@
+diff --git a/poll.go b/poll.go
+index 53f7192..e1225e0 100644
+--- a/poll.go
++++ b/poll.go
+@@ -322,7 +322,10 @@ func (portal *Portal) handleMatrixPollResponse(sender *User, evt *event.Event) {
+ 		go portal.sendMessageMetrics(evt, errUserNotLoggedIn, "Ignoring")
+ 		return
+ 	}
+-	err := sendPollVote(sender.Session, poll.DiscordProtoChannelID(), poll.DiscordID, answers)
++	sess := sender.Session
++	err := weftPatientErr(portal.log, func() error { // Weft (weft_blocked.go)
++		return sendPollVote(sess, poll.DiscordProtoChannelID(), poll.DiscordID, answers)
++	})
+ 	if err != nil {
+ 		log.Err(err).Msg("Failed to send poll vote")
+ 	}
 diff --git a/portal.go b/portal.go
-index 01ac045..c7768fb 100644
+index 01ac045..13d9cee 100644
 --- a/portal.go
 +++ b/portal.go
-@@ -1623,7 +1623,14 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+@@ -1623,7 +1623,9 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
  			}
  			if !isWebhookSend {
  				// TODO save edit in message table
 -				msg, err = sess.ChannelMessageEdit(edits.DiscordProtoChannelID(), edits.DiscordID, discordContent, weftStranger...)
-+				edit := func() (*discordgo.Message, error) {
++				msg, err = weftPatient(portal.log, weftStranger != nil, func() (*discordgo.Message, error) { // Weft (weft_blocked.go)
 +					return sess.ChannelMessageEdit(edits.DiscordProtoChannelID(), edits.DiscordID, discordContent, weftStranger...)
-+				}
-+				if weftStranger == nil {
-+					msg, err = weftPatient(portal.log, edit) // Weft (weft_blocked.go)
-+				} else {
-+					msg, err = edit()
-+				}
++				})
  			} else {
  				msg, err = relayClient.WebhookMessageEdit(portal.RelayWebhookID, portal.RelayWebhookSecret, edits.DiscordID, &discordgo.WebhookEdit{
  					Content:         &discordContent,
-@@ -1742,16 +1749,24 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+@@ -1742,16 +1744,18 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
  			if !weftStillAllowed() {
  				return
  			}
@@ -32,8 +43,8 @@ index 01ac045..c7768fb 100644
 -					OriginalContentType: att.OriginalContentType,
 -				}},
 -			}, append([]discordgo.RequestOption{portal.RefererOpt(threadID)}, weftStranger...)...)
-+			prepare := func() (*discordgo.RespPrepareAttachments, error) {
-+				return sender.Session.ChannelAttachmentCreate(channelID, &discordgo.ReqPrepareAttachments{
++			prep, err := weftPatient(portal.log, weftStranger != nil, func() (*discordgo.RespPrepareAttachments, error) { // Weft (weft_blocked.go)
++				return sess.ChannelAttachmentCreate(channelID, &discordgo.ReqPrepareAttachments{
 +					Files: []*discordgo.FilePrepare{{
 +						Size: len(data),
 +						Name: att.Filename,
@@ -43,45 +54,35 @@ index 01ac045..c7768fb 100644
 +						OriginalContentType: att.OriginalContentType,
 +					}},
 +				}, append([]discordgo.RequestOption{portal.RefererOpt(threadID)}, weftStranger...)...)
-+			}
-+			var prep *discordgo.RespPrepareAttachments
-+			if weftStranger == nil {
-+				prep, err = weftPatient(portal.log, prepare) // Weft (weft_blocked.go)
-+			} else {
-+				prep, err = prepare()
-+			}
++			})
  			if err != nil {
  				go portal.sendMessageMetrics(evt, err, "Error preparing to reupload media in")
  				return
-@@ -1807,7 +1822,15 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+@@ -1807,7 +1811,10 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
  		return
  	}
  	if !isWebhookSend {
 -		msg, err = sess.ChannelMessageSendComplex(channelID, &sendReq, append(portal.RefererOptIfUser(sess, threadID), weftStranger...)...)
-+		send := func() (*discordgo.Message, error) {
-+			return sess.ChannelMessageSendComplex(channelID, &sendReq, append(portal.RefererOptIfUser(sess, threadID), weftStranger...)...)
-+		}
 +		// Weft (weft_blocked.go). To a stranger once, as everything; files sent in the request itself are read only once.
-+		if weftStranger == nil && len(sendReq.Files) == 0 {
-+			msg, err = weftPatient(portal.log, send)
-+		} else {
-+			msg, err = send()
-+		}
++		msg, err = weftPatient(portal.log, weftStranger != nil || len(sendReq.Files) > 0, func() (*discordgo.Message, error) {
++			return sess.ChannelMessageSendComplex(channelID, &sendReq, append(portal.RefererOptIfUser(sess, threadID), weftStranger...)...)
++		})
  	} else {
  		username, avatarURL := portal.getRelayUserMeta(sender)
  		msg, err = relayClient.WebhookThreadExecute(portal.RelayWebhookID, portal.RelayWebhookSecret, true, threadID, &discordgo.WebhookParams{
-@@ -2078,7 +2101,9 @@ func (portal *Portal) handleMatrixReaction(sender *User, evt *event.Event) {
+@@ -2078,7 +2085,10 @@ func (portal *Portal) handleMatrixReaction(sender *User, evt *event.Event) {
  		return
  	}
  
 -	err := sender.Session.MessageReactionAddUser(portal.GuildID, msg.DiscordProtoChannelID(), msg.DiscordID, emojiID)
++	sess := sender.Session
 +	err := weftPatientErr(portal.log, func() error { // Weft (weft_blocked.go)
-+		return sender.Session.MessageReactionAddUser(portal.GuildID, msg.DiscordProtoChannelID(), msg.DiscordID, emojiID)
++		return sess.MessageReactionAddUser(portal.GuildID, msg.DiscordProtoChannelID(), msg.DiscordID, emojiID)
 +	})
  	go portal.sendMessageMetrics(evt, err, "Error sending")
  	if err == nil {
  		dbReaction := portal.bridge.DB.Reaction.New()
-@@ -2220,7 +2245,9 @@ func (portal *Portal) handleMatrixRedaction(sender *User, evt *event.Event) {
+@@ -2220,7 +2230,9 @@ func (portal *Portal) handleMatrixRedaction(sender *User, evt *event.Event) {
  		var err error
  		// TODO add support for deleting individual attachments from messages
  		if sess != nil {
@@ -92,7 +93,7 @@ index 01ac045..c7768fb 100644
  		} else {
  			// TODO pre-validate that the message was sent by the webhook?
  			err = relayClient.WebhookMessageDelete(portal.RelayWebhookID, portal.RelayWebhookSecret, message.DiscordID)
-@@ -2235,7 +2262,9 @@ func (portal *Portal) handleMatrixRedaction(sender *User, evt *event.Event) {
+@@ -2235,7 +2247,9 @@ func (portal *Portal) handleMatrixRedaction(sender *User, evt *event.Event) {
  	if sess != nil {
  		reaction := portal.bridge.DB.Reaction.GetByMXID(evt.Redacts)
  		if reaction != nil && reaction.Channel == portal.Key {
@@ -105,10 +106,10 @@ index 01ac045..c7768fb 100644
  				reaction.Delete()
 diff --git a/weft_blocked.go b/weft_blocked.go
 new file mode 100644
-index 0000000..c78db7e
+index 0000000..2f76e39
 --- /dev/null
 +++ b/weft_blocked.go
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,61 @@
 +package main
 +
 +// Error 40333 „internal network error“ is not Discord's API but Cloudflare in front of it: it stopped the request
@@ -140,38 +141,42 @@ index 0000000..c78db7e
 +	return errors.As(err, &rest) && rest.Message != nil && rest.Message.Code == weftCodeBlocked
 +}
 +
-+// weftPatient runs one request to Discord, again with pauses while Cloudflare stops it.
-+func weftPatient[T any](log zerolog.Logger, request func() (T, error)) (T, error) {
++// weftPatient runs one request to Discord, again with pauses while Cloudflare stops it; with `once` it goes one time.
++// `request` keeps the session it began with: Karchi can sign out or into another account during a pause.
++func weftPatient[T any](log zerolog.Logger, once bool, request func() (T, error)) (T, error) {
 +	out, err := request()
-+	if weftBlocked(err) && time.Since(time.UnixMilli(weftGaveUp.Load())) > weftBlockedFor {
-+		for _, wait := range weftBlockedWaits {
-+			log.Warn().Stringer("wait", wait).Msg("Weft: Discord's edge stopped the request (40333), trying again")
-+			time.Sleep(wait)
-+			if out, err = request(); !weftBlocked(err) {
-+				break
-+			}
++	if once {
++		return out, err
++	}
++	// read before every try: another room may have given up meanwhile
++	gaveUp := func() bool { return time.Since(time.UnixMilli(weftGaveUp.Load())) < weftBlockedFor }
++	for _, wait := range weftBlockedWaits {
++		if !weftBlocked(err) || gaveUp() {
++			break
 +		}
-+		if weftBlocked(err) {
-+			weftGaveUp.Store(time.Now().UnixMilli())
-+		}
++		log.Warn().Stringer("wait", wait).Msg("Weft: Discord's edge stopped the request (40333), trying again")
++		time.Sleep(wait)
++		out, err = request()
 +	}
 +	if err == nil {
 +		weftGaveUp.Store(0)
++	} else if weftBlocked(err) && !gaveUp() {
++		weftGaveUp.Store(time.Now().UnixMilli())
 +	}
 +	return out, err
 +}
 +
 +// weftPatientErr is weftPatient for a request that answers nothing.
 +func weftPatientErr(log zerolog.Logger, request func() error) error {
-+	_, err := weftPatient(log, func() (struct{}, error) { return struct{}{}, request() })
++	_, err := weftPatient(log, false, func() (struct{}, error) { return struct{}{}, request() })
 +	return err
 +}
 diff --git a/weft_blocked_test.go b/weft_blocked_test.go
 new file mode 100644
-index 0000000..0fa0659
+index 0000000..6ebebdb
 --- /dev/null
 +++ b/weft_blocked_test.go
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,102 @@
 +package main
 +
 +import (
@@ -183,6 +188,7 @@ index 0000000..0fa0659
 +	utls "github.com/refraction-networking/utls"
 +
 +	"github.com/bwmarrin/discordgo"
++	"maunium.net/go/mautrix/event"
 +)
 +
 +// stopped: Cloudflare in front of the fake Discord stops the first `n` requests.
@@ -216,6 +222,23 @@ index 0000000..0fa0659
 +	}
 +	if msg := f.br.DB.Message.GetByMXID(portal.Key, "$new"); msg == nil || msg.DiscordID != "9000" {
 +		t.Fatalf("the message that went at last is not kept: %v", msg)
++	}
++}
++
++func TestWeftBlockedVoteGoesAgain(t *testing.T) {
++	quickWaits(t)
++	f := newWeftFake(t)
++	portal := f.guildPortal(t)
++	stopped(f, 1)
++	poll := f.br.DB.Message.New()
++	poll.Channel, poll.DiscordID, poll.AttachmentID, poll.MXID, poll.SenderID = portal.Key, "700", pollPartID, "$poll", "other"
++	poll.Insert()
++	portal.handleMatrixPollResponse(f.user, &event.Event{ID: "$vote", Content: event.Content{Raw: map[string]any{
++		"m.relates_to":                     map[string]any{"rel_type": "m.reference", "event_id": "$poll"},
++		"org.matrix.msc3381.poll.response": map[string]any{"answers": []any{"1"}},
++	}}})
++	if got := f.requests(); len(got) != 2 || got[1] != "PUT /api/v9/channels/100/polls/700/answers/@me" {
++		t.Fatalf("want one stopped try and the vote that went, got %v", got)
 +	}
 +}
 +

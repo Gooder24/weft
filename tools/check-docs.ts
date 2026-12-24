@@ -12,7 +12,7 @@
 // Known problems live in .github/a11y-baseline.json and do not fail the check; anything new does.
 // --update-baseline rewrites that file from the current state. Exits 1 on a new problem.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { byCodePoint, splitLines, WORD } from './text.ts';
+import { byCodePoint, readText, splitLines, WORD } from './text.ts';
 
 const BASELINE = '.github/a11y-baseline.json';
 const VAGUE = new Set(['here', 'click here', 'link', 'this link', 'read more', 'more', 'this', 'click',
@@ -40,7 +40,7 @@ function problems(path: string): Problem[] {
   const found: Problem[] = [];
   let level = 0;
   let fence: string | null = null;
-  const lines = splitLines(new TextDecoder('utf-8', { ignoreBOM: true }).decode(readFileSync(path)));
+  const lines = splitLines(readText(path));
   // YAML front matter is metadata, not rendered Markdown: a first line ---, a key: on the next line, then only
   // key:, indented, list, comment or blank lines up to a closing --- or ... at the start of a line (as in
   // SKILL.md). Anything else is a thematic break and the text after it is checked.

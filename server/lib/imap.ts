@@ -17,7 +17,8 @@ export class Imap {
 
   static async connect(host: string, port: number, secure: boolean) {
     const conn = new Imap(secure ? tls.connect({ host, port, servername: host }) : net.connect({ host, port }));
-    await conn.#line(); // the greeting
+    const greeting = await conn.#line();
+    if (!greeting.startsWith('* OK')) throw new Error(`The mail server refused: ${greeting}`);
     return conn;
   }
 
@@ -34,15 +35,15 @@ export class Imap {
     return taken;
   }
 
-  /** One reply; a line that ends with {n} goes on with n bytes and another line. */
+  /** One reply; a line that ends with {n} goes on with n bytes, given here as a quoted string, and another line. */
   async #line() {
     let line = '';
     for (;;) {
       while (!this.#buf.includes('\r\n')) await this.#more();
-      line += await this.#take(this.#buf.indexOf('\r\n'), 2);
-      const literal = /\{(\d+)\}$/.exec(line);
-      if (!literal) return line;
-      line += await this.#take(Number(literal[1]));
+      const part = await this.#take(this.#buf.indexOf('\r\n'), 2);
+      const literal = /\{(\d+)\}$/.exec(part);
+      if (!literal) return line + part;
+      line += part.slice(0, literal.index) + quoted(await this.#take(Number(literal[1])));
     }
   }
 
@@ -55,7 +56,8 @@ export class Imap {
       if (line.startsWith('+')) {
         this.socket.write(`${answer}\r\n`);
         answer = '';
-      } else if (!line.startsWith(`${tag} `)) rows.push(line);
+      } else if (line.startsWith('* BYE')) throw new Error(`The mail server refused: ${line}`);
+      else if (!line.startsWith(`${tag} `)) rows.push(line);
       else if (line.startsWith(`${tag} OK`)) return rows;
       else throw new Error(`The mail server refused: ${line.slice(tag.length + 1)}`);
     }

@@ -86,14 +86,6 @@ export const byCodePoint = (a: string, b: string) => {
   return x.length - y.length;
 };
 
-const sortKeys = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(sortKeys) : isRecord(v) ? Object.fromEntries(Object.keys(v).sort(byCodePoint).map((k) => [k, sortKeys(v[k])])) : v;
-
-/** One spelling per JSON value, keys sorted the way Python sorts them (identity of values without an id). An object
- *  key that looks like an index ("2") still comes first in JS: such keys are told apart the same, only spelled in
- *  another order. */
-export const sortedJson = (v: unknown) => JSON.stringify(sortKeys(v));
-
 // ------------------------------------------------------------------ urllib.parse
 
 /** Python's ValueError (a refused address, a number that is not one). */

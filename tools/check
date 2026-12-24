@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bun run check`: types, unit tests, the UI rules and a build, all at once; the output of each part comes when it ends.
+# `bun run check`: types, unit tests, the UI rules and a build, all at once; the output comes part by part, the quickest first.
 # The tests make hundreds of small databases, and each write waited for the disk: on asus 976 tests took 290 s with a
 # few seconds of computing. Their temporary files are in memory where there is /dev/shm, and test files run in up to
 # four processes (2026-12-24).
@@ -14,10 +14,10 @@ trap 'rm -rf "$work" "$mem"' EXIT
 cores=$(getconf _NPROCESSORS_ONLN)
 names=() pids=()
 part() { local name=$1; shift; names+=("$name"); { SECONDS=0; "$@" > "$work/$name.log" 2>&1; s=$?; echo "$SECONDS" > "$work/$name.s"; exit "$s"; } & pids+=($!); }
-part tsc bunx tsc -p . --incremental --tsBuildInfoFile node_modules/.cache/tsc.tsbuildinfo
-part tests env TMPDIR="$mem" bun test --timeout 30000 --parallel=$((cores < 4 ? cores : 4)) "${TESTS[@]}"
-part ui-check bun tools/ui-check.ts
 part build bun tools/build-app.ts --flat
+part ui-check bun tools/ui-check.ts
+part tests env TMPDIR="$mem" bun test --timeout 30000 --parallel=$((cores < 4 ? cores : 4)) "${TESTS[@]}"
+part tsc bunx tsc -p . --incremental --tsBuildInfoFile node_modules/.cache/tsc.tsbuildinfo
 bad=0
 for i in "${!names[@]}"; do
   wait "${pids[$i]}"; status=$?
