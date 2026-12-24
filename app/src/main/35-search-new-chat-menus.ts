@@ -69,13 +69,16 @@ export const oldStems = (query: string): string[] => query.split(/\s+/).map(stem
 /** The id of the message this event is an edit of. */
 const editedId = (ev: Ev) => (ev.content?.['m.relates_to']?.rel_type === 'm.replace' ? ev.content['m.relates_to'].event_id : undefined);
 /** The device's answer to the open question (again when a copy was written meanwhile). */
+/** Answers of the device, asus and its archive come one after another: they are listed together. */
+let answersTimer: ReturnType<typeof setTimeout> | 0 = 0;
+const answered = (o: Overlay) => { answersTimer ||= setTimeout(() => { answersTimer = 0; if (S.overlay === o) overlayRedraw(o); }, 40); };
 export function deviceAsk(o: Overlay) {
   const query = (o.query || '').trim();
   if (query.length < 2) return;
   deviceFind(oldStems(norm(query).trim())).then((hits) => {
     if (!hits || S.overlay !== o || o.query!.trim() !== query) return;
     o.device = hits;
-    overlayRedraw(o);
+    answered(o);
   });
 }
 /** Older messages than the app holds come from the device's copies of the chats (main/52-search-in-the-device.ts).
@@ -102,7 +105,7 @@ export function serverSearch(o: Overlay): void {
       if (!current()) return;
       o.server = found;
       o.said = new Map(apart.flatMap((ev, i) => (said?.[i] ? [[ev.event_id, said[i]] as const] : [])));
-      overlayRedraw(o);
+      answered(o);
     }, () => {}); // local results stay
     fetch(`/_archive/search?q=${q(norm(query).split(/\s+/).map(stemOf).join(' '))}&limit=100`, { headers: { Authorization: `Bearer ${S.token}` } })
       .then((res) => (res.ok ? res.json() as Promise<ArchiveSearch> : null)).then(async (data) => {
@@ -110,7 +113,7 @@ export function serverSearch(o: Overlay): void {
         await refreshArchiveChats((data.results || []).some((a) => !S.rooms.has(a.room)));
         if (!current()) return;
         o.archive = (data.results || []).map((a): [Room | undefined, Archived] => [S.rooms.get(a.room), a]).filter(([r]) => r).map(([r, a]) => archivedEvent(r!, a));
-        overlayRedraw(o);
+        answered(o);
       }, () => {});
   }, 250);
 }
@@ -543,7 +546,9 @@ export function overlayRedraw(o: Overlay) {
   if (S.overlay !== o || o.kind !== 'search' || !input) return render();
   // New data under the same text keeps the results where they were scrolled; new text starts at the top.
   const was = o.drawn === o.query ? box!.querySelector('.results')?.scrollTop || 0 : 0;
-  const [, ...rest] = searchView(o);
+  const sections = searchResults(o);
+  if (o.drawn === o.query && o.shows === rowsSig(o, sections) && box!.querySelector('.results')) return;
+  const [, ...rest] = searchView(o, sections);
   while (input.nextSibling) input.nextSibling.remove();
   input.after(...rest.flat().filter(Boolean));
   o.drawn = o.query;
@@ -637,8 +642,11 @@ export function searchDrawRest(n = 16) {
   if (!rest.make.length) searchRest = null;
 }
 
-export function searchView(o: Overlay) {
-  const sections = searchResults(o);
+/** What the list shows of its results: the same text again draws the same rows. */
+const rowsSig = (o: Overlay, sections: Section[]) => JSON.stringify([o.query, o.index, !!o.grow, o.scan?.done, sections.map(([title, rows]) =>
+  [title, rows.map((x) => [x.e.key, x.e.title, x.e.sortTs, x.e.apps, x.ev?.event_id, x.text, x.sender, x.who, x.person, x.ev ? 0 : x.e.last])])]);
+export function searchView(o: Overlay, sections = searchResults(o)) {
+  o.shows = rowsSig(o, sections);
   o.flat = [];
   const body: Node[] = [];
   const later: (() => Node)[] = [];
