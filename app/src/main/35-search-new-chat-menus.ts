@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import { plain, stemOf, wordsIn } from '../words.ts';
-import { APPS, BOXES, LINKS, S, archivedEvent, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryListSteps, entryPreview, finished, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads, afterEvents } from './all.ts';
+import { APPS, BOXES, LINKS, S, archivedEvent, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryListSteps, entryPreview, finished, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads, afterEvents, renderPanel } from './all.ts';
 import type { Archived } from './all.ts';
 import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow, NameParts, SearchScan } from '../types.ts';
 // ------------------------------------------------------------------ search, new chat, menus
@@ -574,7 +574,7 @@ export function overlayRedraw(o: Overlay) {
   const list = box!.querySelector('.results')!;
   while (searchRest?.box === list && list.clientHeight && list.scrollTop + list.clientHeight > list.scrollHeight - 100) searchDrawRest(8);
 }
-/** Moves the highlighted result: Ctrl+K's and Ctrl+J's rows without redrawing anything else, other lists by a render.
+/** Moves the highlighted result: Ctrl+K's and Ctrl+J's rows without redrawing anything else, other lists drawn alone.
  *  The keyboard's choice comes into sight; the mouse's is under the pointer already, so the list never moves under it. */
 export function overlayMark(o: Overlay, mouse = false) {
   const own = S.overlay === o && (o.kind === 'search' || o.kind === 'tools');
@@ -582,7 +582,7 @@ export function overlayMark(o: Overlay, mouse = false) {
   while (own && o.kind === 'search' && searchRest?.box.isConnected && document.querySelectorAll('.cmd.search .res').length <= o.index!) searchDrawRest();
   const rows = own ? document.querySelectorAll<HTMLElement>(`.cmd.${o.kind} .res`) : [];
   if (rows[o.index!]) rows.forEach((el, i) => el.classList.toggle('on', i === o.index));
-  else render();
+  else renderPanel();
   if (!mouse) document.querySelector('.cmd .res.on')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -593,7 +593,7 @@ export function cmdInput(o: Overlay, placeholder: string) {
     value: o.query,
     'data-root': '__overlay',
     // Typing in Ctrl+N only filters what Weft has; the network mode asks its network on Enter alone.
-    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.typed = performance.now(); o.index = 0; o.navigated = false; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') searchTyped(o); else render(); },
+    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.typed = performance.now(); o.index = 0; o.navigated = false; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') searchTyped(o); else renderPanel(); },
     onkeydown: (e: KeyboardEvent) => {
       const opt = o.kind === 'relay' && e.altKey && !e.ctrlKey && relayOpts.find(([, keys]) => e.code === `Key${keys.at(-1)}`);
       if (opt) { e.preventDefault(); return relayToggle(o, opt[0]); }
@@ -726,6 +726,12 @@ export function dmGhosts(): Map<string, string> {
   return out;
 }
 
+  // A letter typed or the mark moved asks for the same people: they are gathered again only when something came.
+  const sig = [...searchSig(), S.eduPeople.size, o.contacts?.length, o.found?.length, o.found];
+  if (!o.known || !sameSig(o.known.sig, sig)) o.known = { sig, rows: gatherContacts(o) };
+  return o.known.rows;
+}
+function gatherContacts(o: Overlay): ContactRow[] {
 export function contactList(o: Overlay): ContactRow[] {
   const out: ContactRow[] = [];
   const ghosts: (string | null)[] = [];

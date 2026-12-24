@@ -589,10 +589,10 @@ export function renderChat(): boolean {
 /** Something of his own in the open chat (a message sent, a reaction, an edit): the chat shows it at once, its row in
  *  the list follows like news. */
 export function renderOwn() { if (renderChat()) refreshNews('list'); }
-/** Draws the open panel again (or for the first time) and nothing under it: another tab, a row that opens, an answer
- *  only the panel shows. When what is under it changed as well, everything is drawn. */
+/** Draws the open panel or overlay again (or for the first time) and nothing under it: another tab, a row that opens, an
+ *  answer only it shows, a letter typed in its field. When what is under it changed as well, everything is drawn. */
 export function renderPanel() {
-  panelAlone = !!S.panel && S.view === 'main' && S.shownKey === (S.selected ? selKey() : null) && lastDrawn?.box === S.box
+  panelAlone = !!(S.panel || S.overlay) && S.view === 'main' && S.shownKey === (S.selected ? selKey() : null) && lastDrawn?.box === S.box
     && !!document.querySelector('#app > .shell') && !!document.querySelector('.feed-drawer') === (S.surface === 'feed');
   try { render(); } finally { panelAlone = false; }
 }

@@ -164,6 +164,8 @@ export interface Overlay {
   mirror?: MirrorForm; item?: string;
   /** Ctrl+N's bridge contacts and search results (main/35-search-new-chat-menus.ts contactList), and the network its list is narrowed to (main/35 ONLY_ASK). */
   contacts?: BridgeContact[]; found?: BridgeContact[]; only?: string | null;
+  /** contactList()'s answer, kept while nothing it is made of changes. */
+  known?: { sig: unknown[]; rows: import('./main/35-search-new-chat-menus.ts').ContactRow[] };
   /** Ctrl+K's search (main/35-search-new-chat-menus.ts): what it gathered, what a longer query reuses, the server's, the archive's and the device's messages, the rows still to draw. */
   base?: SearchBase | null; narrow?: SearchNarrow | null; scan?: SearchScan; sections?: [string, SearchRow[]][];
   /** Ctrl+K: what its rows show now (rowsSig), and whether they are all there is for `drawn`. */
