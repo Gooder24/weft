@@ -43,8 +43,8 @@ export const morphable = (a: Node, b: Node) => a.nodeType === b.nodeType && a.no
 export function morphInto(a: Node, b: Node) {
   if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
   const aa = (a as Element).attributes;
-  // A message box keeps the height autosize() gave it, a message its real one (laidOut).
-  for (let i = aa.length - 1; i >= 0; i--) if (!(b as Element).hasAttribute(aa[i]!.name) && aa[i]!.name !== 'data-near' && !((a as Node & ViewNode)._sized != null && aa[i]!.name === 'style')) (a as Element).removeAttribute(aa[i]!.name);
+  // A message box keeps the height autosize() gave it, a message its real one (laidOut: data-near).
+  for (let i = aa.length - 1; i >= 0; i--) if (!(b as Element).hasAttribute(aa[i]!.name) && !(aa[i]!.name === 'data-near' && (a as Element).classList.contains('msg')) && !((a as Node & ViewNode)._sized != null && aa[i]!.name === 'style')) (a as Element).removeAttribute(aa[i]!.name);
   for (const { name, value } of (b as Element).attributes) if ((a as Element).getAttribute(name) !== value) (a as Element).setAttribute(name, value);
   if ((b as Node & ViewNode)._on) for (const t in (b as Node & ViewNode)._on) a.addEventListener(t, dispatch);
   (a as Node & ViewNode)._on = (b as Node & ViewNode)._on;

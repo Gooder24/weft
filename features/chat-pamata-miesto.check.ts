@@ -30,6 +30,21 @@ export default async function (w: Weft) {
   if (full.last !== newest) fail('po návrate do chatu sa nedokreslili správy až po najnovšiu');
   same(full, 'po dokreslení novších správ');
 
+  // The other chat left deep as well, and a key in this one while its newer messages still wait to be drawn: the other one's come too.
+  for (let i = 0; i < 90; i++) await fetch(`${w.base}/_demo/say?chat=kurz&who=jana&text=riadok%20${i}`);
+  await openChat(OTHER);
+  await until(page, () => !!document.querySelector('[data-scroll=chat]')?.textContent?.includes('riadok 89'), 'nová správa neprišla do chatu');
+  for (let i = 0; i < 40 && (await page.evaluate(place)).n < 90; i++) { await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 0; }); await Bun.sleep(80); }
+  await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 200; });
+  await Bun.sleep(400);
+  await openChat(LONG);
+  await page.focus('.ccompose textarea');
+  await page.keyboard.press('ArrowLeft');
+  await openChat(OTHER);
+  await until(page, () => !document.querySelector('[data-scroll=chat]')!.hasAttribute('data-cut'), 'v druhom chate ostali najnovšie správy nedokreslené', 6000);
+  await openChat(LONG);
+  for (let i = 0; i < 60 && (await page.evaluate(place)).last !== newest; i++) await Bun.sleep(100);
+
   await openChat(OTHER);
   await openChat(LONG);
   await key('Control+ArrowDown');

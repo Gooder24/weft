@@ -547,7 +547,7 @@ export function render() {
     if (focus) { laidOut(chatNew, undefined, focus); focus.scrollIntoView({ block: 'center' }); S.focusScrolled = S.focusEvent; }
     if (S.pickScroll) pickScroll(chatNew);
     railMark(chatNew);
-    if (chatNew.hasAttribute('data-cut') && shown) chatBelow(shown);
+    if (chatNew.hasAttribute('data-cut')) chatBelow();
     // Drawn messages too few to scroll up to the older ones: draw more of them.
     const open = S.rooms.get(S.selected!);
     const t = open && timelineOf(open);

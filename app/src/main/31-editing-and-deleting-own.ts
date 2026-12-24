@@ -246,10 +246,11 @@ export function chatTo(v: Holder, msgs: Ev[]) {
 }
 let belowQueued = false;
 /** The open chat lacks its newest messages (`data-cut`): some more are drawn in the next idle moment, at once when he nears them. */
-export function chatBelow(r: Room, near = false) {
+export function chatBelow(near = false) {
   if (belowQueued && !near) return;
   const more = () => {
-    if (S.selected !== r.id) return;
+    const r = S.rooms.get(S.selected!); // the chat open by now, maybe another one than when this step was put off
+    if (!r || !document.querySelector('[data-scroll=chat][data-cut]')) return;
     const t = timelineOf(r), to = chatTo(t.holder, t.msgs) + (near ? 2 : 1) * CHAT_MORE;
     t.holder.drawTo = to < t.msgs.length ? t.msgs[to - 1]!.event_id : null;
     renderChat();
@@ -299,7 +300,7 @@ let lastTop = 0;
 export function chatScrolled(r: Room, box: HTMLElement) {
   const top = box.scrollTop, up = top < lastTop;
   lastTop = top;
-  if (!up && box.hasAttribute('data-cut') && box.scrollHeight - top - box.clientHeight < 600) chatBelow(r, true);
+  if (!up && box.hasAttribute('data-cut') && box.scrollHeight - top - box.clientHeight < 600) chatBelow(true);
   if (top < 300 || (up && top < 1200 && box.querySelector(':scope > .cstart:empty'))) chatNearTop(r);
 }
 
@@ -349,17 +350,18 @@ export function chatToNew() {
   const box = document.querySelector<HTMLElement>('[data-scroll=chat]');
   if (!box) return;
   spotWant = null;
-  const r = S.rooms.get(S.selected!);
+  const r = S.rooms.get(S.selected!), drawn = box.querySelector('.cnew');
+  // From where he stands now; a line not drawn yet is in the end that is not either.
+  const under = drawn ? drawn.getBoundingClientRect().top > box.getBoundingClientRect().bottom - 40 : box.hasAttribute('data-cut');
   if (r && box.hasAttribute('data-cut')) { // the end is not drawn yet: from it up, not all the way down to it
     Object.assign(timelineOf(r).holder, { drawFrom: null, drawTo: null });
     renderChat();
     box.scrollTop = 0;
   }
   const line = box.querySelector<HTMLElement>('.cnew');
-  const below = line && line.getBoundingClientRect().top > box.getBoundingClientRect().bottom - 40;
-  if (below) {
+  if (line && under) {
     laidOut(box, undefined, line);
-    box.scrollTop += line!.getBoundingClientRect().top - box.getBoundingClientRect().top - parseFloat(getComputedStyle(box).paddingTop) + 8;
+    box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - parseFloat(getComputedStyle(box).paddingTop) + 8;
     S.onLine = true;
   } else {
     laidOut(box);

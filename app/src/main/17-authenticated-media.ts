@@ -1,6 +1,6 @@
 import type { Entry, Ev } from '../types.ts';
 import { settleTies } from '../page-order.ts';
-import { keyWaits, viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, viewerNews, renderChat, entrySteps, mailBox } from './all.ts';
+import { keyWaits, viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, missedUnder, viewerNews, renderChat, entrySteps, mailBox } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -88,7 +88,7 @@ function newsDraw() {
   if (!owed && !list) return;
   const due = newsDue, more = (newsWhole && besideOwed) || !!gather?.again, beside = newsBeside;
   newsDrawn();
-  if (owed && S.overlay?.kind === 'image') return viewerNews(); // older messages: the chat under the viewer waits for its end
+  if (owed && S.overlay?.kind === 'image') { if (more) missedUnder(); return viewerNews(); } // older messages: the chat under the viewer waits for its end
   if (owed) renderBeside();
   else if (renderList(list)) besideOwed = beside;
   if (!besideOwed && !more) return;

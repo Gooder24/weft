@@ -297,6 +297,7 @@ export function searchResults(o: Overlay): Section[] {
     // A grown list is drawn whole: a tall window shows all of it with nothing to scroll that would draw the rest.
     if (o.grow) { const grow = o.grow; o.grow = () => grow() && (overlayRedraw(o), searchDrawRest(Infinity), true); }
     o.sections = undefined;
+    o.whole = true;
     return [[T('Nedávne'), rows]];
   }
   o.grow = null;
@@ -308,7 +309,10 @@ export function searchResults(o: Overlay): Section[] {
   // The names and then the messages are looked through a few milliseconds at a time, so the next key never waits for
   // them; until the names are, what was found before stays.
   const scan = searchStart(o, base, query);
-  if (!scan.named && !runFor(scan.work, 8)) searchOn(o, scan);
+  if (scan.named ? !scan.done : !runFor(scan.work, 8)) searchOn(o, scan);
+  // News came under the same words: the whole list on the screen, and the row chosen in it, stay until the new one is whole.
+  if (!scan.done && o.whole && o.drawn === o.query) return o.sections!;
+  o.whole = scan.done;
   if (!scan.named) return o.sections || [];
   const seen = new Set<string>(), chats = [...scan.chats], groups = scan.groups;
   const messages: MsgRow[] = newest(scan.found, 30);
@@ -424,17 +428,17 @@ function* searchSteps(o: Overlay, base: SearchBase, query: string, scan: SearchS
   }
   scan.named = true;
   yield;
-  yield* searchMessages(from, stems, named, (pool) => { o.narrow = { base, tokens, pool }; }, () => scan);
+  o.narrow = { base, tokens, pool: yield* searchMessages(from, stems, named, scan) };
   scan.done = true;
 }
 
 /** The messages of `from` in which every stem starts a word, chat by chat, and the pool a longer query goes on from. */
-function* searchMessages(from: SearchNarrow['pool'], stems: string[], named: Set<SearchItem>, done: (pool: SearchNarrow['pool']) => void, into: () => SearchScan): Generator<void, void, void> {
+function* searchMessages(from: SearchNarrow['pool'], stems: string[], named: Set<SearchItem>, { found, ids }: SearchScan): Generator<void, SearchNarrow['pool'], void> {
   const pool: SearchNarrow['pool'] = [];
   let n = 0;
   for (const { it, rows: had } of from) {
     if (!(++n % 100)) yield; // thousands of old chats have no rows here
-    const rows: SearchHit[] = [], { found, ids } = into();
+    const rows: SearchHit[] = [];
     for (const row of had || (yield* it.rows())) {
       if (!(++n % 100)) yield;
       if (!stems.every((tok) => row.words.some((w) => w.startsWith(tok)))) continue;
@@ -443,7 +447,7 @@ function* searchMessages(from: SearchNarrow['pool'], stems: string[], named: Set
     }
     if (rows.length || named.has(it)) pool.push({ it, rows });
   }
-  done(pool);
+  return pool;
 }
 /** The rest of a search, between keys and frames; the results are drawn again once it is through. */
 function searchOn(o: Overlay, scan: SearchScan) {
@@ -451,19 +455,18 @@ function searchOn(o: Overlay, scan: SearchScan) {
   scan.going = true;
   afterEvents(() => {
     scan.going = false;
-    if (S.overlay !== o || o.scan !== scan || scan.done) return;
+    if (S.overlay !== o || o.scan !== scan) return;
     const named = scan.named;
     if (!runFor(scan.work, 8)) searchOn(o, scan);
     // The names first, the messages once all are looked through; a letter typed meanwhile goes before them.
     if (scan.done || (scan.named && !named)) afterEvents(() => { if (S.overlay === o && o.scan === scan) overlayRedraw(o); });
   });
 }
-/** Enter opens the first result, so what is still being looked through is finished first. */
+/** Enter opens a row of the whole list for what is typed now: unless that is on the screen, it is finished and drawn first. */
 export function searchFinish(o: Overlay) {
+  if (o.whole && o.drawn === o.query) return;
   const query = norm(o.query).trim();
-  if (o.drawn !== o.query && (!query || o.scan?.query !== query)) overlayRedraw(o); // typed a moment ago
-  if (!query || !o.scan || o.scan.done) return;
-  runFor(o.scan.work, Infinity);
+  if (query) runFor(searchStart(o, searchBase(o), query).work, Infinity);
   overlayRedraw(o);
 }
 /** The `n` newest of the found messages (more when some share a time). */
@@ -539,15 +542,11 @@ export function resultRow(o: Overlay, x: unknown, i: number, body: Child, extra 
 export function searchRedrawSoon(o: Overlay) {
   if (o.redrawSoon) return;
   o.redrawSoon = true;
-  const work = searchBaseSteps();
+  const work = (function* () { lastBase = yield* searchBaseSteps(); })();
   const go = () => {
     if (S.overlay !== o) { o.redrawSoon = false; return; }
-    const end = performance.now() + 8;
-    for (;;) {
-      const x = work.next();
-      if (x.done) { lastBase = x.value; return show(x.value); }
-      if (performance.now() > end) return void setTimeout(go);
-    }
+    if (!runFor(work, 8)) return void setTimeout(go);
+    show(lastBase!);
   };
   const show = (base: SearchBase) => {
     const rest = 200 - (performance.now() - (o.typed || -1e9));
@@ -569,7 +568,6 @@ export function overlayRedraw(o: Overlay) {
   const [, ...rest] = searchView(o, sections);
   while (input.nextSibling) input.nextSibling.remove();
   input.after(...rest.flat().filter(Boolean));
-  o.drawn = o.query;
   if (was) { searchDrawRest(Infinity); box!.querySelector('.results')!.scrollTop = was; }
   // A list that does not reach past the window (a tall one) gets no scroll to draw the rest: it is drawn now.
   const list = box!.querySelector('.results')!;
@@ -665,6 +663,7 @@ const rowsSig = (o: Overlay, sections: Section[]) => JSON.stringify([o.query, o.
   [title, rows.map((x) => [x.e.key, x.e.title, x.e.sortTs, x.e.apps, x.ev?.event_id, x.text, x.sender, x.who, x.person, x.ev ? 0 : x.e.last])])]);
 export function searchView(o: Overlay, sections = searchResults(o)) {
   o.shows = rowsSig(o, sections);
+  o.drawn = o.query;
   o.flat = [];
   const body: Node[] = [];
   const later: (() => Node)[] = [];

@@ -155,7 +155,8 @@ export function* layoutPeople(branches: MapBranch[], people: MapPerson[]): Gener
       }
     }
   };
-  for (let step = 0; step < 160; step++) { settle(1 - step / 160); yield; }
+  // With every branch switched off there is nobody to settle, and no bounds to make a grid from.
+  for (let step = 0; N && step < 160; step++) { settle(1 - step / 160); yield; }
   nodes.forEach((n, i) => { n.x = X[i]!; n.y = Y[i]!; });
   return { hubs, nodes };
 }

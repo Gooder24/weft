@@ -166,8 +166,8 @@ export interface Overlay {
   contacts?: BridgeContact[]; found?: BridgeContact[]; only?: string | null;
   /** Ctrl+K's search (main/35-search-new-chat-menus.ts): what it gathered, what a longer query reuses, the server's, the archive's and the device's messages, the rows still to draw. */
   base?: SearchBase | null; narrow?: SearchNarrow | null; scan?: SearchScan; sections?: [string, SearchRow[]][];
-  /** Ctrl+K: what its rows show now (rowsSig). */
-  shows?: string;
+  /** Ctrl+K: what its rows show now (rowsSig), and whether they are all there is for `drawn`. */
+  shows?: string; whole?: boolean;
   /** When its field was typed into last. */
   typed?: number; server?: Ev[]; archive?: Ev[]; device?: { ev: Ev; text: string; by?: string }[];
   /** results of `server` (by their id) whose message is not loaded -> that message as the device's copy holds it (main/52-search-in-the-device.ts DeviceSaid) */

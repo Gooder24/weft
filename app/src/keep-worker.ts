@@ -110,6 +110,7 @@ async function archive(n: number, user: string, token: string | undefined) {
   const res = await fetch(`/_archive/chats${old.mark ? `?since=${encodeURIComponent(old.mark)}` : ''}`, { cache: 'no-store',
     headers: { Authorization: `Bearer ${token}`, ...(old.etag ? { 'If-None-Match': old.etag } : {}) } });
   const done = { n, ok: res.ok || res.status === 304, imports: res.headers.get('X-Weft-Imports') || '' };
+  if (res.status === 304) old.mark = res.headers.get('X-Weft-Mark') || old.mark; // the same list, maybe under another run of the archive
   if (!res.ok) return say(done);
   // `gone`: only what changed since the mark came; without it the list is whole
   const got = await res.json() as { chats?: OldChat[]; gone?: string[] };

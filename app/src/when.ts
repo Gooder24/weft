@@ -49,9 +49,11 @@ const english = (plain: string, t: string) => {
 };
 
 // chrono's English without counted durations ("in 5 minutes", "2 days ago", "next week"): those are no appointments.
+// Its parsers are told apart by what they read: a release is minified, so their names are gone.
+const COUNTED = ['in five minutes', 'five minutes ago', 'five minutes later', 'next five minutes', 'next week', 'end of month'];
 const ENGLISH = (() => {
   const c = en.configuration.createCasualConfiguration(false);
-  c.parsers = c.parsers.filter((p) => !/TimeUnit|RelativeDate|EndOfCurrentMonth/.test(p.constructor.name));
+  c.parsers = c.parsers.filter((p) => { const reads = p.pattern({ option: {} } as Parameters<typeof p.pattern>[0]); return !COUNTED.some((t) => reads.test(t)); });
   return new Chrono(c);
 })();
 

@@ -3,6 +3,9 @@
 process.env.TZ = 'Europe/Bratislava'; // Karchi's clock; read before the first date is made
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { findWhen } from '../../app/src/when.ts';
 
 // Wednesday 18 November 2026, 10:00: Thursday is the 19th, Friday the 20th, next week's Monday the 23rd.
@@ -440,3 +443,15 @@ test('a cancellation said before the time is still for the judge only', () => {
 });
 
 test('long texts are not read', () => assert.equal(findWhen(`zajtra o 17:00 tréning ${'x'.repeat(500)}`, { ref: REF, now: REF }), null));
+
+test('a release, minified, reads the same', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'weft-when-'));
+  try {
+    const built = await Bun.build({ entrypoints: [join(import.meta.dir, '../../app/src/when.ts')], outdir: out, target: 'bun', minify: true });
+    assert.ok(built.success);
+    const small = (await import(join(out, 'when.js'))) as { findWhen: typeof findWhen };
+    const text = 'Training this week on friday at 6pm';
+    assert.equal(findWhen(text, { ref: REF, now: REF })!.start.getTime(), at(20, 18).getTime());
+    for (const t of [text, 'this week tomorrow at 5pm', 'Training tomorrow at 5pm +1 hour']) assert.deepEqual(small.findWhen(t, { ref: REF, now: REF }), findWhen(t, { ref: REF, now: REF }), t);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});

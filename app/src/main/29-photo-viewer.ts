@@ -98,7 +98,6 @@ export function closeViewer() {
   viewerVideo = null;
   was.remove();
   if (S.focusComposer) focusBox();
-  if (copyNote) under = 'all';
   if (under) { const chatOnly = under === 'chat'; requestAnimationFrame(() => setTimeout(() => refreshNews(chatOnly ? 'chat' : 'all'))); }
   under = '';
 }

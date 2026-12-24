@@ -239,6 +239,8 @@ export function keepSoon() {
 /** What the kept copy holds: the version of each room, and what its account and EduPage pieces were made from. */
 const snapKept = new Map<string, string>();
 let snapParts: unknown[][] = [];
+/** When this window wrote the copy last (SnapHead.at). */
+let snapAt = 0;
 let keeping = false;
 const same = (a: unknown[] | undefined, b: unknown[]) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
 export async function keepNow() {
@@ -251,6 +253,8 @@ async function keepPieces() {
   const life = keptLife, user = S.userId, at = Date.now();
   const { since, fullAt } = syncedTo(); // before the rooms are read: one that changes meanwhile comes again after it
   const write = (key: string, value: unknown) => { if (life !== keptLife || S.userId !== user) throw new Error('signed out'); return kvDo('readwrite', (st) => st.put(value, key)); };
+  // Another window of Weft wrote the copy meanwhile, maybe from an older state: what this one wrote may be gone.
+  if ((await kvDo<SnapHead | undefined>('readonly', (st) => st.get('snap-head')))?.at !== snapAt) { snapKept.clear(); snapParts = []; }
   const ids: string[] = [];
   let busy = performance.now();
   for (const r of [...S.rooms.values()]) {
@@ -261,7 +265,7 @@ async function keepPieces() {
     if (performance.now() - busy > 6) { await new Promise((done) => setTimeout(done)); busy = performance.now(); } // the keys and the screen go between
     const chat = !!r.app && !r.space && !r.statusRoom;
     const { events, prev } = snapEvents(r);
-    if (chat && r.events.size > 80) void keepHistory(r.id, loadedOf(r), r.sent);
+    if (chat && r.events.size > 80) void keepHistory(r.id, loadedOf(r), r.sent, life);
     const has = new Set(events.map((ev) => ev.event_id));
     await write(`snap:${r.id}`, { id: r.id, app: r.app, created: r.created, bridgeName: r.bridgeName, server: r.server, serverId: r.serverId, archiveOnly: false,
       readAt: r.readAt, readTo: r.readTo, readId: r.readId, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events, prev, tip: r.tip,
@@ -279,6 +283,7 @@ async function keepPieces() {
   }
   await write('snap-head', { user, at, logins: S.logins, links: S.links, roomId: S.roomId, eduSent: [...S.eduSent].filter((id) => S.events.has(id)),
     rooms: ids, ...(S.eduPartial || S.fromSnapshot ? {} : { since, fullAt }) } satisfies SnapHead);
+  snapAt = at;
   await write('snapshot', { user: null, at });
   sinceKept(at);
   // rooms left since: their pieces go
@@ -414,9 +419,11 @@ const keepQueue = new Map<string, Promise<unknown>>();
 
 /** Adds a room's loaded messages to hist:<id>, and the bridges' word on Karchi's own to sent:<id>. Never shrinks them:
  *  a session that loaded less (a limited sync emptied the room, Weft was just opened) keeps what an earlier one scrolled
- *  to; the same message is kept as it is now (edited, removed). false: it was not written (no room on the device: `kept.full`). */
-function keepHistory(id: string, events: Ev[], sent: Room['sent']): Promise<boolean> {
+ *  to; the same message is kept as it is now (edited, removed). false: it was not written (no room on the device: `kept.full`,
+ *  or signed out since `life`). */
+function keepHistory(id: string, events: Ev[], sent: Room['sent'], life = keptLife): Promise<boolean> {
   const run = (keepQueue.get(id) || Promise.resolve()).then(async () => {
+    if (life !== keptLife) return false;
     let had = histKept.get(id);
     if (!had) histKept.set(id, (had = new WeakSet()));
     const times = new Set(events.filter((ev) => !had.has(ev)).map((ev) => ev.origin_server_ts));
@@ -537,7 +544,7 @@ export function keptReaches(r: Room) {
   const tip = kept.tips.get(r.id);
   return !!tip && r.events.has(tip);
 }
-/** The next 500 older messages from the device's copy into the room (all down to `need`, a message of it to show); whether
+/** The next 200 older messages from the device's copy into the room (all down to `need`, a message of it to show); whether
  *  any came. A preview of an old chat's last message gives way to the whole message. Then, with nothing left in the
  *  copy (Room.keptAll): an old chat is at its start; a live one asks asus only for what is older than its copy. */
 export async function readKept(r: Room, need?: string) {
@@ -566,11 +573,11 @@ export async function readKept(r: Room, need?: string) {
   return !!page?.taken;
 }
 /** The copy's next page into the room; null when the copy cannot be read (or the room was emptied meanwhile). */
-async function keptPage(r: Room, need?: string, limit = 200): Promise<KeptPage | null> {
+async function keptPage(r: Room, need?: string): Promise<KeptPage | null> {
   const epoch = r.epoch;
   let have = '';
   for (const ev of r.events.values()) if (!ev.archivePreview) have += `${ev.event_id}\n`;
-  const { page } = await keepAsk({ op: 'page', id: r.id, have, need, limit });
+  const { page } = await keepAsk({ op: 'page', id: r.id, have, need, limit: 200 });
   if (!page || epoch !== r.epoch) return null;
   for (const x of page.take) {
     const ev = typeof x === 'string' ? r.events.get(x) : x as unknown as Ev;

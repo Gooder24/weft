@@ -29,13 +29,15 @@ const cpu = Number(opt.cpu), rounds = Number(opt.rounds);
 const wants = (group: string) => (opt.check ? group === 'check' : opt.only ? opt.only.split(',').includes(group) : group !== 'check');
 
 /** What Karchi asked for (2026-12-24), in ms: `block` the longest block, `shown` until the result is seen, `p95` and
- *  `max` from a key to its letter. The numbers are with the processor `--cpu` times slower. */
-const LIMITS: Record<string, { block?: number; shown?: number; p95?: number; max?: number }> = {
+ *  `max` from a key to its letter. The numbers are with the processor `--cpu` times slower. The check counts `shown` as
+ *  processor time, so waiting (a timer, a slow worker, asus) shows only by the clock: `wait`, loose, as other work
+ *  on the machine is in it. */
+const LIMITS: Record<string, { block?: number; shown?: number; wait?: number; p95?: number; max?: number }> = {
   'Písanie, kým chodia správy': { p95: 16, max: 50 },
-  'Hľadanie chatu (Ctrl+K)': { shown: 100, max: 50 },
-  'Hľadanie slova v správach': { shown: 100, max: 50 },
-  'Otvorenie dlhého chatu': { shown: 100 },
-  'Prepnutie chatu': { shown: 100 },
+  'Hľadanie chatu (Ctrl+K)': { shown: 100, wait: 1000, max: 50 },
+  'Hľadanie slova v správach': { shown: 100, wait: 1000, max: 50 },
+  'Otvorenie dlhého chatu': { shown: 100, wait: 1000 },
+  'Prepnutie chatu': { shown: 100, wait: 1000 },
   'Listovanie do starej histórie': { block: 50 },
 };
 /** What a start with Weft already on the device may download, kB (2755 before). */
@@ -141,7 +143,7 @@ const slow = (rate: number) => cdp.send('Emulation.setCPUThrottlingRate', { rate
  * quiet machine the two are the same. */
 /** What the sample work takes on asus when nothing else runs, ms of processor time. */
 const SAMPLE_MS = 2.8;
-type Run = { name: string; step: number; round: number; once: boolean; block: number; shown: number; keys: number[]; samples: number[] };
+type Run = { name: string; step: number; round: number; once: boolean; block: number; shown: number; wait: number; keys: number[]; samples: number[] };
 const runs: Run[] = [];
 let round = 0;
 /** The check's numbers for one use, over the rounds it got (above). */
@@ -149,10 +151,10 @@ function judged(name: string) {
   const mine = runs.filter((r) => r.name === name), all = [...new Set(mine.map((r) => r.round))], fast = cpu * SAMPLE_MS / quant(runs.flatMap((r) => r.samples), 0.2);
   const slow = (rs: Run[]) => cpu * SAMPLE_MS / quant(rs.flatMap((r) => r.samples), 0.8);
   const best = (xs: number[]) => (xs.length ? Math.min(...xs) : NaN), worst = (xs: number[]) => (xs.length ? Math.max(...xs) : NaN);
-  const steps = [...new Set(mine.map((r) => r.step))].map((n) => mine.filter((r) => r.step === n));
+  const steps = [...new Set(mine.map((r) => r.step))].map((n) => mine.filter((r) => r.step === n)), once = steps.filter((rs) => rs[0]!.once);
   const keys = all.map((n) => mine.filter((r) => r.round === n)).map((rs) => rs.flatMap((r) => r.keys).map((ms) => ms * slow(rs))).filter((ks) => ks.length);
-  return { block: worst(steps.map((rs) => best(rs.map((r) => r.block * (r.once ? fast : slow([r])))))), shown: worst(steps.filter((rs) => rs[0]!.once).map((rs) => best(rs.map((r) => r.shown * fast)))),
-    p95: best(keys.map((ks) => quant(ks, 0.95))), max: best(keys.map(worst)) };
+  return { block: worst(steps.map((rs) => best(rs.map((r) => r.block * (r.once ? fast : slow([r])))))), shown: worst(once.map((rs) => best(rs.map((r) => r.shown * fast)))),
+    wait: worst(once.map((rs) => best(rs.map((r) => r.wait)))),    p95: best(keys.map((ks) => quant(ks, 0.95))), max: best(keys.map(worst)) };
 }
 /** The limits a use is over, as they are said. */
 const overOf = (name: string) => { const l = LIMITS[name] ?? {}, is = judged(name); return (Object.keys(l) as (keyof typeof l)[]).filter((k) => !(is[k] <= l[k]!)).map((k) => `${name}: ${WORDS[k]} ${Math.round(is[k])} ms, najviac smie ${l[k]} ms`); };
@@ -180,7 +182,7 @@ async function traced(run: () => Promise<unknown>) {
   return { longest: Math.max(0, ...tasks.map((t) => t.ms)), between, samples };
 }
 
-const WORDS = { block: 'zablokovanie', shown: 'výsledok až po', p95: 'od klávesu po znak (95 zo 100)', max: 'najpomalší kláves' };
+const WORDS = { block: 'zablokovanie', shown: 'výsledok až po', wait: 'čakanie na výsledok', p95: 'od klávesu po znak (95 zo 100)', max: 'najpomalší kláves' };
 /** Runs `act` as one use: its longest block, and with `until` the time to the visible result. */
 async function measure(u: Use, act: () => Promise<unknown>, until = '', settle = 400) {
   let shown = 0;
@@ -192,7 +194,7 @@ async function measure(u: Use, act: () => Promise<unknown>, until = '', settle =
   });
   if (shown < 0) errors.push(`${u.name}: výsledok sa neukázal (${until})`);
   if (opt.check) {
-    runs.push({ name: u.name, step: runs.filter((r) => r.name === u.name && r.round === round).length, round, once: !!until, block: did.longest, shown: shown < 0 ? 20_000 : did.between('shown')[0] ?? (until ? 20_000 : 0), keys: did.between('key'), samples: did.samples });
+    runs.push({ name: u.name, step: runs.filter((r) => r.name === u.name && r.round === round).length, round, once: !!until, block: did.longest, shown: shown < 0 ? 20_000 : did.between('shown')[0] ?? (until ? 20_000 : 0), wait: shown < 0 ? 20_000 : shown, keys: did.between('key'), samples: did.samples });
     return;
   }
   u.blocks.push(did.longest);

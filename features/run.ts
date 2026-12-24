@@ -172,7 +172,7 @@ async function checkOne(f: Feature, more: boolean) {
       await Promise.race([check(weft(page, base, cut, naozaj)), Bun.sleep(limit * 1000).then(() => { throw new Error(`kontrola nedobehla do ${limit} s`); })]);
       if (outside.length) error = `požiadavka mimo ${naozaj ? 'Weftu na asuse' : '127.0.0.1'}: ${outside[0]}`;
     } catch (e) {
-      error = e instanceof Error ? e.message.split('\n')[0] ?? '' : String(e);
+      error = (e instanceof Error ? e.message.split('\n')[0] : String(e)) || 'chyba bez textu'; // an empty one would read as ok
     }
     await page.screenshot({ path: join(OUT, `${f.id}.png`) as `${string}.png` }).catch(() => {});
     await ctx.close();

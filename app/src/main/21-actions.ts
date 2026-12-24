@@ -233,7 +233,7 @@ export function select(id: string | null) {
   S.replyTo = null;
   S.focusEvent = null;
   S.findQuery = '';
-  chatFind.room = null; // Ctrl+F belongs to the chat it was opened in
+  chatFind.room = chatFind.work = null; // Ctrl+F belongs to the chat it was opened in
   S.eduNote = null;
   // Closing (Esc) is a step of its own like Ctrl+D's, so Alt+← opens the chat again.
   if (id) history.pushState({ thread: id }, '', workspaceUrl(id, false));
