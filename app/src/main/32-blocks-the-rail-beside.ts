@@ -477,8 +477,8 @@ export function chatKey(e: KeyboardEvent, key: string, typing: boolean) {
 }
 
 /** The lines of a chat from its message `from` to the one before `to`: the messages and what stands between them.
- *  `joins`: the message at `to` is on the screen already and only says whether the run of messages goes on into it. */
-export function chatLines(r: Room, t: ChatTimeline, from: number, to: number, joins = false): Child[] {
+ *  The one at `to`, when there is one, only says whether the run of messages goes on into it. */
+export function chatLines(r: Room, t: ChatTimeline, from: number, to: number): Child[] {
   const msgs = t.msgs, merged = !!t.g, m = roomModel(r), partner = dmPartner(r);
   const items: Child[] = [];
   let day = '';
@@ -518,7 +518,7 @@ export function chatLines(r: Room, t: ChatTimeline, from: number, to: number, jo
       put(() => h('div', { class: 'cnote', 'data-key': `note:${note.id}` }, note.text));
     }
   };
-  for (let i = from; i < to || (joins && i === to); i++) {
+  for (let i = from; i <= to && i < msgs.length; i++) {
     drawn = i === to;
     const ev = msgs[i]!;
     const er = t.roomOf(ev);
@@ -550,7 +550,7 @@ export function chatLines(r: Room, t: ChatTimeline, from: number, to: number, jo
     lastRoom = er;
   }
   finish(false);
-  if (to === msgs.length) notesUntil(Infinity);
+  notesUntil(Infinity);
   return items;
 }
 

@@ -23,6 +23,7 @@ export default async function ({ page, key }: Weft) {
   await until(page, () => document.querySelector('.ctitle b')?.textContent === 'Výlet na Kriváň', 'Enter hneď po napísaní otvorí iný chat');
   // Opened this way and left at once, a chat marked as unread is read.
   const unread = () => [...document.querySelectorAll('.side .item.unread')].some((e) => e.textContent!.includes('Výlet na Kriváň'));
+  await page.waitForFunction(`!(${unread})()`, { timeout: 5000 }).catch(() => fail('otvorený chat ostal v zozname neprečítaný')); // else the keys mark it as read
   await key('Control+Shift+U');
   await until(page, unread, 'chat sa neoznačil ako neprečítaný');
   await key('Control+k');

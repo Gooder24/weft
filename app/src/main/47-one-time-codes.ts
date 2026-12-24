@@ -437,7 +437,7 @@ export function drawOlder(r: Room): boolean {
   startDraw();
   let lines: Node[];
   // The first one on the screen anew too: there was a day's line over it, and maybe it goes on in somebody's run.
-  try { lines = chatLines(r, t, from, at + 1, true).filter(Boolean) as Node[]; } finally { endDraw(); }
+  try { lines = chatLines(r, t, from, at + 1).filter(Boolean) as Node[]; } finally { endDraw(); }
   patching = true;
   try { patchChildren(chat, [start, ...lines, ...under]); } finally { patching = false; }
   const kept = spot && chat.querySelector(`[data-event="${CSS.escape(spot.id)}"]`);
