@@ -1403,6 +1403,18 @@ location.replace('/');
       }
       const held = path.match(/^\/_archive\/rooms\/(.+)\/media$/);
       if (held?.[1] && u.searchParams.get('limit') === '1') return json({ items: [], total: world.rooms.get(decodeURIComponent(held[1]))?.timeline.filter((e) => ['m.image', 'm.video', 'm.file', 'm.audio'].includes(String(e.content.msgtype))).length ?? 0 });
+      if (held?.[1]) { // the gallery, newest first; its first page has every month's count
+        const room = world.rooms.get(decodeURIComponent(held[1])), kind = u.searchParams.get('kind'), before = Number(u.searchParams.get('before') || 9e15);
+        const pics = (room?.timeline ?? []).filter((e) => e.type === 'm.room.message' && (kind ? [`m.${kind}`] : ['m.image', 'm.video']).includes(String(e.content.msgtype))).reverse();
+        const items = pics.filter((e) => e.origin_server_ts < before).slice(0, Number(u.searchParams.get('limit') || 500)).map((e) => {
+          const info = (e.content.info ?? {}) as { w?: number; h?: number; duration?: number; thumbnail_url?: string };
+          return { id: null, msg: e.event_id, ts: e.origin_server_ts, sender: e.sender === ME ? '' : room!.members.get(e.sender) ?? '', me: e.sender === ME, kind: String(e.content.msgtype).slice(2), w: info.w, h: info.h, dur: info.duration, mxc: e.content.url, thumb: info.thumbnail_url, body: e.content.body };
+        });
+        if (u.searchParams.has('before')) return json({ items });
+        const months = new Map<string, number>();
+        for (const e of pics) { const d = new Date(e.origin_server_ts), mon = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; months.set(mon, (months.get(mon) ?? 0) + 1); }
+        return json({ items, months: [...months], total: pics.length });
+      }
       if (path === '/_archive/stats') { const said = u.searchParams.getAll('room').flatMap((id) => world.rooms.get(id)?.timeline.filter((e) => e.type === 'm.room.message') ?? []); return json({ total: said.length, me: 0, them: 0, first: said[0]?.origin_server_ts ?? null, streak: 0, reply: { them: null, me: null }, months: [] }); }
       const kept = /^\/_archive\/media\/(\d+)$/.exec(path);
       if (kept) {
