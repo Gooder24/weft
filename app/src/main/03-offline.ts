@@ -384,13 +384,13 @@ export const keepable = (r: Room) => !!r.app && (r.app !== 'edupage' || !!r.arch
 
 // The copies are read and written by a worker (keep-worker.ts): a long chat's has tens of thousands of messages.
 let keeper: Worker | null = null, keeperSeq = 0;
-type KeepAnswer = { n: number; ok?: boolean; full?: boolean; page?: KeptPage; imports?: string; count?: number; chats?: ArchiveChat[]; gone?: string[] };
+type KeepAnswer = { n: number; ok?: boolean; full?: boolean; page?: KeptPage; imports?: string; count?: number; chats?: ArchiveChat[]; gone?: string[]; more?: boolean };
 const keeperAsked = new Map<number, (a: KeepAnswer) => void>();
 function keepWorker() {
   if (!keeper) {
     const w = keeper = new Worker('/keep-worker.js');
     w.onmessage = (e: MessageEvent<KeepAnswer>) => {
-      if (e.data.chats) { if (w === keeper) takeArchiveChats(e.data.chats, e.data.gone || []); return; } // some of the archive's list, more or the answer comes
+      if (e.data.chats) { if (w === keeper) takeArchiveChats(e.data.chats, e.data.gone || [], e.data.more); return; } // some of the archive's list, more or the answer comes
       const done = keeperAsked.get(e.data.n); keeperAsked.delete(e.data.n); done?.(e.data);
     };
     w.onerror = () => { if (w === keeper) keepWorkerEnd(); };

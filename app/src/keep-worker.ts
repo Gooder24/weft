@@ -6,7 +6,8 @@
 //        { op: 'page', n, id, have, need?, limit } the copy's next older messages that the room (`have`, its loaded ids,
 //                                                  one a line) lacks                              out: { n, page }
 //        { op: 'archive', n, user, token? }        the archive's list of old chats: the kept one first (once), with
-//                                                  `token` what asus has new                      out: { n, chats, gone } …, { n, ok, … }
+//                                                  `token` what asus has new                      out: { n, chats, gone, more } …, { n, ok, … }
+import { findCode } from './mail-code.ts';
 import { mergeKept } from './page-order.ts';
 
 export type KeptMsg = { event_id: string; origin_server_ts: number; [k: string]: unknown };
@@ -81,15 +82,23 @@ async function page(id: string, have: Set<string>, need: string | undefined, lim
 
 // The archive's list of old chats, thousands of them: kept in the store as `archive`, read, compared and written here.
 // The window gets only the rows it does not have as they are, some at a time.
-interface OldChat { id: string; last?: { body?: unknown; [k: string]: unknown } | null; [k: string]: unknown }
+interface OldChat { id: string; network?: string; title?: string; last?: { body?: unknown; me?: boolean; code?: boolean; [k: string]: unknown } | null; [k: string]: unknown }
 interface OldChats { user: string; chats: OldChat[]; mark?: string; etag?: string }
 let old: { user: string; rows: Map<string, { chat: OldChat; sig: string }>; mark: string; etag: string } | null = null;
 /** As kept: a preview cut short (the archive has the rest, read once the chat is opened). */
 const slim = (c: OldChat): OldChat => ({ ...c, last: c.last && { ...c.last, body: String(c.last.body || '').slice(0, 200) } });
 const row = (c: OldChat) => { const chat = slim(c); return { chat, sig: JSON.stringify(chat) }; };
+/** Whether a mail thread's newest mail carries a one-time code: the archive's word (it read the whole mail), else read
+ *  here from the preview. Never written into the kept list, so newer rules hold for the old mails too. */
+const coded = (c: OldChat): OldChat => {
+  if (!c.last || c.last.me || typeof c.last.code === 'boolean' || !['gmail', 'outlook'].includes(c.network || '')) return c;
+  const title = c.title || '';
+  return { ...c, last: { ...c.last, code: !!findCode(title.includes(' · ') ? title.slice(title.indexOf(' · ') + 3) : title, String(c.last.body || '')) } };
+};
 async function archive(n: number, user: string, token: string | undefined) {
+  // `more`: another lot follows at once, so the window draws after the last one
   const give = (chats: OldChat[], gone: string[] = []) => {
-    for (let i = 0; i < chats.length || (!i && gone.length); i += 150) say({ n, chats: chats.slice(i, i + 150), gone: i ? [] : gone });
+    for (let i = 0; i < chats.length || (!i && gone.length); i += 150) say({ n, chats: chats.slice(i, i + 150).map(coded), gone: i ? [] : gone, more: i + 150 < chats.length });
   };
   if (old?.user !== user) {
     const kept = await kv('readonly', (st) => st.get('archive') as IDBRequest<OldChats | undefined>).catch(() => undefined);
