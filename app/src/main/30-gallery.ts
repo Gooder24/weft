@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss } from './all.ts';
+import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -523,7 +523,7 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
       // A shared post or reel: anywhere on it, for Preposlať and its address.
       // Any other message: Kopírovať (its text, photo or file) and what else it offers; a link keeps the browser's
       // own menu (its address), and a message with nothing to offer too.
-      if (!ev.archived && !ev.pending && !gone && shareLink(contentOf(m, ev))) openMsgMenu(e, r, ev);
+      if (!ev.archived && !ev.pending && !gone && shareLink(contentOf(roomModel(r), ev))) openMsgMenu(e, r, ev);
       else if (!ev.pending && !e.target.closest('a')) openMsgMenu(e, r, ev);
     },
     // Touch screens have no hover: a tap on the message shows its bar.
@@ -538,7 +538,7 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
       hoverMsg = ev.event_id;
       const row = e.currentTarget;
       const bar = row.querySelector<HTMLElement>(':scope > .macts');
-      if (bar?.dataset.seq !== String(receiptSeq)) { bar?.remove(); row.append(msgActs(r, m, ev, mine)); }
+      if (bar?.dataset.seq !== String(receiptSeq)) { bar?.remove(); row.append(msgActs(r, roomModel(r), ev, mine)); }
       fitActs(row, ev.event_id);
     } : null,
   },
@@ -569,22 +569,32 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   }, key, who.length > 1 ? ` ${who.length}` : ''))) : null);
 }
 
-// The open chat's messages are kept while their room did not change (another chat's sync, more history drawn,
-// the hover bar elsewhere): a render rebuilds only messages that did. Voice messages, messages still sending and
-// ones waiting for a file that redraws on arrival are always built anew.
+// The open chat's messages are kept while nothing they show changed: a new message, an older page or another chat's
+// sync builds only the bubbles that are new. Voice messages, messages still sending and ones waiting for a file that
+// redraws on arrival are always built anew. A bubble's handlers ask for the room's model when they run, never keep it.
 export const bubbleMemo = new Map<string, { sig: string; el: HTMLElement }>(); // event id -> { sig, el }
 export let bubbleMemoRoom: string | null = null;
-export const modelSeq = new WeakMap<RoomModel, number>();
-export let modelSeqN = 0;
-export let bubbleMemoSeq = 0;
+const objectIds = new WeakMap<object, number>();
+let objectIdsN = 0;
+/** A number for each object: the same one as long as it is the same object. */
+const idOf = (x: object | null | undefined): number => { if (!x) return 0; let n = objectIds.get(x); if (!n) objectIds.set(x, (n = ++objectIdsN)); return n; };
+const PLAIN = ['m.text', 'm.emote', 'm.image', 'm.video', 'm.file'];
+/** What a bubble reads of its room: for words, pictures and files exactly that; for the rest (a poll, a place, a
+ *  notice) the whole model, so any change in the room builds it again. */
+function bubbleReads(r: Room, m: RoomModel, ev: Ev, group: boolean): string {
+  const c = contentOf(m, ev);
+  if (ev.type !== 'm.room.message' || !PLAIN.includes(c.msgtype as string) || pollIn(ev, c)) return `${idOf(m)}`;
+  const reply = ev.content?.['m.relates_to']?.['m.in_reply_to']?.event_id, quoted = reply && m.byId.get(reply);
+  const reacts = m.reactions.get(ev.event_id), fail = m.failed?.get(ev.event_id), member = r.members.get(ev.sender);
+  return [idOf(ev), idOf(c), isRedacted(m, ev), m.edits.has(ev.event_id), ev.archiveFiles?.length, idOf(ev.archiveFiles), inDiscordThread(r, ev.event_id), S.names.size, idOf(S.account[NICKS] as object),
+    group || ev.sender !== S.userId ? `${memberName(r, ev.sender)}|${member?.avatar}` : '', fail ? `${fail.reason}|${fail.sure}` : '',
+    quoted ? `${idOf(quoted)}|${idOf(contentOf(m, quoted))}|${isRedacted(m, quoted)}|${memberName(r, quoted.sender)}` : '',
+    reacts ? [...reacts].map(([k, who]) => `${k}${who.map((id) => `${id}${memberName(r, id)}`)}`).join() : ''].join('|');
+}
 export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, group: boolean, sug: Suggestion | null = null, read: Reads | null = null, more = false) {
-  let seq = modelSeq.get(m);
-  if (!seq) modelSeq.set(m, (seq = ++modelSeqN));
-  // Every kept bubble belongs to one model of one room: a new model (sync, history dropped on a gap) frees the
-  // old bubbles and the history their handlers hold.
-  if (bubbleMemoRoom !== r.id || bubbleMemoSeq !== seq) { bubbleMemo.clear(); bubbleMemoRoom = r.id; bubbleMemoSeq = seq; }
+  if (bubbleMemoRoom !== S.selected) { bubbleMemo.clear(); bubbleMemoRoom = S.selected as string; }
   const id = ev.event_id;
-  const sig = `${seq}|${importanceKey(id)}|${snoozeNow().timeFormat}|${lookClass(r, ev.sender)}|${grouped}|${more}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace.has(id) ? `${actsPlace.get(id)!.tight ?? ''}${actsPlace.get(id)!.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
+  const sig = `${bubbleReads(r, m, ev, group)}|${importanceKey(id)}|${snoozeNow().timeFormat}|${lookClass(r, ev.sender)}|${grouped}|${more}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace.has(id) ? `${actsPlace.get(id)!.tight ?? ''}${actsPlace.get(id)!.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
   const hit = bubbleMemo.get(id);
   if (hit?.sig === sig && hit.el.isConnected) return ref(hit.el);
   setMediaAwaited(false);
