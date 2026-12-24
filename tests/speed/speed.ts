@@ -21,7 +21,7 @@ import { buildApp, serve, type World } from '../fixtures/homeserver.ts';
 import { HUGE_GROUP, LONG_CHAT, RARE, REAL, arrive, grow } from './big.ts';
 
 const { values: opt } = parseArgs({ options: { cpu: { type: 'string', default: '4' }, rounds: { type: 'string', default: '3' }, only: { type: 'string' }, json: { type: 'string' },
-  stage: { type: 'string' }, check: { type: 'boolean' }, profile: { type: 'string' }, trace: { type: 'boolean' } } }); // --trace: what a start downloads
+  stage: { type: 'string' }, check: { type: 'boolean' }, profile: { type: 'string' }, trace: { type: 'boolean' }, bare: { type: 'boolean' } } }); // --trace: what a start downloads; --bare: without the copies of whole histories
 const CHROME = process.env.CHROME_PATH || ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p));
 const cpu = Number(opt.cpu), rounds = Number(opt.rounds);
 const wants = (group: string) => !opt.only || opt.only.split(',').includes(group);
@@ -42,7 +42,9 @@ function probe() {
   addEventListener('keydown', (e) => { down = e.timeStamp; if (!P.from) P.from = e.timeStamp; }, true);
   addEventListener('pointerup', (e) => { if (!P.from) P.from = e.timeStamp; }, true);
   addEventListener('wheel', (e) => { if (!P.from) P.from = e.timeStamp; }, true);
-  addEventListener('input', () => { const at = down; painted(() => P.keys.push({ at, ms: performance.now() - at })); }, true);
+  // letters a key alone does not make (í, š) come without a keydown
+  addEventListener('beforeinput', (e) => { down ||= e.timeStamp; }, true);
+  addEventListener('input', () => { const at = down; down = 0; painted(() => P.keys.push({ at, ms: performance.now() - at })); }, true);
   // from the next key or click until `cond` holds and is painted
   P.wait = (cond, ms) => {
     P.from = 0;
@@ -284,7 +286,7 @@ const groups: Record<string, () => Promise<void>> = {
     await goTo(HUGE_GROUP);
     // Hours with Weft open, in short: messages come, the copies are written, nobody touches it.
     let stop = incoming(500, 'skola');
-    await measure(use('away', 'Otvorený Weft, chodia správy'), () => Bun.sleep(40_000));
+    await measure(use('away', 'Otvorený Weft, chodia správy'), () => Bun.sleep(20_000));
     stop();
     // The network goes and comes back with what came meanwhile.
     demo.cut(true);
@@ -343,11 +345,16 @@ try {
   await open();
   const t0 = Date.now(), said = (what: string) => console.error(`${String(Math.round((Date.now() - t0) / 1000)).padStart(5)} s  ${what}`);
   if (wants('start')) { said('štart na novom zariadení'); await start(true); await page.close(); await open(); }
-  said('kópie správ do zariadenia');
-  await seed();
+  if (!opt.bare) { said('kópie správ do zariadenia'); await seed(); }
   await page.goto(`${demo.url}/demo`);
   await page.waitForFunction(LISTED, { timeout: 120_000 });
-  await Bun.sleep(20_000); // the copy for the next start is written, the service worker has the app
+  // the copy for the next start is written, the service worker has the app
+  await page.waitForFunction(() => new Promise<boolean>((done) => {
+    const r = indexedDB.open('weft-offline', 1);
+    r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').getKey('snapshot'); q.onsuccess = () => { r.result.close(); done(q.result !== undefined); }; };
+    r.onerror = () => done(false);
+  }), { timeout: 60_000, polling: 1000 });
+  await Bun.sleep(1500);
   for (let r = 0; r < rounds; r++) {
     said(`kolo ${r + 1} z ${rounds}: štart`);
     if (wants('start') || r === 0) { await page.close(); await open(); await start(false); }
