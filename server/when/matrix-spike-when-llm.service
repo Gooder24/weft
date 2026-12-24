@@ -3,8 +3,10 @@ Description=matrix-spike: the small language model the calendar judge asks (llam
 
 [Service]
 # llama.cpp's CPU build and Qwen3 4B Instruct 2507 (Q4_K_M) in ~/.local/share/weft-when: see server/when/setup.sh.
+# Ten minutes without a question it lets go of the model (over 2 GB); the next question loads it again, within the
+# 25 s the judge waits.
 ExecStart=%h/.local/share/weft-when/llama/llama-server -m %h/.local/share/weft-when/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf \
-    --host 127.0.0.1 --port 29332 --ctx-size 2048 --parallel 1 --threads 6 --no-webui
+    --host 127.0.0.1 --port 29332 --ctx-size 2048 --parallel 1 --threads 6 --no-webui --sleep-idle-seconds 600
 Nice=10
 Restart=always
 RestartSec=10
