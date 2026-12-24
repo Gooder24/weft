@@ -213,7 +213,7 @@ function namesNow() {
     if (had?.version === (r.version || 0)) { if (had.words) named++; continue; }
     const w = canMerge(r) ? nameWords(r) : [];
     const words = w.length ? { exact: w, loose: nameWords(r, true) } : null;
-    const sig = words ? `${words.exact.join(' ')}|${words.loose.join(' ')}` : '';
+    const sig = `${r.app}|${canMerge(r)}|${words ? `${words.exact.join(' ')}|${words.loose.join(' ')}` : ''}`;
     if (had?.sig !== sig) same = false;
     nameOf.set(r, { version: r.version || 0, sig, words });
     if (words) named++;
@@ -290,6 +290,7 @@ export function autoMergePlan(data: MergeData = mergeData()): { id: string; room
   return plan;
 }
 
+let nonePlanned: unknown[] | null = null;
 export let autoTimer: ReturnType<typeof setTimeout> | 0 = 0;
 /** After a sync: merge what has become clear, a moment later and once for many syncs. */
 export function autoMergeSoon() {
@@ -300,7 +301,12 @@ export function autoMerge() {
   if (!S.homeSynced || mergeData().auto === false) return;
   // The chat Karchi is typing in changes under him only after he leaves it (the next sync tries again).
   const typing = document.activeElement?.closest?.('.ccompose') ? S.selected : null;
-  const plan = autoMergePlan().filter((x) => !x.rooms.includes(typing as string));
+  // Nothing to merge last time, and since then no chat, name or person of the map changed: still nothing.
+  const from = [nameIndex(), S.account[MERGES], S.account[FRIENDS], S.rooms.size];
+  if (nonePlanned?.every((x, i) => x === from[i])) return;
+  const all = autoMergePlan();
+  nonePlanned = all.length ? null : from;
+  const plan = all.filter((x) => !x.rooms.includes(typing as string));
   if (!plan.length) return;
   let data = mergeData();
   let inbox = inboxState();
