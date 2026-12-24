@@ -117,26 +117,26 @@ export interface RoomModel {
   goneCounted: number;
   /** The newest reaction of anyone (not waiting for a reading window), for the inbox row. */
   lastReaction: Ev | undefined;
-  messages: Ev[]; byId: Map<string, Ev>; redacted: Set<string | undefined>;
-  edits: Map<string, Ev>; editCount: Map<string, number>;
+  messages: Ev[]; byId: Map<string, Ev>; redacted: ReadonlySet<string | undefined>;
+  edits: ReadonlyMap<string, Ev>; editCount: ReadonlyMap<string, number>;
   /** The newest edit of each message that is not loaded (sync brought the edit alone): what Ctrl+K's old messages say now. */
-  editsApart: Map<string, Ev>;
+  editsApart: ReadonlyMap<string, Ev>;
   /** When the newest edit or removal of something that is not loaded (or of a loaded edit, whose message may not be)
    *  was made (0: none): a copy older than it lacks it. */
   apartAt: number;
   /** event id -> reaction key -> who reacted; `${event id}|${key}` -> id of Karchi's own reaction */
-  reactions: Map<string, Map<string, string[]>>; ownReacts: Map<string, string>;
+  reactions: ReadonlyMap<string, Map<string, string[]>>; ownReacts: ReadonlyMap<string, string>;
   /** Others' reactions as reads: who reacted to which message (and its time), and when. */
   reactReads: { user: string; event: string; event_ts?: number; ts: number }[];
   /** The same by who reacted. */
-  reactBy: Map<string, { user: string; event: string; event_ts?: number; ts: number }[]>;
+  reactBy: ReadonlyMap<string, { user: string; event: string; event_ts?: number; ts: number }[]>;
   /** poll id -> sender -> answer ids of their last vote; when Karchi last voted; ended polls */
-  votes: Map<string, Map<string, string[]>>; votedAt: Map<string, number>; ended: Set<string>;
+  votes: ReadonlyMap<string, Map<string, string[]>>; votedAt: ReadonlyMap<string, number>; ended: ReadonlySet<string>;
   /** Who came into or left a group (memberNotes), and the member events that say so. */
   memberEvents: Ev[];
   notes: { id: string; ts: number; text: string }[];
   /** Karchi's messages a network refused: own event id -> why, and whether the bridge is sure. */
-  failed: Map<string, { reason: string; sure: boolean }>;
+  failed: ReadonlyMap<string, { reason: string; sure: boolean }>;
 }
 
 /** The overlay over everything (Ctrl+K search, Ctrl+N, menus, the photo viewer, …): `kind` says which, the rest is

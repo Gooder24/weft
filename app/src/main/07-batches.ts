@@ -538,6 +538,9 @@ function modelWithAdded(r: Room, m: RoomModel, cut: number, counted: number): Ro
   return { ...m, version: r.version, held, heldCounted, counted, messages: [...m.messages, ...shown], notes: memberNotes(r, m.memberEvents) };
 }
 
+// Thousands of old chats have a model each and nearly all of its tables are empty: those share one.
+const NONE: ReadonlySet<never> = new Set(), EMPTY = new Map<never, never>();
+const some = <K, V>(m: ReadonlyMap<K, V>): ReadonlyMap<K, V> => (m.size ? m : EMPTY as unknown as ReadonlyMap<K, V>);
 /** Messages of a room with edits, reactions and deletions applied; cached per room version. */
 export function roomModel(r: Room): RoomModel {
   // One redraw asks for every chat's model many times: what reading windows and work let in is looked at once in it.
@@ -675,7 +678,8 @@ export function roomModel(r: Room): RoomModel {
   const notes = memberNotes(r, memberEvents);
   const reactBy = new Map<string, RoomModel['reactReads']>();
   for (const x of reactReads) (reactBy.get(x.user) || reactBy.set(x.user, []).get(x.user)!).push(x);
-  r.model = { version: r.version, pending: sending, cut, work, held, heldCounted, counted, goneCounted, lastReaction, messages, byId, redacted, edits, editsApart, apartAt, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, memberEvents, notes, failed };
+  r.model = { version: r.version, pending: sending, cut, work, held, heldCounted, counted, goneCounted, lastReaction, messages, byId, redacted: redacted.size ? redacted : NONE, edits: some(edits), editsApart: some(editsApart), apartAt,
+    editCount: some(editCount), reactions: some(reactions), ownReacts: some(ownReacts), reactReads, reactBy: some(reactBy), votes: some(votes), votedAt: some(votedAt), ended: ended.size ? ended : NONE, memberEvents, notes, failed: some(failed) };
   return r.model;
 }
 
