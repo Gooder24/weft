@@ -66,7 +66,8 @@ export function typedSoon() {
 export const atKeys = () => S.overlay?.kind === 'search' || performance.now() - lastKey < 1500;
 /** News came that is not drawn yet. */
 export const newsWaits = () => !!newsTimer || newsDue;
-export function newsDrawn() { clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; newsDue = newsWhole = false; }
+/** Drawn: nothing waits any more, but the chat drawn alone does not stand in for the list beside it. */
+export function newsDrawn(chatOnly = false) { if (chatOnly && newsWhole && (newsTimer || newsDue)) return; clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; newsDue = newsWhole = false; }
 // A file that arrives re-renders the window only when something drawn without it asked for it plainly.
 // Avatars and message pictures leave a placeholder instead and take the file in place: rebuilding the
 // whole window for each of the hundreds of thumbnails at start kept Weft busy for tens of seconds.
