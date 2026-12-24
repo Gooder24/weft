@@ -209,18 +209,45 @@ export const chatSpots = new Map<string, ChatSpot>();
 export let spotWant: (ChatSpot & { key: string; tries: number }) | null = null; // { key, id, offset, drawFrom, tries }: the place the open chat still has to come back to
 /** Index of the first message drawn in the open chat. */
 export function chatFrom(v: Holder, msgs: Ev[]) {
-  if (drawnChat !== v.id) { drawnChat = v.id; v.drawFrom = spotWant?.key === v.id ? spotWant.drawFrom || null : null; v.revealOlder = false; }
+  const fresh = drawnChat !== v.id;
+  if (fresh) { drawnChat = v.id; v.drawFrom = spotWant?.key === v.id ? spotWant.drawFrom || null : null; v.revealOlder = false; }
   let from = v.drawFrom ? msgs.findIndex((ev) => ev.event_id === v.drawFrom) : -1;
   if (from < 0) from = Math.max(0, msgs.length - CHAT_FIRST);
   const newHere = S.newFrom && (v.rooms ? v.rooms.includes(S.newFrom.room) : S.newFrom.room === v.id);
-  for (const id of [newHere && S.newFrom!.event, S.focusEvent]) {
-    const i = id ? msgs.findIndex((ev) => ev.event_id === id) : -1;
-    if (i >= 0 && i - 10 < from) from = Math.max(0, i - 10);
-  }
+  const place = (id: string | null | undefined | false) => (id ? msgs.findIndex((ev) => ev.event_id === id) : -1);
+  const line = place(newHere && S.newFrom!.event), focus = place(S.focusEvent);
+  for (const i of [line, focus]) if (i >= 0 && i - 10 < from) from = Math.max(0, i - 10);
+  // It opens far above its end: a screenful from that place is drawn, what is below it a few at a time (chatBelow).
+  if (fresh) {
+    const spot = spotWant?.key === v.id ? place(spotWant.id) : -1;
+    const at = S.focusEvent && S.focusScrolled !== S.focusEvent ? focus : spot >= 0 ? spot : S.scrollNew ? line : -1;
+    v.drawTo = at >= 0 && at + 2 * CHAT_BELOW < msgs.length ? msgs[at + CHAT_BELOW]!.event_id : null;
+  } else if (v.drawTo && focus >= chatTo(v, msgs) - 1) v.drawTo = null;
   // Older messages came from the server while Karchi waited at the top: they show at once.
   if (v.revealOlder && from > 0) { from = Math.max(0, from - CHAT_MORE); v.revealOlder = false; }
   v.drawFrom = msgs[from]?.event_id || null;
   return from;
+}
+const CHAT_BELOW = 20;
+/** Index after the last message drawn: all of them, but in a chat opened far above its end not yet (`drawTo`). */
+export function chatTo(v: Holder, msgs: Ev[]) {
+  const at = v.drawTo ? msgs.findIndex((ev) => ev.event_id === v.drawTo) + 1 : 0;
+  if (!at) v.drawTo = null;
+  return at || msgs.length;
+}
+let belowQueued = false;
+/** The open chat lacks its newest messages (`data-cut`): some more are drawn in the next idle moment, at once when he nears them. */
+export function chatBelow(r: Room, near = false) {
+  if (belowQueued && !near) return;
+  const more = () => {
+    if (S.selected !== r.id) return;
+    const t = timelineOf(r), to = chatTo(t.holder, t.msgs) + (near ? 2 : 1) * CHAT_MORE;
+    t.holder.drawTo = to < t.msgs.length ? t.msgs[to - 1]!.event_id : null;
+    renderChat();
+  };
+  if (near) return more();
+  belowQueued = true;
+  (globalThis.requestIdleCallback || setTimeout)(() => { belowQueued = false; more(); }, { timeout: 300 });
 }
 
 /** A merged chat's view: its chats' models and messages in time order, with where it is drawn from. */
@@ -259,6 +286,7 @@ let lastTop = 0;
 export function chatScrolled(r: Room, box: HTMLElement) {
   const top = box.scrollTop, up = top < lastTop;
   lastTop = top;
+  if (!up && box.hasAttribute('data-cut') && box.scrollHeight - top - box.clientHeight < 600) chatBelow(r, true);
   if (top < 300 || (up && top < 1200 && box.querySelector(':scope > .cstart:empty'))) chatNearTop(r);
 }
 
@@ -293,6 +321,12 @@ export function chatToNew() {
   const box = document.querySelector<HTMLElement>('[data-scroll=chat]');
   if (!box) return;
   spotWant = null;
+  const r = S.rooms.get(S.selected!);
+  if (r && box.hasAttribute('data-cut')) { // the end is not drawn yet: from it up, not all the way down to it
+    Object.assign(timelineOf(r).holder, { drawFrom: null, drawTo: null });
+    renderChat();
+    box.scrollTop = 0;
+  }
   const line = box.querySelector<HTMLElement>('.cnew');
   const below = line && line.getBoundingClientRect().top > box.getBoundingClientRect().bottom - 40;
   if (below) {
@@ -306,7 +340,7 @@ export function chatToNew() {
 }
 /** The floating arrow shows while the open chat is scrolled up from its end. */
 export function chatAwayCheck(box: HTMLElement) {
-  const away = box.scrollHeight - box.scrollTop - box.clientHeight > 200;
+  const away = box.hasAttribute('data-cut') || box.scrollHeight - box.scrollTop - box.clientHeight > 200;
   if (away === S.chatAway) return;
   S.chatAway = away;
   const b = box.querySelector<HTMLButtonElement>(':scope > .tonew button');

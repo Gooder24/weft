@@ -4,7 +4,7 @@ import type { ChatSpot } from './all.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
+import { chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -452,16 +452,17 @@ export function render() {
   const chat = root.querySelector<HTMLElement>('[data-scroll=chat]');
   // Opened on the "Nové správy" line, it holds there even a few pixels from the end, until Karchi reaches the end.
   const gap = chat ? chat.scrollHeight - chat.scrollTop - chat.clientHeight : 0;
-  if (gap <= 1) S.onLine = false;
+  const cut = !!chat?.hasAttribute('data-cut'); // its end is not drawn yet (chatBelow): this is not it
+  if (gap <= 1 && !cut) S.onLine = false;
   let spot: ChatSpot | null = null;
-  if (chat && (gap > 40 || (S.onLine && gap > 1))) {
+  if (chat && (gap > 40 || cut || (S.onLine && gap > 1))) {
     const top = chat.getBoundingClientRect().top;
     // They stand one under another: the first one in sight is found by halves.
     const rows = chat.querySelectorAll<HTMLElement>('[data-event]');
     let a = 0, b = rows.length;
     while (a < b) { const mid = (a + b) >> 1; if (rows[mid]!.getBoundingClientRect().bottom > top) b = mid; else a = mid + 1; }
     const first = rows[a];
-    if (first) spot = { id: first.dataset.event!, offset: first.getBoundingClientRect().top - top, drawFrom: rows[Math.max(0, a - 10)]!.dataset.event }; // not all that was scrolled through above it
+    if (first) spot = { id: first.dataset.event!, offset: first.getBoundingClientRect().top - top, drawFrom: rows[Math.max(0, a - 3)]!.dataset.event }; // not all that was scrolled through above it
   }
   if (same) anchor = spot;
   // Leaving a chat (or merging it) remembers where it was; another chat opens where it was left.
@@ -520,7 +521,8 @@ export function render() {
     if (spotWant && !back && (spotWant.tries >= 20 || !shown || !spotCanCome(shown))) setSpotWant(null); // it is gone
     if (back) {
       chatNew.scrollTop += back.getBoundingClientRect().top - chatNew.getBoundingClientRect().top - spotWant!.offset;
-      setSpotWant(null);
+      // Too little is drawn below it to bring it to its place: again with more.
+      if (!chatNew.hasAttribute('data-cut') || back.getBoundingClientRect().top - chatNew.getBoundingClientRect().top - spotWant!.offset < 2) setSpotWant(null);
       S.scrollNew = false;
     } else if (spotWant) {
       // Not drawn yet: older messages come in until it is (a merged chat may still be loading its other chats).
@@ -529,8 +531,9 @@ export function render() {
       (globalThis.requestIdleCallback || setTimeout)(() => { if (S.selected === shown!.id && spotWant) chatNearTop(shown!); }, { timeout: 300 });
     } else if (S.scrollNew) {
       setSpotWant(null);
-      chatNew.scrollTop = mark ? mark.getBoundingClientRect().top - chatNew.getBoundingClientRect().top - parseFloat(getComputedStyle(chatNew).paddingTop) + 8 : chatNew.scrollHeight;
-      S.scrollNew = false;
+      const want = mark ? chatNew.scrollTop + mark.getBoundingClientRect().top - chatNew.getBoundingClientRect().top - parseFloat(getComputedStyle(chatNew).paddingTop) + 8 : chatNew.scrollHeight;
+      chatNew.scrollTop = want;
+      S.scrollNew = !!mark && chatNew.hasAttribute('data-cut') && chatNew.scrollTop < want - 2;
       S.onLine = !!mark;
     } else if (kept) chatNew.scrollTop += kept.getBoundingClientRect().top - chatNew.getBoundingClientRect().top - anchor!.offset;
     else if (anchor) chatNew.scrollTop = scroll.chat || 0;
@@ -542,6 +545,7 @@ export function render() {
     if (focus) { focus.scrollIntoView({ block: 'center' }); S.focusScrolled = S.focusEvent; }
     if (S.pickScroll) pickScroll(chatNew);
     railMark(chatNew);
+    if (chatNew.hasAttribute('data-cut') && shown) chatBelow(shown);
     // Drawn messages too few to scroll up to the older ones: draw more of them.
     const open = S.rooms.get(S.selected!);
     const t = open && timelineOf(open);

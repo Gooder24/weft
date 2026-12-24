@@ -1,0 +1,46 @@
+import { fail, until, type Weft } from './weft.ts';
+
+const LONG = 'Adam Novák', OTHER = 'Kurz kreslenia'; // the pretend server's chat of 200 messages, and a short one
+/** The message at the top of the open chat and how far under the top it stands; the last one drawn; how far the end is. */
+const place = () => {
+  const box = document.querySelector<HTMLElement>('[data-scroll=chat]')!, top = box.getBoundingClientRect().top;
+  const rows = [...box.querySelectorAll<HTMLElement>('[data-event]')], at = rows.find((x) => x.getBoundingClientRect().bottom > top)!;
+  return { id: at.dataset.event!, y: Math.round(at.getBoundingClientRect().top - top), last: rows.at(-1)!.dataset.event!, n: rows.length, left: Math.round(box.scrollHeight - box.scrollTop - box.clientHeight) };
+};
+
+export default async function (w: Weft) {
+  const { page, openChat, key } = w;
+  if (!(await page.$eval('.side', (e) => (e as HTMLElement).innerText)).includes('Všetky')) await key('Control+Shift+S');
+  await openChat(LONG);
+  await until(page, () => { const b = document.querySelector<HTMLElement>('[data-scroll=chat]')!; return b.scrollHeight - b.scrollTop - b.clientHeight < 3; }, 'chat sa neotvoril na konci');
+  const newest = (await page.evaluate(place)).last;
+  // up through the history, a screen at a time
+  for (let i = 0; i < 80 && (await page.evaluate(place)).n < 130; i++) { await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 0; }); await Bun.sleep(80); }
+  await page.$eval('[data-scroll=chat]', (e) => { e.scrollTop = 400; });
+  await Bun.sleep(400);
+  const was = await page.evaluate(place);
+  if (was.n < 130) fail(`po rolovaní hore ukazuje chat len ${was.n} správ`);
+  const same = (now: typeof was, when: string) => { if (now.id !== was.id || Math.abs(now.y - was.y) > 3) fail(`${when} je hore iná správa alebo inde (posun ${now.id === was.id ? now.y - was.y : 'na inú správu'})`); };
+
+  await openChat(OTHER);
+  await openChat(LONG);
+  same(await page.evaluate(place), 'po návrate do chatu');
+  for (let i = 0; i < 60 && (await page.evaluate(place)).last !== newest; i++) await Bun.sleep(100);
+  const full = await page.evaluate(place);
+  if (full.last !== newest) fail('po návrate do chatu sa nedokreslili správy až po najnovšiu');
+  same(full, 'po dokreslení novších správ');
+
+  await openChat(OTHER);
+  await openChat(LONG);
+  await key('Control+ArrowDown');
+  await until(page, () => { const b = document.querySelector<HTMLElement>('[data-scroll=chat]')!; return b.scrollHeight - b.scrollTop - b.clientHeight < 3; }, 'Ctrl+↓ nešiel na koniec chatu', 3000);
+  await Bun.sleep(500);
+  const end = await page.evaluate(place);
+  if (end.last !== newest || end.left > 3) fail('Ctrl+↓ hneď po návrate neukázal najnovšiu správu');
+
+  await openChat(OTHER);
+  await openChat(LONG);
+  await Bun.sleep(300);
+  const again = await page.evaluate(place);
+  if (again.last !== newest || again.left > 3) fail('chat nechaný na konci sa neotvoril na konci');
+}

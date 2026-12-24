@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { msPresence, msChannelLook, mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, lineKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, inviteNote, contentOf, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomPic, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar, chatScrolled } from './all.ts';
+import { chatTo, msPresence, msChannelLook, mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, lineKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, inviteNote, contentOf, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomPic, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar, chatScrolled } from './all.ts';
 import { botNote } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
@@ -269,6 +269,7 @@ export function showMsg(t: ChatTimeline, i: number) {
   let from = t.holder.drawFrom ? t.msgs.findIndex((x) => x.event_id === t.holder.drawFrom) : -1;
   if (from < 0) from = Math.max(0, t.msgs.length - CHAT_FIRST);
   if (i < from) t.holder.drawFrom = t.msgs[Math.max(0, i - 10)]!.event_id;
+  if (i >= chatTo(t.holder, t.msgs) - 10) t.holder.drawTo = null;
 }
 /** Lights the strips of the blocks in the open chat's view (from the one its top is in to the last one starting
  *  above its bottom), finds the block being read for the chevrons, and measures the strip. */
@@ -323,7 +324,7 @@ export function railMark(box: HTMLElement) {
       if (el && el.bottom > top + 1 && el.top < b.bottom) { first = k; break; }
     }
     railCur = first ?? cur ?? null;
-    railEnd = box.scrollHeight - box.scrollTop - box.clientHeight <= 2;
+    railEnd = !box.hasAttribute('data-cut') && box.scrollHeight - box.scrollTop - box.clientHeight <= 2;
     const prev = rail.querySelector<HTMLButtonElement>(':scope > .rnav.prev');
     const next = rail.querySelector<HTMLButtonElement>(':scope > .rnav.next');
     const r = S.rooms.get(S.selected!);
@@ -476,6 +477,7 @@ export function chatView(r: Room, e: Entry | null = null) {
   }
   const msgs = t.msgs;
   const from = chatFrom(t.holder, msgs);
+  const to = chatTo(t.holder, msgs), cut = to < msgs.length;
   const items: Child[] = [];
   let day = '';
   let dayLine = null as HTMLElement | null; // the day's separator, a note's when a note opened the day
@@ -512,7 +514,7 @@ export function chatView(r: Room, e: Entry | null = null) {
       prev = null;
     }
   };
-  for (let i = from; i < msgs.length; i++) {
+  for (let i = from; i < to; i++) {
     const ev = msgs[i]!;
     const er = t.roomOf(ev);
     notesUntil(ev.origin_server_ts);
@@ -546,9 +548,11 @@ export function chatView(r: Room, e: Entry | null = null) {
     lastRoom = er;
   }
   finish(false);
-  notesUntil(Infinity);
-  for (const x of t.parts) items.push(...laterBubbles(x, roomModel(x)));
-  items.push(...relayBar(t.parts));
+  if (!cut) {
+    notesUntil(Infinity);
+    for (const x of t.parts) items.push(...laterBubbles(x, roomModel(x)));
+    items.push(...relayBar(t.parts));
+  }
   pruneGifs(r);
   const group = !partner && joinedPeople(r).length > 0 && !connectorProfile(r); // a connector's person: one-to-one, its ghosts aside
   const held = t.parts.reduce((sum, x) => sum + roomModel(x).held, 0);
@@ -593,11 +597,11 @@ export function chatView(r: Room, e: Entry | null = null) {
       h('button', { class: 'more', title: T('Možnosti'), onclick: (ev: MouseEvent) => openMenu(ev, entryOf(r.id)) }, '⋯')),
     chatFindBar(r),
     // tabindex: the chat itself holds the keys while a message is picked.
-    h('div', { class: `msgs${chatTint(r)}`, 'data-scroll': 'chat', tabindex: -1, onscroll: (ev: Event & { target: HTMLElement }) => { chatAwayCheck(ev.target); railMark(ev.target); chatScrolled(r, ev.target); } },
+    h('div', { class: `msgs${chatTint(r)}`, 'data-scroll': 'chat', 'data-cut': cut ? '' : null, tabindex: -1, onscroll: (ev: Event & { target: HTMLElement }) => { chatAwayCheck(ev.target); railMark(ev.target); chatScrolled(r, ev.target); } },
       from > 0 ? h('div', { class: 'cstart' }) : done ? chatIntro(r, app, group) : h('div', { class: 'cstart' }, t.parts.some((x) => x.loading) ? T('Načítavam staršie správy…') : ''),
       items,
-      heldBar(r, held === m.held ? m : { held } as RoomModel),
-      typingPend(t.parts),
+      cut ? null : heldBar(r, held === m.held ? m : { held } as RoomModel),
+      cut ? null : typingPend(t.parts),
       h('div', { class: 'tonew', 'data-key': '__tonew' }, h('button', { type: 'button', title: T('Na najnovšie správy (Ctrl+↓)'), 'aria-label': T('Na najnovšie správy'), hidden: !S.chatAway, onclick: chatToNew }, icon('arrow-down'), h('kbd', {}, 'Ctrl+↓')))),
     rail,
     forwardBar(t.parts),

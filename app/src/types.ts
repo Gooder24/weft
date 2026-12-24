@@ -361,11 +361,11 @@ export interface ViewNode {
 /** Where an old chat (the archive's) writes to again: its network's address of the person, as the archive gives it (main/05-sync.ts). */
 export interface ArchiveTo { app?: string; query?: string; account?: string; mail?: string; subject?: string; [k: string]: unknown }
 /** A chat as it is drawn: a room, or a merged chat's view (the fields that drawing keeps on it). */
-export type Holder = { id: string; rooms?: string[]; models?: RoomModel[]; msgs?: Ev[]; roomOf?: Map<string, Room>; drawFrom?: string | null; revealOlder?: boolean };
+export type Holder = { id: string; rooms?: string[]; models?: RoomModel[]; msgs?: Ev[]; roomOf?: Map<string, Room>; drawFrom?: string | null; drawTo?: string | null; revealOlder?: boolean };
 /** Where Karchi was in a chat: the message at its top (`id`), how far below the top it was, where its drawing began. */
 export type ChatSpot = { id: string; offset: number; drawFrom?: string | null };
 /** A merged chat's view: its chats' models and messages in time order, with where it is drawn from. */
-export type MergeView = { id: string; rooms: string[]; models: RoomModel[]; msgs?: Ev[]; roomOf?: Map<string, Room>; drawFrom?: string | null; revealOlder?: boolean };
+export type MergeView = { id: string; rooms: string[]; models: RoomModel[]; msgs?: Ev[]; roomOf?: Map<string, Room>; drawFrom?: string | null; drawTo?: string | null; revealOlder?: boolean };
 /** What a chat shows (timelineOf): its messages, where a message's chat is, and the holder that keeps where drawing starts. */
 export type ChatTimeline = { holder: Holder; msgs: Ev[]; roomOf: (ev: Ev) => Room; parts: Room[]; g: MergeGroup | null };
 /** A merged chat's timeline: its rooms and its group. */
