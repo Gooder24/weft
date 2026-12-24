@@ -21,9 +21,9 @@ that applies.
 
 - **UI changes:** `bun tests/accessibility/axe.ts` and `bun tests/accessibility/keyboard.ts` pass (axe-core and the keyboard test). Go through the
   changed flow with the keyboard only before merging.
-- **New controls and messages:** a visible label or accessible name; icon-only buttons have `aria-label`; new errors
+- **New controls and messages:** every input has a `<label>`, every other control text or an accessible name; icon-only buttons have `aria-label`; new errors
   and status messages sit in an element with `role="alert"` or `aria-live`.
-- **Focus:** do not remove an outline without a visible replacement. `app/app.css` has `:focus-visible` rules to reuse.
+- **Focus:** focus never gets trapped. Do not remove an outline without a visible replacement. `app/app.css` has `:focus-visible` rules to reuse.
 - **Documentation:** `bun tools/check-docs.ts` passes (heading order, image alt text, descriptive link text).
 - **Continuous integration:** `.github/workflows/accessibility.yml` runs both checks on every pull request. A new
   problem fails the run. Known problems are listed in `.github/a11y-baseline.json`, `tests/accessibility/axe-baseline.json`
@@ -63,17 +63,6 @@ The accessibility owner is **Karchi**, the repository owner. The owner:
 - triages accessibility reports and sets their labels;
 - keeps the baselines and the `KNOWN` list up to date when a problem is fixed;
 - keeps this document current.
-
-## Interface requirements
-
-These apply to new and changed screens in `app/`:
-
-- every input has a `<label>`, and every button has text or an `aria-label`;
-- keyboard order follows the visual order, and focus never gets trapped;
-- a focus indicator is visible on every control;
-- errors and status messages are announced (`role="alert"` or `aria-live`);
-- the screen keeps working at 200% zoom and 400% reflow (not yet tested, see below);
-- colour comes from the tokens in `app/app.css`, and meaning is never given by colour alone.
 
 ## Testing
 
@@ -122,9 +111,10 @@ are covered by regression checks. Screen reader announcements have not been chec
 
 ## Dependencies
 
-- The client has no build step and no npm packages. Third-party files in `app/`: `qrcode.js` (qrcode-generator 2.0.4,
-  MIT, loaded only for a QR sign-in) and the Departure Mono font (SIL Open Font License 1.1, in `app/fonts/`). `kalendarix-colors.js` comes from
-  Kalendarix (MIT, see `app/kalendarix-LICENSE`). `emoji.json` is built from Unicode and CLDR data by `tools/make-emoji.ts`, and
+- `bun tools/build-app.ts` bundles two npm packages into the client: `qrcode-generator` 2.0.4 (`app/qrcode-LICENSE`,
+  loaded only for a QR sign-in) and `chrono-node` 2.10.3 (`app/chrono-LICENSE`). Third-party files: the Departure Mono
+  font (SIL Open Font License 1.1, in `app/fonts/`) and `app/src/kalendarix-colors.ts` from Kalendarix (MIT, see
+  `app/kalendarix-LICENSE`). `emoji.json` is built from Unicode and CLDR data by `tools/make-emoji.ts`, and
   the network icons (`discord.png`, `edupage.png`, `gmail.ico`, `instagram.png`, `messenger.ico`, `whatsapp.webp`)
   belong to their services.
 - Test-only packages in `tests/accessibility` (`axe-core`, `puppeteer-core`) are not shipped with the client.
@@ -135,12 +125,8 @@ are covered by regression checks. Screen reader announcements have not been chec
 
 ## Community
 
-- **Contributions:** the repository is private, so there are no public contribution opportunities yet. The owner decides
-  whether it becomes public.
 - **Labels:** `accessibility` for every accessibility issue; `good first issue` for small, well-scoped tasks;
   `help wanted` where expert help is needed.
 - **Code of conduct:** none adopted yet. The owner decides.
 - **Accommodations:** a request goes to the owner privately; it does not have to be public or explained.
 - **Recognition:** contributions are recognised only with the contributor's consent.
-- **Progress:** completed, open and known barriers are recorded in the `accessibility` issues. Progress is not
-  published outside the repository yet.

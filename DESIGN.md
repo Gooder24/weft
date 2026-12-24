@@ -19,7 +19,7 @@ if none fits, add the new piece here in the same change. `bun tools/ui-check.ts`
   (Karchi, 2026-11-25) is the dots of his own typing pill: one dot lifted at a time, in steps about 3× a second,
   only while a network shows his „píše…“.
 
-## Icons (`app/icons.js`)
+## Icons (`app/src/icons.ts`)
 
 - `icon(name)` gives an `<svg>` of pixelarticons, the glyphs of KarchiOS's icon font: filled cells on the 24 grid,
   `fill: currentColor`, crisp. Only 24 px; `icon(name, 48)` where something is big (play over a video), and
@@ -56,7 +56,7 @@ if none fits, add the new piece here in the same change. `bun tools/ui-check.ts`
 ## Words
 
 - Every text in code is Slovak and wrapped: `T('Uložiť')`, `T`Prezývka pre ${name}``; its English goes into
-  `app/i18n-en.js` under the same Slovak text (`app/i18n.js` says how). Text sent to other people is never wrapped.
+  `app/src/i18n-en.ts` under the same Slovak text (`app/src/i18n.ts` says how). Text sent to other people is never wrapped.
 - Labels say what happens, in Karchi's words, without "Click here". A shortcut is shown where the action is.
 
 ## Checks

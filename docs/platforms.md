@@ -24,7 +24,7 @@ There is no macOS build: `desktop/package.json` has no `mac` target.
 | Follow window (Instagram, Facebook) | self-test under Xvfb | untried | no build |
 | „Prejsť z Beeperu“ (Beeper Desktop's folder) | CI with a made-up Beeper folder | CI with a made-up Beeper folder | CI with a made-up Beeper folder, but no build to run it in |
 | Nástenka (LocalSend) | `tests/localsend/` (with the official LocalSend CLI) and the self-test | untried: needs `tailscale` on the PATH, and Windows Firewall asks on the first listen | no build (Tailscale's app keeps its CLI outside the PATH) |
-| System notifications (calls, calendar reminders) | checked in Chromium (`overenie/pripomienky/`) | untried: `main.js` sets no AppUserModelID, which Windows may need to show them | no build |
+| System notifications (calls, calendar reminders) | checked in Chromium (`overenie/pripomienky/`) | untried in Weft.exe (Tauri): Windows may need an app id to show them | no build |
 | Shortcuts | used (Ctrl, Super+W) | untried (Alt+F4 instead of Super+W) | no build (the app takes Cmd as Ctrl) |
 
 ## The web client (`app/`)

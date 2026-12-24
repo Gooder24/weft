@@ -40,11 +40,10 @@ Karchi 19. 11. ráno: „Okno hovoru v desktope, a potom pre ostatné platformy 
 (krok 3) sa nestavia, mosty sa nemenia (ani aktualizácia mautrix-meta, ani čítanie telefónov z databázy
 WhatsApp mosta), skúšobný hovor je Karchiho krok v inboxe.
 
-Dva PR do `main`, oba otvorené a nezlúčené (FULL STOP): #22 krok 1 (`app/` a tento plán, vetva
-`noc/10b-hovory-opus`) a #23 krok 2 (`desktop/`, vetva `noc/10c-hovory-okno`). Sú nezávislé: appka okno pozná
-len z `desktop.callNetworks`, ktoré jej dá shell. Nikomu sa nevolalo, do žiadnej siete sa agent neprihlásil.
+Oba PR sú od 19. 11. v `main`: #22 krok 1 (`app/` a tento plán) a #23 krok 2 (`desktop/`). Sú nezávislé: appka
+okno pozná len z `desktop.callNetworks`, ktoré jej dá shell. Nikomu sa nevolalo, do žiadnej siete sa agent neprihlásil.
 
-**Krok 1 (`app/`)** je postavený podľa sekcie „Krok 1 podrobne“. Odchýlky, väčšinou z councilu:
+**Krok 1 (`app/`)** je postavený podľa sekcie „Krok 1 podrobne“. Odchýlky:
 
 - Pri videu hovorí aj text „videohovor“ („Zmeškaný videohovor“), nielen ikona, lebo náhľad v inboxe ikonu nemá.
 - Hovor, ktorý Karchi začal a nikto nezdvihol, je „Nezdvihnutý hovor“, nie červený „Zmeškaný“.
@@ -567,6 +566,18 @@ Karchi 19. 11.: „Smie zvoniť, ale vytvor na to nastavenie, či aj hovory zast
    aby bolo vidieť, kedy udalosť mosta príde. Volá Karchi sám a niekto, s kým sa dohodol; agent nevolá
    nikdy. Jediný spôsob, ako overiť to, čo je nižšie.
    **20. 11.: skúšobný hovor s človekom až s Karchim.** Postup je v sekcii „Stav“ („Čo ostáva na Karchim“).
+6. **Potvrdenie pred hovorom v skupinovom DM na Discorde** nie je: Karchi chcel klik bez otázok. Rozhodne on.
+
+Zamietnuté, aby sa to nenavrhovalo znova:
+
+- Viazať `/groupcall/` na chat: id hovoru s id chatu nesúvisí a bežiaci hovor musí prežiť otočenie okna na iný chat.
+- „Prichádzajúci hovor“ pri starom zázname WhatsAppu ostáva: rovnaký štítok má zoznam hovorov telefónu.
+- Vrátiť `replaceState` na iný chat zo stránky hovoru bez znovunačítania nejde; prázdny popup `about:blank` sa
+  nezatvára, lebo sa v ňom môže práve začínať hovor.
+- Znova stlačiť hovor po kliku na DM, ktorý je v okne už otvorený: druhé stlačenie by bežiaci hovor zložilo.
+- Discord okrem bety, WhatsApp a Teams do okna hovoru: prehliadač stačí.
+- Pád tunela ukončí aj bežiaci hovor a s `SPRAVY_LOGIN_VIA=` (bez tunela) okno hovoru neide, oboje úmyselne.
+- Zvuk a obraz idú mimo tunela, inak hovor nevznikne.
 
 ## Mosty (od 20. 11. 2026)
 
@@ -606,144 +617,6 @@ Karchi 19. 11.: „Smie zvoniť, ale vytvor na to nastavenie, či aj hovory zast
 - Aké udalosti mosty pri skutočnom hovore posielajú a s akým oneskorením.
 - Či Instagram web hovory Karchiho účtu ponúka.
 - Čo je na x270 nainštalované (natívny Discord, obsluha `discord://`, verzia Electronu).
-
-## Council
-
-Kolo 1 posudzovalo návrh pred napísaním plánu: Claude Opus 5.5 a GPT Sol 6.2. Tretí člen nebežal: Kimi K3.1
-Pro narazil na päťhodinový limit OpenCode Go a jeho náhrada DeepSeek V4.1 Flash Free na limit bezplatného
-modelu.
-
-Z prvého kola je v pláne: okno hovoru až ako druhý krok a po Karchiho rozhodnutí (obchádza jeho blok Facebooku
-a okná čítania); „Otvoriť“ namiesto „Prijať“; žiadne okná na pozadí; adresu zostavuje hlavný proces z
-overeného id; okno bez `preload`, s predvoleným odmietnutím povolení a bez priameho spojenia pri výpadku
-tunela; záznam hovoru z Teams systémových správ; zvonenie až po overení živého signálu; skúšobný hovor Teams
-a vlastný Discord server ako test bez volania človeku.
-
-Kolo 2 posudzovalo hotový dokument (Opus 7/10, Sol 7/10). Z neho je v pláne: záver hovorí priamo, že krok 1
-dá na x270 presný chat len na Discorde; tlačidlo chat otvára, nevolá; Discord „started a call“ sa za hovor
-neberie, lebo nemá značku; rozpoznávač nezávisí od času; Teams v kroku 1 nie je; testovacie udalosti sú v
-prílohe; tvrdenia o weboch sietí sú označené ako neoverené; zámok okna na jeden chat je podmienka nasadenia.
-
-Kolo 3 posudzovalo opravený dokument (Opus 8,5/10, Sol 8/10). Obaja našli chybu v adrese Discordu: plán
-nehovoril, odkiaľ je id servera, a pokus rátal za úspech aj nesprávne adresy. Opravené a prepočítané (cesta
-C). Ďalej z neho: zámok povolení berie len adresu žiadajúceho rámca, zámok na chat platí aj pre
-presmerovania a popupy, Instagram „started a video chat“ je medzi testovacími udalosťami, a tvrdenia podľa
-zdrojáku či dokumentácie sú tak aj označené.
-
-Kolo 4 posudzovalo tieto opravy (Opus 9/10, Sol 9/10). Z neho: zámok povolení porovnáva celý pôvod s
-vymenovaným zoznamom namiesto vzoru na meno hosta, a Instagram záznam je aj v „Hotové keď“. Ďalšie kolo som
-nepúšťal.
-
-Nezávislý overovateľ (Codex na asuse) potom našiel dve tvrdenia, ktoré dôkazy nepodporovali, a obe som
-opravil: záznamy hovorov z Instagramu a nešifrovaného Messengera nasadený most ešte nevie (sú len v upstream
-zdrojáku), a verejný kandidát v Electrone na asuse v treťom behu vznikol.
-
-Kolo 5 (Opus, stavba, 19. 11.) posudzovalo návrh stavby pred kódom: Opus 7/10, Sol a Kimi nebežali (limity).
-Z neho sú odchýlky kroku 1 v sekcii „Stav“.
-
-Kolo 6 posudzovalo hotové diffy oboch PR:
-
-| Recenzent | krok 1 (`app/`) | krok 2 (`desktop/`) |
-|---|---|---|
-| Claude Opus 5.5 | 8/10 | 6/10 |
-| GPT Sol 6.2 | 8/10 | 5/10 |
-| DeepSeek V4.1 Flash Free (náhrada za Kimi, Go bol na limite) | 8,5/10 | 7/10 |
-
-Opravené: priame spojenie mimo tunela pri druhom kliknutí počas štartu alebo po zlyhaní tunela (všetci traja);
-mŕtve okno po páde tunela; zavretie okna chatu zabilo tunel aj popup s hovorom; odhlásenie nezavrelo popupy;
-krok späť v histórii obišiel zámok; úvodná stránka Messengera (zoznam všetkých chatov) bola povolená stále;
-Ctrl+J ponúkal hovor aj chatu bez cieľa; chyba okna len po slovensky v anglickom Wefte; `selftest.sh` skrýval
-návratový kód; test prihlasovacieho okna čítal nepoužitú partition; sonda na živý messenger.com bola v repe.
-
-Neprijaté, s dôvodom: viazať `/groupcall/` na chat (id hovoru s id chatu nesúvisí a bežiaci hovor musí prežiť
-otočenie okna na iný chat); vyhodiť tlačidlo WhatsAppu, adresu kanála servera v `callTarget` a pokusy v prílohe
-(plán ich chce, pokusy sú žiadaný záznam); „Prichádzajúci hovor“ pri starom zázname WhatsAppu (rovnaký štítok
-ako v zozname hovorov telefónu). Zoznam sietí okna z hlavného procesu kolo 6 odložilo; v kole 7 prišiel
-s Instagramom (`sendSync` v `preload`).
-
-Druhý nezávislý overovateľ (po kole 8, 125 PASS) našiel: klik na chat, keď v okne samom beží jeho hovor, chat
-znovu načítal; obchádzka presmerovaní (chat, prihlásenie, iný chat) urobila z iného chatu alias; krok späť po
-prepnutí chatu na chvíľu ukázal predošlý chat; dve vety plánu boli zastarané. Všetko opravené a v teste. Jeho
-druhý beh (126 PASS, vlastné pokusy potvrdili opravy) našiel ešte: krok späť, kým sa nový chat ešte načítava;
-odkaz inam zo stránky hovoru v okne samom znovu načítal chat; úvodná stránka sa dala otvoriť aj zo stránky
-hovoru. Opravené a v teste (test kroku späť so starým kódom padá). Tretí beh (131 PASS) našiel: rýchly klik späť
-na chat, ktorý okno ešte ukazuje, kým sa iný načítava, nechal ten iný na chvíľu ukázať; `pushState` na iný chat
-zo stránky hovoru v okne samom hovor zahodil; veta kola 6 o zozname sietí bola zastaraná. Opravené a v teste (oba testy
-so starým kódom padajú). Štvrtý beh (131 PASS, potvrdil opravy tretieho) našiel ešte dva prípady s hovorom v okne
-samom počas prepínania na iný chat: krok späť ukázal chat hovoru a klik na chat hovoru hovor zahodil. Opravené a
-v teste (so starým kódom padajú). Neprijaté: `replaceState` na iný chat zo stránky hovoru (stránku bez
-znovunačítania vrátiť nejde, iný chat ukázať nesmie) a prázdny popup `about:blank`, ktorý sa nikam nepohne
-(neukazuje nič; zatvárať ho časovačom by mohlo zabiť hovor, ktorý sa v ňom práve začína). Piaty beh (131 PASS,
-potvrdil opravy štvrtého) našiel: kým sa iný chat načítaval, odkaz z chatu na obrazovke prešiel na úvodnú
-stránku; rýchly klik späť na chat pod inou adresou (šifrovaný) ho znovu načítal; test obchádzky kontroloval až
-po dvoch prepnutiach; postup hovoru nekázal prijatý hovor overiť. Opravené a v teste (oba testy so starým kódom
-padajú; odkaz skutočným klikom, lebo skript bez neho vlastné načítanie okna nezruší). Šiesty beh (potvrdil
-opravy piateho, plán a postup hovoru sedia) našiel: opätovný klik na chat zrušil stránku hovoru, ktorá sa v okne
-ešte načítavala. Klik teraz zastaví len načítanie iného chatu; opravené a v teste (so starým kódom padá).
-Siedmy beh (138 PASS, potvrdil opravy šiesteho) našiel: klik na ten istý chat počas prihlásenia načítal
-prihlásenie znova a zmazal formulár. Opravené a v teste (so starým kódom padá). Ôsmy beh (potvrdil opravu
-siedmeho) našiel: druhý klik, kým okno ešte čakalo na stránku prihlásenia, načítanie začal znova; a `run.sh` by
-pri páde Electron testu ohlásil ALL OK. Opravené a v teste (so starým kódom padá); `run.sh` je v `overenie/`.
-
-Po kole 6 nezávislý overovateľ (Codex na asuse, 107 PASS) našiel ešte popup, ktorý po páde tunela ostal otvorený,
-keď okno chatu už bolo zavreté: opravené a v teste. Jeho ďalšie dva body sú úmyselné: zvuk a obraz idú mimo
-tunela (inak hovor nevznikne) a vnorené rámce riadi stránka siete, nie Karchi.
-
-Kolo 7 posudzovalo návrh pre ďalšie siete (Opus 6/10, Sol 6/10; Kimi narazil na týždenný limit OpenCode Go).
-Z neho: Discord do okna nie (prehliadač stačí, hovor v stránke by návrat ohrozil); Instagram `/` je feed, takže
-úvodné stránky sú len prechodné, okno na nich nikdy neostane; návrat po pohybe v stránke krokom späť bez
-znovunačítania; test siete, ktorá prepíše id chatu; `/call/` aj v povolených stránkach popupu; WhatsApp a Teams
-nestavať. Neprijaté: šírka okna ako nastavenie siete (zatiaľ jedna pre obe, uvidí sa pri prihlásení),
-odovzdať zoznam sietí cez `additionalArguments` (zoznam ide z hlavného procesu cez `sendSync`; sandboxovaný
-preload `process.argv` nemá spoľahlivo).
-
-Kolo 8 posudzovalo diff #23 s Instagramom (Opus 7/10, Sol 5/10, DeepSeek V4.1 Flash Free 7/10). Opravené: popup smel ostať na
-chate či prihlásení; druhý klik na ten istý chat a odmietnutý odkaz stránku znovu načítali (rozpísaná správa,
-hovor v stránke); úvodná stránka sa dala otvoriť aj z chatu; pád tunela počas štartu mohol prepísať vysvetlenie
-alebo nechať okno prázdne; presmerovanie na šifrovaný chat by okno zacyklilo; stránka prepisovala názov okna;
-testy navigácie mohli prejsť skôr, než sa niečo pohlo; tunel, ktorého štart hodil chybu, ostal pokazený do
-reštartu; zavretý Weft počas hovoru nechal appku bežať bez cesty späť (teraz jedna inštancia: ďalšie spustenie
-ukáže okno); popup `/call?…` a `/groupcall` bez lomítka by sa neotvoril; klik po „stále odchádza z chatu“ skončil
-v tej istej chybe. Neprijaté, s dôvodom: SPA môže ukázať iný obsah bez zmeny
-adresy (zámok drží cestu, nie obsah, preto podmienka nasadenia); úvodná stránka na ceste dnu na chvíľu blikne
-(prihlásenie ňou musí prejsť); pád tunela
-ukončí aj bežiaci hovor (bez tunela stránka stratí spojenie so sieťou tak či tak); odkaz `target=_blank` z chatu
-sa len zapíše do logu, prehliadač x270 by väčšinu odkazov Mety aj tak neotvoril; trieda okna je „Správy“ ako
-Weft (Electron ju má jednu na appku), pravidlo Hyprlandu preto podľa názvu; s `SPRAVY_LOGIN_VIA=` (bez tunela)
-okno hovoru neide vôbec, úmyselne; `collect` (prihlasovacie okná) má starší strážca IPC, mimo tohto PR.
-
-Kolo 9 posudzovalo diff Discord bety (Opus 7/10, DeepSeek V4.1 Flash Free 7/10 namiesto Kimiho, ktorý narazil
-na týždenný limit OpenCode Go; Sol nebežal: oba účty Codexu na limite, Codex na asuse neprihlásený). Opravené:
-rýchly klik späť na DM v okne zavolal na ten DM (lístok kliku teraz nesie svoj chat); prihlásenie do 20 s
-zavolalo samo; shell prijal Discord aj bez bety (staršia appka by volala); zatvorené okno počas hľadania tlačidla
-mohlo hodiť chybu v hlavnom procese; zoom stránky posunul klik; 20 s sa rátalo až od načítania (teraz 30 s od
-kliku); klik po ceste kurzora mohol padnúť vedľa tlačidla, ktoré sa medzitým pohlo (pred stlačením nové
-overenie); vypnutá beta zakladala profil Discordu; anglický text; plán opisuje riziko, skupiny a zloženie
-hovoru poctivejšie; testy pre všetko to (so starým kódom padajú) a pre Ctrl+J a vypnutie bety v appke.
-Neprijaté: znova stlačiť hovor po kliku na DM, ktorý je v okne už otvorený (hovor tam môže bežať a druhé
-stlačenie by ho zložilo); potvrdenie pred hovorom v skupinovom DM (Karchi chcel klik bez otázok; rozhodne on).
-
-Nezávislý overovateľ Discord bety (180 PASS) našiel: presmerovanie DM na iný DM urobilo z iného DM alias a okno tam
-zavolalo; prekrytie, ktoré nechalo voľný len stred tlačidla, dostalo klik (posledná kontrola brala obdĺžnik
-tlačidla, nie bod); tlačidlo tesne pred koncom 30 s dostalo klik po čase (čas sa nekontroloval tesne pred
-stlačením); stránka otvorila prázdny popup napriek „popup žiadny“. Všetko opravené a v teste (so starým kódom
-padajú). Druhý beh (184 PASS) našiel: stránka sama prešla na iný DM a zámok vrátil len adresu, takže na obrazovke
-mohlo ostať tlačidlo iného DM (teraz každé odmietnutie zámku zruší hovor toho kliku); neviditeľné tlačidlo
-(`opacity: 0`, aj cez rodiča) dostalo klik; požiadavky stránky na 127.0.0.1 išli mimo tunela priamo na x270 (teraz
-`<-loopback>`, idú tunelom ako všetko); voliteľné pravidlo Hyprlandu by zúžilo aj okno Discordu. Opravené a v teste
-(so starým kódom padajú). Tretí beh (186 PASS) našiel: stránka prešla na iný DM medzi stlačením a pustením a
-pustenie dalo klik tomu istému tlačidlu, už pre iný DM (teraz pred pustením nová kontrola a pustenie mimo stránky);
-presmerovanie cez `/login` hneď späť na DM nechalo hovor kliku živý (teraz ho ruší aj prihlásenie na ceste); skrytá
-kópia tlačidla pred viditeľným zabránila stlačeniu. Opravené a v teste (so starým kódom padajú). Štvrtý beh (189
-PASS) našiel: tlačidlo pod `filter: opacity(0)` dostalo klik; tlačidlo v zakázanom `fieldset` klik zahodilo a hovor
-kliku sa minul. Opravené a v teste (so starým kódom padajú). Piaty beh (190 PASS) našiel: cesta na prihlásenie,
-ktorá sa nikdy neukáže (odpoveď 204), nechala hovor kliku živý; Karchiho vlastné stlačenie tlačidla počas čakania
-by okno zopakovalo; stránka sa mohla sama prepnúť na prázdnu `about:blank` a okno tam ostalo. Opravené a v teste
-(so starým kódom padajú). Šiesty beh (193 PASS) našiel, že stránka Karchiho stlačenie nezachytí, kým sa ešte
-načítava, ani stlačenie klávesom Enter: teraz ho sleduje hlavný proces (`input-event`, okno svoje stlačenia
-odráta). Opravené a v teste (so starým kódom padajú). Neprijaté: ďalšie spôsoby, ako tlačidlo skryť (`mask`,
-`clip-path`, priehľadná farba); kontrola je pre skutočnú stránku Discordu, nie pre stránku, ktorá sa chce nechať
-kliknúť.
 
 ## Príloha: pokusy
 
