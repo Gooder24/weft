@@ -265,7 +265,7 @@ async function keepPieces() {
     if (performance.now() - busy > 6) { await new Promise((done) => setTimeout(done)); busy = performance.now(); } // the keys and the screen go between
     const chat = !!r.app && !r.space && !r.statusRoom;
     const { events, prev } = snapEvents(r);
-    if (chat && r.events.size > 80) void keepHistory(r.id, loadedOf(r), r.sent, life);
+    if (chat && r.events.size > 80 && histDue(r)) void keepHistory(r.id, loadedOf(r), r.sent, life);
     const has = new Set(events.map((ev) => ev.event_id));
     await write(`snap:${r.id}`, { id: r.id, app: r.app, created: r.created, bridgeName: r.bridgeName, server: r.server, serverId: r.serverId, archiveOnly: false,
       readAt: r.readAt, readTo: r.readTo, readId: r.readId, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events, prev, tip: r.tip,
@@ -306,6 +306,18 @@ function snapEvents(r: Room): { events: Ev[]; prev: string | null } {
 /** The messages of each room hist:<id> was given this session: only new ones (and those of their millisecond, whose
  *  order they may change) go again. */
 const histKept = new Map<string, WeakSet<Ev>>();
+/** When hist:<id> of each was last written. */
+const histAt = new Map<string, number>();
+/** Whether the copy of a chat is written now. Even one message more writes the whole copy (tens of MB in a long chat)
+ *  and its search index, so they wait until 40 came or ten minutes passed. Meanwhile snap:<id> has them (its newest
+ *  80), and what a closed window or a limited sync took is paged by keepAllHistory, which goes by hist-tip. */
+function histDue(r: Room) {
+  const had = histKept.get(r.id);
+  if (!had || Date.now() - (histAt.get(r.id) ?? 0) > 600e3) return true;
+  let n = 0;
+  for (const ev of r.events.values()) if (!had.has(ev) && ++n >= 40) return true;
+  return false;
+}
 const byTime = (a: Ev, b: Ev) => a.origin_server_ts - b.origin_server_ts;
 const loadedOf = (r: Room) => [...r.events.values()].filter((ev) => !ev.pending).sort(byTime);
 /** hist:<id> of a room holds every message from its start up to this time (keepAllHistory paged it to the start). */
@@ -438,6 +450,7 @@ function keepHistory(id: string, events: Ev[], sent: Room['sent'], life = keptLi
     if (full) kept.full = true;
     if (!ok) return false;
     for (const ev of fresh) had.add(ev);
+    histAt.set(id, Date.now());
     deviceSearchRoom(id);
     return true;
   }).catch(() => false);
