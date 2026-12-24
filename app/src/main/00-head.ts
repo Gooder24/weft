@@ -83,6 +83,13 @@ export const failReason = (reason: string) => (/aren't on your friends list|not 
   : /replied to is not on Discord/i.test(reason) ? T('Správu, na ktorú odpovedáš, Discord nepozná, takže odpoveď neodišla.')
   : /replied to is in a Discord thread/i.test(reason) ? T('Správa, na ktorú odpovedáš, je vo vlákne na Discorde. Odpovedať na ňu sa dá len v appke Discord.')
   : /did not start the thread/i.test(reason) ? T('Discord nezaložil vlákno, takže správa neodišla.')
+  // Cloudflare in front of Discord stopped it (40333; discord-weft-blocked.patch tried again by itself first).
+  : /40333|internal network error/i.test(reason) ? T('Discord teraz odmieta správy z Weftu, preto neodišla. Skús ju o chvíľu poslať znova alebo ju napíš v appke Discord.')
+  : /^HTTP 50[234]\b/.test(reason) ? T('Sieť má práve výpadok, preto neodišla. Skús ju o chvíľu poslať znova.')
+  : /^You don't have the permissions to do that/i.test(reason) ? T('Na toto tu nemáš na Discorde práva, preto neodišla.')
+  : /^Attachment is too large/i.test(reason) ? T('Súbor je pre Discord priveľký, preto neodišla.')
+  : /^Message is too long/i.test(reason) ? T('Správa je pre Discord pridlhá, preto neodišla. Rozdeľ ju na kratšie.')
+  : /^Captcha error/i.test(reason) ? T('Discord chce overiť, že nie si robot. Otvor appku Discord a pošli ju odtiaľ.')
   : /logged out|relogin|not logged in/i.test(reason) ? T('účet je odhlásený, prihlás sa znova v Nastaveniach')
   : /timed? ?out|timeout/i.test(reason) ? T('sieť neodpovedala') : reason);
 // Polls (MSC3381): bridges send the unstable types, the stable ones are here for the day they switch.

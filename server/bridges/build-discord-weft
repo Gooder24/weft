@@ -1,18 +1,23 @@
 #!/bin/sh
-# Builds the legacy Discord bridge Weft runs: v0.7.7 with discord-polls.patch (live polls), discord-weft.patch (the
+# Builds the legacy Discord bridge Weft runs: v0.7.7 and what upstream's main had by 2026-12-23 (BASE) with discord-polls.patch (live polls), discord-weft.patch (the
 # reply guard, GET /v1/account and /v1/contacts, POST /v1/channels/{id}/open, GET /v1/guilds/{id}/members),
 # discord-weft-profile.patch (GET /v1/weft/profile/{id}), discord-weft-strangers.patch (replies to non-friends
-# Karchi allowed, GET/PUT/DELETE /v1/strangers), applied in that order. Run on asus. The binary lands in
+# Karchi allowed, GET/PUT/DELETE /v1/strangers), discord-weft-blocked.patch (tries again, with pauses, what Cloudflare
+# stopped: error 40333), applied in that order. BASE is never older than 49b87fa: its uTLS says Chrome 155, while
+# v0.7.7's says Chrome 133, whose every request Discord's Cloudflare has refused with 40333 since 2026-12-24
+# (weft_blocked.go; TestWeftOneChrome guards it). When 40333 comes back, look for a newer uTLS upstream first. Run on asus. The binary lands in
 # ~/build; swapping it for ~/matrix-spike/bin/mautrix-discord is a separate, backed-up step (DISCORD-PLAN.md, section 5).
 set -eu
 SRC=${SRC:-$HOME/build/discord-weft}
+BASE=49b87fa
 HERE=$(cd "$(dirname "$0")" && pwd)
 export PATH=$HOME/sdk/go1.27.3/bin:$PATH
 if [ ! -d "$SRC" ]; then git clone -q https://github.com/mautrix/discord "$SRC"; fi
 cd "$SRC"
-git checkout -q --detach v0.7.7
+git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q https://github.com/mautrix/discord main
+git checkout -q --detach "$BASE"
 git reset -q --hard && git clean -qfd
-for p in discord-polls discord-weft discord-weft-profile discord-weft-strangers; do git apply "$HERE/$p.patch"; done
+for p in discord-polls discord-weft discord-weft-profile discord-weft-strangers discord-weft-blocked; do git apply "$HERE/$p.patch"; done
 # encryption.allow is false in the bridge's config; nocrypto needs no libolm on asus.
 go vet -tags nocrypto .
 go test -race -tags nocrypto .

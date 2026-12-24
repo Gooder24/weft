@@ -45,6 +45,24 @@ export default async function ({ page, base, openChat, offline }: Weft) {
   await page.waitForFunction(() => [...document.querySelectorAll('.msg.mine.failed')].some((e) => e.textContent!.includes('a zajtra?') && e.textContent!.includes('neodoslané')), { timeout: 8000 })
     .catch(async () => fail(`odmietnutá správa nie je „neodoslané“: ${JSON.stringify(await look('a zajtra?'))}`));
 
+  // Cloudflare in front of Discord stopped a reply with a quote: Slovak words why, and „Znova odoslať“ sends it whole.
+  await taken(`ms=100&refuse=${encodeURIComponent('40333: internal network error')}`);
+  await page.evaluate(async (u) => {
+    const theirs = [...document.querySelectorAll<HTMLElement>('.msg:not(.mine)[data-event]')].at(-1)!.dataset.event!;
+    await fetch(u, { method: 'PUT', headers: { Authorization: `Bearer ${localStorage.getItem('ep_token')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ msgtype: 'm.text', body: 'odpoveď s citátom', 'm.relates_to': { 'm.in_reply_to': { event_id: theirs } } }) });
+  }, `${base}/_matrix/client/v3/rooms/${encodeURIComponent('!nova:demo.localhost')}/send/m.room.message/quote40333`);
+  const bubble = (failed: boolean) => page.waitForFunction((f) => [...document.querySelectorAll('.msg.mine')].some((e) => e.textContent!.includes('odpoveď s citátom') && !!e.querySelector('.quote')
+    && (f ? e.classList.contains('failed') : !!e.querySelector('.mstate.untold'))), { timeout: 8000 }, failed);
+  await bubble(true).catch(async () => fail(`odmietnutá odpoveď s citátom nie je v chate ako „neodoslané“: ${JSON.stringify(await look('odpoveď s citátom').catch(() => 'chýba'))}`));
+  const why = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.msg.mine.failed')].findLast((e) => e.innerText.includes('odpoveď s citátom'))!.innerText.replace(/\s+/g, ' '));
+  if (!/Discord teraz odmieta správy z Weftu/.test(why) || /40333|internal/.test(why)) fail(`pod odmietnutou odpoveďou nie je po slovensky, čo sa stalo: „${why}“`);
+  await page.screenshot({ path: 'features/out/stav-spravy-odmietnuta.png' });
+  await taken('ms=100');
+  await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.msg.mine.failed')].findLast((e) => e.innerText.includes('odpoveď s citátom'))!
+    .querySelectorAll<HTMLElement>('button').forEach((b) => { if (/Znova odoslať/.test(b.innerText)) b.click(); }));
+  await bubble(false).catch(() => fail('„Znova odoslať“ neposlalo odpoveď aj s citátom'));
+
   await taken('ms=100');
   await openChat('Lucia');
   await until(page, () => !!document.querySelector('.ccompose textarea'), 'chat na Instagrame sa neotvoril');

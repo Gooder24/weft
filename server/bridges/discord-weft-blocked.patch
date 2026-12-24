@@ -1,0 +1,258 @@
+diff --git a/portal.go b/portal.go
+index 01ac045..c7768fb 100644
+--- a/portal.go
++++ b/portal.go
+@@ -1623,7 +1623,14 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+ 			}
+ 			if !isWebhookSend {
+ 				// TODO save edit in message table
+-				msg, err = sess.ChannelMessageEdit(edits.DiscordProtoChannelID(), edits.DiscordID, discordContent, weftStranger...)
++				edit := func() (*discordgo.Message, error) {
++					return sess.ChannelMessageEdit(edits.DiscordProtoChannelID(), edits.DiscordID, discordContent, weftStranger...)
++				}
++				if weftStranger == nil {
++					msg, err = weftPatient(portal.log, edit) // Weft (weft_blocked.go)
++				} else {
++					msg, err = edit()
++				}
+ 			} else {
+ 				msg, err = relayClient.WebhookMessageEdit(portal.RelayWebhookID, portal.RelayWebhookSecret, edits.DiscordID, &discordgo.WebhookEdit{
+ 					Content:         &discordContent,
+@@ -1742,16 +1749,24 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+ 			if !weftStillAllowed() {
+ 				return
+ 			}
+-			prep, err := sender.Session.ChannelAttachmentCreate(channelID, &discordgo.ReqPrepareAttachments{
+-				Files: []*discordgo.FilePrepare{{
+-					Size: len(data),
+-					Name: att.Filename,
+-					ID:   sender.NextDiscordUploadID(),
+-
+-					IsClip:              &isClip,
+-					OriginalContentType: att.OriginalContentType,
+-				}},
+-			}, append([]discordgo.RequestOption{portal.RefererOpt(threadID)}, weftStranger...)...)
++			prepare := func() (*discordgo.RespPrepareAttachments, error) {
++				return sender.Session.ChannelAttachmentCreate(channelID, &discordgo.ReqPrepareAttachments{
++					Files: []*discordgo.FilePrepare{{
++						Size: len(data),
++						Name: att.Filename,
++						ID:   sender.NextDiscordUploadID(),
++
++						IsClip:              &isClip,
++						OriginalContentType: att.OriginalContentType,
++					}},
++				}, append([]discordgo.RequestOption{portal.RefererOpt(threadID)}, weftStranger...)...)
++			}
++			var prep *discordgo.RespPrepareAttachments
++			if weftStranger == nil {
++				prep, err = weftPatient(portal.log, prepare) // Weft (weft_blocked.go)
++			} else {
++				prep, err = prepare()
++			}
+ 			if err != nil {
+ 				go portal.sendMessageMetrics(evt, err, "Error preparing to reupload media in")
+ 				return
+@@ -1807,7 +1822,15 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
+ 		return
+ 	}
+ 	if !isWebhookSend {
+-		msg, err = sess.ChannelMessageSendComplex(channelID, &sendReq, append(portal.RefererOptIfUser(sess, threadID), weftStranger...)...)
++		send := func() (*discordgo.Message, error) {
++			return sess.ChannelMessageSendComplex(channelID, &sendReq, append(portal.RefererOptIfUser(sess, threadID), weftStranger...)...)
++		}
++		// Weft (weft_blocked.go). To a stranger once, as everything; files sent in the request itself are read only once.
++		if weftStranger == nil && len(sendReq.Files) == 0 {
++			msg, err = weftPatient(portal.log, send)
++		} else {
++			msg, err = send()
++		}
+ 	} else {
+ 		username, avatarURL := portal.getRelayUserMeta(sender)
+ 		msg, err = relayClient.WebhookThreadExecute(portal.RelayWebhookID, portal.RelayWebhookSecret, true, threadID, &discordgo.WebhookParams{
+@@ -2078,7 +2101,9 @@ func (portal *Portal) handleMatrixReaction(sender *User, evt *event.Event) {
+ 		return
+ 	}
+ 
+-	err := sender.Session.MessageReactionAddUser(portal.GuildID, msg.DiscordProtoChannelID(), msg.DiscordID, emojiID)
++	err := weftPatientErr(portal.log, func() error { // Weft (weft_blocked.go)
++		return sender.Session.MessageReactionAddUser(portal.GuildID, msg.DiscordProtoChannelID(), msg.DiscordID, emojiID)
++	})
+ 	go portal.sendMessageMetrics(evt, err, "Error sending")
+ 	if err == nil {
+ 		dbReaction := portal.bridge.DB.Reaction.New()
+@@ -2220,7 +2245,9 @@ func (portal *Portal) handleMatrixRedaction(sender *User, evt *event.Event) {
+ 		var err error
+ 		// TODO add support for deleting individual attachments from messages
+ 		if sess != nil {
+-			err = sess.ChannelMessageDelete(message.DiscordProtoChannelID(), message.DiscordID, portal.RefererOptIfUser(sess, message.ThreadID)...)
++			err = weftPatientErr(portal.log, func() error { // Weft (weft_blocked.go)
++				return sess.ChannelMessageDelete(message.DiscordProtoChannelID(), message.DiscordID, portal.RefererOptIfUser(sess, message.ThreadID)...)
++			})
+ 		} else {
+ 			// TODO pre-validate that the message was sent by the webhook?
+ 			err = relayClient.WebhookMessageDelete(portal.RelayWebhookID, portal.RelayWebhookSecret, message.DiscordID)
+@@ -2235,7 +2262,9 @@ func (portal *Portal) handleMatrixRedaction(sender *User, evt *event.Event) {
+ 	if sess != nil {
+ 		reaction := portal.bridge.DB.Reaction.GetByMXID(evt.Redacts)
+ 		if reaction != nil && reaction.Channel == portal.Key {
+-			err := sess.MessageReactionRemoveUser(portal.GuildID, reaction.DiscordProtoChannelID(), reaction.MessageID, reaction.EmojiName, reaction.Sender)
++			err := weftPatientErr(portal.log, func() error { // Weft (weft_blocked.go)
++				return sess.MessageReactionRemoveUser(portal.GuildID, reaction.DiscordProtoChannelID(), reaction.MessageID, reaction.EmojiName, reaction.Sender)
++			})
+ 			go portal.sendMessageMetrics(evt, err, "Error sending")
+ 			if err == nil {
+ 				reaction.Delete()
+diff --git a/weft_blocked.go b/weft_blocked.go
+new file mode 100644
+index 0000000..c78db7e
+--- /dev/null
++++ b/weft_blocked.go
+@@ -0,0 +1,57 @@
++package main
++
++// Error 40333 „internal network error“ is not Discord's API but Cloudflare in front of it: it stopped the request
++// before Discord saw it (docs.discord.food, topics/errors), so sending the same one again can never double a message.
++// What it judged on 2026-12-24 was the TLS fingerprint: uTLS 1.8.2's Chrome 133 was refused with every User-Agent,
++// Chrome 120 and 155 passed. The build's base commit brings the newer uTLS; this is for the next time.
++//
++// A request stopped so is tried again after 5, 15 and 40 s. The room's loop waits meanwhile, so Karchi's messages keep
++// their order (and the room's incoming ones come after it). Once a request was stopped every time, the next ones within
++// 10 minutes go only once: a lasting block is not hammered, and each message says at once that it did not go.
++
++import (
++	"errors"
++	"sync/atomic"
++	"time"
++
++	"github.com/bwmarrin/discordgo"
++	"github.com/rs/zerolog"
++)
++
++const weftCodeBlocked = 40333
++const weftBlockedFor = 10 * time.Minute
++
++var weftBlockedWaits = []time.Duration{5 * time.Second, 15 * time.Second, 40 * time.Second} // tests shorten them
++var weftGaveUp atomic.Int64                                                                 // unix ms of the last request stopped every time, 0 once one passed
++
++func weftBlocked(err error) bool {
++	var rest *discordgo.RESTError
++	return errors.As(err, &rest) && rest.Message != nil && rest.Message.Code == weftCodeBlocked
++}
++
++// weftPatient runs one request to Discord, again with pauses while Cloudflare stops it.
++func weftPatient[T any](log zerolog.Logger, request func() (T, error)) (T, error) {
++	out, err := request()
++	if weftBlocked(err) && time.Since(time.UnixMilli(weftGaveUp.Load())) > weftBlockedFor {
++		for _, wait := range weftBlockedWaits {
++			log.Warn().Stringer("wait", wait).Msg("Weft: Discord's edge stopped the request (40333), trying again")
++			time.Sleep(wait)
++			if out, err = request(); !weftBlocked(err) {
++				break
++			}
++		}
++		if weftBlocked(err) {
++			weftGaveUp.Store(time.Now().UnixMilli())
++		}
++	}
++	if err == nil {
++		weftGaveUp.Store(0)
++	}
++	return out, err
++}
++
++// weftPatientErr is weftPatient for a request that answers nothing.
++func weftPatientErr(log zerolog.Logger, request func() error) error {
++	_, err := weftPatient(log, func() (struct{}, error) { return struct{}{}, request() })
++	return err
++}
+diff --git a/weft_blocked_test.go b/weft_blocked_test.go
+new file mode 100644
+index 0000000..0fa0659
+--- /dev/null
++++ b/weft_blocked_test.go
+@@ -0,0 +1,84 @@
++package main
++
++import (
++	"io"
++	"net/http"
++	"testing"
++	"time"
++
++	utls "github.com/refraction-networking/utls"
++
++	"github.com/bwmarrin/discordgo"
++)
++
++// stopped: Cloudflare in front of the fake Discord stops the first `n` requests.
++func stopped(f *weftFake, n int) {
++	f.reply = func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Content-Type", "application/json")
++		if len(f.requests()) <= n {
++			w.WriteHeader(http.StatusForbidden)
++			_, _ = io.WriteString(w, `{"message": "internal network error", "code": 40333}`)
++			return
++		}
++		_, _ = io.WriteString(w, `{"id":"9000","channel_id":"100","content":"x"}`)
++	}
++}
++
++func quickWaits(t *testing.T) {
++	was := weftBlockedWaits
++	weftBlockedWaits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
++	weftGaveUp.Store(0)
++	t.Cleanup(func() { weftBlockedWaits = was; weftGaveUp.Store(0) })
++}
++
++func TestWeftBlockedReplyGoesAgain(t *testing.T) {
++	quickWaits(t)
++	f := newWeftFake(t)
++	portal := f.guildPortal(t)
++	stopped(f, 2)
++	portal.handleMatrixMessage(f.user, weftEvt(t, map[string]any{"m.in_reply_to": map[string]any{"event_id": "$known"}}))
++	if got := f.requests(); len(got) != 3 || got[2] != "POST /api/v9/channels/100/messages" {
++		t.Fatalf("want two stopped tries and the one that went, got %v", got)
++	}
++	if msg := f.br.DB.Message.GetByMXID(portal.Key, "$new"); msg == nil || msg.DiscordID != "9000" {
++		t.Fatalf("the message that went at last is not kept: %v", msg)
++	}
++}
++
++func TestWeftBlockedForLongIsNotHammered(t *testing.T) {
++	quickWaits(t)
++	f := newWeftFake(t)
++	portal := f.guildPortal(t)
++	stopped(f, 1000)
++	portal.handleMatrixMessage(f.user, weftEvt(t, nil))
++	if n := len(f.requests()); n != 4 {
++		t.Fatalf("want one try and three more, got %d", n)
++	}
++	portal.handleMatrixMessage(f.user, weftEvt(t, nil))
++	if n := len(f.requests()); n != 5 {
++		t.Fatalf("right after giving up the next message goes once, got %d requests", n-4)
++	}
++	weftGaveUp.Store(time.Now().Add(-weftBlockedFor - time.Second).UnixMilli())
++	portal.handleMatrixMessage(f.user, weftEvt(t, nil))
++	if n := len(f.requests()); n != 9 {
++		t.Fatalf("later it is patient again, got %d requests", n-5)
++	}
++}
++
++func TestWeftBlockedStrangerOnce(t *testing.T) {
++	quickWaits(t)
++	f, portal := strangerFake(t)
++	f.strangers(t, "PUT", "301")
++	stopped(f, 1000)
++	portal.handleMatrixMessage(f.user, dmEvt(t, "!dm200", nil))
++	if got := f.requests(); len(got) != 1 {
++		t.Fatalf("to a stranger a request goes once, got %v", got)
++	}
++}
++
++// What Cloudflare refused on 2026-12-24: a build that says one Chrome in its headers and another, older one in TLS.
++func TestWeftOneChrome(t *testing.T) {
++	if utls.HelloChrome_Auto.Version == "133" || discordgo.DroidBrowserMajorVersion != utls.HelloChrome_Auto.Version {
++		t.Fatalf("TLS says Chrome %s, the headers %s", utls.HelloChrome_Auto.Version, discordgo.DroidBrowserMajorVersion)
++	}
++}
