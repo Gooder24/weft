@@ -1,7 +1,7 @@
 import { BEACON_INFO } from '../location.ts';
 import type { CallError, Ev, Inbox, InboxEntry, Obj, Room } from '../types.ts';
 import { nameOfSender, normAddr } from '../mail-senders.ts';
-import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews, keepArchive } from './all.ts';
+import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews, keepArchive, recheckCalendar } from './all.ts';
 // ------------------------------------------------------------------ sync
 
 export const FILTER = JSON.stringify({
@@ -157,7 +157,8 @@ export function applySync(data: SyncData, first: boolean = false, resumed: boole
   if (!S.homeSynced) {
     S.homeSynced = true;
     cal.view = calDefault();
-    loadCalendar();
+    // the kept copy's window loaded it seconds ago: only what changed since is asked for
+    if (cal.loaded && !S.offline) void recheckCalendar(); else loadCalendar();
     feed.load();
   }
   prefetchSoon();
