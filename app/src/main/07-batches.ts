@@ -292,9 +292,11 @@ export const eduCut = () => (batchPrefs().edupage ? Math.max(batchWindow().cut, 
 /** A receipt never passes a held message, not even with Karchi's own later message: a bridge marks read by time,
  *  so a receipt on his reply would tell WhatsApp or Messenger he saw what still waits. */
 export function readUpTo(events: Ev[], cut: number) {
-  let firstHeld = Infinity;
+  let firstHeld = Infinity, last: Ev | undefined;
   for (const ev of events) if (isHeld(ev, cut) && ev.origin_server_ts < firstHeld) firstHeld = ev.origin_server_ts;
-  return events.filter((ev) => ev.origin_server_ts < firstHeld).sort((a, b) => b.origin_server_ts - a.origin_server_ts)[0];
+  // Only what the server knows can be read up to; a reaction still on its way has a local id.
+  for (const ev of events) if (ev.origin_server_ts < firstHeld && !(last && last.origin_server_ts >= ev.origin_server_ts) && ev.event_id.startsWith('$')) last = ev;
+  return last;
 }
 /** The cut for any room id, for search results. */
 export const cutOf = (roomId: string) => (roomId === S.roomId ? eduCut() : S.rooms.has(roomId) ? roomCut(S.rooms.get(roomId)!) : Infinity);

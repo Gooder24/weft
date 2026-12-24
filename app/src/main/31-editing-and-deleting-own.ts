@@ -207,14 +207,23 @@ let drawnChat: string | null = null;
 /** Where Karchi was in a chat: the message at its top (`id`), how far below the top it was, where its drawing began. */
 export const chatSpots = new Map<string, ChatSpot>();
 export let spotWant: (ChatSpot & { key: string; tries: number }) | null = null; // { key, id, offset, drawFrom, tries }: the place the open chat still has to come back to
+const placesOf = new WeakMap<Ev[], Map<string, number>>(); // of a list of messages -> where those asked for stand in it
+/** Where a message stands in a chat's list (-1: nowhere in it): looked for once, however long the chat is. */
+function placeIn(msgs: Ev[], id: string | null | undefined | false): number {
+  if (!id) return -1;
+  const had = placesOf.get(msgs) || placesOf.set(msgs, new Map()).get(msgs)!;
+  let i = had.get(id);
+  if (i === undefined) had.set(id, (i = msgs.findLastIndex((ev) => ev.event_id === id)));
+  return i;
+}
 /** Index of the first message drawn in the open chat. */
 export function chatFrom(v: Holder, msgs: Ev[]) {
   const fresh = drawnChat !== v.id;
   if (fresh) { drawnChat = v.id; v.drawFrom = spotWant?.key === v.id ? spotWant.drawFrom || null : null; v.revealOlder = false; }
-  let from = v.drawFrom ? msgs.findIndex((ev) => ev.event_id === v.drawFrom) : -1;
+  let from = placeIn(msgs, v.drawFrom);
   if (from < 0) from = Math.max(0, msgs.length - CHAT_FIRST);
   const newHere = S.newFrom && (v.rooms ? v.rooms.includes(S.newFrom.room) : S.newFrom.room === v.id);
-  const place = (id: string | null | undefined | false) => (id ? msgs.findIndex((ev) => ev.event_id === id) : -1);
+  const place = (id: string | null | undefined | false) => placeIn(msgs, id);
   const line = place(newHere && S.newFrom!.event), focus = place(S.focusEvent);
   for (const i of [line, focus]) if (i >= 0 && i - 10 < from) from = Math.max(0, i - 10);
   // It opens far above its end: a screenful from that place is drawn, what is below it a few at a time (chatBelow).
@@ -231,7 +240,7 @@ export function chatFrom(v: Holder, msgs: Ev[]) {
 const CHAT_BELOW = 20;
 /** Index after the last message drawn: all of them, but in a chat opened far above its end not yet (`drawTo`). */
 export function chatTo(v: Holder, msgs: Ev[]) {
-  const at = v.drawTo ? msgs.findIndex((ev) => ev.event_id === v.drawTo) + 1 : 0;
+  const at = placeIn(msgs, v.drawTo) + 1;
   if (!at) v.drawTo = null;
   return at || msgs.length;
 }

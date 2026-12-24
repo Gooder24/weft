@@ -71,6 +71,8 @@ export interface Room {
   bridgebot: string; readAt: number; readTo: number; typing: string[]; unread: number; prevBatch: string | null;
   matrixDone: boolean; historyDone: boolean; archiveUntil: number; loading: boolean; version: number;
   readSent: string; readCheck: string;
+  /** The newest event a receipt may stand on (readUpTo), for the state it was looked for in. */
+  readLast?: { version: number; cut: number; work: Map<string, number>; ev: Ev | undefined };
   /** Set as its state comes in and as Weft learns more of it. */
   statusRoom?: boolean; postRoom?: boolean; bridgeName?: string; dcType?: number; server?: string; serverId?: string; serverAvatar?: string;
   mailKey?: string; mailAddress?: string; mailCode?: boolean; reaching?: string | null;

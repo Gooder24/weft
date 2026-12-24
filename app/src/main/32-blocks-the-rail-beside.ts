@@ -15,10 +15,12 @@ export function blocksOf(msgs: Ev[]): [number, boolean][] {
   let out = blocksMemo.get(msgs);
   if (out && out.n === msgs.length) return out.list;
   const list: [number, boolean][] = [];
+  let ends = 0; // of the previous message's day: only another day asks the calendar again
   for (let i = 0; i < msgs.length; i++) {
     const ts = msgs[i]!.origin_server_ts;
     const prev = msgs[i - 1]?.origin_server_ts!;
-    const day = i === 0 || dayOf(ts) !== dayOf(prev);
+    const day = i === 0 || !(ts >= prev && ts < ends) && dayOf(ts) !== dayOf(prev);
+    if (day || !(ts < ends)) ends = new Date(ts).setHours(24, 0, 0, 0);
     if (day || ts - prev >= BLOCK_GAP) list.push([i, day]);
   }
   blocksMemo.set(msgs, (out = { n: msgs.length, list }));
@@ -36,13 +38,14 @@ export const startsBlock = (msgs: Ev[], i: number): boolean => i === 0 || dayOf(
  *  blocks in view are lit (railMark), the wheel over it scrolls the chat, and the chevrons above and below it (seen
  *  under the pointer) go to the previous and next block; at the first one loaded the upper one loads older history
  *  while the server has more. No pick: the keys stay for typing (Ctrl+↑ ↓ step by blocks). */
-export let railMemo: { sig: string; el: HTMLElement | null; holder?: Holder } = { sig: '', el: null };
+export let railMemo: { sig: string; el: HTMLElement | null; holder?: Holder; list?: [number, boolean][] } = { sig: '', el: null };
 export let railAt = -1; // the block the pointer or finger rests on
 export let railPtr: { y?: number; more?: 'prev' | 'next' } | null = null; // where the pointer rests on the rail ({ y } on the strip, { more } on a chevron), for a rebuilt rail
 export let railDrag: HTMLElement | null = null; // the strip a finger or the held mouse drags: its rail is not rebuilt until let go
 export let railH = 0; // the strip's measured height, which sets how many strips fit
 /** The blocks the rail was built for: each one's first message, whether it starts a day, and its message count. */
 export let railItems: { id: string; day: boolean; n: number }[] = [];
+let railPlaces = new Map<string, number>(); // the first message of each of them -> which one it is
 export let railCur: number | null = null; // the block being read: the first one starting in view, else the one the view is in
 export let railEnd = false; // the chat is at its newest message: no next block
 const RAIL_SPACING = 8; // T3's item spacing
@@ -63,11 +66,15 @@ export function chatRail(t: ChatTimeline): Child {
   const n = list.length;
   const marks = railMarks(n, railH);
   // Rebuilt only when its blocks, their sizes, its strips or its chevron change, not for every receipt.
-  const sig = `${more}${busy}${marks}${list.map(([i, day], k) => (day ? '+' : '-') + t.msgs[i]!.event_id + ((list[k + 1]?.[0] ?? t.msgs.length) - i)).join('')}`;
+  const sig = `${more}${busy}${marks}`;
+  const size = (k: number) => (list[k + 1]?.[0] ?? t.msgs.length) - list[k]![0];
   const kept = railMemo.el?.isConnected && railMemo.holder === t.holder;
-  if (kept && (railMemo.sig === sig || railMemo.el!.contains(railDrag))) return ref(railMemo.el!);
+  if (kept && railMemo.sig === sig && railMemo.list !== list && railItems.length === n
+    && railItems.every((x, k) => x.id === t.msgs[list[k]![0]]!.event_id && x.day === list[k]![1] && x.n === size(k))) railMemo.list = list;
+  if (kept && ((railMemo.sig === sig && railMemo.list === list) || railMemo.el!.contains(railDrag))) return ref(railMemo.el!);
   railAt = -1;
-  railItems = list.map(([i, day], k) => ({ id: t.msgs[i]!.event_id, day, n: (list[k + 1]?.[0] ?? t.msgs.length) - i }));
+  railItems = list.map(([i, day], k) => ({ id: t.msgs[i]!.event_id, day, n: size(k) }));
+  railPlaces = new Map(railItems.map((x, k) => [x.id, k]));
   const sums = Array.from({ length: marks }, () => ({ n: 0, a: -1, b: -1 }));
   railItems.forEach((x, k) => { const m = sums[railMarkOf(k, n, marks)]!; m.n += x.n; if (m.a < 0) m.a = k; m.b = k; });
   const most = Math.max(...sums.map((m) => m.n));
@@ -83,7 +90,7 @@ export function chatRail(t: ChatTimeline): Child {
       })) : null,
     chevron('next'),
     h('div', { class: 'rcard' }));
-  railMemo = { sig, el, holder: t.holder };
+  railMemo = { sig, el, holder: t.holder, list };
   el._live = (live: HTMLElement) => { if (railMemo.el === el) railMemo.el = live; };
   return el;
 }
@@ -293,7 +300,7 @@ export function railMark(box: HTMLElement) {
       railH = height;
       if (railMarks(railItems.length, railH) !== before && !railDrag) renderSoon();
     }
-    const at = new Map(railItems.map((x, k) => [x.id, k]));
+    const at = railPlaces;
     let cur: number | undefined;
     const seen = new Set<number>();
     // They stand one under another: the first one under the top is found by halves.
@@ -311,11 +318,10 @@ export function railMark(box: HTMLElement) {
       if (i >= 0) cur = at.get(t!.msgs[blocksOf(t!.msgs).findLast(([b]) => b <= i)?.[0] ?? 0]?.event_id ?? '');
     }
     if (cur !== undefined) seen.add(cur);
-    for (const tick of rail.querySelectorAll<HTMLElement>('.rtick')) {
-      let on = false;
-      for (let k = Number(tick.dataset.a); k <= Number(tick.dataset.b) && !on; k++) on = seen.has(k);
-      tick.classList.toggle('on', on);
-    }
+    const ticks = strip?.children, lit = new Set<Element | undefined>();
+    if (ticks) for (const k of seen) lit.add(ticks[railMarkOf(k, railItems.length, ticks.length)]);
+    for (const tick of rail.querySelectorAll('.rtick.on')) if (!lit.has(tick)) tick.classList.remove('on');
+    for (const tick of lit) tick?.classList.add('on');
     // The block being read (T3's current turn): the first one whose first message is in view, else the one the view
     // is in. At the newest message there is no next one.
     let first: number | undefined;

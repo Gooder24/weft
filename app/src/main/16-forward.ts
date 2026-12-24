@@ -1,7 +1,7 @@
 import type { Content, Ev, Overlay, Room, RoomModel } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened, type RelayItem, renderViewer, listWaits } from './all.ts';
+import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened, type RelayItem, renderViewer, listWaits, workTimes } from './all.ts';
 // ------------------------------------------------------------------ forward: a message again, in another chat
 /** The content a forwarded copy carries: its text (msgtype m.text) or its file, as Matrix keeps it. */
 type FwdContent = { msgtype: string; body: string; [k: string]: unknown };
@@ -241,15 +241,15 @@ export function markRoomRead(r: Room, force = false) {
   if (r?.archiveOnly || (preview() && !force)) return; // Karchi's own „Prečítané“ goes out at once
   // A receipt there tells WhatsApp Karchi saw the person's status: they would find him among its viewers.
   if (r?.statusRoom) return;
-  // Only server events can be read up to; a reaction still on its way has a local id.
   // Member events are kept for the chat's history lines; a bridge may not map a receipt on one to a message.
   // A message waiting for its batch is not read: the receipt stops before it (an archived one too), so its sender
   // sees no "seen".
   const cut = roomCut(r);
-  const evs = [...r.events.values()].filter((ev) => ev.type !== 'm.room.redaction' && ev.type !== 'm.room.member');
-  let firstHeld = Infinity;
-  for (const ev of evs) if (isHeld(ev, cut) && ev.origin_server_ts < firstHeld) firstHeld = ev.origin_server_ts;
-  const last = readUpTo(evs.filter((ev) => ev.event_id.startsWith('$') && ev.origin_server_ts < firstHeld), cut);
+  // Every redraw of the open chat comes here: what it holds is gone through once.
+  const work = workTimes();
+  if (r.readLast?.version !== r.version || r.readLast.cut !== cut || r.readLast.work !== work)
+    r.readLast = { version: r.version, cut, work, ev: readUpTo([...r.events.values()].filter((ev) => ev.type !== 'm.room.redaction' && ev.type !== 'm.room.member'), cut) };
+  const last = r.readLast.ev;
   if (!last || last.event_id === r.readSent) return;
   if (!force && (document.visibilityState !== 'visible' || !document.hasFocus())) return;
   if (!r.unread && r.receipts.get(S.userId as string) === last.event_id) return;
