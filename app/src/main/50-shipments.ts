@@ -16,6 +16,7 @@ import { sk, S, dayLabel, h, roomTitle, select, timeLabel } from './all.ts';
  * card over the chat. Ctrl+K finds the chat either way. */
 
 export const TRACK = 'sk.karchi.connect.track';
+const TRACK_KEY = `${TRACK}|`; // asked of every chat at each drawing
 export const LABS = 'sk.karchi.labs';
 /** Mails with a one-time code come into the inbox too (Settings → Labs; off: only the corner window shows the code). */
 export const codesInInbox = () => S.account[LABS]?.codes === true;
@@ -32,7 +33,7 @@ export type Shipment = {
 };
 
 export function shipmentOf(r: Room | null | undefined): Shipment | null {
-  const s = r?.state.get(`${TRACK}|`) as Partial<Shipment> | undefined;
+  const s = r?.state.get(TRACK_KEY) as Partial<Shipment> | undefined;
   return s && typeof s.stage === 'string' && typeof s.label === 'string' && typeof s.percent === 'number' && typeof s.since === 'number' ? s as Shipment : null;
 }
 
