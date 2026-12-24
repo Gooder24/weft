@@ -3,7 +3,7 @@ import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
 import { settleTies } from '../page-order.ts';
-import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew } from './all.ts';
+import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew, refreshNews } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -279,7 +279,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
     if (!r.histRead) return readKeptHistory(r);
     r.historyDone = r.keptDone = true;
     r.version++;
-    return void refresh();
+    return void refreshNews();
   }
   // the copy's next messages; when it had none left that the room lacks, asus is asked at once for what is older
   if (!stored && keptReaches(r) && await readKept(r)) return true;
@@ -312,7 +312,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   }
   if (!ok && !stored) retryHistory(r);
   r.loading = false;
-  if (!stored) refresh();
+  if (!stored) refreshNews();
   return ok;
 }
 

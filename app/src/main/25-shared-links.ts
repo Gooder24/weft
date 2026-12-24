@@ -2,7 +2,7 @@ import { createLinkReader, linksIn, fromBridge, readsItself, card as linkCard, H
 import type { LinkRead } from '../links.ts';
 import { T } from '../i18n.ts';
 import type { Content, Ev, Room } from '../types.ts';
-import { S, call, h, media, q, render, renderSoon } from './all.ts';
+import { S, call, h, media, q, render, refreshNews } from './all.ts';
 // ------------------------------------------------------------------ shared links
 
 /* Under a message, each link it carries (at most three) as a card: what the bridge said about it at once, then what
@@ -10,7 +10,7 @@ import { S, call, h, media, q, render, renderSoon } from './all.ts';
  * nobody looks at. The text and its link stay as they were above the card. */
 export const linkReader = createLinkReader({
   request: (url) => call<LinkRead>('GET', `/resolve?url=${q(url)}`, undefined, '/_links', AbortSignal.timeout(30000)),
-  changed: (url) => { for (const id of linkEvents.get(url) || []) linkVer.set(id, (linkVer.get(id) || 0) + 1); renderSoon(); },
+  changed: (url) => { for (const id of linkEvents.get(url) || []) linkVer.set(id, (linkVer.get(id) || 0) + 1); refreshNews(); },
 });
 export const linkEvents = new Map<string, Set<string>>(); // url -> event ids whose bubble shows it
 export const linkVer = new Map<string, number>(); // event id -> how often its cards changed (part of the bubble's memo)
@@ -23,7 +23,7 @@ export function linkPic(url: string, id: string) {
     linkPics.set(url, '');
     fetch(`/_links/image?url=${q(url)}`, { headers: { Authorization: `Bearer ${S.token}` }, signal: AbortSignal.timeout(20000) })
       .then((res) => (res.ok ? res.blob() : null))
-      .then((blob) => { if (blob) { linkPics.set(url, URL.createObjectURL(blob)); linkVer.set(id, (linkVer.get(id) || 0) + 1); renderSoon(); } })
+      .then((blob) => { if (blob) { linkPics.set(url, URL.createObjectURL(blob)); linkVer.set(id, (linkVer.get(id) || 0) + 1); refreshNews(); } })
       .catch(() => {});
   }
   return linkPics.get(url);

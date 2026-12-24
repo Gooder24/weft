@@ -2,7 +2,7 @@ import { findCode } from '../mail-code.ts';
 import { BEACON_INFO } from '../location.ts';
 import type { CallError, Ev, Inbox, InboxEntry, Obj, Room } from '../types.ts';
 import { nameOfSender, normAddr } from '../mail-senders.ts';
-import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, refresh, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived } from './all.ts';
+import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, kvDo, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews } from './all.ts';
 // ------------------------------------------------------------------ sync
 
 export const FILTER = JSON.stringify({
@@ -134,7 +134,7 @@ export function applySync(data: SyncData, first: boolean = false) {
   helloIfWaiting();
   autoMergeSoon();
   keepSoon();
-  refresh();
+  refreshNews();
 }
 
 /** Exports also contain old conversations without a current bridge room. Keep them searchable and read-only. */
@@ -162,7 +162,7 @@ export async function readArchiveChats() {
     takeArchiveChats(chats);
     S.archiveAt = Date.now();
     S.archiveTag = { token, etag: res.headers.get('ETag') || '' } as { token: string; etag: string };
-    refresh();
+    refreshNews();
     // Kept for the next start, so Ctrl+K finds these people at once (previews cut short: the archive has the rest);
     // written again only when a chat or its last message changed.
     const user = S.userId;
@@ -185,7 +185,7 @@ export function keptArchive(run: number) {
       if (run !== bootRun || S.token !== token || S.archiveAt) return; // asus answered first: its list is newer
       takeArchiveChats(kept.chats!);
       S.archiveKept = archiveSig(kept.chats!);
-      refresh();
+      refreshNews();
     }, { timeout: 1000 });
   });
 }

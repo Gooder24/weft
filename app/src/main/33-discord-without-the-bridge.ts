@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail } from './all.ts';
+import { msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -564,6 +564,14 @@ export function viaSwitch(r: Room, t: MergedTimeline | null) {
   }, h('img', { src: app?.icon, alt: '' }), h('span', {}, app?.name));
 }
 
+/** Only the message box of the open chat is drawn again: the lists over it, its buttons, whom it answers. */
+function drawBox(r: Room) {
+  const box = document.querySelector<HTMLElement>('.workspace-message .ccompose');
+  const t = timelineOf(r);
+  if (box) patchChildren(box, [...chatCompose(r, roomModel(r), t.g ? t as MergedTimeline : null).childNodes]);
+  else render();
+}
+
 /** `t`: a merged chat's timeline (timelineOf); its composer writes to `r` and can switch to another of its chats. */
 export function chatCompose(r: Room, m: RoomModel, t: MergedTimeline | null = null) {
   // Still editing while the message itself is not loaded (a limited sync drops what is held): Enter never sends the edit as a new message.
@@ -587,7 +595,7 @@ export function chatCompose(r: Room, m: RoomModel, t: MergedTimeline | null = nu
         if (to) S.replyTo = { room: r.id, event: to.event_id };
       }
       typingNote(r, e.target.value);
-      renderSoon();
+      typedSoon();
       if (!e.target.value.trim() && !(S.attach.get(r.id) || []).length) { boxFrom.delete(r.id); doneBoxStash(r.id); }
       if (!e.target.value.trim()) picked.delete(r.id); // an emptied box forgets who its names were
       autosize(e.target);
@@ -598,7 +606,7 @@ export function chatCompose(r: Room, m: RoomModel, t: MergedTimeline | null = nu
       const whoWas = S.mention?.room === r.id ? S.mention.word : null;
       S.mention = who != null ? { room: r.id, word: who, at: e.target.selectionStart!, index: 0 } : null;
       // The lists of commands, emoji and people follow what is typed.
-      if (slashWord(e.target.value) !== was || word !== colonWas || who !== whoWas) render();
+      if (slashWord(e.target.value) !== was || word !== colonWas || who !== whoWas || !before.trim() !== !e.target.value.trim()) drawBox(r);
     },
     // A list opening under the box (@names, :emoji) blurs it for a moment; only a box that stays without the keys stops.
     onblur: () => setTimeout(() => { if (typingOut && (!document.hasFocus() || (document.activeElement as HTMLElement | null)?.dataset?.root !== typingOut.room)) typingStop(); }),

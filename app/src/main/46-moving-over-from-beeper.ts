@@ -1,3 +1,4 @@
+import { perDraw } from '../keep.ts';
 import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
 import type { LookPerson } from './all.ts';
@@ -378,7 +379,8 @@ export function setLook(key: string, patch: LookPerson) {
 /** Who wears a merged chat's look and who has a one-to-one chat with Karchi. Rebuilt when any room changes (its
  *  version or members: a DM's person may arrive after the room) or Discord's channel list comes. */
 export let lookKeys: LookKeys = { idx: null, sig: '', channels: null, map: new Map<string, string>(), dm: new Set<string>() };
-export function lookIndex() {
+export const lookIndex = () => perDraw('look', lookIndexNow);
+function lookIndexNow() {
   const idx = mergeIndex();
   let versions = 0;
   let members = 0;

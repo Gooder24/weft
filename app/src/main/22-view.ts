@@ -217,7 +217,16 @@ export function noticeParts(t: Thread) {
   const named = !!label && first.toLowerCase().startsWith(`${label.toLowerCase()}: `) && first.length > label.length + 2;
   return { label, name: named ? first.slice(label.length + 2) : label, rest: (named ? lines.slice(1) : lines).join(' ') };
 }
+const titles = new WeakMap<Thread, { names: number; logins: unknown; title: string }>();
+/** A thread's name in the inbox; every redraw asks for all of them, so each is kept until a name changes. */
 export const titleOf = (t: Thread) => {
+  const kept = titles.get(t);
+  if (kept?.names === S.names.ver && kept.logins === S.logins) return kept.title;
+  const title = titleNow(t);
+  titles.set(t, { names: S.names.ver, logins: S.logins, title });
+  return title;
+};
+const titleNow = (t: Thread) => {
   const { root } = t;
   const to = root.content[TO_KEY] as string | undefined;
   const { label, name } = noticeParts(t);

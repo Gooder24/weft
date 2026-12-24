@@ -3,6 +3,7 @@
 // Talks Matrix client-server API to the homeserver on this origin and the bridges' provisioning
 // APIs under /_bridges/<app>. The EduPage bridge puts all of EduPage into one room, where replies
 // in a thread are Matrix replies to its first message; every other chat is a bridge portal room.
+import { CountedMap } from '../keep.ts';
 import { LANG, T } from '../i18n.ts';
 import { BEACON, BEACON_INFO } from '../location.ts';
 import type { EduNew, Ev, MailDraft, StashFile, Pick, State } from '../types.ts';
@@ -143,10 +144,10 @@ export const S: State = {
   connect: null, // EduPage login in progress: { id, step }
   logins: [],
   roomId: null,
-  events: new Map(), // event id -> event, the EduPage room's messages
+  events: new CountedMap(), // event id -> event, the EduPage room's messages
   eduSent: new Set(), // Karchi's EduPage replies the bridge said EduPage took (SEND_STATUS)
-  pending: new Map(), // txn id -> local reply not yet echoed by the server
-  names: new Map(), // mxid -> display name
+  pending: new CountedMap(), // txn id -> local reply not yet echoed by the server
+  names: new CountedMap(), // mxid -> display name
   account: {}, // account data type -> content
   selected: selectedFromHash(), // explicit chat links still work
   surface: feedFromLocation() ? 'feed' : 'calendar',

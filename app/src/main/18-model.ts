@@ -1,7 +1,8 @@
+import { keptFor } from '../keep.ts';
 import { T, LANG, LOCALE } from '../i18n.ts';
 import { SNOOZE, formatTime, snoozePrefs, type SnoozePrefs } from '../snooze.ts';
 import type { Ev, Thread } from '../types.ts';
-import { DAYS, DAYS_SHORT, DEFAULT_PREFS, ME_COLOR, MONTHS, OTHER_COLOR, PEOPLE, PREFS, S, SEEN, EDU_READ, eduCut, isHeld, noticeShow } from './all.ts';
+import { DAYS, DAYS_SHORT, DEFAULT_PREFS, ME_COLOR, MONTHS, OTHER_COLOR, PEOPLE, PREFS, S, SEEN, EDU_READ, eduCut, isHeld, noticeShow, FACTS, RULES, workTimes } from './all.ts';
 // ------------------------------------------------------------------ model
 
 /** What Karchi's rules let through (Settings → EduPage). */
@@ -24,7 +25,14 @@ export function eduAll(): Ev[] {
   return [...originals.values()];
 }
 
+const keptThreads = keptFor<{ list: Thread[]; rootOf: Map<string, string> }>();
+/** EduPage's messages as threads, newest first; worked out again only when they, their rules or the batch change. */
 export function threads(): Thread[] {
+  const { list, rootOf } = keptThreads([S.events, S.events.ver, S.pending, S.pending.ver, S.account[RULES], S.account[FACTS], eduCut(), workTimes(), S.userId], threadsNow);
+  S.rootOf = rootOf; // event id -> its thread, for search results
+  return [...list];
+}
+function threadsNow() {
   const cut = eduCut(); // EduPage held for its batch too, when Karchi chose so
   const events = eduTimeline().filter((ev) => !isHeld(ev, cut)).sort((a, b) => a.origin_server_ts - b.origin_server_ts);
   for (const p of S.pending.values()) events.push(p);
@@ -49,8 +57,7 @@ export function threads(): Thread[] {
     if (ev.origin_server_ts >= thread.last) thread.newest = ev;
     thread.last = Math.max(thread.last, ev.origin_server_ts);
   }
-  S.rootOf = rootOf; // event id -> its thread, for search results
-  return [...byRoot.values()].sort((a, b) => b.last - a.last);
+  return { list: [...byRoot.values()].sort((a, b) => b.last - a.last), rootOf };
 }
 
 /** The EduPage people state (`sk.karchi.edupage.people`): colours by user id, and the name Karchi gives himself. */

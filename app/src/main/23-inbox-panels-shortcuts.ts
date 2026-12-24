@@ -1,3 +1,4 @@
+import { keepDraw, perDraw } from '../keep.ts';
 import type { SideSections } from './53-sidebar.ts';
 import type { Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
@@ -63,7 +64,7 @@ export const APPS = [
   { id: 'hermes', name: 'Hermes', icon: '/hermes.svg' },
   ...CONNECTORS,
 ];
-export const hiddenApps = () => new Set<string>(JSON.parse(localStorage.getItem('ep_hidden_apps') || '[]'));
+export const hiddenApps = () => perDraw('hidden', () => new Set<string>(JSON.parse(localStorage.getItem('ep_hidden_apps') || '[]')));
 /** The networks a filter can matter for: those with a chat here, and hidden ones (so they can come back). */
 export function appsInUse(hidden: Set<string> = hiddenApps()) {
   const used = new Set<string | null>();
@@ -154,7 +155,13 @@ export function visibleEntries(list: Entry[] = entries(mailBox())) {
   const { sections, rows: shown } = splitSections(mine, listed);
   return { mine, pool, shown, sections, order: sideOrder(sections, shown) };
 }
-export const entryOf = (key: string | null | undefined) => (key && entries(!!S.rooms.get(key)?.archiveOnly).find((e) => e.key === keyOfRoom(key))) as Entry | undefined;
+export const entryOf = (key: string | null | undefined): Entry | undefined => {
+  if (!key) return undefined;
+  const k = keyOfRoom(key);
+  const all = !!S.rooms.get(key)?.archiveOnly;
+  // The list being drawn has it already (mainView); one it leaves out is looked for among all of them.
+  return perDraw<Entry[]>('entries', () => entries(all)).find((e) => e.key === k) || perDraw(`entries:${all}`, () => entries(all)).find((e) => e.key === k);
+};
 export const selectedEntry = () => entryOf(S.selected);
 
 /** After archiving or snoozing the open chat, the next one opens, as in Beeper. */
@@ -583,6 +590,7 @@ export function mainView() {
       open = list.find((e) => e.key === open!.key) || open;
     }
   }
+  keepDraw('entries', list);
   const { mine, pool, shown, sections } = visibleEntries(list);
   sideLast = { shown, pool, sections };
   const quiet = eduQuiet();

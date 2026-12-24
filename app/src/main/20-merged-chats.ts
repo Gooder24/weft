@@ -1,3 +1,4 @@
+import { perDraw } from '../keep.ts';
 import type { Entry, Inbox, InboxEntry, MergeGroup, Obj, Overlay, Room, RoomModel } from '../types.ts';
 import type { InboxPatch } from './19-inbox.ts';
 import { T } from '../i18n.ts';
@@ -54,7 +55,7 @@ export const pairKey = (a: string, b: string) => [a, b].sort().join('|');
 /** Where a merged chat writes: a chat with an unsent draft (it stays where it was left), else the network Karchi picked,
  *  until the person writes from another one (answers on it keep it), else Priamo, the two homes' own servers, when the person has it, else the network the
  *  person last wrote from. A network whose account is down comes last. */
-export const downApps = () => new Set(downAccounts().map((d) => d.id));
+export const downApps = () => perDraw('down', () => new Set(downAccounts().map((d) => d.id)));
 /** `down`: the networks whose account is down, when the caller already has them (one inbox pass asks once). */
 export function viaRoom(g: MergeGroup, rooms: Room[] = groupRooms(g), down: Set<string> | null = null) {
   const drafted = rooms.find((r) => hasDraft(r.id) || S.attach.get(r.id)?.length);

@@ -1,6 +1,7 @@
 // Types the client's modules share with app.ts's sections (main/): the view's h() and the offline store.
 
 /** What h() takes as children: nodes, text, and lists of them; null and false are left out. */
+import type { CountedMap } from './keep.ts';
 export type Child = Node | string | number | null | undefined | false | Child[];
 /** main/22-view.ts h(): an element with properties, attributes, `on<event>` handlers and children. */
 export type H = (tag: string, props?: Record<string, unknown>, ...children: Child[]) => HTMLElement;
@@ -254,7 +255,7 @@ export interface State {
   /** EduPage login in progress. */
   connect: { id: string; step: Obj } | null;
   logins: Login[]; roomId: string | null;
-  events: Map<string, Ev>; eduSent: Set<string>; pending: Map<string, Ev>; names: Map<string, string>;
+  events: CountedMap<string, Ev>; eduSent: Set<string>; pending: CountedMap<string, Ev>; names: CountedMap<string, string>;
   /** Account data by type, as the homeserver keeps it; each type's helper (inboxState, prefs, …) gives its shape. */
   account: Record<string, Obj | undefined>;
   selected: string | null; surface: 'feed' | 'calendar';

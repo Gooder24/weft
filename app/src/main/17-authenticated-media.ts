@@ -24,6 +24,35 @@ export function renderSoon() {
   renderQueued = true;
   requestAnimationFrame(() => { renderQueued = false; refresh(); });
 }
+// News nobody asked for (a sync, a history page, a link's card) waits for a gap between the keys while Karchi types,
+// a second at most, so drawing it never stands between a key and its letter.
+const KEY_GAP = 150, NEWS_WAIT = 1000;
+let lastKey = -Infinity;
+let newsTimer: ReturnType<typeof setTimeout> | 0 = 0;
+let newsFrom = 0;
+addEventListener('keydown', () => { lastKey = performance.now(); }, true);
+/** Redraws for news: at once, or in the next gap between the keys. */
+export function refreshNews() {
+  if (newsTimer) return;
+  const gap = performance.now() - lastKey;
+  if (gap >= KEY_GAP) return refresh();
+  newsFrom = performance.now();
+  newsTimer = setTimeout(newsTick, KEY_GAP - gap);
+}
+function newsTick() {
+  const now = performance.now(), gap = now - lastKey;
+  newsTimer = gap < KEY_GAP && now - newsFrom < NEWS_WAIT ? setTimeout(newsTick, KEY_GAP - gap) : 0;
+  if (!newsTimer) refresh();
+}
+/** What the letters just typed change outside the message box (the chat's row with „Koncept: …“, its place in the
+ *  list) is drawn once the keys rest. */
+let typedTimer: ReturnType<typeof setTimeout> | 0 = 0;
+export function typedSoon() {
+  clearTimeout(typedTimer);
+  typedTimer = setTimeout(refresh, 400);
+}
+/** render() drew everything: what waited is on the screen. */
+export function newsDrawn() { clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; }
 // A file that arrives re-renders the window only when something drawn without it asked for it plainly.
 // Avatars and message pictures leave a placeholder instead and take the file in place: rebuilding the
 // whole window for each of the hundreds of thumbnails at start kept Weft busy for tens of seconds.
@@ -401,7 +430,7 @@ export async function loadHistory(from: string | null) {
   }
   S.historyDone = true;
   keepSoon();
-  refresh();
+  refreshNews();
 }
 
 
