@@ -1853,10 +1853,10 @@ app.whenReady().then(() => {
   if (!primary) return;
   session.fromPartition('persist:app').protocol.handle('weft-board', boardFile);
   if (process.env.SPRAVY_SELFTEST?.startsWith('call')) {
-    return require('./selftest-call.js')({ APP_URL, APP_ORIGIN, CALL_NETS, calls, callSession, openCall, forgetCalls, fromApp, cursorPath, tunnels, callTunnels, callWindows, setMain: (w) => { main = w; } });
+    return require('./selftest-call.js')({ APP_URL, APP_ORIGIN, CALL_NETS, calls, callSession, openCall, forgetCalls, fromApp, cursorPath, tunnels, callWindows, setMain: (w) => { main = w; } });
   }
   if (process.env.SPRAVY_SELFTEST?.startsWith('follow')) {
-    return require('./selftest-follow.js')({ APP_URL, APP_ORIGIN, FOLLOW_NETS, follows, openFollow, callSession, callWindows, forgetCalls, fromApp, tunnels, setMain: (w) => { main = w; } });
+    return require('./selftest-follow.js')({ APP_URL, FOLLOW_NETS, follows, openFollow, callSession, callWindows, forgetCalls, tunnels });
   }
   if (process.env.SPRAVY_SELFTEST?.startsWith('link')) {
     return require('./selftest-link.js')({ APP_URL, blockedHere, linkRoute, unwrap, linkSignIn, openLink, openOutside, getLink: () => linkOpen, callSession, callWindows, forgetCalls, tunnels, openMain, getMain: () => main,
@@ -1865,7 +1865,7 @@ app.whenReady().then(() => {
   }
   if (process.env.SPRAVY_SELFTEST === 'copy') return require('./selftest-copy.js')({ APP_URL, openMain, getMain: () => main });
   if (process.env.SPRAVY_SELFTEST === 'board') {
-    return require('./selftest-board.js')({ APP_URL, openMain, startBoard, getMain: () => main, getBoard: () => board });
+    return require('./selftest-board.js')({ APP_URL, openMain, startBoard, getMain: () => main });
   }
   if (process.env.SPRAVY_SELFTEST) return selftest();
   if (!APP_URL) {

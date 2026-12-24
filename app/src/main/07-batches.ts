@@ -31,7 +31,6 @@ export type ReadingWindow = {
 /** { cut: messages from others up to it show (Infinity while live), next: the coming batch time (0 when none),
  *  until: the end of the window that runs now (0 when none) }. */
 export type BatchWindow = { cut: number; next: number; until: number };
-/** One entry of „Práca“ (sk.karchi.work): `until` is set once it is unmarked. */
 /** `temp`: not work, only „Na chvíľu“, ending at `until`; `reply`: „Kým odpíšem“, it ends sooner with Karchi's first
  *  message in that chat after `since` (endTempOnReply). */
 export type WorkEntry = { name?: string; since?: number; until?: number; temp?: boolean; reply?: boolean };

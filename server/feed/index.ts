@@ -59,7 +59,7 @@ const COUNTS = [1, 2, 3, 4, 5, 6, 7, 8]; // Karchi chooses 1–8 a day in Weft
 const MINUTES = [5, 10, 15, 20, 30];
 const WINDOW_TYPE = 'sk.karchi.window'; // account data the message list reads through /sync
 const YT_FEED = 'https://www.youtube.com/feeds/videos.xml?channel_id=';
-const DEFAULTS = { sources: [], instagram: true, daily: true, limitOnce: true, hiddenStories: {} };
+const DEFAULTS = { sources: [], instagram: true, hiddenStories: {} };
 const REDIRECTS = [301, 302, 303, 307, 308];
 // Fields by which Instagram marks an ad or a post it recommends (on the post or its feed_items wrapper): the following
 // feed shows neither. A followed person's post often has no friendship_status at all, so that alone keeps nothing out.
@@ -302,7 +302,7 @@ export function feedService(opts: FeedOptions): Service {
   function settings(ctx: Ctx) {
     const stored = read<unknown>(ctx, 'settings.json', {});
     if (!isRecord(stored)) throw new TypeError(`'${pyType(stored)}' object is not a mapping`);
-    return { ...structuredClone(DEFAULTS), ...stored, daily: true, limitOnce: true } as Obj & { sources: Obj[]; instagram: unknown; hiddenStories: Obj };
+    return { ...structuredClone(DEFAULTS), ...stored } as Obj & { sources: Obj[]; instagram: unknown; hiddenStories: Obj };
   }
 
   // -------------------------------------------------------------- reading windows
@@ -1049,11 +1049,9 @@ export function feedService(opts: FeedOptions): Service {
 
   async function updateSettings(ctx: Ctx, body: Obj) {
     const cfg = settings(ctx);
-    for (const key of ['instagram', 'daily', 'limitOnce']) {
-      if (!Object.hasOwn(body, key)) continue;
-      if (typeof body[key] !== 'boolean') throw new PyValueError('Nastavenie musí byť zapnuté alebo vypnuté.');
-      if ((key === 'daily' || key === 'limitOnce') && !body[key]) throw new PyValueError('Feed sa dá otvoriť raz denne.');
-      cfg[key] = body[key];
+    if (Object.hasOwn(body, 'instagram')) {
+      if (typeof body.instagram !== 'boolean') throw new PyValueError('Nastavenie musí byť zapnuté alebo vypnuté.');
+      cfg.instagram = body.instagram;
     }
     if (Object.hasOwn(body, 'sources')) {
       if (!Array.isArray(body.sources)) throw new PyValueError('RSS zdroje musia byť zoznam.');

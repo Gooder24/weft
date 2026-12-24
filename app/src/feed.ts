@@ -20,7 +20,7 @@ export type FeedItem = {
 };
 /** A reading window: from `start` to `end` (ms), `minutes` long. */
 export type ReadingWindow = { start: number; end: number; minutes?: number; feedOnly?: boolean };
-type Settings = { sources: Source[]; hiddenStories: Record<string, string | undefined>; instagram: boolean; daily?: boolean; limitOnce?: boolean };
+type Settings = { sources: Source[]; hiddenStories: Record<string, string | undefined>; instagram: boolean };
 type FeedDoc = {
   items?: FeedItem[]; hiddenItems?: FeedItem[]; access?: boolean; window?: ReadingWindow; settings?: Partial<Settings>;
   /** The slow sources (X, Instagram) are still being read. */
@@ -62,9 +62,8 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   const parse = (value: string | null) => { try { return JSON.parse(value || 'null'); } catch { return null; } };
   const active = () => { const w = readingWindow(); const now = Date.now(); return !!w && now >= w.start && now < w.end; };
   const minutes = () => readingWindow()?.minutes || 10;
-  const hm = (t: number) => new Date(t).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
   const pending = () => { try { return JSON.parse(localStorage.getItem(key()) || 'null'); } catch { return null; } };
-  const cfg = (): Settings => ({ sources: [], hiddenStories: {}, instagram: false, ...state.doc?.settings, ...pending(), daily: true, limitOnce: true });
+  const cfg = (): Settings => ({ sources: [], hiddenStories: {}, instagram: false, ...state.doc?.settings, ...pending() });
   function accept(doc: FeedDoc) {
     if (doc.window) onWindow(doc.window);
     state.doc = { ...doc, items: doc.access === false ? state.doc?.items || [] : [...new Map([...(doc.items || []), ...(doc.hiddenItems || [])].map((item) => [item.id, item] as const)).values()].sort((a, b) => (b.at || 0) - (a.at || 0)) };
@@ -723,12 +722,12 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     return h('section', { class: 'daily-feed', 'aria-label': T('Denný feed') },
       h('div', { class: 'feed-head' }, h('h2', {}, 'Feed'),
         h('span', { class: 'feed-date' }, doc?.at ? T`obnovené ${new Date(doc.at).toLocaleString(LOCALE, { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''),
-        open ? h('span', { class: 'feed-window', title: w!.feedOnly ? T('Feed je otvorený do tohto času, nové správy čakajú na oko. Odchodom sa okno nezavrie.') : T('Feed a nové správy sú otvorené do tohto času. Odchodom sa okno nezavrie.') }, T`okno do ${hm(w!.end)}`) : null,
+        open ? h('span', { class: 'feed-window', title: w!.feedOnly ? T('Feed je otvorený do tohto času, nové správy čakajú na oko. Odchodom sa okno nezavrie.') : T('Feed a nové správy sú otvorené do tohto času. Odchodom sa okno nezavrie.') }, T`okno do ${hm2(w!.end)}`) : null,
         h('button', { class: 'ghost', disabled: state.busy || state.rest || offline() || !open, title: state.rest ? T('X a Instagram sa ešte čítajú, pribudnú sami.') : '', onclick: update }, state.busy ? T('Načítavam…') : state.rest ? T('Dočítavam…') : T('Obnoviť')),
         h('button', { class: 'ghost', onclick: settingsPanel }, T('Zdroje a filtre'))),
       state.error ? h('p', { class: 'err', role: 'status' }, state.error) : null,
       !open ? h('p', { class: 'feed-note' }, T`Okná na čítanie sú spoločné pre feed aj nové správy${p ? T`: ${p.count}× denne po ${p.minutes} min` : ''}.${windowsLeft() ? T` Dnes ešte ${windowsLeft()}, nové o polnoci.` : ''}${feedOnly() ? T(' Feed otvorí okno len pre seba, správy ukáže oko.') : ''}`) : null,
-      locked ? h('p', { class: 'feed-empty' }, w?.end ? T`Dnešné okná sa minuli, posledné skončilo o ${hm(w.end)}. Ďalšie sa otvorí zajtra.` : T('Dnešné okná sa minuli. Ďalšie sa otvorí zajtra.'))
+      locked ? h('p', { class: 'feed-empty' }, w?.end ? T`Dnešné okná sa minuli, posledné skončilo o ${hm2(w.end)}. Ďalšie sa otvorí zajtra.` : T('Dnešné okná sa minuli. Ďalšie sa otvorí zajtra.'))
         : !open ? h('button', { class: 'primary', disabled: !!opening || offline(), onclick: () => openWindow() }, opening ? T('Otváram…') : feedOnly() ? T`Otvoriť feed na ${minutes()} min` : T`Otvoriť feed a správy na ${minutes()} min`)
         : [
           h('div', { class: 'feed-filters', role: 'radiogroup', 'aria-label': T('Kategória') }, tabs.map((c, n) => {
@@ -779,7 +778,6 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     const added = list.filter((s) => !existing.has(s.url)).map((s) => ({ id: s.url, url: s.url, name: s.name, ...(category ? { category } : {}) }));
     await configure({ sources: [...kept, ...added] });
   }
-  const addAiNews = () => addPreset(AI_SOURCES);
   // Whether a mouse button or finger is down: a save then waits until the click is over, or its render would
   // replace the button between press and release and swallow the click.
   let pressed = false;
@@ -878,7 +876,7 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
             h('button', { class: 'ghost', type: 'button', disabled: busy, onclick: (e: MouseEvent) => ((e.currentTarget as Element).nextElementSibling as HTMLElement | null)?.click() }, T('Nahrať súbor')),
             h('input', { type: 'file', accept: '.csv,.opml,.xml,.txt', hidden: true, 'aria-label': T('Nahrať súbor'), onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files && (e.target as HTMLInputElement).files![0]; if (!f) return; const r = new FileReader(); r.onload = () => importOpml(r.result as string); r.readAsText(f); (e.target as HTMLInputElement).value = ''; } })] }),
           sk.row({ label: T('AI novinky'), note: T('OpenAI, Google DeepMind, Hugging Face, The Verge, Simon Willison a ďalší.'),
-            control: h('button', { class: 'ghost', disabled: busy, onclick: addAiNews }, T('Pridať')) }),
+            control: h('button', { class: 'ghost', disabled: busy, onclick: () => addPreset(AI_SOURCES) }, T('Pridať')) }),
           sk.row({ label: T('Open-source platby'), note: T('GNU Taler, Tropic Square, lowRISC, Bolt Card, Flipper a ďalší, v kategórii Open-source platby.'),
             control: h('button', { class: 'ghost', disabled: busy, onclick: () => addPreset(PAYMENT_SOURCES, PAYMENTS_TOPIC) }, T('Pridať')) })])),
       sk.section(T('Skryté stories'),

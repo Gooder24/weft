@@ -3,7 +3,6 @@ export const loadedRelease = (url: string) => new URL(url).pathname.match(/^\/re
 
 type Updates = {
   url: string;
-  request?: typeof fetch;
   /** why the window cannot reload now, in words for Karchi ('': it can) */
   blocked: () => string;
   /** keeps the unsent files for the release that loads next (throws when it cannot); what it gives back notes the rest,
@@ -13,14 +12,14 @@ type Updates = {
   reload: (release: string) => void;
 };
 
-export function createUpdates({ url, request = fetch, blocked, carry, changed, reload }: Updates) {
+export function createUpdates({ url, blocked, carry, changed, reload }: Updates) {
   const loaded = loadedRelease(url);
   let available = false, applying = false, next = '', checking: Promise<void> | null = null;
   function check() {
     if (checking) return checking;
     checking = (async () => {
       try {
-        const response = await request('/release.json', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+        const response = await fetch('/release.json', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
         if (!response.ok) return;
         const doc = (await response.json()) as { id: string };
         next = /^[a-f0-9]{20}$/.test(doc.id) ? doc.id : '';

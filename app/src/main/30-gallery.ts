@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage } from './all.ts';
+import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -43,7 +43,6 @@ export let galActive = 0;
 export const galKey = (it: GalItem) => (it.id != null ? `a${it.id}` : `l${it.msg}`);
 export const galMonth = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 export const galLabel = (mon: string) => `${GAL_MONTHS[Number(mon.slice(5)) - 1]} ${mon.slice(0, 4)}`;
-export const galDuration = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
 /** Where an item's file is: the archive's, or (a picture newer than its hourly copy) the homeserver's. */
 export function galUrl(it: GalItem, thumb?: boolean) {
   if (it.id != null) return `/_archive/media/${it.id}${thumb ? '?w=320' : ''}`;
@@ -243,7 +242,7 @@ export function galDraw(keepSel = false) {
       const url = galThumb(it, i);
       el.append(h('img', { alt: '', draggable: false, ...(url ? { src: url } : {}) }));
       // avoid-ai-design-ignore: I2 — Existing media play indicator, not navigation iconography.
-      if (it.kind === 'video') el.append(h('span', { class: 'gdur' }, it.dur ? galDuration(it.dur) : '▶'));
+      if (it.kind === 'video') el.append(h('span', { class: 'gdur' }, it.dur ? mmss(Math.round(it.dur / 1000)) : '▶'));
     }
   }
   galStick();

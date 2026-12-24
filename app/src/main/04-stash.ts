@@ -1,9 +1,9 @@
-import type { Content, Obj, Overlay, Pick, Room } from '../types.ts';
+import type { Content, Obj, Pick, Room } from '../types.ts';
 import type { StashItem, StashOp } from '../stash.ts';
 import { STASH, applyStash, stashOf, stashHas, GONE_MS } from '../stash.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { isBack, INBOX, inboxLate, AGENT_DRAFTS, S, hmDrafts, appOf, autosize, bcRecord, call, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, laterItems, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, render, renderSoon, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, snoozeWhen, snoozeView, openRemind, entryStash, isNew, newCanWait } from './all.ts';
+import { isBack, INBOX, inboxLate, AGENT_DRAFTS, S, hmDrafts, appOf, autosize, bcRecord, call, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, laterItems, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, render, renderSoon, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, snoozeWhen, openRemind, entryStash, isNew, newCanWait } from './all.ts';
 // ------------------------------------------------------------------ stash („Odložené“, app/stash.js)
 // What Karchi stashes, and what agents draft, lives in account data on asus and shows in every window. This window
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy
@@ -412,8 +412,6 @@ export function stashShortcut() {
   document.querySelector<HTMLElement>('.stashlist')?.focus();
 }
 export const openStashAsk = (r: { id: string }) => { if (!S.stashing) { hmDrafts.clear(); openOverlay('stashask', { room: r.id }); } };
-/** „Odložiť“ with the message box: the same list as Ctrl+L's (53-sidebar.ts), the draft goes along. */
-export const stashAskView = (o: Overlay & { custom?: string }) => snoozeView(o, true);
 export function startStashEdit(it: Item) {
   S.stashSel = it.id;
   S.stashEdit = { id: it.id, text: it.body, item: it };

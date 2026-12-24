@@ -1,7 +1,7 @@
 import type { Content, Ev, Overlay, Room, RoomModel } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened } from './all.ts';
+import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened, type RelayItem } from './all.ts';
 // ------------------------------------------------------------------ forward: a message again, in another chat
 /** The content a forwarded copy carries: its text (msgtype m.text) or its file, as Matrix keeps it. */
 type FwdContent = { msgtype: string; body: string; [k: string]: unknown };
@@ -10,8 +10,6 @@ type FwdState = 'sending' | 'sent' | 'waiting' | 'failed';
 type FwdNote = { id: string; from: string; to: string; content: FwdContent; state: FwdState; txn?: string; gone?: ReturnType<typeof setTimeout> };
 /** One page of a room's messages around an event (receiptSafe). */
 type Page = { chunk?: Ev[]; end?: string };
-/** A relay (main/15-relay.ts): Karchi's „Keď odpíše…“ that waits for an answer in a chat. */
-type RelayItem = { id: string; room: string; rooms?: string[]; to_room: string; status: string; send?: boolean; seen?: boolean; error?: string; done_at?: number };
 
 /** What forwarding `ev` sends: its text (as it reads now, without the quote it answers or mentions of this chat's
  *  people) or its file (the same upload, no new one). null when it is nothing Weft can send again (a poll, a call).
@@ -155,12 +153,7 @@ export async function copyMessage(r: Room, ev: Ev) {
   if (!kind) return;
   const c = contentOf(m, ev);
   if (kind !== 'text') return copyFile(kind, () => fileOf(c.url!), String(c.filename || c.body || 'subor'));
-  try {
-    await navigator.clipboard.writeText(copyText(m, ev));
-    noteCopy(T('Skopírované'));
-  } catch {
-    noteCopy(T('Nepodarilo sa skopírovať'));
-  }
+  await copyPlain(copyText(m, ev));
 }
 /** Text onto the clipboard, with the note (marked text, an EduPage message). */
 export async function copyPlain(text: string) {

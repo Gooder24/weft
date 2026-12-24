@@ -59,7 +59,6 @@ export function fill(sw: string, name: string, value: unknown) {
   return sw.replace(re, `var ${name} = ${JSON.stringify(value)};`);
 }
 
-const sha = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Every place a .js or .css names one of the release's files by its absolute path gets the release's path. */
@@ -126,5 +125,3 @@ if (import.meta.main) {
   if (!out) throw new Error('usage: bun tools/build-app.ts <new staging folder> [--commit <sha>]');
   console.log(await build(out, commit));
 }
-
-export { sha };

@@ -43,8 +43,6 @@ const CANCEL_MS = 3_000; // telling a device a send ended takes at most this, al
 /** How long quitting may wait for stop(): it ends within CANCEL_MS of being called, so the wait never cuts a /cancel. */
 const STOP_MS = CANCEL_MS + 1_000;
 
-/** Tailscale's addresses: 100.64.0.0/10 and fd7a:115c:a1e0::/48. */
-const tailnetIp = (ip) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(ip) || /^fd7a:115c:a1e0:/i.test(ip);
 const bare = (ip) => String(ip || '').replace(/^::ffff:/, '');
 const newId = () => crypto.randomBytes(12).toString('hex');
 
@@ -896,4 +894,4 @@ function createPeer(opts) {
   return { start, stop, scan, send, retry, setLan, setDefault, forget, remove, respond, fileOf, state: snapshot, info, onMulticast, get port() { return port; } };
 }
 
-module.exports = { createPeer, tailnetIp, safeParts, derInt, PORT, STOP_MS };
+module.exports = { createPeer, safeParts, derInt, PORT, STOP_MS };

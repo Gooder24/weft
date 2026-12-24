@@ -187,7 +187,6 @@ function secRow(e: Entry, when: string, title: string) {
     oncontextmenu: (ev: MouseEvent) => { ev.preventDefault(); S.overlay = { kind: 'menu', key: e.key, x: ev.clientX, y: ev.clientY }; render(); },
   }, entryAvatar(e), h('span', { class: 'sname' }, e.title), h('time', {}, when));
 }
-/** A T3 row: its name, the count, ›; open, its chats under it (or how one gets there, while there is none). */
 /** A new message in „Odložené“: whom it goes to and when it comes back; a click opens it, a right click deletes it. */
 function draftRow(it: NewStash) {
   const mail = it.room !== EDU_NEW;
@@ -200,6 +199,7 @@ function draftRow(it: NewStash) {
     h('span', { class: 'sidedraft' }, icon(mail ? 'mail' : eduOf(it.edu).to.length === 1 ? 'user' : 'users')), h('span', { class: 'sname' }, stashedTitle(it)),
     h('time', {}, it.by ? T`od ${it.by === 'agent' ? T('agenta') : it.by}` : until || T('koncept')));
 }
+/** A T3 row: its name, the count, ›; open, its chats under it (or how one gets there, while there is none). */
 function section(id: SecId, label: string, list: unknown[], empty: string, rows: () => HTMLElement[]) {
   const open = sectionOpen(id);
   return [

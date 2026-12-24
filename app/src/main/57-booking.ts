@@ -88,9 +88,9 @@ export const bookingOf = (id: unknown) => (book.data?.requests || []).find((r) =
 
 /** A Teams meeting with a link in the first Teams account's calendar; Microsoft invites `attendees` (addresses). */
 export async function teamsMeeting(subject: string, start: number, end: number, attendees = '') {
-  const app = LINKS.find((a) => a.id === 'teams');
+  const app = LINKS.find((a) => a.id === 'teams')!;
   const login = S.links.teams?.[0];
-  if (!app || !login) throw new Error(T('Vo Wefte nie je pripojený Teams.'));
+  if (!login) throw new Error(T('Vo Wefte nie je pripojený Teams.'));
   const utc = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
   const made = await prov<{ joinUrl?: string; webLink?: string }>(app, 'POST', `/meeting/${encodeURIComponent(login.id)}`, { subject, start: utc(start), end: utc(end), attendees, online: true });
   return made.joinUrl || '';

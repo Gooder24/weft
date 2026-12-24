@@ -227,7 +227,6 @@ export const oldestTs = (r: Room) => roomModel(r).messages[0]?.origin_server_ts 
 /** What a chat shows: its room's messages, or a merged chat's from all its chats in time order. A chat's messages
  *  older than what another one has loaded so far wait, so the history never seems to skip a network. `holder` keeps
  *  where drawing starts (the room, or the merged chat whichever of its chats it writes to). */
-/** What a chat shows (timelineOf): its messages, where a message's chat is, and the holder that keeps where drawing starts. */
 export function timelineOf(r: Room): ChatTimeline {
   const g = groupOf(r.id);
   if (!g) return { holder: r, msgs: roomModel(r).messages, roomOf: () => r, parts: [r], g: null };

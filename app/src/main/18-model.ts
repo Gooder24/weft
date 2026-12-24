@@ -102,7 +102,7 @@ export const timeLabel = (ts: number) => formatTime(ts, snoozeNow().timeFormat, 
 /** When a receipt came, short: "14:32" today, "včera 14:32", then "Po 10.11. 14:32". */
 export const seenLabel = (ts: number) => {
   const d = new Date(ts), today = new Date();
-  const days = Math.round(((new Date(today.getFullYear(), today.getMonth(), today.getDate()) as unknown as number) - (new Date(d.getFullYear(), d.getMonth(), d.getDate()) as unknown as number)) / 864e5);
+  const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 864e5);
   const day = days === 0 ? '' : days === 1 ? T('včera ') : `${DAYS_SHORT[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear() === today.getFullYear() ? '' : d.getFullYear()} `;
   return day + timeLabel(ts);
 };

@@ -1283,9 +1283,9 @@ export function calEditor() {
       h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; render(); calEditBox()?.querySelector<HTMLElement>('.calbtns button.primary')?.focus(); } }, T('Späť')));
   } else if (ed.asking === 'del') {
     buttons = h('div', { class: 'calbtns calask' }, h('span', {}, recurring ? T('Opakuje sa. Zmazať:') : T`Zmazať „${ed.title}“?`, msDeleteNote(ed.from, ed.uid)),
-      recurring ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDelete('one') }, T('Len túto')) : null,
-      recurring && !first ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDelete('following') }, T('Túto a ďalšie')) : null,
-      h('button', { type: 'button', class: 'ghost danger', onclick: () => calDelete('all') }, recurring ? T('Celú sériu') : T('Zmazať')),
+      recurring ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(cal.edit!, 'one') }, T('Len túto')) : null,
+      recurring && !first ? h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(cal.edit!, 'following') }, T('Túto a ďalšie')) : null,
+      h('button', { type: 'button', class: 'ghost danger', onclick: () => calDeleteOcc(cal.edit!, 'all') }, recurring ? T('Celú sériu') : T('Zmazať')),
       h('button', { type: 'button', class: 'ghost', onclick: () => { ed.asking = null; render(); calEditBox()?.querySelector<HTMLElement>('.calbtns .danger')?.focus(); } }, T('Späť')));
   } else {
     buttons = h('div', { class: 'calbtns' },
@@ -1486,7 +1486,6 @@ export function calSubmit(scope: 'one' | 'following' | 'all' | null = null) {
     exdates: (old.exdates || []).map((d) => Cal.shiftDays(d, days)) }));
 }
 
-export const calDelete = (scope: 'one' | 'following' | 'all') => calDeleteOcc(cal.edit!, scope);
 /** `ed`: { from: calendar id, uid, at: the occurrence's start, recurring }, from the editor or the detail. */
 export function calDeleteOcc(ed: CalRef, scope: 'one' | 'following' | 'all') {
   cal.detail = null;
@@ -1545,7 +1544,7 @@ export function calKeep(c: Cal.Cal) {
   if (c.id === TIMETABLE_CAL) return T('plní ho rozvrh');
   if (c.sourceUrl) return ''; // a subscription may go: only a calendar that is there is refreshed
   if (Cal.isSynced({ events: [], ...(c as Partial<Cal.Cal>) } as Cal.Cal)) return T('plní ho synchronizácia');
-  if (String(c.name || '').trim().toLocaleLowerCase('sk') === 'testy') return T('sem píše testy EduPage');
+  if (calIsTests(c.name)) return T('sem píše testy EduPage');
   return '';
 }
 
@@ -1588,8 +1587,7 @@ export function radioKeys(ev: On<KeyboardEvent, HTMLElement>) {
 export function calAddCalendar(color: string) {
   const name = calNewCal.name.trim();
   if (!name) return;
-  const tests = (x: string | undefined) => String(x || '').trim().toLocaleLowerCase('sk') === 'testy';
-  if (tests(name) && cal.doc?.calendars?.some((c) => tests(c.name))) return alert(T('Kalendár Testy už je: doň píše testy EduPage.'));
+  if (calIsTests(name) && cal.doc?.calendars?.some((c) => calIsTests(c.name))) return alert(T('Kalendár Testy už je: doň píše testy EduPage.'));
   calNewCal.name = '';
   calNewCal.color = '';
   calSave([{ op: 'addcal', cal: Cal.newUid(), name, color }], true);

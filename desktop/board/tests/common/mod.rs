@@ -111,11 +111,7 @@ impl Spec {
     }
 }
 pub fn tailnet(me: Option<&str>, peers: Vec<(&str, bool)>) -> weft_board::TailnetFn {
-    let t = Tailnet { self_ip: me.map(str::to_string), peers: peers.into_iter().map(|(ip, online)| TailPeer { ip: Some(ip.into()), online, name: String::new() }).collect() };
-    Arc::new(move || {
-        let t = t.clone();
-        Box::pin(async move { Ok(t) })
-    })
+    Live::new(me, peers).f()
 }
 /// A tailnet a test changes as it goes.
 #[derive(Clone, Default)]
@@ -198,15 +194,9 @@ pub fn raw_bytes(port: u16, method: &str, path: &str, body: Option<Vec<u8>>, r: 
         }
     }
 }
-pub fn prep_body(fp: &str, files: &[(&str, &str, u64, &str)]) -> Value {
-    let mut m = serde_json::Map::new();
-    for (id, name, size, kind) in files {
-        m.insert((*id).into(), json!({ "id": id, "fileName": name, "size": size, "fileType": kind }));
-    }
-    json!({ "info": { "alias": "mobil", "fingerprint": fp }, "files": m })
-}
 pub fn two_files(fp: &str) -> Value {
-    prep_body(fp, &[("a", "a.txt", 1, "text/x"), ("b", "b.txt", 1, "text/x")])
+    let file = |id: &str, name: &str| json!({ "id": id, "fileName": name, "size": 1, "fileType": "text/x" });
+    json!({ "info": { "alias": "mobil", "fingerprint": fp }, "files": { "a": file("a", "a.txt"), "b": file("b", "b.txt") } })
 }
 pub async fn upload_to(port: u16, prep: &Value, id: &str, body: &[u8], host: &str) -> (u16, Value) {
     let q = format!("{API}/upload?sessionId={}&fileId={id}&token={}", prep["sessionId"].as_str().unwrap(), prep["files"][id].as_str().unwrap());

@@ -620,7 +620,7 @@ export async function loadConnectors(change?: { id: string; on?: boolean; trash?
       headers: { Authorization: `Bearer ${S.token}`, ...(change ? { 'Content-Type': 'application/json' } : {}) },
       body: change ? JSON.stringify(change.trash === undefined ? { on: change.on } : { trash: change.trash }) : undefined,
     });
-    if (!res.ok) throw Object.assign(new Error(res.status as unknown as string), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(String(res.status)), { status: res.status });
     S.connectors = ((await res.json()) as { connectors: Obj[] }).connectors;
   } catch (err) {
     if (change) alert(T('Nastavenie sa neuložilo.'));
@@ -662,7 +662,7 @@ export async function loadPhones(action?: { remove?: string; code?: boolean }) {
   try {
     const path = action?.remove ? `/_connect/phones/${q(action.remove)}` : action?.code ? '/_connect/phones/code' : '/_connect/phones';
     const res = await fetch(path, { method: action?.remove ? 'DELETE' : action?.code ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: `Bearer ${S.token}` } });
-    if (!res.ok) throw Object.assign(new Error(res.status as unknown as string), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(String(res.status)), { status: res.status });
     const body = (await res.json()) as Obj & { phones: PhoneRow[] };
     if (action?.code) S.phoneCode = { ...body, since: (S.phones as Obj[] | undefined)?.length ?? 0 };
     else S.phones = body.phones;

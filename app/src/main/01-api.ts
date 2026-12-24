@@ -41,8 +41,6 @@ export const bridge = async <R = Obj>(method: string, path: string, body?: unkno
  *  mode), /<what> on the Python bridge before it (kept for a way back). */
 export const eduBridge = <R = Obj>(method: string, what: string, body?: unknown): Promise<R> => bridge<R>(method, `/weft/${what}`, body)
   .catch((err: ApiError) => (err?.status === 404 && err.errcode !== 'M_NOT_FOUND' || err?.errcode === 'M_UNRECOGNIZED' ? bridge<R>(method, `/${what}`, body) : Promise.reject(err)));
-/** A service this server does not offer this account: missing here (404; the public site for invited people has only
- *  the app, Matrix and the chat bridges) or kept for the server's owner (401/403). Weft then leaves it out. */
 // A service this server does not offer the account: the invited people's site answers 404 for everything it leaves
 // out. Never 401/403: the owner's own services answer those for a moment (a homeserver restart, a late request), and
 // taking them for absence would hide his calendar or release the messages his reading windows hold.

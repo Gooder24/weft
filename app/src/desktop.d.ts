@@ -17,8 +17,6 @@ interface DesktopBridge {
   forgetCalls(): Promise<void>;
   followNetworks: string[];
   follow(spec: { network: string; who: string }): Promise<void>;
-  /** The shell opens links this computer blocks in its own window through asus (main.js openOutside); absent in older shells. */
-  linkWindow?: boolean;
   /** YouTube in Feed (desktop/youtube.js): asks, starts or pauses the one hour a day the computer counts; `seen` says a
    *  video is on the screen. `open`: a video may play now. Absent in older shells. */
   youtube?(what: 'status' | 'start' | 'pause' | 'seen'): Promise<YoutubeHour>;

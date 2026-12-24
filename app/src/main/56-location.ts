@@ -67,7 +67,7 @@ export function peopleSpots(now = Date.now()): Person[] {
     const room = S.rooms.get(spot.room)!;
     const dm = dms.get(spot.who);
     return { key, spot, room, name: dm ? entryOf(key)?.title || roomTitle(dm) : memberName(room, spot.who), avatar: (dm || room).members.get(spot.who)?.avatar };
-  }).sort((a, b) => (liveNow(b.spot, now) as unknown as number) - (liveNow(a.spot, now) as unknown as number) || b.spot.at - a.spot.at);
+  }).sort((a, b) => Number(liveNow(b.spot, now)) - Number(liveNow(a.spot, now)) || b.spot.at - a.spot.at);
 }
 
 /** „pred 25 min“, „pred 3 h“, then the day and the hour. */

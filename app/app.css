@@ -1368,7 +1368,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
   .calmonth { grid-auto-rows: minmax(64px, 1fr); }
 }
 
-.daily-feed { padding-top: 18px; }
 .feed-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .feed-head h2 { margin: 0; font-size: var(--fs-2); font-weight: 600; }
 .feed-date { color: var(--muted); font-size: var(--fs); flex: 1; }
@@ -1487,14 +1486,11 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .home .calev b { font-weight: normal; white-space: normal; overflow-wrap: anywhere; }
 .home .calev small { font: inherit; opacity: 1; flex-shrink: 0; }
 .home .calev.managed, .home .calchip.managed { opacity: 1; }
-.home .calhours span { font-size: 11px; }
 .daily-feed { padding-top: 0; margin: 0 auto; }
 @media (max-width: 700px) {
   .shell,   .home { padding: 0; }
   .home-calendar { height: auto; overflow-x: auto; }
   .home .calhead .caltitle { order: 0; min-width: 0; margin: 0; }
-  .home .calname, .home .calname b { font-size: 11px; }
-  .home .calev { font-size: 11px; padding: 2px 5px; }
   .home .calev small { display: block; }
 }
 

@@ -648,7 +648,6 @@ export async function reachArchived(r: Room) {
   }
 }
 
-/** Under an old chat only the archive has: whom to write to (at once, one click each), or why there is nobody. */
 /** Over the message box of a phone's chat: where the message goes (beta). */
 export function phoneNote(r: Room, m: RoomModel) {
   if (r.app === 'sms') return h('div', { class: 'cnote', 'data-key': 'phonenote' }, T('Odíde ako SMS z tvojho telefónu (beta). Ak neodíde, pri správe uvidíš prečo.'));
@@ -664,6 +663,7 @@ export function phoneNote(r: Room, m: RoomModel) {
     : T`Odpovieš: ${memberName(r, to.sender)}, cez notifikáciu v telefóne (beta). Inému cez Odpovedať pri jeho správe.`);
 }
 
+/** Under an old chat only the archive has: whom to write to (at once, one click each), or why there is nobody. */
 export function archiveCompose(r: Room) {
   const to = r.archiveTo as ArchiveTo & { app: string };
   const app = to && APPS.find((a) => a.id === to.app);

@@ -259,7 +259,7 @@ pub async fn board_call(app: AppHandle, window: WebviewWindow, shell: tauri::Sta
 pub async fn board_file(window: WebviewWindow, shell: tauri::State<'_, Shell>, name: String, kind: String, size: u64) -> Result<String, String> {
     from_app(&window, &shell)?;
     let out = shell.board.out.get().ok_or("The board is not running")?;
-    let id = format!("{:016x}", rand_u64());
+    let id = crate::rand_hex();
     let dir = out.join(&id);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let name = clean_name(&name);
@@ -335,13 +335,6 @@ pub async fn board_send(window: WebviewWindow, shell: tauri::State<'_, Shell>, f
         return Ok(b.send(None, text, to));
     }
     Ok(b.send(Some(recs), None, to))
-}
-
-fn rand_u64() -> u64 {
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
-    h.finish()
 }
 
 /// The scheme of the board's files for the page (`serve`). Windows (WebView2) reaches a custom scheme as

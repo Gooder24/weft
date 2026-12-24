@@ -8,7 +8,6 @@ import { S, deviceAsk, keepable, kept, refresh, roomModel, serverSearch } from '
  * Asus is asked as before only while the device lacks something: a chat not whole yet, messages that came past a
  * chat's copy and are not loaded, the index still being read (deviceHoldsAll). Offline it finds what the copies hold. */
 
-/** A message the device found: as its chat's copy holds it, with the text Ctrl+K shows for it. */
 /** A message found in a copy, with the text it is listed by and the id of the edit that text is from. */
 export interface DeviceHit { ev: Ev; text: string; by?: string }
 /** `ready`: every copy is read; `messages`: how many messages the index holds. */

@@ -420,7 +420,6 @@ export function saveNick(ids: string[], name: string) {
   render();
 }
 
-/** Every chat as one inbox entry: EduPage threads and bridged rooms alike. */
 /** Every chat as an inbox entry, newest first. Old chats only the archive has are in no list, so they are left out
  *  (thousands of them) unless `all` (search, new chat) or one of them is open. A merged person's chats are one
  *  entry, unless `flat` (search lists each chat with its network). */

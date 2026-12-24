@@ -10,7 +10,7 @@ const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { createPeer, tailnetIp, safeParts, derInt, STOP_MS } = require('../../desktop/localsend.js');
+const { createPeer, safeParts, derInt, STOP_MS } = require('../../desktop/localsend.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-localsend-'));
 const API = '/api/localsend/v2';
@@ -98,9 +98,6 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
     assert.deepEqual(safeParts('..'), ['subor']);
     assert.deepEqual(safeParts('.bashrc'), ['_bashrc']);
     assert.deepEqual(safeParts('a\\b/c.txt'), ['a', 'b', 'c.txt']);
-    assert.equal(tailnetIp('100.101.102.103'), true);
-    assert.equal(tailnetIp('100.128.0.1'), false);
-    assert.equal(tailnetIp('192.168.1.5'), false);
   });
 
   await check('its fingerprint is its certificate\'s SHA-256, as LocalSend\'s', async () => {

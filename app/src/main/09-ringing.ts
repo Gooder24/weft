@@ -182,11 +182,11 @@ export function sharedVideo(c: Content) {
     || (['instagram', 'facebook'].includes(platform) && /\/(reels?|stories)\/|^\/share\/(r|v|reel)\//.test(new URL(link).pathname));
 }
 
-/** A message the Discord bridge forwarded (mautrix-discord writes it as a quote: "↷ Forwarded", the text, then
- *  "#channel • time" linked to the original when the bridge has it): { text, name, ts, room, event }, else null. */
 /** A message the Discord bridge forwarded: its text, the chat it came from (and the message there), and when it was sent. */
 export type Forwarded = { text: string; name: string; ts: number; room: string; event: string };
 export const fwdMemo = new Map<string, Forwarded | null>();
+/** A message the Discord bridge forwarded (mautrix-discord writes it as a quote: "↷ Forwarded", the text, then
+ *  "#channel • time" linked to the original when the bridge has it): { text, name, ts, room, event }, else null. */
 export function forwardOf(c: Content): Forwarded | null {
   const body = typeof c.body === 'string' ? c.body : '';
   if (!body.startsWith('> ↷ Forwarded\n')) return null;
@@ -347,8 +347,8 @@ export function retryHistory(r: Room) {
   setTimeout(() => loadRoomHistory(r), 15e3 + 50);
 }
 
-/** true: more came; false: nothing older; null: the archive did not answer. */
-/** Older messages than a bridge brought over, from the networks' own exports. Text only, read-only. */
+/** Older messages than a bridge brought over, from the networks' own exports. Text only, read-only. true: more came;
+ *  false: nothing older; null: the archive did not answer. */
 export async function loadArchive(r: Room, epoch: number | undefined, stored = false) {
   if (!isChat(r)) return false;
   let oldest: Ev | null = null;
@@ -669,8 +669,7 @@ export type Given = { text: string; key?: string | null };
 /** One message of a send: a file to upload or a text, its transaction id, and the upload in progress. */
 export type Part = { file?: File; text?: string; txn?: string; content?: Promise<Uploaded> };
 /** Sends the attachments, each as its own message as Messenger does, then the text. `given`: a stashed text sent
- *  as it is („Poslať“ in the stash); the message box, its files and its reply stay. */
-/** Sends the box (or `given`); true once Weft's server took every part. */
+ *  as it is („Poslať“ in the stash); the message box, its files and its reply stay. True once Weft's server took every part. */
 export async function sendChat(r: Room, given: Given | null = null): Promise<boolean> {
   if (r?.archiveOnly) return false;
   if (!given) typingStop();

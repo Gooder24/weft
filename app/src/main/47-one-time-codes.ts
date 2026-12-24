@@ -37,7 +37,7 @@ type Fields = Record<'user' | 'code' | 'password' | 'password2', HTMLInputElemen
 
 export const CODE_MODES: [string, string][] = [['popup', T('Kód: okno')], ['notify', T('Kód: okno a notifikácia')], ['off', T('Kód: nič')]];
 export const codes: CodeState = { seq: 0, ttl: 600, skew: 0, list: [], seen: new Set(), gone: new Set(), copied: null, failed: null, notes: new Map(), run: 0, timer: 0 };
-export const gmailApp = () => LINKS.find((a) => a.id === 'gmail');
+export const gmailApp = () => LINKS.find((a) => a.id === 'gmail')!;
 
 /** The code the window shows: the newest one not yet copied, closed or expired (by the bridge's clock). */
 export function activeCode(): OneTimeCode | null {
@@ -53,7 +53,7 @@ export async function codesLoop() {
     const token = S.token;
     if (S.offline) { await new Promise((r) => setTimeout(r, 15000)); continue; }
     try {
-      const r = await call<CodesReply>('GET', `/codes?since=${codes.seq}&wait=25&user_id=${q(S.userId!)}`, undefined, gmailApp()!.base, AbortSignal.timeout(40000));
+      const r = await call<CodesReply>('GET', `/codes?since=${codes.seq}&wait=25&user_id=${q(S.userId!)}`, undefined, gmailApp().base, AbortSignal.timeout(40000));
       if (run !== codes.run || S.token !== token) return;
       wait = 2000;
       codes.seq = r.seq;
@@ -95,7 +95,7 @@ export function gotCodes(list: OneTimeCode[]) {
   render();
 }
 
-export const sendDismiss = (c: OneTimeCode) => call('POST', `/codes/${q(c.id)}/dismiss?user_id=${q(S.userId!)}`, {}, gmailApp()!.base).catch(() => {});
+export const sendDismiss = (c: OneTimeCode) => call('POST', `/codes/${q(c.id)}/dismiss?user_id=${q(S.userId!)}`, {}, gmailApp().base).catch(() => {});
 
 /** Signing out: the codes were the old session's; the next session asks afresh. */
 export function forgetCodes() {
@@ -180,18 +180,18 @@ export function dismissCode(c: OneTimeCode | null) {
  *  app has no push service: it notifies only while it is open (closing its window quits it, desktop/main.js). */
 export async function pushSetup() {
   try {
-    if (!gmailApp() || !('Notification' in window) || Notification.permission !== 'granted') return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const reg = await navigator.serviceWorker?.ready;
     if (!reg?.pushManager) return;
     // The service worker has no T(): it shows what Weft last left it, in Weft's language.
     caches.open('weft-prefs').then((c) => c.put('/push-texts', new Response(JSON.stringify({ title: T('Prišiel overovací kód'), body: T('Otvor Weft, kód je v jeho okne.') })))).catch(() => {});
-    const { key } = await call<{ key: string }>('GET', `/push/key?user_id=${q(S.userId!)}`, undefined, gmailApp()!.base);
+    const { key } = await call<{ key: string }>('GET', `/push/key?user_id=${q(S.userId!)}`, undefined, gmailApp().base);
     const raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0));
     let sub = await reg.pushManager.getSubscription();
     const had = sub?.options?.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
     if (sub && !(had?.length === raw.length && had.every((b, i) => b === raw[i]))) { await sub.unsubscribe(); sub = null; }
     sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
-    await call('POST', `/push/subscribe?user_id=${q(S.userId!)}`, { endpoint: sub.endpoint, key }, gmailApp()!.base);
+    await call('POST', `/push/subscribe?user_id=${q(S.userId!)}`, { endpoint: sub.endpoint, key }, gmailApp().base);
     codes.pushed = true;
   } catch { /* no push service here (the desktop app, an old browser): Weft notifies while it runs */ }
 }
@@ -222,8 +222,8 @@ export function codeView() {
 const codeLogin = (l: Login, app: string) => (app === 'outlook' ? `outlook:${(l.name ?? "").toLowerCase()}` : l.id);
 const codeModeOf = (l: Login, app: string) => (app === 'outlook' ? codes.other?.[codeLogin(l, app)] : l['sk.karchi.codes']) || 'popup';
 
+/** The Gmail bridge shows every account's codes, Outlook's too. */
 export function codeModeSelect(l: Login, app = 'gmail') {
-  if (!gmailApp()) return null; // the Gmail bridge shows every account's codes
   if (app === 'outlook' && !codes.other) loadOtherModes();
   const mode = codeModeOf(l, app);
   return h('select', { class: 'codemode', 'aria-label': T`Overovacie kódy z ${l.name}`, title: T('Keď príde overovací kód alebo prihlasovací odkaz'), onchange: (e: On<Event, HTMLSelectElement>) => setCodeMode(l, app, e.currentTarget) },
@@ -234,7 +234,7 @@ export function codeModeSelect(l: Login, app = 'gmail') {
 async function loadOtherModes() {
   codes.other = {};
   try {
-    codes.other = (await call<{ modes: Record<string, string> }>('GET', `/codes/modes?user_id=${q(S.userId!)}`, undefined, gmailApp()!.base)).modes || {};
+    codes.other = (await call<{ modes: Record<string, string> }>('GET', `/codes/modes?user_id=${q(S.userId!)}`, undefined, gmailApp().base)).modes || {};
     render();
   } catch { /* an older bridge: every Outlook address shows „okno“ */ }
 }
@@ -244,7 +244,7 @@ export async function setCodeMode(l: Login, app: string, select: HTMLSelectEleme
   // A browser asks once whether Weft may notify; the choice is a click, so it may ask now (the desktop app may always).
   if (mode === 'notify' && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission().catch(() => {});
   try {
-    await call('POST', `/codes/mode/${q(codeLogin(l, app))}?user_id=${q(S.userId!)}`, { mode }, gmailApp()!.base);
+    await call('POST', `/codes/mode/${q(codeLogin(l, app))}?user_id=${q(S.userId!)}`, { mode }, gmailApp().base);
     if (app === 'outlook') codes.other = { ...codes.other, [codeLogin(l, app)]: mode };
     else l['sk.karchi.codes'] = mode;
     if (mode === 'notify') pushSetup();

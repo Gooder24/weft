@@ -1,10 +1,8 @@
-import { BROADCAST, NAMES, BC_APPS, guessGreeting, dayCounts, BC_DAY, laterItemsOf, addOnce, batchOf, guessRsvp, personalText } from '../broadcast.ts';
-import type { Broadcast } from '../broadcast.ts';
+import { BROADCAST, NAMES, BC_APPS, guessGreeting, dayCounts, BC_DAY, laterItemsOf, addOnce, batchOf, guessRsvp, personalText, type Broadcast } from '../broadcast.ts';
 import type { Content, Entry, Ev, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { sk, LATER, S, appOf, avatar, call, closeOverlay, contentOf, dmPartner, entries, fileContent, fileSize, groupOf, groupRooms, h, highlighted, isBot, isDirect, isHeld, isRedacted, laterItems, liveChat, mergeData, mergeKey, norm, offered, openOverlay, plainBody, putAccount, q, render, roomAvatar, roomCut, roomModel, saveLater, select, timeLabel, viaRoom } from './all.ts';
-import type { LaterItem } from './all.ts';
+import { sk, LATER, S, appOf, avatar, call, closeOverlay, contentOf, dmPartner, entries, fileContent, fileSize, groupOf, groupRooms, h, highlighted, isBot, isDirect, isHeld, isRedacted, laterItems, liveChat, mergeData, mergeKey, norm, offered, openOverlay, plainBody, putAccount, q, render, roomAvatar, roomCut, roomModel, saveLater, select, timeLabel, viaRoom, type LaterItem } from './all.ts';
 // ------------------------------------------------------------------ Rozoslať (beta): one message, each in their own chat
 
 // Four steps in one overlay, as docs/navrhy/2026-11-rozoslat/ukazka.html: Komu (people and saved lists), Správa (one

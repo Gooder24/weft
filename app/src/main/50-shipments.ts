@@ -17,9 +17,9 @@ import { sk, S, dayLabel, h, roomTitle, select, timeLabel } from './all.ts';
 
 export const TRACK = 'sk.karchi.connect.track';
 export const LABS = 'sk.karchi.labs';
-/** Shipments live in Feed, not in the inbox (a server without Feed for this account keeps them in the inbox). */
 /** Mails with a one-time code come into the inbox too (Settings → Labs; off: only the corner window shows the code). */
 export const codesInInbox = () => S.account[LABS]?.codes === true;
+/** Shipments live in Feed, not in the inbox (a server without Feed for this account keeps them in the inbox). */
 export const shipmentsInFeed = () => !S.feedAbsent && S.account[LABS]?.shipments !== 'messages';
 /** Keeps a shipment's chat out of the inbox: in Feed's mode, unless it is the open chat. */
 export const shipmentAway = (r: Room) => shipmentsInFeed() && r.id !== S.selected && !!shipmentOf(r);

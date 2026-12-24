@@ -533,12 +533,11 @@ export function downAccounts() {
  *  signed-out one says so and signs in again from the bar. Hiding a bar holds until the account breaks another way. */
 export const downKey = (d: Down) => `${d.id}:${d.out ? `out:${d.out.id ?? ''}` : 'down'}`;
 export function disconnectedBanners() {
-  const key = downKey;
-  return downAccounts().filter((d) => !S.dismissed?.has(key(d))).map((d) => h('div', { class: 'banner', 'data-key': key(d), onclick: () => togglePanel('settings', 'accounts') },
+  return downAccounts().filter((d) => !S.dismissed?.has(downKey(d))).map((d) => h('div', { class: 'banner', 'data-key': downKey(d), onclick: () => togglePanel('settings', 'accounts') },
     h('img', { src: d.icon, alt: '' }), h('span', {}, d.out ? T`${d.name} je odhlásený` : T`${d.name} je odpojený`),
     d.out ? h('button', { class: 'again', title: T('Služba toto prihlásenie ukončila. Prihlás sa znova; správy ostanú.'),
       onclick: (e: MouseEvent) => { e.stopPropagation(); signInAgain(d.app!, d.out!.id ? d.out as Login : null); } }, T('Znova prihlásiť')) : null,
-    h('button', { title: T('Skryť'), onclick: (e: MouseEvent) => { e.stopPropagation(); (S.dismissed ||= new Set<string>()).add(key(d)); render(); } }, icon('close'))));
+    h('button', { title: T('Skryť'), onclick: (e: MouseEvent) => { e.stopPropagation(); (S.dismissed ||= new Set<string>()).add(downKey(d)); render(); } }, icon('close'))));
 }
 
 /** Once per opened chat, before it reads itself: where its unread messages start (the "Nové správy" line), and
