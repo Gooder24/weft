@@ -330,3 +330,5 @@ export function chatKeepsEnd(box: HTMLElement) {
 
 
 export const setSpotWant = (v: typeof spotWant) => (spotWant = v);
+/** A chat is being opened: it starts from its last messages again, also when it is the one open before. */
+export const drawAnew = () => { drawnChat = null; };
