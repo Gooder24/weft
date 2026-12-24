@@ -5,7 +5,7 @@ import type { CountedMap } from './keep.ts';
 export type Child = Node | string | number | null | undefined | false | Child[];
 /** main/22-view.ts h(): an element with properties, attributes, `on<event>` handlers and children. */
 export type H = (tag: string, props?: Record<string, unknown>, ...children: Child[]) => HTMLElement;
-/** main/03-offline.ts kvDo(): one request on the offline key-value store, its result once the transaction is done. */
+/** kept-copy.ts kvDo(): one request on the offline key-value store, its result once the transaction is done. */
 export type Kv = <T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>) => Promise<T>;
 /** An error of call(): the server's HTTP status and what it said. */
 export type CallError = Error & { status?: number; errcode?: string; details?: Record<string, unknown> };

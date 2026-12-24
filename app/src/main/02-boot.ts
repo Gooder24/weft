@@ -35,7 +35,8 @@ export async function boot() {
     cal.view = calDefault();
     show('main');
   });
-  keptArchive(run);
+  const old = () => keptArchive(run); // its worker takes a weak laptop's second core: not while the inbox is on its way
+  shown.then(old, old);
   for (let tries = 0; ; tries++) {
     try {
       // The first answer gets 4 s; after that Weft waits as long as asus needs.

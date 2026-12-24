@@ -66,10 +66,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   (`renderOpened`), the first one after a start as fast as the next, as a made-up chat is drawn out of sight in idle
   moments (`69-first-chat.ts`), news is drawn in two halves (`renderList`, `renderBeside`), a chat's model takes a new
   message without being built again (`modelWithAdded`), messages out of sight are not laid out (`content-visibility` in `app.css`), older ones are added a few
-  after each frame (`chatNearTop`), a chat left deep in its history opens there with a screenful drawn and the rest below
+  after each frame over those on the screen, which are not drawn again (`chatNearTop`, `drawOlder`), a chat left deep in its history opens there with a screenful drawn and the rest below
   it in idle moments (`chatBelow`, `data-cut`; check `features/chat-pamata-miesto`), and what only decorates a chat (a
-  time to put in the calendar) is read after it is shown. A start takes only what changed: the archive's chat list `?since=`, minified releases; sync asks again at once
-  when the network is back or the computer wakes (`05-sync.ts`). Numbers and their limits: `tests/speed/speed.ts` (an
+  time to put in the calendar) is read after it is shown. A start asks the device for its copy before the app itself runs (`app/src/kept-copy.ts`, the first import) and
+  takes only what changed: the archive's chat list `?since=`, minified releases; sync asks again at once
+  when the network is back or the computer wakes (`05-sync.ts`). Numbers and their limits (before and after: `docs/rychlost-2026-12.md`): `tests/speed/speed.ts` (an
   account as large as his, `big.ts`, processor 4× slower; `--check` is `features/weft-sa-neseka`).
   The inbox draws only rows in sight. Every scrolling list and pane carries a `data-scroll` key (overlay lists
   `listScroll(o)`, Settings `settings:<tab>`), so a render keeps its place; the mouse marking a row never scrolls,
