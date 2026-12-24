@@ -6,37 +6,37 @@ import type { Sent } from './03-offline.ts';
 import { AGENTS, NETWORKS, POLL_TYPES, S, SEND_STATUS, h, isBot, isPriamo, leftOutbox, retryEchoed, typingSeen } from './all.ts';
 // ------------------------------------------------------------------ bridged chats
 
+/** A room nothing is known of yet. */
+export const blankRoom = (id: string): Room => ({
+  id,
+  app: null, // messenger | instagram | discord; null for rooms that are not chats (bridge bots, spaces)
+  space: false,
+  created: 0, // m.room.create time
+  state: new Map<string, Content>(), // `${type}|${state_key}` -> content
+  members: new Map<string, Member>(), // mxid -> { name, avatar, membership }
+  events: new Map<string, Ev>(), // event id -> timeline event (messages, reactions, redactions)
+  pending: new Map<string, Ev>(), // txn id -> own message not yet echoed
+  receipts: new Map<string, string>(), // mxid -> event id read up to
+  receiptAt: new Map<string, number>(), // mxid -> when that receipt was sent (the homeserver's ts)
+  sent: new Map() as Room['sent'], // own event id -> { ok, to: [mxid] }: what the bridge said of it (SEND_STATUS)
+  bridgebot: '', // the m.bridge state's bot, the only one whose SEND_STATUS counts
+  readAt: 0, // when Karchi last read the room (his receipt's ts)
+  readTo: 0, // the newest message known read (its ts), here or by a receipt
+  typing: [], // mxids the bridge says are typing now (the homeserver ends it when they stop)
+  unread: 0, // the server's notification count
+  prevBatch: null,
+  matrixDone: false, // paged back to the room's start on Matrix; older ones come from the archive
+  historyDone: false, // and the archive has nothing older either
+  archiveUntil: 0, // where the archive's exports end
+  loading: false,
+  version: 0,
+  readSent: '',
+  readCheck: '', // `${event} ${cut}` of the receipt being checked or refused: not asked again
+});
+
 export function roomOf(id: string): Room {
   let r = S.rooms.get(id);
-  if (!r) {
-    r = {
-      id,
-      app: null, // messenger | instagram | discord; null for rooms that are not chats (bridge bots, spaces)
-      space: false,
-      created: 0, // m.room.create time
-      state: new Map<string, Content>(), // `${type}|${state_key}` -> content
-      members: new Map<string, Member>(), // mxid -> { name, avatar, membership }
-      events: new Map<string, Ev>(), // event id -> timeline event (messages, reactions, redactions)
-      pending: new Map<string, Ev>(), // txn id -> own message not yet echoed
-      receipts: new Map<string, string>(), // mxid -> event id read up to
-      receiptAt: new Map<string, number>(), // mxid -> when that receipt was sent (the homeserver's ts)
-      sent: new Map() as Room['sent'], // own event id -> { ok, to: [mxid] }: what the bridge said of it (SEND_STATUS)
-      bridgebot: '', // the m.bridge state's bot, the only one whose SEND_STATUS counts
-      readAt: 0, // when Karchi last read the room (his receipt's ts)
-      readTo: 0, // the newest message known read (its ts), here or by a receipt
-      typing: [], // mxids the bridge says are typing now (the homeserver ends it when they stop)
-      unread: 0, // the server's notification count
-      prevBatch: null,
-      matrixDone: false, // paged back to the room's start on Matrix; older ones come from the archive
-      historyDone: false, // and the archive has nothing older either
-      archiveUntil: 0, // where the archive's exports end
-      loading: false,
-      version: 0,
-      readSent: '',
-      readCheck: '', // `${event} ${cut}` of the receipt being checked or refused: not asked again
-    };
-    S.rooms.set(id, r);
-  }
+  if (!r) S.rooms.set(id, r = blankRoom(id));
   return r;
 }
 
@@ -190,7 +190,7 @@ export function sendStatusIn(r: Room, ev: Ev) {
 interface ReceiptKinds { 'm.read'?: Record<string, { thread_id?: string; ts?: number } | undefined> }
 export function updateRoom(r: Room, data: RoomSync) {
   const tl: NonNullable<RoomSync['timeline']> = data.timeline || {};
-  // Only other people's new messages, or receipts and typing: roomModel adds them to what it has.
+  // Only other people's new messages, or who read and who types: roomModel adds them to what it has.
   const came = tl.events || [], from = r.added?.to === r.version ? r.added : { from: r.version, to: 0, evs: [] };
   r.added = !data.state?.events?.length && !(tl.limited && r.events.size) && came.every((ev) => ev.type === 'm.room.message' && ev.state_key === undefined && ev.sender !== S.userId && !r.events.has(ev.event_id))
     ? { from: from.from, to: r.version + 1, evs: [...from.evs, ...came] } : undefined;
