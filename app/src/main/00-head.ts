@@ -33,6 +33,8 @@ export const PEOPLE = 'sk.karchi.edupage.people';
 export const EDU_FILES = 'sk.karchi.edupage.files'; // [{ name, url: mxc, mimetype, size, w, h }] on a homework notice or Karchi's message
 export const EDU_SIGNIN = 'sk.karchi.edupage.signin'; // { name, type, from, to, chosen?, confirmed? } on a sign-up notice
 export const SEEN = 'sk.karchi.edupage.seen'; // { [thread root id]: ts seen up to, _all: baseline ts }
+// Written by the bridge: { messages: [thread root id] }, the important messages he confirmed reading, on EduPage too.
+export const EDU_READ = 'sk.karchi.edupage.read';
 export const OPENED = 'sk.karchi.edupage.opened'; // { [thread root id]: ts first opened here }: the bridge confirms reading on EduPage from it
 // Written by the bridge from EduPage's own data: { subjects: [{ id, name, short, mine, why: [...], grades }], groups,
 // items: { [EduPage item id]: { subject?, others? } }, timetable }: which subject a notice is about and whether it is his.

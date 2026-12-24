@@ -1,7 +1,7 @@
 import { T, LANG, LOCALE } from '../i18n.ts';
 import { SNOOZE, formatTime, snoozePrefs, type SnoozePrefs } from '../snooze.ts';
 import type { Ev, Thread } from '../types.ts';
-import { DAYS, DAYS_SHORT, DEFAULT_PREFS, ME_COLOR, MONTHS, OTHER_COLOR, PEOPLE, PREFS, S, SEEN, eduCut, isHeld, noticeShow } from './all.ts';
+import { DAYS, DAYS_SHORT, DEFAULT_PREFS, ME_COLOR, MONTHS, OTHER_COLOR, PEOPLE, PREFS, S, SEEN, EDU_READ, eduCut, isHeld, noticeShow } from './all.ts';
 // ------------------------------------------------------------------ model
 
 /** What Karchi's rules let through (Settings → EduPage). */
@@ -69,13 +69,14 @@ export const textOn = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) || 0) as [number, number, number];
   return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? '#333' : '#fff';
 };
-/** A thread is unread when someone else wrote after Karchi last opened it. */
+/** A thread is unread when someone else wrote after Karchi last opened it, here or its message on EduPage itself. */
 export function isUnread(t: Thread) {
   const seen = S.account[SEEN] as Record<string, number> | undefined;
   const last = t.newest || t.replies.at(-1) || t.root;
   if (!seen || last.sender === S.userId || last.pending) return false;
   if (!t.replies.length && noticeShow(t.root) === 'quiet') return false; // Karchi wants this type there, never new
-  return t.last > (seen[t.id] ?? seen._all ?? 0);
+  const there = (S.account[EDU_READ] as { messages?: string[] } | undefined)?.messages?.includes(t.id) ? t.root.origin_server_ts : 0;
+  return t.last > Math.max(seen[t.id] ?? seen._all ?? 0, there);
 }
 export const pad = (n: number) => String(n).padStart(2, '0');
 /** A day as said in a sentence: „dnes“, „včera“, „zajtra“, else „streda 2. 12.“ (another year says which: the

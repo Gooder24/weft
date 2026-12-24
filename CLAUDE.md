@@ -482,6 +482,16 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   encrypted chats and only one-to-one, read receipts. Weft's messages from before `SEND_STATUS_SINCE` have no mark.
   Checks: `features/stav-spravy-neznamy`, `overenie/stav-spravy/ui.cjs` (and `merged.cjs`, a merged chat), `overenie/videli/faces.cjs` (reactions), `tests/edupage/go_ui.ts`,
   `tests/matrix/go_ui.ts`, `overenie/microsoft/check.py`.
+- What Karchi reads on a network itself (its own app, the web) is read in Weft too (2026-12-24): his bridge puts his own
+  receipt (double puppet) on the message the network reports, never past it. Live: Messenger, Instagram, WhatsApp, Discord
+  (`MESSAGE_ACK`), X, Telegram, Matrix and Priamo (`m.read.private` too); Teams from the chat list the bridge reads
+  anyway (`viewpoint.lastMessageReadDateTime`). After an outage: Discord's READY, Messenger's thread rows, Instagram's
+  mailbox, WhatsApp's queue. Patches `server/bridges/discord-weft-seen.patch`, `messenger-weft-seen.patch` (asus build/meta-fb-seen, branch
+  `weft-fb-seen` on `weft-fb-profile`), `instagram-weft-seen.patch` (build/meta-ig-seen, `weft-ig-seen` on
+  `weft-ig-search`). EduPage says it only of an important message he confirmed (account data `sk.karchi.edupage.read`,
+  written by the bridge). Tuwunel starts a room's count over at any newer receipt, also with messages after it, so
+  `roomUnread` counts those itself. Checks: `features/precitane-na-platforme`, `TUWUNEL=… bun
+  tests/receipts/tuwunel-check.ts`, the bridges' own tests.
 - Mentions (like Beeper): „@“ in a Messenger, Instagram, WhatsApp or Discord chat lists its people; a picked or fully
   typed „@Name“ goes out as a Matrix mention (`formatted_body` matrix.to link + `m.mentions`), which the mautrix
   bridges turn into the network's own. A picked name stays that person (two of the same name, text typed after it,
@@ -523,7 +533,7 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   `sk.karchi.mirror` (the copies, written by Weft only) and `sk.karchi.mirror.state` (counts, what failed or waits, by
   the service only; without it Weft does not offer the feature). Its messages carry `sk.karchi.mirror` in their
   content, so they never count as Karchi's own: no read mark, no jump in the inbox, no end of „Na chvíľu“
-  (`mirrorMark`, `ownLast`), and outside a reading window they wait like other people's (`mirrorWords` in `isHeld`).
+  (`mirrorMark`), and outside a reading window they wait like other people's (`mirrorWords` in `isHeld`).
   The line under the group's name („Posiela sa na WhatsApp: …“, `mirrorHint`) says where it goes and opens the copy's
   settings. A Messenger or Instagram group without a picture of its own has none from the network (Instagram sends it
   empty and draws two members' faces), so Weft draws the same: the first two members with a picture (`groupFaces`,
@@ -698,7 +708,7 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   polls with Discord's counts as collected (archive `poll`, read-only); live ones come from the bridge patch
   `server/bridges/discord-polls.patch` on v0.7.7 (MSC3381 start with counts in `sk.karchi.discord.poll`, kept current
   by edits, Karchi's vote sent to Discord). `server/bridges/build-discord-weft` builds the running bridge: polls,
-  `discord-weft.patch` (friends for Ctrl+N), `discord-weft-profile.patch` and `discord-weft-strangers.patch` (replies to non-friends Karchi allowed: the first message asks „Poslať aj tak?“, Settings → Účty → Discord takes it back; list in `discord/weft-strangers.json`; check `features/discord-cudzim-odpovedat`) and `discord-weft-blocked.patch` (error 40333 is Cloudflare refusing the bridge's TLS fingerprint before Discord sees the request: tried again after 5, 15 and 40 s; when it lasts, take a newer uTLS from upstream, `BASE` in the script; check `features/stav-spravy-neznamy`), in that order, with `-tags nocrypto`, into asus
+  `discord-weft.patch` (friends for Ctrl+N), `discord-weft-profile.patch` and `discord-weft-strangers.patch` (replies to non-friends Karchi allowed: the first message asks „Poslať aj tak?“, Settings → Účty → Discord takes it back; list in `discord/weft-strangers.json`; check `features/discord-cudzim-odpovedat`) and `discord-weft-blocked.patch` (error 40333 is Cloudflare refusing the bridge's TLS fingerprint before Discord sees the request: tried again after 5, 15 and 40 s; when it lasts, take a newer uTLS from upstream, `BASE` in the script; check `features/stav-spravy-neznamy`) and `discord-weft-seen.patch` (below), in that order, with `-tags nocrypto`, into asus
   `~/matrix-spike/bin/mautrix-discord` (the plain 0.7.7 is `mautrix-discord.bak-20261119-polls`). Check: `overenie/discord-ankety/run.sh`. Settings → Účty → Discord (its row
   opens) switches each server on or off himself: on bridges a server the bridge does not have yet (provisioning
   `POST /v1/guilds/<id>`, all channels, no channel history), off only hides it in Weft and `weft`

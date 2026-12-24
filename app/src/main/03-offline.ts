@@ -20,7 +20,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
  *  (the older ones are in hist:<id>, read when the chat is scrolled up offline). */
 export interface SnapRoom {
   id: string; app: string | null; created: number; bridgeName?: string; server?: string; serverId?: string; archiveOnly: boolean;
-  readAt: number; unread: number; state: Map<string, Content>; members: Map<string, Member>; receipts: Map<string, string>;
+  readAt: number; readTo?: number; unread: number; state: Map<string, Content>; members: Map<string, Member>; receipts: Map<string, string>;
   receiptAt: Map<string, number>; events: Ev[]; bridgebot: string; sent: [string, Sent][]; talk: number[] | null;
 }
 /** A bridge's word about one of Karchi's messages, as Room.sent keeps it (main/06-bridged-chats.ts sendStatusIn). */
@@ -220,7 +220,7 @@ export async function keepNow() {
     const events = [...all.slice(0, -80).filter((ev) => BEACON_INFO.includes(ev.type)), ...all.slice(-80)];
     const kept = new Set(events.map((ev) => ev.event_id));
     rooms.push({ id: r.id, app: r.app, created: r.created, bridgeName: r.bridgeName, server: r.server, serverId: r.serverId, archiveOnly: !!r.archiveOnly,
-      readAt: r.readAt, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events,
+      readAt: r.readAt, readTo: r.readTo, unread: r.unread, state: r.state, members: r.members, receipts: r.receipts, receiptAt: r.receiptAt, events,
       bridgebot: r.bridgebot, sent: [...r.sent].filter(([id]) => kept.has(id)), talk: talkOf(r) });
   }
   const eduIds = new Set(edu.map((ev) => ev.event_id));
@@ -538,7 +538,7 @@ export function hydrate(snap: Snapshot) {
   for (const x of snap.rooms || []) {
     const r = roomOf(x.id);
     Object.assign(r, { app: x.app, created: x.created || 0, bridgeName: x.bridgeName, server: x.server || '', serverId: x.serverId || '', archiveOnly: x.archiveOnly,
-      readAt: x.readAt, unread: x.unread || 0, state: x.state || new Map<string, Content>(), members: x.members || new Map<string, Member>(), receipts: x.receipts || new Map<string, string>(), receiptAt: x.receiptAt || new Map<string, number>(),
+      readAt: x.readAt, readTo: x.readTo || 0, unread: x.unread || 0, state: x.state || new Map<string, Content>(), members: x.members || new Map<string, Member>(), receipts: x.receipts || new Map<string, string>(), receiptAt: x.receiptAt || new Map<string, number>(),
       bridgebot: x.bridgebot || '', sent: new Map(x.sent || []), talkKept: x.talk || [] });
     for (const ev of x.events) r.events.set(ev.event_id, ev);
     if (r.archiveOnly) r.matrixDone = true;

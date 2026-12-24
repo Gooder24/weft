@@ -1,0 +1,133 @@
+From 8e1594c88c2878f7962b72661eddb6a70a079511 Mon Sep 17 00:00:00 2001
+From: Gooder24 <162874774+Gooder24@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:06:06 +0100
+Subject: [PATCH] igconnector: what the user read while the bridge was away is
+ read in Matrix too, for Weft
+
+The mailbox's threads carry the user's own read receipt; until now it was
+used only in a backfill.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ pkg/igconnector/chatsync.go      |  4 ++++
+ pkg/igconnector/handlemeta.go    |  1 +
+ pkg/igconnector/weftseen.go      | 32 +++++++++++++++++++++++++++++++
+ pkg/igconnector/weftseen_test.go | 33 ++++++++++++++++++++++++++++++++
+ 4 files changed, 70 insertions(+)
+ create mode 100644 pkg/igconnector/weftseen.go
+ create mode 100644 pkg/igconnector/weftseen_test.go
+
+diff --git a/pkg/igconnector/chatsync.go b/pkg/igconnector/chatsync.go
+index 9d3724a..e900cab 100644
+--- a/pkg/igconnector/chatsync.go
++++ b/pkg/igconnector/chatsync.go
+@@ -67,6 +67,9 @@ func (ic *IGClient) processMailbox(ctx, retryCtx context.Context, mailbox *slide
+ 				return
+ 			}
+ 		}
++		for _, node := range mailbox.ThreadsByFolder.Edges {
++			ic.queueOwnRead(node.Node.AsIGDirectThread) // weftseen.go
++		}
+ 		if ctx.Err() != nil {
+ 			return
+ 		}
+@@ -133,6 +136,7 @@ func (ic *IGClient) doChatBackfill(ctx context.Context, cursor string, since tim
+ 		if !res.Success {
+ 			return res.Error
+ 		}
++		ic.queueOwnRead(thread) // weftseen.go
+ 		return nil
+ 	}
+ 	hasMore := true
+diff --git a/pkg/igconnector/handlemeta.go b/pkg/igconnector/handlemeta.go
+index fd7ff11..8138fda 100644
+--- a/pkg/igconnector/handlemeta.go
++++ b/pkg/igconnector/handlemeta.go
+@@ -223,6 +223,7 @@ func (ic *IGClient) getAndResyncThread(ctx context.Context, threadIGID, source s
+ 	if !res.Success {
+ 		return evt.PortalKey, res.Error
+ 	}
++	ic.queueOwnRead(resp.ThreadInfo.AsIGDirectThread) // weftseen.go
+ 	return evt.PortalKey, nil
+ }
+ 
+diff --git a/pkg/igconnector/weftseen.go b/pkg/igconnector/weftseen.go
+new file mode 100644
+index 0000000..d77f3f1
+--- /dev/null
++++ b/pkg/igconnector/weftseen.go
+@@ -0,0 +1,32 @@
++package igconnector
++
++import (
++	"time"
++
++	"maunium.net/go/mautrix/bridgev2/networkid"
++
++	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
++	"go.mau.fi/mautrix-meta/pkg/metaid"
++)
++
++// ownRead is how far the user has read a thread on Instagram itself, as the thread says it; zero when it does not, or
++// when the user marked it unread there.
++func ownRead(login networkid.UserLoginID, thread *slidetypes.ThreadInfo) time.Time {
++	if thread == nil || thread.MarkedAsUnread {
++		return time.Time{}
++	}
++	for _, rr := range thread.SlideReadReceipts {
++		if metaid.MakeUserLoginID(rr.ParticipantFBID) == login {
++			return rr.WatermarkTimestampMS.Time
++		}
++	}
++	return time.Time{}
++}
++
++// queueOwnRead passes that on, behind the thread's resync. Reading is told live by MarkReadEvent, but one missed while
++// the bridge was down comes only here, with the inbox it gets when it connects again.
++func (ic *IGClient) queueOwnRead(thread *slidetypes.ThreadInfo) {
++	if upTo := ownRead(ic.UserLogin.ID, thread); upTo.UnixMilli() > 0 {
++		ic.dispatchRead(ic.makePortalKey(thread.ThreadKey, thread.IsGroup), ic.selfEventSender(), upTo)
++	}
++}
+diff --git a/pkg/igconnector/weftseen_test.go b/pkg/igconnector/weftseen_test.go
+new file mode 100644
+index 0000000..2dea75f
+--- /dev/null
++++ b/pkg/igconnector/weftseen_test.go
+@@ -0,0 +1,33 @@
++package igconnector
++
++import (
++	"encoding/json"
++	"testing"
++
++	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
++	"go.mau.fi/mautrix-meta/pkg/metaid"
++)
++
++func TestWeftOwnRead(t *testing.T) {
++	for name, c := range map[string]struct {
++		thread string
++		want   int64
++	}{
++		"mine among others":          {`{"slide_read_receipts":[{"participant_fbid":"5","watermark_timestamp_ms":"900"},{"participant_fbid":"9","watermark_timestamp_ms":"700"}]}`, 700},
++		"only others'":               {`{"slide_read_receipts":[{"participant_fbid":"5","watermark_timestamp_ms":"900"}]}`, 0},
++		"none in this answer":        {`{}`, 0},
++		"marked unread on Instagram": {`{"marked_as_unread":true,"slide_read_receipts":[{"participant_fbid":"9","watermark_timestamp_ms":"700"}]}`, 0},
++	} {
++		var thread slidetypes.ThreadInfo
++		if err := json.Unmarshal([]byte(c.thread), &thread); err != nil {
++			t.Fatal(name, err)
++		}
++		got := ownRead(metaid.MakeUserLoginID(9), &thread)
++		if (c.want == 0) != got.IsZero() || (c.want != 0 && got.UnixMilli() != c.want) {
++			t.Errorf("%s: %v, want %d", name, got, c.want)
++		}
++	}
++	if !ownRead("9", nil).IsZero() {
++		t.Error("no thread")
++	}
++}
+-- 
+2.47.3
+

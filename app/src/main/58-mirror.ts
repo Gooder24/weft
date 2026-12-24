@@ -37,8 +37,6 @@ export function mirrorRoom(id: string) {
   if (roomsMemo.of !== of) roomsMemo = { of, ids: new Set(liveMirrors().flatMap((it) => [it.room, it.to_room])) };
   return roomsMemo.ids.has(id);
 }
-/** When Karchi last wrote into the chat himself, not through a copy. */
-export const ownLast = (evs: Ev[]) => evs.findLast((ev) => ev.sender === S.userId && !mirrorMark(ev))?.origin_server_ts || 0;
 
 /** Changes the list as it is on asus now, so two windows never undo each other. */
 async function saveMirrors(change: (list: MirrorItem[]) => MirrorItem[]) {

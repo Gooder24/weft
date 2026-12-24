@@ -35,7 +35,9 @@ function gradeBook(now: number) {
 
 type Json = Record<string, unknown>;
 type MEvent = { event_id: string; room_id: string; sender: string; origin_server_ts: number; type: string; content: Json; unsigned: Json; state_key?: string };
-type Room = { id: string; state: MEvent[]; timeline: MEvent[]; members: Map<string, string>; receipts: Map<string, string> };
+type Room = { id: string; state: MEvent[]; timeline: MEvent[]; members: Map<string, string>; receipts: Map<string, string>;
+  /** The server's count starts after this many events: any receipt of his that moves on starts it over (Tuwunel). */
+  counted?: number };
 type Change = { seq: number; room: string | null; kind: 'timeline' | 'typing' | 'receipt' | 'account' | 'join'; payload: unknown };
 // content: what the message is beside its text (a file as a bridge brings it: msgtype, url, info).
 type Said = [minutesAgo: number, who: string | null, text: string, content?: Json];
@@ -568,7 +570,7 @@ export class World {
     return rid;
   }
   /** Someone of a chat writes (GET /_demo/say?chat=krivan&who=peter&text=…[&answer=…]): `chat` is its id here or a whole room id,
-   *  `answer` words of the message it replies to. */
+   *  `answer` words of the message it replies to. Gives the new event's id. */
   say(chat: string, who: string, text: string, answer: string) {
     const r = this.rooms.get(chat.startsWith('!') ? chat : `!${chat}:${HS}`);
     const sender = PEOPLE[who]?.[0] ?? (r?.members.has(who) ? who : undefined);
@@ -577,7 +579,7 @@ export class World {
     const e = this.event(r.id, sender, Date.now(), 'm.room.message', { msgtype: 'm.text', body: text, ...(to ? { 'm.relates_to': { 'm.in_reply_to': { event_id: to.event_id } } } : {}) });
     r.timeline.push(e);
     this.change(r.id, 'timeline', e);
-    return true;
+    return e.event_id;
   }
 
   /** Someone votes in the newest poll of a chat (GET /_demo/vote?chat=…&who=marek&answer=react), as the bridge brings it. */
@@ -825,10 +827,29 @@ export class World {
     this.change(rid, 'timeline', e);
   }
 
+  /** His receipt, the page's or a bridge's, as Tuwunel takes it: one older than the present is refused, any other starts
+   *  the count over, also when newer messages stand after it. */
+  receipt(rid: string, eid: string) {
+    const r = this.rooms.get(rid)!;
+    const at = (id: string | undefined) => r.timeline.findIndex((e) => e.event_id === id);
+    if (at(eid) <= at(r.receipts.get(ME))) return false;
+    r.receipts.set(ME, eid);
+    r.counted = r.timeline.length;
+    this.change(rid, 'receipt', eid);
+    return true;
+  }
+  /** Karchi reads `chat` on the network itself, up to the message that says `text`, and its bridge says so
+   *  (GET /_demo/seen?chat=…&text=…); false when the server refuses it, as it already has a later receipt. */
+  seenThere(chat: string, text: string) {
+    const rid = chat.startsWith('!') ? chat : `!${chat}:${HS}`;
+    const e = this.rooms.get(rid)?.timeline.findLast((x) => x.type === 'm.room.message' && String(x.content.body).includes(text));
+    return !!e && this.receipt(rid, e.event_id);
+  }
+
   private unread(r: Room) {
     const read = r.receipts.get(ME);
     // His own message starts the count over, also one sent in his name (the group mirror's).
-    const at = Math.max(r.timeline.findIndex((e) => e.event_id === read), r.timeline.findLastIndex((e) => e.sender === ME && e.type === 'm.room.message'));
+    const at = Math.max((r.counted || 0) - 1, r.timeline.findIndex((e) => e.event_id === read), r.timeline.findLastIndex((e) => e.sender === ME && e.type === 'm.room.message'));
     // Messages notify (a deleted one too: it was counted when it came); reactions, redactions and notices do not
     // (the default push rule .m.rule.suppress_notices).
     return r.timeline.slice(at + 1).filter((e) => e.sender !== ME && e.type === 'm.room.message' && e.content.msgtype !== 'm.notice').length;
@@ -1009,8 +1030,7 @@ location.replace('/');
       if (rest.startsWith('receipt/') || rest === 'read_markers') {
         const b = rest === 'read_markers' ? await body() : {};
         const eid = String(b['m.read'] ?? b['m.fully_read'] ?? decodeURIComponent(rest.split('/').pop()!));
-        r.receipts.set(ME, eid);
-        world.change(rid, 'receipt', eid);
+        world.receipt(rid, eid);
         return json({});
       }
       if (rest.startsWith('context/') || rest.startsWith('event/')) {
@@ -1299,6 +1319,7 @@ location.replace('/');
       if (path === '/_demo/vote') return json({ voted: world.vote(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('answer') || '') });
       if (path === '/_demo/replies') { world.replyExamples(); return json({}); }
       if (path === '/_demo/read') return json({ read: world.read(u.searchParams.get('chat') || '', u.searchParams.get('who') || '') });
+      if (path === '/_demo/seen') return json({ taken: world.seenThere(u.searchParams.get('chat') || '', u.searchParams.get('text') || '') });
       if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
       if (path === '/_demo/facegroup') return json({ room: world.faceGroup() });
       if (path === '/_demo/groups') return json({ groups: world.groups });

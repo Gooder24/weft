@@ -65,7 +65,7 @@ export interface Room {
   state: Map<string, Content>; members: Map<string, Member>; events: Map<string, Ev>; pending: Map<string, Ev>;
   receipts: Map<string, string>; receiptAt: Map<string, number>;
   sent: Map<string, { ok: boolean; to: string[]; fail?: { reason: string; sure: boolean } }>;
-  bridgebot: string; readAt: number; typing: string[]; unread: number; prevBatch: string | null;
+  bridgebot: string; readAt: number; readTo: number; typing: string[]; unread: number; prevBatch: string | null;
   matrixDone: boolean; historyDone: boolean; archiveUntil: number; loading: boolean; version: number;
   readSent: string; readCheck: string;
   /** Set as its state comes in and as Weft learns more of it. */

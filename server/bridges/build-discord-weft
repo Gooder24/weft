@@ -3,7 +3,8 @@
 # reply guard, GET /v1/account and /v1/contacts, POST /v1/channels/{id}/open, GET /v1/guilds/{id}/members),
 # discord-weft-profile.patch (GET /v1/weft/profile/{id}), discord-weft-strangers.patch (replies to non-friends
 # Karchi allowed, GET/PUT/DELETE /v1/strangers), discord-weft-blocked.patch (tries again, with pauses, what Cloudflare
-# stopped: error 40333), applied in that order. BASE is never older than 49b87fa: its uTLS says Chrome 155, while
+# stopped: error 40333), discord-weft-seen.patch (what Karchi reads in Discord is read in Matrix too, also when the ack
+# names a message not bridged or came while the bridge was away), applied in that order. BASE is never older than 49b87fa: its uTLS says Chrome 155, while
 # v0.7.7's says Chrome 133, whose every request Discord's Cloudflare has refused with 40333 since 2026-12-24
 # (weft_blocked.go; TestWeftOneChrome guards it). When 40333 comes back, look for a newer uTLS upstream first. Run on asus. The binary lands in
 # ~/build; swapping it for ~/matrix-spike/bin/mautrix-discord is a separate, backed-up step (DISCORD-PLAN.md, section 5).
@@ -17,7 +18,7 @@ cd "$SRC"
 git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q https://github.com/mautrix/discord main
 git checkout -q --detach "$BASE"
 git reset -q --hard && git clean -qfd
-for p in discord-polls discord-weft discord-weft-profile discord-weft-strangers discord-weft-blocked; do git apply "$HERE/$p.patch"; done
+for p in discord-polls discord-weft discord-weft-profile discord-weft-strangers discord-weft-blocked discord-weft-seen; do git apply "$HERE/$p.patch"; done
 # encryption.allow is false in the bridge's config; nocrypto needs no libolm on asus.
 go vet -tags nocrypto .
 go test -race -tags nocrypto .

@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import type { Content, Ev, Member, Obj, Room, RoomModel, Entry } from '../types.ts';
-import { mirrorMark, mirrorRoom, mirrorWords, ownLast, codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf } from './all.ts';
+import { mirrorMark, mirrorRoom, mirrorWords, codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isConnector, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf } from './all.ts';
 // ------------------------------------------------------------------ batches
 
 /** Messages from others come when Karchi wants them: when he asks ('manual': the eye) or at the times he sets
@@ -457,20 +457,32 @@ export function inboxLast(m: RoomModel) {
   const last = m.messages.findLast((ev) => !quiet(ev)) || m.messages[0];
   return m.lastReaction && (!last || m.lastReaction.origin_server_ts > last.origin_server_ts) ? m.lastReaction : last;
 }
-/** Unread count of a room: the server's, or for a muted room the messages from others since Karchi read it. */
+/** Unread count of a room: the server's, or the messages from others after the one his receipt is on when there are
+ *  more. Any receipt starts the server's count over (Tuwunel), also one a bridge sets because he read the chat on his
+ *  phone up to a message before the newest: what came after it stays unread. */
 export function roomUnread(r: Room, m: RoomModel, muted: Set<string>) {
   // The server counts held messages too; they are not unread until their batch comes.
   // A deleted message counts only when Karchi wants deleted messages in the inbox (Settings → Správy).
   const extras = inboxExtras();
   const mirrored = mirrorRoom(r.id); // each copy sent in his name starts the server's count over, so Weft counts itself
   const served = Math.max(0, r.unread - m.heldCounted - (extras ? 0 : m.goneCounted));
-  if (!mirrored && (r.unread || !muted.has(r.id))) return served;
-  // With batches the receipt's own message says how far he read: a receipt sent at 16:00 stops before a held 15:00
-  // message, so the time it was sent (readAt) must not count that message as read.
-  const at = r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts;
-  const read = Math.max(m.cut !== Infinity && at ? at : Math.max(r.readAt, at || 0), mirrored ? ownLast(m.messages) : 0);
-  const here = m.messages.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > read && (extras || !isRedacted(m, ev))).length;
-  return mirrored ? Math.max(here, served) : here;
+  const quiet = muted.has(r.id);
+  // How far he read is the receipt's own message, not when it was sent (readAt): one sent at 16:00 may stop at 14:00.
+  // A connector's chat has no other place to be read in, and its mails may come out of order.
+  const at = isConnector(r) ? 0 : r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts || 0;
+  if (!mirrored && !at && (r.unread || !quiet)) return served;
+  const read = Math.max(at || (m.cut === Infinity ? r.readAt : 0), r.readTo);
+  let here = 0;
+  for (let i = m.messages.length - 1; i >= 0; i--) {
+    const ev = m.messages[i]!;
+    if (ev.origin_server_ts <= read) break;
+    // Writing into the chat reads it, as on the server; a copy sent in his name does not (58-mirror.ts).
+    if (ev.sender === S.userId) { if (mirrorMark(ev) || (quiet && !mirrored)) continue; break; }
+    // The server never counts a notice; a muted or mirrored chat it does not count at all.
+    if (!quiet && !mirrored && (ev.type !== 'm.room.message' || ev.content?.msgtype === 'm.notice')) continue;
+    if (extras || !isRedacted(m, ev)) here++;
+  }
+  return Math.max(here, served);
 }
 
 /** Where a chat's unread messages start: others' first message after Karchi's read receipt and his own last one.

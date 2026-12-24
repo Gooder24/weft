@@ -23,6 +23,7 @@ export function roomOf(id: string): Room {
       sent: new Map() as Room['sent'], // own event id -> { ok, to: [mxid] }: what the bridge said of it (SEND_STATUS)
       bridgebot: '', // the m.bridge state's bot, the only one whose SEND_STATUS counts
       readAt: 0, // when Karchi last read the room (his receipt's ts)
+      readTo: 0, // the newest message known read (its ts), here or by a receipt
       typing: [], // mxids the bridge says are typing now (the homeserver ends it when they stop)
       unread: 0, // the server's notification count
       prevBatch: null,
@@ -198,6 +199,8 @@ export function updateRoom(r: Room, data: RoomSync) {
     for (const [eventId, kinds] of Object.entries(ev.content || {}) as [string, ReceiptKinds][]) {
       for (const [user, receipt] of Object.entries(kinds['m.read'] || {})) {
         if (receipt?.thread_id && receipt.thread_id !== 'main') continue; // one thread's says nothing of the chat
+        // An older message than the one before (a bridge's, history that came late) never takes back what was read.
+        if (user === S.userId) r.readTo = Math.max(r.readTo, r.events.get(eventId)?.origin_server_ts || 0);
         r.receipts.set(user, eventId);
         if (receipt?.ts) r.receiptAt.set(user, receipt.ts); else r.receiptAt.delete(user);
         if (user !== S.userId) r.receiptStale = true; // the archive's log of this chat has a newer one

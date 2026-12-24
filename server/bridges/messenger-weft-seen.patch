@@ -1,0 +1,183 @@
+From 1bdf77d912e50169da9a9aa814f5227919a44e69 Mon Sep 17 00:00:00 2001
+From: Gooder24 <162874774+Gooder24@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:06:06 +0100
+Subject: [PATCH] connector: what the user read while the bridge was away is
+ read in Matrix too, for Weft
+
+The thread rows of a sync say how far the user read; until now only a live
+receipt was bridged.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ pkg/connector/client.go        |  3 ++
+ pkg/connector/handlemeta.go    | 12 +++++++
+ pkg/connector/weftseen.go      | 35 +++++++++++++++++++
+ pkg/connector/weftseen_test.go | 63 ++++++++++++++++++++++++++++++++++
+ 4 files changed, 113 insertions(+)
+ create mode 100644 pkg/connector/weftseen.go
+ create mode 100644 pkg/connector/weftseen_test.go
+
+diff --git a/pkg/connector/client.go b/pkg/connector/client.go
+index 7d1cbcd..6f2886e 100644
+--- a/pkg/connector/client.go
++++ b/pkg/connector/client.go
+@@ -50,6 +50,7 @@ type MetaClient struct {
+ 	tableLoopLock        sync.Mutex
+ 	backfillCollectors   map[int64]*BackfillCollector
+ 	historyReadStates    *exsync.Map[int64, historyReadState]
++	weftReadTo           *exsync.Map[int64, int64] // thread -> the read watermark last passed on (weftseen.go)
+ 	backfillLock         sync.Mutex
+ 	mediaRefreshLock     exsync.KeyedMutex[int64]
+ 	connectLock          sync.Mutex
+@@ -117,6 +118,7 @@ func (m *MetaConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserL
+ 		parsedTablesWake:   make(chan struct{}, 1),
+ 		backfillCollectors: make(map[int64]*BackfillCollector),
+ 		historyReadStates:  exsync.NewMap[int64, historyReadState](),
++		weftReadTo:         exsync.NewMap[int64, int64](),
+ 		requestedThreads:   exsync.NewSet[int64](),
+ 
+ 		connectBackgroundWAOfflineSync: exsync.NewEvent(),
+@@ -200,6 +202,7 @@ func (m *MetaClient) Connect(ctx context.Context) {
+ 
+ func (m *MetaClient) connect(ctx context.Context) {
+ 	m.historyReadStates.Clear()
++	m.weftReadTo.Clear()
+ 	if m.metaState.StateEvent == "" && m.waState.StateEvent == "" {
+ 		// Ensure both states start at CONNECTING now
+ 		m.metaState.StateEvent = status.StateConnecting
+diff --git a/pkg/connector/handlemeta.go b/pkg/connector/handlemeta.go
+index d1773d5..07d97b8 100644
+--- a/pkg/connector/handlemeta.go
++++ b/pkg/connector/handlemeta.go
+@@ -485,6 +485,18 @@ func (m *MetaClient) parseTable(ctx context.Context, tbl *table.LSTable) (innerQ
+ 	collectPortalEvents(params, tbl.LSSetThreadImageURL, m.handleSetThreadImage, &innerQueue)
+ 	collectPortalEvents(params, tbl.LSUpdateReadReceipt, m.handleUpdateReadReceipt, &innerQueue)
+ 	collectPortalEvents(params, tbl.LSMarkThreadReadV2, m.handleMarkThreadRead, &innerQueue)
++	// Behind the messages of this table (weftseen.go). The keys are already mapped to WhatsApp's above.
++	for _, resync := range threadResyncs {
++		var read bridgev2.RemoteEvent
++		if resync.Raw != nil {
++			read = m.threadRead(resync.Raw.ThreadKey, resync.Raw.ThreadType, resync.Raw.LastReadWatermarkTimestampMs)
++		} else {
++			read = m.threadRead(resync.Update.ThreadKey, resync.Update.ThreadType, resync.Update.LastReadWatermarkTimestampMs)
++		}
++		if read != nil {
++			innerQueue = append(innerQueue, read)
++		}
++	}
+ 	collectPortalEvents(params, tbl.LSUpdateTypingIndicator, m.handleTypingIndicator, &innerQueue)
+ 	collectPortalEvents(params, tbl.LSDeleteMessage, m.handleDeleteMessage, &innerQueue)
+ 	collectPortalEvents(params, tbl.LSDeleteThenInsertMessage, m.handleDeleteThenInsertMessage, &innerQueue)
+diff --git a/pkg/connector/weftseen.go b/pkg/connector/weftseen.go
+new file mode 100644
+index 0000000..1e9e5fd
+--- /dev/null
++++ b/pkg/connector/weftseen.go
+@@ -0,0 +1,35 @@
++package connector
++
++import (
++	"time"
++
++	"github.com/rs/zerolog"
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/simplevent"
++
++	"go.mau.fi/mautrix-meta/pkg/messagix/table"
++)
++
++// threadRead is how far the user has read a thread on Messenger itself, as the thread's row says it: a receipt up to
++// that time. Reading is told live by LSMarkThreadReadV2, but one missed while the bridge was down comes only here, with
++// the inbox it gets when it connects again. nil when the row says nothing or the same as before.
++func (m *MetaClient) threadRead(threadKey int64, threadType table.ThreadType, upTo int64) bridgev2.RemoteEvent {
++	if upTo <= 0 {
++		return nil
++	}
++	if last, _ := m.weftReadTo.Swap(threadKey, upTo); last == upTo {
++		return nil
++	}
++	return &simplevent.Receipt{
++		EventMeta: simplevent.EventMeta{
++			Type: bridgev2.RemoteEventReadReceipt,
++			LogContext: func(c zerolog.Context) zerolog.Context {
++				return c.Int64("read_up_to", upTo).Str("read_source", "thread")
++			},
++			PortalKey:         m.makeFBPortalKey(threadKey, threadType),
++			UncertainReceiver: threadType == table.UNKNOWN_THREAD_TYPE,
++			Sender:            m.selfEventSender(),
++		},
++		ReadUpTo: time.UnixMilli(upTo),
++	}
++}
+diff --git a/pkg/connector/weftseen_test.go b/pkg/connector/weftseen_test.go
+new file mode 100644
+index 0000000..870ebbd
+--- /dev/null
++++ b/pkg/connector/weftseen_test.go
+@@ -0,0 +1,63 @@
++package connector
++
++import (
++	"context"
++	"testing"
++
++	"go.mau.fi/util/exsync"
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
++	"maunium.net/go/mautrix/bridgev2/database"
++
++	"go.mau.fi/mautrix-meta/pkg/messagix/table"
++	"go.mau.fi/mautrix-meta/pkg/metaid"
++)
++
++// A read missed while the bridge was down is in the thread rows it gets when it connects again.
++func TestWeftReadInThreadRows(t *testing.T) {
++	m := &MetaClient{
++		Main:              &MetaConnector{Bridge: &bridgev2.Bridge{Config: &bridgeconfig.BridgeConfig{}}},
++		UserLogin:         &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: metaid.MakeUserLoginID(9)}},
++		LoginMeta:         &metaid.UserLoginMetadata{},
++		historyReadStates: exsync.NewMap[int64, historyReadState](),
++		weftReadTo:        exsync.NewMap[int64, int64](),
++	}
++	reads := func(tbl *table.LSTable) map[string]int64 {
++		got := map[string]int64{}
++		resynced := map[string]bool{}
++		for _, evt := range m.parseTable(context.Background(), tbl) {
++			key := string(evt.GetPortalKey().ID)
++			switch evt.GetType() {
++			case bridgev2.RemoteEventChatResync:
++				resynced[key] = true
++			case bridgev2.RemoteEventReadReceipt:
++				if !resynced[key] {
++					t.Errorf("chat %s is read before its messages are brought up to date", key)
++				}
++				if !evt.GetSender().IsFromMe {
++					t.Errorf("chat %s: someone else read it", key)
++				}
++				got[key] = evt.(bridgev2.RemoteReadReceipt).GetReadUpTo().UnixMilli()
++			}
++		}
++		return got
++	}
++	rows := func(upTo int64) *table.LSTable {
++		return &table.LSTable{
++			LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{
++				{ThreadKey: 1, ThreadType: table.ONE_TO_ONE, LastReadWatermarkTimestampMs: upTo, LastActivityTimestampMs: 9000},
++				{ThreadKey: 2, ThreadType: table.GROUP_THREAD, LastActivityTimestampMs: 9000}, // never read
++			},
++			LSUpdateOrInsertThread: []*table.LSUpdateOrInsertThread{{ThreadKey: 3, ThreadType: table.GROUP_THREAD, LastReadWatermarkTimestampMs: 7000}},
++		}
++	}
++	if got := reads(rows(5000)); len(got) != 2 || got["1"] != 5000 || got["3"] != 7000 {
++		t.Errorf("read up to what the rows say: %v", got)
++	}
++	if got := reads(rows(5000)); len(got) != 0 {
++		t.Errorf("the same rows again say nothing new: %v", got)
++	}
++	if got := reads(rows(6000)); len(got) != 1 || got["1"] != 6000 {
++		t.Errorf("read further: %v", got)
++	}
++}
+-- 
+2.47.3
+

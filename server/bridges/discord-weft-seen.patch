@@ -1,0 +1,304 @@
+diff --git a/portal.go b/portal.go
+index c7768fb..acb6bb5 100644
+--- a/portal.go
++++ b/portal.go
+@@ -70,6 +70,8 @@ type Portal struct {
+ 
+ 	recentMessages *exsync.RingBuffer[string, *discordgo.Message]
+ 
++	weftSeenTo string // Weft (weft_seen.go): the newest Discord message a read was passed on for, used by messageLoop only
++
+ 	commands     map[string]*discordgo.ApplicationCommand
+ 	commandsLock sync.RWMutex
+ 
+@@ -594,6 +596,8 @@ func (portal *Portal) handleDiscordMessages(msg portalDiscordMessage) {
+ 		portal.handleDiscordReaction(msg.user, convertedMsg.MessageReaction, true, msg.thread, convertedMsg.Member)
+ 	case *discordgo.MessageReactionRemove:
+ 		portal.handleDiscordReaction(msg.user, convertedMsg.MessageReaction, false, msg.thread, nil)
++	case *discordgo.MessageAck:
++		portal.weftSeen(msg.user, convertedMsg) // Weft (weft_seen.go)
+ 	default:
+ 		portal.log.Warn().Type("message_type", msg.msg).Msg("Unknown message type in handleDiscordMessages")
+ 	}
+diff --git a/user.go b/user.go
+index 1a1ce6c..6116db1 100644
+--- a/user.go
++++ b/user.go
+@@ -823,8 +823,9 @@ func (user *User) readyHandler(r *discordgo.Ready) {
+ 	}
+ 	user.PrunePortalList(updateTS)
+ 
+-	if r.ReadState != nil && r.ReadState.Version > user.ReadStateVersion {
+-		// TODO can we figure out which read states are actually new?
++	if r.ReadState != nil {
++		// Weft (weft_seen.go): every time, not only for a newer version, as the version was also saved when a read of
++		// another channel had failed; each portal passes on only what is newer than what it passed on before.
+ 		for _, entry := range r.ReadState.Entries {
+ 			user.messageAckHandler(&discordgo.MessageAck{
+ 				MessageID: string(entry.LastMessageID),
+@@ -1337,36 +1338,7 @@ func (user *User) makeReadMarkerContent(eventID id.EventID) *CustomReadMarkers {
+ }
+ 
+ func (user *User) messageAckHandler(m *discordgo.MessageAck) {
+-	portal := user.GetExistingPortalByID(m.ChannelID)
+-	if portal == nil || portal.MXID == "" {
+-		return
+-	}
+-	dp := user.GetIDoublePuppet()
+-	if dp == nil {
+-		return
+-	}
+-	msg := user.bridge.DB.Message.GetLastByDiscordID(portal.Key, m.MessageID)
+-	if msg == nil {
+-		user.log.Debug().
+-			Str("channel_id", m.ChannelID).Str("message_id", m.MessageID).
+-			Msg("Dropping message ack event for unknown message")
+-		return
+-	}
+-	err := dp.CustomIntent().SetReadMarkers(portal.MXID, user.makeReadMarkerContent(msg.MXID))
+-	if err != nil {
+-		user.log.Error().Err(err).
+-			Str("event_id", msg.MXID.String()).Str("message_id", msg.DiscordID).
+-			Msg("Failed to mark event as read")
+-	} else {
+-		user.log.Debug().
+-			Str("event_id", msg.MXID.String()).Str("message_id", msg.DiscordID).
+-			Msg("Marked event as read after Discord message ack")
+-		if user.ReadStateVersion < m.Version {
+-			user.ReadStateVersion = m.Version
+-			// TODO maybe don't update every time?
+-			user.Update()
+-		}
+-	}
++	user.weftSeen(m) // Weft (weft_seen.go): in the portal's queue, behind the messages it may name
+ }
+ 
+ func (user *User) typingStartHandler(t *discordgo.TypingStart) {
+diff --git a/weft_seen.go b/weft_seen.go
+new file mode 100644
+index 0000000..576bff6
+--- /dev/null
++++ b/weft_seen.go
+@@ -0,0 +1,52 @@
++package main
++
++import (
++	"time"
++
++	"github.com/bwmarrin/discordgo"
++)
++
++// Weft: what Karchi reads in Discord itself is read in Weft too. Upstream looked an ack's message up beside the queue
++// that bridges messages and dropped the ack when it was not there: one for a message still being bridged, or for one
++// the bridge never had (missed while it was down, a kind it does not bridge), so the chat stayed unread for good.
++
++// weftSeen queues a read of Discord behind the portal's messages.
++func (user *User) weftSeen(ack *discordgo.MessageAck) {
++	portal := user.GetExistingPortalByID(ack.ChannelID)
++	if portal == nil || portal.MXID == "" || ack.MessageID == "" || ack.MessageID == "0" || user.GetIDoublePuppet() == nil {
++		return
++	}
++	portal.discordMessages <- portalDiscordMessage{msg: ack, user: user}
++}
++
++// weftSeen marks the room read up to the ack's message, or up to the newest bridged one before it: never past it. The
++// homeserver itself refuses a receipt older than the one it has.
++func (portal *Portal) weftSeen(user *User, ack *discordgo.MessageAck) {
++	log := portal.log.With().Str("action", "discord message ack").Str("message_id", ack.MessageID).Logger()
++	if compareMessageIDs(ack.MessageID, portal.weftSeenTo) <= 0 {
++		return
++	}
++	dp := user.GetIDoublePuppet()
++	if dp == nil {
++		return
++	}
++	msg := portal.bridge.DB.Message.GetLastByDiscordID(portal.Key, ack.MessageID)
++	if msg == nil {
++		at, err := discordgo.SnowflakeTimestamp(ack.MessageID)
++		if err != nil {
++			log.Warn().Err(err).Msg("Dropping message ack with an invalid message ID")
++			return
++		}
++		msg = portal.bridge.DB.Message.GetClosestBefore(portal.Key, "", at.Truncate(time.Millisecond))
++	}
++	if msg == nil {
++		log.Debug().Msg("Dropping message ack event, nothing before it was bridged")
++		return
++	}
++	if err := dp.CustomIntent().SetReadMarkers(portal.MXID, user.makeReadMarkerContent(msg.MXID)); err != nil {
++		log.Err(err).Stringer("event_id", msg.MXID).Msg("Failed to mark event as read")
++		return
++	}
++	portal.weftSeenTo = ack.MessageID
++	log.Debug().Stringer("event_id", msg.MXID).Str("read_message_id", msg.DiscordID).Msg("Marked event as read after Discord message ack")
++}
+diff --git a/weft_seen_test.go b/weft_seen_test.go
+new file mode 100644
+index 0000000..321dcaa
+--- /dev/null
++++ b/weft_seen_test.go
+@@ -0,0 +1,164 @@
++package main
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"strconv"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/bwmarrin/discordgo"
++	"maunium.net/go/mautrix/id"
++
++	"go.mau.fi/mautrix-discord/database"
++)
++
++func flake(ms int64) string { return strconv.FormatInt((ms-discordgo.SnowflakeEpoch)<<22, 10) }
++
++// weftReads: a homeserver that keeps what Karchi's double puppet marked read.
++type weftReads struct {
++	mu   sync.Mutex
++	read []string
++	fail bool
++}
++
++func (w *weftReads) list() string {
++	w.mu.Lock()
++	defer w.mu.Unlock()
++	return strings.Join(w.read, " ")
++}
++
++func newWeftReads(t *testing.T, f *weftFake) *weftReads {
++	t.Helper()
++	w := &weftReads{}
++	hs := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
++		rw.Header().Set("Content-Type", "application/json")
++		w.mu.Lock()
++		defer w.mu.Unlock()
++		if strings.HasSuffix(r.URL.Path, "/read_markers") {
++			if w.fail {
++				rw.WriteHeader(http.StatusBadRequest)
++				_, _ = rw.Write([]byte(`{"errcode":"M_UNKNOWN","error":"down"}`))
++				return
++			}
++			var body map[string]any
++			_ = json.NewDecoder(r.Body).Decode(&body)
++			w.read = append(w.read, body["m.read"].(string))
++		}
++		_, _ = rw.Write([]byte(`{}`))
++	}))
++	t.Cleanup(hs.Close)
++	if err := f.br.AS.SetHomeserverURL(hs.URL); err != nil {
++		t.Fatal(err)
++	}
++	f.br.puppetsByCustomMXID[f.user.MXID] = &Puppet{Puppet: f.br.DB.Puppet.New(), bridge: f.br, customIntent: f.br.AS.Intent(f.user.MXID)}
++	return w
++}
++
++func (f *weftFake) dm(t *testing.T) *Portal {
++	t.Helper()
++	f.portalRow("100", "me", discordgo.ChannelTypeDM, "!dm")
++	return f.br.GetExistingPortalByID(database.NewPortalKey("100", "me"))
++}
++
++func (f *weftFake) bridged(portal *Portal, dcid, mxid string, ms int64) {
++	msg := f.br.DB.Message.New()
++	msg.Channel, msg.DiscordID, msg.MXID, msg.SenderID, msg.Timestamp = portal.Key, dcid, id.EventID(mxid), "other", time.UnixMilli(ms)
++	msg.Insert()
++}
++
++// settle waits until the portal has handled everything queued before it.
++func settle(t *testing.T, portal *Portal) {
++	t.Helper()
++	for i := 0; len(portal.discordMessages) > 0; i++ {
++		if i > 500 {
++			t.Fatal("the portal's queue does not move")
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++	time.Sleep(50 * time.Millisecond) // the last one taken is still being handled
++	portal.forwardBackfillLock.Lock()
++	portal.forwardBackfillLock.Unlock() //nolint:staticcheck
++}
++
++const t0 = int64(1_790_000_000_000)
++
++func TestWeftSeenUpToWhatDiscordSays(t *testing.T) {
++	f := newWeftFake(t)
++	w := newWeftReads(t, f)
++	portal := f.dm(t)
++	one, two, three := flake(t0), flake(t0+60_000), flake(t0+120_000)
++	f.bridged(portal, one, "$one", t0)
++	f.bridged(portal, three, "$three", t0+120_000)
++	ack := func(ids ...string) {
++		for _, x := range ids {
++			f.user.messageAckHandler(&discordgo.MessageAck{ChannelID: "100", MessageID: x})
++		}
++		settle(t, portal)
++	}
++	ack(two) // never bridged: the one before it is read, the newer one is not
++	if got := w.list(); got != "$one" {
++		t.Fatalf("an ack of an unknown message: %q", got)
++	}
++	ack(three, two, one, three) // only forwards, each once
++	if got := w.list(); got != "$one $three" {
++		t.Fatalf("older or repeated acks went out: %q", got)
++	}
++}
++
++func TestWeftSeenWaitsForItsMessage(t *testing.T) {
++	f := newWeftFake(t)
++	w := newWeftReads(t, f)
++	portal := f.dm(t)
++	f.bridged(portal, flake(t0), "$old", t0)
++	// The bridge is still putting a message in when Karchi reads it in Discord.
++	portal.forwardBackfillLock.Lock()
++	f.user.messageAckHandler(&discordgo.MessageAck{ChannelID: "100", MessageID: flake(t0 + 5000)})
++	time.Sleep(100 * time.Millisecond)
++	if got := w.list(); got != "" {
++		t.Fatalf("read before its message was in: %q", got)
++	}
++	f.bridged(portal, flake(t0+5000), "$new", t0+5000)
++	portal.forwardBackfillLock.Unlock()
++	settle(t, portal)
++	if got := w.list(); got != "$new" {
++		t.Fatalf("want $new read, got %q", got)
++	}
++}
++
++func TestWeftSeenTriesAgainAfterAFailure(t *testing.T) {
++	f := newWeftFake(t)
++	w := newWeftReads(t, f)
++	portal := f.dm(t)
++	f.bridged(portal, flake(t0), "$one", t0)
++	ack := &discordgo.MessageAck{ChannelID: "100", MessageID: flake(t0)}
++	w.fail = true
++	f.user.messageAckHandler(ack)
++	settle(t, portal)
++	w.mu.Lock()
++	w.fail = false
++	w.mu.Unlock()
++	f.user.messageAckHandler(ack) // as the next READY brings it
++	settle(t, portal)
++	if got := w.list(); got != "$one" {
++		t.Fatalf("a read the homeserver refused was lost: %q", got)
++	}
++}
++
++func TestWeftSeenNothingBridgedBefore(t *testing.T) {
++	f := newWeftFake(t)
++	w := newWeftReads(t, f)
++	portal := f.dm(t)
++	f.bridged(portal, flake(t0), "$later", t0)
++	for _, x := range []string{flake(t0 - 1000), "", "0"} {
++		f.user.messageAckHandler(&discordgo.MessageAck{ChannelID: "100", MessageID: x})
++	}
++	f.user.messageAckHandler(&discordgo.MessageAck{ChannelID: "999", MessageID: flake(t0)}) // no such chat
++	settle(t, portal)
++	if got := w.list(); got != "" {
++		t.Fatalf("nothing before it was bridged, yet %q was read", got)
++	}
++}

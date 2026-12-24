@@ -261,6 +261,7 @@ export function markRoomRead(r: Room, force = false) {
   if (!r.unread && r.receipts.get(S.userId as string) === last.event_id) return;
   r.unread = 0;
   r.readAt = Math.max(r.readAt, cut === Infinity ? Date.now() : 0, last.origin_server_ts);
+  r.readTo = Math.max(r.readTo, last.origin_server_ts);
   noteRead(r.id, last.event_id);
   // Offline only this window knows; the receipt goes out after reconnecting, checked again then.
   if (S.offline) return (S.readLater ||= new Map<string, string>()).set(r.id, last.event_id);
