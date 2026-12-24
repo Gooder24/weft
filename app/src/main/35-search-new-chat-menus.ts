@@ -1,8 +1,8 @@
 import { T } from '../i18n.ts';
 import { plain, stemOf, wordsIn } from '../words.ts';
-import { APPS, BOXES, LINKS, S, archivedEvent, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryPreview, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads } from './all.ts';
+import { APPS, BOXES, LINKS, S, archivedEvent, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryListSteps, entryPreview, finished, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads } from './all.ts';
 import type { Archived } from './all.ts';
-import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow } from '../types.ts';
+import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow, SearchScan } from '../types.ts';
 // ------------------------------------------------------------------ search, new chat, menus
 
 /** A section of Ctrl+K's results: its title and its rows. */
@@ -112,22 +112,37 @@ export function serverSearch(o: Overlay): void {
   }, 250);
 }
 
-// Each chat's messages as search sees them (summary, its words, resolved content), built once per room model:
-// a keystroke then only compares words instead of summarising and splitting every message again.
-export const searchRowsOf = new WeakMap<RoomModel, SearchHit[]>();
-export function searchRows(m: RoomModel): SearchHit[] {
-  let rows = searchRowsOf.get(m);
-  if (!rows) {
-    rows = [];
-    for (const ev of m.messages) {
-      if (ev.pending || isRedacted(m, ev)) continue;
+// Each chat's messages as search sees them (summary, its words, resolved content): a keystroke then only compares words
+// instead of summarising and splitting every message again. A new message costs one row, the others stay as they are.
+const searchRowsOf = new WeakMap<RoomModel, SearchHit[]>();
+const rowOf = new WeakMap<Ev, SearchHit>();
+/** One chat's rows, gathered some messages at a time: at each `yield` a key or a frame may come between. */
+function* searchRows(m: RoomModel): Generator<void, SearchHit[], void> {
+  const had = searchRowsOf.get(m);
+  if (had) return had;
+  const rows: SearchHit[] = [];
+  let made = 0;
+  for (const ev of m.messages) {
+    if (ev.pending || isRedacted(m, ev)) continue;
+    const content = contentOf(m, ev);
+    let row = rowOf.get(ev);
+    // a voice message's length is known once its player measured it
+    if (!row || row.content !== content || content.msgtype === 'm.audio') {
       const text = messageSummary(m, ev);
-      rows.push({ ev, text, words: wordsOf(text), content: contentOf(m, ev) });
+      rowOf.set(ev, row = { ev, text, words: wordsOf(text), content });
+      if (!(++made % 32)) yield;
     }
-    searchRowsOf.set(m, rows);
+    rows.push(row);
   }
+  searchRowsOf.set(m, rows);
   return rows;
 }
+/** Goes on with work cut into steps for `ms` at most: whether it is done. */
+const runFor = (work: Generator<void, unknown, void>, ms: number): boolean => {
+  const end = performance.now() + ms;
+  while (!work.next().done) if (performance.now() > end) return false;
+  return true;
+};
 
 /** What search reads of Weft's data: when none of it changed, a render (a picture loaded, the list scrolled) leaves
  *  search what it gathered. Rooms change their version, account data is replaced, never changed in place. */
@@ -138,41 +153,51 @@ export function searchSig(): unknown[] {
   return [S.rooms.size, v, S.archiveGen, localStorage.getItem('ep_hidden_apps'), S.events.size, S.names.size, S.selected, batchWindow().cut, Math.floor(Date.now() / 60e3), S.userId, ...Object.keys(S.account), ...Object.values(S.account)];
 }
 export const sameSig = (a: unknown[], b: unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
-export let lastBase: SearchBase | null = null; // Ctrl+K opened again with nothing changed starts from what it gathered last time
+/** The chats Ctrl+K gathered last: opened again, it starts from them. */
+let lastBase: SearchBase | null = null;
 /** What search needs of every chat, gathered once while Weft's data stays the same: typing redraws only the
  *  overlay, so each keystroke just compares words. `recent`: only what the empty field lists (recent chats). */
 export function searchBase(o: Overlay, recent = false): SearchBase {
   const sig = searchSig();
-  const fits = (b: SearchBase | null | undefined) => b && (b.all || recent) && (o.redrawSoon && b === o.base || sameSig(b.sig, sig));
-  if (fits(o.base)) return o.base!;
-  if (fits(lastBase)) return (o.base = lastBase!);
-  const hidden = hiddenApps();
-  // Each chat of a merged person on its own (its name and messages); `onePerPerson` shows the person as one row.
+  const last = lastBase?.user === S.userId ? lastBase : null;
+  for (const b of [o.base, last]) if (b && (b.all || recent) && sameSig(b.sig, sig)) return (o.base = b);
+  if (!recent) {
+    // A key never waits for all chats to be gathered again: it searches what was, and what came since follows
+    // (searchRedrawSoon).
+    const was = o.base?.all ? o.base : last;
+    if (was) { searchRedrawSoon(o); return (o.base = was); }
+    return (o.base = lastBase = finished(searchBaseSteps()));
+  }
   // The empty field needs no old chat only the archive has, except one opened lately.
-  const both = recent ? entryLists(false, new Set(opened())) : entryLists(true);
-  const list = both.flat.filter((e) => !hidden.has(e.app as string));
-  const merged = new Map(both.merged.map((e): [string, Entry] => [e.merged!.id, e]));
-  o.base = lastBase = { sig, all: !recent, list, merged, get items() { return (this.built ||= searchItems(list)); } };
-  return o.base!;
+  const both = entryLists(false, new Set(opened())), hidden = hiddenApps();
+  return (o.base = { sig, user: S.userId, all: false, list: both.flat.filter((e) => !hidden.has(e.app as string)), merged: new Map(both.merged.map((e): [string, Entry] => [e.merged!.id, e])), items: [] });
 }
-/** Per chat: its names, a group's members and its messages for search (the costly part, built on first need). */
-export function searchItems(list: Entry[]): SearchItem[] {
-  return list.map((e) => {
-    const partner = e.kind === 'room' ? dmPartner(e.room) : null;
-    return {
-      e, partner,
-      name: e.kind === 'thread' ? nameOf(e.thread!.root.sender) : e.title,
-      partnerName: partner ? networkName(e.room, partner[0]) : '', // a nicknamed person is found by their own name too
-      // A merged person is found also by the name the inbox shows for them (the people map's, or one Karchi gave).
-      groupName: (() => { const g = e.kind === 'room' && groupOf(e.key); return g ? mergedTitle(g, g.rooms.map((id) => S.rooms.get(id)).filter(Boolean) as Room[]) : ''; })()
-        // A mail thread's row is its subject: it is still found by the account it came to.
-        || e.room?.mailAddress
-        || (e.room?.archiveOnly && e.room.bridgeName && e.room.bridgeName !== e.title ? e.room.bridgeName : ''),
-      members: e.kind === 'room' && !partner ? joinedPeople(e.room!).map(([id]) => memberName(e.room, id)) : [],
-      rows: e.kind === 'room' ? (previewOnly(e.room!) ? [] : searchRows(roomModel(e.room!)))
-        : [e.thread!.root, ...e.thread!.replies].filter((ev) => !ev.pending).map((ev) => { const text = bodyOf(ev); return { ev, text, words: wordsOf(text), content: ev.content }; }),
-    };
-  });
+/** Every chat for search, gathered some at a time. Each chat of a merged person on its own (its name and messages);
+ *  `onePerPerson` shows the person as one row. */
+function* searchBaseSteps(): Generator<void, SearchBase, void> {
+  const sig = searchSig(), user = S.userId, hidden = hiddenApps();
+  const both = yield* entryListSteps(true);
+  const list = both.flat.filter((e) => !hidden.has(e.app as string));
+  const items: SearchItem[] = [];
+  for (const e of list) { items.push(searchItem(e)); if (!(items.length % 50)) yield; }
+  return { sig, user, all: true, list, merged: new Map(both.merged.map((e): [string, Entry] => [e.merged!.id, e])), items };
+}
+/** Per chat: its names, a group's members and how its messages are gathered. */
+function searchItem(e: Entry): SearchItem {
+  const partner = e.kind === 'room' ? dmPartner(e.room) : null;
+  return {
+    e, partner,
+    name: e.kind === 'thread' ? nameOf(e.thread!.root.sender) : e.title,
+    partnerName: partner ? networkName(e.room, partner[0]) : '', // a nicknamed person is found by their own name too
+    // A merged person is found also by the name the inbox shows for them (the people map's, or one Karchi gave).
+    groupName: (() => { const g = e.kind === 'room' && groupOf(e.key); return g ? mergedTitle(g, g.rooms.map((id) => S.rooms.get(id)).filter(Boolean) as Room[]) : ''; })()
+      // A mail thread's row is its subject: it is still found by the account it came to.
+      || e.room?.mailAddress
+      || (e.room?.archiveOnly && e.room.bridgeName && e.room.bridgeName !== e.title ? e.room.bridgeName : ''),
+    members: e.kind === 'room' && !partner ? joinedPeople(e.room!).map(([id]) => memberName(e.room, id)) : [],
+    rows: e.kind === 'room' ? function* () { return previewOnly(e.room!) ? [] : yield* searchRows(roomModel(e.room!)); }
+      : function* () { return [e.thread!.root, ...e.thread!.replies].filter((ev) => !ev.pending).map((ev) => { const text = bodyOf(ev); return { ev, text, words: wordsOf(text), content: ev.content }; }); },
+  };
 }
 
 /** An old chat only the archive has, with nothing loaded but its last message: found here by its name, while its
@@ -185,14 +210,12 @@ export function warmSearch() {
   if (warmQueued) return;
   warmQueued = true;
   const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 } as IdleDeadline), 50));
-  const rooms = [...S.rooms.values()];
-  const step = (deadline: IdleDeadline) => {
-    while (rooms.length && deadline.timeRemaining() > 2) {
-      const r = rooms.shift()!;
-      if (isChat(r) && !previewOnly(r)) searchRows(roomModel(r));
-    }
-    if (rooms.length) idle(step); else warmQueued = false;
-  };
+  const work = (function* () {
+    // the chats' names for the first Ctrl+K; later ones start from what the one before gathered
+    if (lastBase?.user !== S.userId) lastBase = yield* searchBaseSteps();
+    for (const r of [...S.rooms.values()]) if (isChat(r) && !previewOnly(r)) { yield; yield* searchRows(roomModel(r)); }
+  })();
+  const step = (deadline: IdleDeadline) => { if (runFor(work, Math.min(8, deadline.timeRemaining() - 2))) warmQueued = false; else idle(step); };
   idle(step);
 }
 
@@ -241,7 +264,7 @@ export function searchResults(o: Overlay): Section[] {
     // Five at first; going down past the last one (or „Ukáž viac“, or scrolling to the end) shows 20 more.
     const rows = shownPart(o, onePerPerson([...recent, ...rest].map((e) => ({ e })), base.merged).filter((x) => !open(x)), 5, 20);
     // A grown list is drawn whole: a tall window shows all of it with nothing to scroll that would draw the rest.
-    if (o.grow) { const grow = o.grow; o.grow = () => grow() && (overlayRedraw(o), searchRest && searchDrawRest(), true); }
+    if (o.grow) { const grow = o.grow; o.grow = () => grow() && (overlayRedraw(o), searchDrawRest(Infinity), true); }
     return [[T('Nedávne'), rows]];
   }
   o.grow = null;
@@ -262,18 +285,15 @@ export function searchResults(o: Overlay): Section[] {
     if (!names.has(key)) names.set(key, nameMatches(name, ts));
     return names.get(key);
   };
-  const messages: MsgRow[] = [];
-  const seen = new Set<string>();
-  // The sender's name is looked up only for the messages shown: a single letter matches thousands.
-  const add = (e: Entry, ev: Ev, text: string) => { if (!seen.has(ev.event_id)) { seen.add(ev.event_id); messages.push({ e, ev, text }); } };
   // Typing on narrows: what matches the longer query matched the shorter one too, so only the chats and messages
   // that matched it are looked at again. Not across four to five letters, where a typo starts to be forgiven.
   const last = o.narrow;
   // Every earlier word must hold a letter or digit: a lone "(" leaves names unchecked against a chat's person.
   const narrower = last && last.base === o.base && tokens.length >= last.tokens.length
     && last.tokens.every((t, i) => /[\p{L}\p{N}]/u.test(t) && tokens[i]!.startsWith(t) && (t.length >= 5 || tokens[i]!.length < 5));
-  const pool: SearchNarrow['pool'] = [];
-  for (const { it, rows: from } of narrower ? last!.pool : base.items.map((it) => ({ it, rows: it.rows }))) {
+  const from: SearchNarrow['pool'] = narrower ? last!.pool : base.items.map((it) => ({ it }));
+  const named = new Set<SearchItem>();
+  for (const { it } of from) {
     const { e, partner, name: title, partnerName, groupName, members } = it;
     let hit = false;
     // An EduPage message is found by who wrote it, not by whom it went to ("→ Ján" matched every one).
@@ -302,15 +322,19 @@ export function searchResults(o: Overlay): Section[] {
       // A group already found by its name is not shown a second time.
       if (who && chats.at(-1)?.e !== e) groups.push({ e, who });
     }
-    const rows: SearchHit[] = [];
-    for (const row of from) {
-      if (stems.length && !stems.every((tok) => row.words.some((w) => w.startsWith(tok)))) continue;
-      rows.push(row);
-      add(e, row.ev, row.text);
-    }
-    if (hit || rows.length) pool.push({ it, rows });
+    if (hit) named.add(it);
   }
-  o.narrow = { base: o.base, tokens, pool };
+  // The messages: at once when there is little to go through, else the names show first and the messages follow, looked
+  // through a few milliseconds at a time (searchOn), so the next key never waits for them.
+  if (o.scan?.base !== base || o.scan.query !== query) {
+    const scan: SearchScan = { base, query, found: [], ids: new Set(), done: false, work: searchMessages(from, stems, named, (pool) => { o.narrow = { base, tokens, pool }; }, () => scan) };
+    o.scan = scan;
+    if (runFor(scan.work, 8)) scan.done = true; else searchOn(o, scan);
+  }
+  const scan = o.scan, seen = new Set<string>();
+  const messages: MsgRow[] = newest(scan.found, 30);
+  // The sender's name is looked up only for the messages shown: a single letter matches thousands.
+  const add = (e: Entry, ev: Ev, text: string) => { if (!scan.ids.has(ev.event_id) && !seen.has(ev.event_id)) { seen.add(ev.event_id); messages.push({ e, ev, text }); } };
   const byKey = new Map(list.map((e): [string, Entry] => [e.key, e]));
   const old = oldStems(query), fits = (text: string) => old.every((s) => wordsOf(text).some((w) => w.startsWith(s)));
   for (const ev of o.server || []) {
@@ -353,6 +377,45 @@ export function searchResults(o: Overlay): Section[] {
   const sure = chats.filter((x) => x.rank! < 9), typo = chats.filter((x) => x.rank! >= 9);
   return [[T('Chaty'), onePerPerson(sure, base.merged, query).slice(0, 30)], [T('V skupinách'), groups.slice(0, 30)], [T('Správy'), shown],
     [T('Podobné mená'), onePerPerson(typo, base.merged, query).slice(0, 5)]];
+}
+
+/** The messages of `from` in which every stem starts a word, chat by chat, and the pool a longer query goes on from. */
+function* searchMessages(from: SearchNarrow['pool'], stems: string[], named: Set<SearchItem>, done: (pool: SearchNarrow['pool']) => void, into: () => SearchScan): Generator<void, void, void> {
+  const pool: SearchNarrow['pool'] = [];
+  let n = 0;
+  for (const { it, rows: had } of from) {
+    const rows: SearchHit[] = [], { found, ids } = into();
+    for (const row of had || (yield* it.rows())) {
+      if (!(++n % 200)) yield;
+      if (!stems.every((tok) => row.words.some((w) => w.startsWith(tok)))) continue;
+      rows.push(row);
+      if (!ids.has(row.ev.event_id)) { ids.add(row.ev.event_id); found.push({ e: it.e, ev: row.ev, text: row.text }); }
+    }
+    if (rows.length || named.has(it)) pool.push({ it, rows });
+  }
+  done(pool);
+}
+/** The rest of a search, between keys and frames; the results are drawn again once it is through. */
+function searchOn(o: Overlay, scan: SearchScan) {
+  setTimeout(() => {
+    if (S.overlay !== o || o.scan !== scan || scan.done) return;
+    if (!runFor(scan.work, 8)) return searchOn(o, scan);
+    scan.done = true;
+    overlayRedraw(o);
+  });
+}
+/** Enter opens the first result, so what is still being looked through is finished first. */
+export function searchFinish(o: Overlay) {
+  if (!o.scan || o.scan.done) return;
+  runFor(o.scan.work, Infinity);
+  o.scan.done = true;
+  overlayRedraw(o);
+}
+/** The `n` newest of the found messages (more when some share a time). */
+function newest(found: MsgRow[], n: number): MsgRow[] {
+  if (found.length <= n) return [...found];
+  const from = Float64Array.from(found, (x) => x.ev.origin_server_ts).sort()[found.length - n]!;
+  return found.filter((x) => x.ev.origin_server_ts >= from);
 }
 
 /** Chat results with a merged person's chats as one row, the merged chat, where its first chat came. */
@@ -416,11 +479,28 @@ export function resultRow(o: Overlay, x: unknown, i: number, body: Child, extra 
   return h('button', { class: `res${extra}${i === o.index ? ' on' : ''}`, onmousemove: (ev: MouseEvent) => { if (pointerMoved(o, ev) && o.index !== i) { o.index = i; o.navigated = true; overlayMark(o, true); } }, onclick: () => o.flat![i]!() }, body);
 }
 
-/** One redraw of Ctrl+K's results for any number of renders under it; until then typing searches what it had. */
+/** One redraw of Ctrl+K's results for any number of renders under it, once the typing rests; until then typing
+ *  searches what it had. */
 export function searchRedrawSoon(o: Overlay) {
   if (o.redrawSoon) return;
   o.redrawSoon = true;
-  ((globalThis.requestIdleCallback || setTimeout) as typeof requestIdleCallback)(() => { o.redrawSoon = false; if (S.overlay === o) overlayRedraw(o); }, { timeout: 500 });
+  const work = searchBaseSteps();
+  const go = () => {
+    if (S.overlay !== o) { o.redrawSoon = false; return; }
+    const end = performance.now() + 8;
+    for (;;) {
+      const x = work.next();
+      if (x.done) { lastBase = x.value; return show(x.value); }
+      if (performance.now() > end) return void setTimeout(go);
+    }
+  };
+  const show = (base: SearchBase) => {
+    const rest = 200 - (performance.now() - (o.typed || -1e9));
+    if (rest > 0 && S.overlay === o) return void setTimeout(() => show(base), rest);
+    o.redrawSoon = false;
+    if (S.overlay === o) { o.base = base; overlayRedraw(o); }
+  };
+  setTimeout(go);
 }
 /** Search typing redraws only the overlay's results, never the window under it; the field keeps its caret. */
 export function overlayRedraw(o: Overlay) {
@@ -433,17 +513,17 @@ export function overlayRedraw(o: Overlay) {
   while (input.nextSibling) input.nextSibling.remove();
   input.after(...rest.flat().filter(Boolean));
   o.drawn = o.query;
-  if (was) { if (searchRest) searchDrawRest(); box!.querySelector('.results')!.scrollTop = was; }
+  if (was) { searchDrawRest(Infinity); box!.querySelector('.results')!.scrollTop = was; }
   // A list that does not reach past the window (a tall one) gets no scroll to draw the rest: it is drawn now.
   const list = box!.querySelector('.results')!;
-  if (searchRest?.box === list && list.scrollTop + list.clientHeight > list.scrollHeight - 300) searchDrawRest();
+  while (searchRest?.box === list && list.clientHeight && list.scrollTop + list.clientHeight > list.scrollHeight - 100) searchDrawRest(8);
 }
 /** Moves the highlighted result: Ctrl+K's and Ctrl+J's rows without redrawing anything else, other lists by a render.
  *  The keyboard's choice comes into sight; the mouse's is under the pointer already, so the list never moves under it. */
 export function overlayMark(o: Overlay, mouse = false) {
   const own = S.overlay === o && (o.kind === 'search' || o.kind === 'tools');
   // The rows past the first screenful are drawn once the highlight reaches them.
-  if (own && o.kind === 'search' && searchRest && document.querySelectorAll('.cmd.search .res').length <= o.index!) searchDrawRest();
+  while (own && o.kind === 'search' && searchRest?.box.isConnected && document.querySelectorAll('.cmd.search .res').length <= o.index!) searchDrawRest();
   const rows = own ? document.querySelectorAll<HTMLElement>(`.cmd.${o.kind} .res`) : [];
   if (rows[o.index!]) rows.forEach((el, i) => el.classList.toggle('on', i === o.index));
   else render();
@@ -457,7 +537,7 @@ export function cmdInput(o: Overlay, placeholder: string) {
     value: o.query,
     'data-root': '__overlay',
     // Typing in Ctrl+N only filters what Weft has; the network mode asks its network on Enter alone.
-    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.index = 0; o.navigated = false; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') overlayRedraw(o); else render(); },
+    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.typed = performance.now(); o.index = 0; o.navigated = false; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') overlayRedraw(o); else render(); },
     onkeydown: (e: KeyboardEvent) => {
       const opt = o.kind === 'relay' && e.altKey && !e.ctrlKey && relayOpts.find(([, keys]) => e.code === `Key${keys.at(-1)}`);
       if (opt) { e.preventDefault(); return relayToggle(o, opt[0]); }
@@ -484,6 +564,7 @@ export function cmdInput(o: Overlay, placeholder: string) {
         if (n) { o.index = e.key === 'ArrowDown' && o.index === n - 1 && o.grow?.() ? n : (o.index! + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; overlayMark(o); }
       } else if (e.key === 'Enter') {
         e.preventDefault();
+        if (o.kind === 'search') searchFinish(o);
         o.flat?.[o.index!]?.();
       }
     },
@@ -515,10 +596,11 @@ export const pickResults = (o: Overlay, body: Child) => h('div', { class: 'resul
 // Results past the first screenful are drawn only when they are reached: a keystroke lays out one screenful.
 export const SEARCH_FIRST_ROWS = 16;
 export let searchRest: SearchRest | null = null; // { results element, row builders still to draw }
-export function searchDrawRest() {
+export function searchDrawRest(n = 16) {
   const rest = searchRest;
-  searchRest = null;
-  if (rest?.box.isConnected) rest.box.append(...rest.make.map((make) => make()));
+  if (!rest?.box.isConnected) { searchRest = null; return; }
+  rest.box.append(...rest.make.splice(0, n).map((make) => make()));
+  if (!rest.make.length) searchRest = null;
 }
 
 export function searchView(o: Overlay) {
@@ -562,7 +644,7 @@ export function searchView(o: Overlay) {
   if (o.index! >= o.flat!.length) o.index = 0;
   // The rest comes when the list is scrolled towards its end or the highlight moves past the first screenful.
   const box = h('div', { class: 'results', ...growsAtEnd(o), onscroll: (e: Event) => { const b = e.currentTarget as HTMLElement; if (searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 300) searchDrawRest(); growAtEnd(o, e); } },
-    body.length ? body : h('div', { class: 'empty' }, T('Nič sa nenašlo.')));
+    body.length || (o.query!.trim() && o.scan?.done === false) ? body : h('div', { class: 'empty' }, T('Nič sa nenašlo.')));
   searchRest = later.length ? { box, make: later } : null;
   return [cmdInput(o, T('Hľadať chaty, ľudí a správy')), box];
 }

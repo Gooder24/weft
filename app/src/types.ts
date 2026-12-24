@@ -156,7 +156,9 @@ export interface Overlay {
   /** Ctrl+N's bridge contacts and search results (main/35-search-new-chat-menus.ts contactList), and the network its list is narrowed to (main/35 ONLY_ASK). */
   contacts?: BridgeContact[]; found?: BridgeContact[]; only?: string | null;
   /** Ctrl+K's search (main/35-search-new-chat-menus.ts): what it gathered, what a longer query reuses, the server's, the archive's and the device's messages, the rows still to draw. */
-  base?: SearchBase | null; narrow?: SearchNarrow | null; server?: Ev[]; archive?: Ev[]; device?: { ev: Ev; text: string; by?: string }[];
+  base?: SearchBase | null; narrow?: SearchNarrow | null; scan?: SearchScan;
+  /** When its field was typed into last. */
+  typed?: number; server?: Ev[]; archive?: Ev[]; device?: { ev: Ev; text: string; by?: string }[];
   /** results of `server` (by their id) whose message is not loaded -> that message as the device's copy holds it (main/52-search-in-the-device.ts DeviceSaid) */
   said?: Map<string, { sender: string; gone?: boolean; edits: { id: string; at: number; text: string }[] }>; grow?: (() => boolean) | null;
   redrawSoon?: boolean; drawn?: string; shown?: number;
@@ -185,11 +187,13 @@ export type RemoteState = {
 /** Ctrl+K's search over a chat's messages (main/35-search-new-chat-menus.ts searchRows): the message, its words and content. */
 export type SearchHit = { ev: Ev; text: string; words: string[]; content?: Content };
 /** One chat as Ctrl+K's search reads it (main/35 searchItems): its names, its members' names and its message rows. */
-export type SearchItem = { e: Entry; partner: [string, Member] | false | null | undefined; name: string; partnerName: string; groupName: string | undefined; members: string[]; rows: SearchHit[] };
+export type SearchItem = { e: Entry; partner: [string, Member] | false | null | undefined; name: string; partnerName: string; groupName: string | undefined; members: string[]; rows: () => Generator<void, SearchHit[], void> };
 /** What search gathered of every chat while Weft's data stayed the same (main/35 searchBase). */
-export type SearchBase = { sig: unknown[]; all: boolean; list: Entry[]; merged: Map<string, Entry>; items: SearchItem[]; built?: SearchItem[] };
+export type SearchBase = { sig: unknown[]; user: string | null | undefined; all: boolean; list: Entry[]; merged: Map<string, Entry>; items: SearchItem[] };
 /** What a longer query reuses of the shorter one's results (main/35 searchResults). */
-export type SearchNarrow = { base: SearchBase | null | undefined; tokens: string[]; pool: { it: SearchItem; rows: SearchHit[] }[] };
+export type SearchNarrow = { base: SearchBase | null | undefined; tokens: string[]; pool: { it: SearchItem; rows?: SearchHit[] }[] };
+/** The search of the messages for one query (main/35 searchMessages): what it found so far, and the rest of the work. */
+export type SearchScan = { base: SearchBase; query: string; found: (SearchRow & { ev: Ev; text: string })[]; ids: Set<string>; done: boolean; work: Generator<void, void, void> };
 /** A row of Ctrl+K's results (main/35 searchResults): a chat (`e`, with the name a person matched as `person`), a group
  *  found by a member (`who`), or a message (`ev`, `text`, and its `sender`). */
 export type SearchRow = { e: Entry; ev?: Ev; text?: string; sender?: string; who?: string; person?: string; rank?: number };

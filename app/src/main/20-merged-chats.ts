@@ -429,20 +429,29 @@ export function entries(all = false, flat = false): Entry[] {
   return withState(flat ? list : mergeParts(list, mergeIndex()));
 }
 /** Search wants both lists: each chat on its own, and the merged people's entries; one pass over the chats. */
-export function entryLists(all: boolean, extra: Set<string> | null = null) {
-  const list = chatEntries(all, extra);
+export const entryLists = (all: boolean, extra: Set<string> | null = null) => finished(entryListSteps(all, extra));
+/** The same in steps: at each `yield` a key or a frame may come between. */
+export function* entryListSteps(all: boolean, extra: Set<string> | null = null): Generator<void, { flat: Entry[]; merged: Entry[] }, void> {
+  const list = yield* chatEntrySteps(all, extra);
   const groups = mergeIndex();
-  return { flat: withState([...list]), merged: groups.size ? withState(mergeParts(list, groups).filter((e) => e.merged)) : [] };
+  const merged = groups.size ? mergeParts(list, groups).filter((e) => e.merged) : [];
+  yield;
+  return { flat: yield* stateSteps([...list]), merged: yield* stateSteps(merged) };
 }
+/** Work cut into steps, done at once. */
+export function finished<T>(work: Generator<void, T, void>): T { for (;;) { const x = work.next(); if (x.done) return x.value; } }
 // The thousands of old chats only the archive has change only when their history loads: their entries are kept.
 export const archiveEntries = new WeakMap<RoomModel, ArchiveMemo>(); // room model -> { nicks, name, e }
 /** `extra`: old chats only the archive has that are wanted anyway (Ctrl+K's recent ones). */
-export function chatEntries(all: boolean, extra: Set<string> | null = null): Entry[] {
+const chatEntries = (all: boolean, extra: Set<string> | null = null) => finished(chatEntrySteps(all, extra));
+function* chatEntrySteps(all: boolean, extra: Set<string> | null): Generator<void, Entry[], void> {
   const nicks = S.account[NICKS];
   const list: Entry[] = threads().map((t): Entry => ({ key: t.id, kind: 'thread', app: 'edupage', thread: t, title: titleOf(t), last: t.last, count: isUnread(t) ? 1 : 0 }));
   const muted = mutedRooms();
   const off = serversOff();
+  let n = 0;
   for (const r of S.rooms.values()) {
+    if (!(++n % 50)) yield;
     if (r.archiveOnly && !all && r.id !== S.selected && !extra?.has(r.id) && !stashedRooms().has(r.id) && !unsentIn(r.id) && !workMailNew(r)) continue;
     if (!isChat(r) || serverOff(r, off) || (!all && shipmentAway(r))) continue; // shipments in Feed (50-shipments.ts)
     const m = roomModel(r);
@@ -484,10 +493,13 @@ export function mergeParts(list: Entry[], groups: Map<string, MergeGroup>): Entr
   return out;
 }
 /** The inbox state of each entry (archived, low, reminder, unread mark), newest first. */
-export function withState(list: Entry[]): Entry[] {
+export const withState = (list: Entry[]) => finished(stateSteps(list));
+function* stateSteps(list: Entry[]): Generator<void, Entry[], void> {
   const now = Date.now();
   const batchCutNow = batchWindow(now).cut;
+  let n = 0;
   for (const e of list) {
+    if (!(++n % 50)) yield;
     const s = entryState(e);
     const due = !!s.remind && s.remind <= now;
     e.low = !!s.low;

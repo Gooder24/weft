@@ -186,6 +186,7 @@ async function inBrowser(w: Weft) {
     asked.length = 0;
     await demo(`edit?text=${encodeURIComponent('Bicykel je požičaný')}&to=${encodeURIComponent('Kufor je požičaný u suseda do nedele.')}`);
     await comes('kufor', 'Kufor je požičaný', 'Ctrl+K nenájde starú správu podľa slova, ktoré má až po úprave');
+    await Bun.sleep(600); // as above: found in what is loaded before the typing rested
     if (!searches().length) fail('po úprave, ktorú kópia ešte nemá, sa Weft servera na staré správy nespýtal');
     if (await shows('* Kufor')) fail('Ctrl+K ukazuje úpravu starej správy ako samostatnú správu s hviezdičkou');
     await key('Escape');
