@@ -33,9 +33,9 @@ function gradeBook(now: number) {
   };
 }
 
-type Json = Record<string, unknown>;
-type MEvent = { event_id: string; room_id: string; sender: string; origin_server_ts: number; type: string; content: Json; unsigned: Json; state_key?: string };
-type Room = { id: string; state: MEvent[]; timeline: MEvent[]; members: Map<string, string>; receipts: Map<string, string>;
+export type Json = Record<string, unknown>;
+export type MEvent = { event_id: string; room_id: string; sender: string; origin_server_ts: number; type: string; content: Json; unsigned: Json; state_key?: string };
+export type Room = { id: string; state: MEvent[]; timeline: MEvent[]; members: Map<string, string>; receipts: Map<string, string>;
   /** The server's count starts after this many events: any receipt of his that moves on starts it over (Tuwunel). */
   counted?: number };
 type Change = { seq: number; room: string | null; kind: 'timeline' | 'typing' | 'receipt' | 'account' | 'join'; payload: unknown };
@@ -459,6 +459,9 @@ export class World {
     };
   }
   writes = 0;
+  /** What a large account adds (tests/speed/big.ts): old chats of the archive, a page of an old chat's messages, what
+   *  the archive's search finds, and older Feed posts. */
+  more: { chats: Json[]; messages?: (chat: string) => Json[] | null; search?: (q: string) => Json[]; feed: Json[] } = { chats: [], feed: [] };
   /** As a real homeserver: the first sync brings only each room's newest `paged` messages and the older ones come by
    *  /messages. 0 (the default): the first sync brings every message. A check turns it on with GET /_demo/paged?n=40. */
   paged = 0;
@@ -904,7 +907,7 @@ export class World {
   archiveChats() {
     const old = this.linked.has(OLD_IG.chat) ? [] : [{ id: OLD_IG.chat, network: 'instagram', title: OLD_IG.title, to: { app: 'instagram', query: OLD_IG.query },
       last: { id: 'arch-ig-1', ts: this.now - OLD_IG.messages[1]![0] * MIN, sender: 'Ty', me: true, body: OLD_IG.messages[1]![2], preview: true } }];
-    return [...old, ...MAIL.map(([net, cid, subject, msgs]) => {
+    return [...old, ...this.more.chats, ...MAIL.map(([net, cid, subject, msgs]) => {
       const [ago, sender, body] = msgs[msgs.length - 1]!;
       const ts = this.arrived.get(cid) ?? this.now - ago * MIN;
       const from = msgs.findLast(([, who]) => who !== null)?.[1] ?? null;
@@ -919,6 +922,8 @@ export class World {
     if (room === OLD_IG.chat || room === this.linked.get(OLD_IG.chat)) {
       return OLD_IG.messages.map(([ago, sender, body], i) => ({ id: `arch-ig-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body }));
     }
+    const more = this.more.messages?.(room);
+    if (more) return more;
     const m = MAIL.find(([net, cid]) => room === `archive:${net}:demo-${cid}`);
     return m ? m[3].map(([ago, sender, body, files], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, ...(files ? { files } : {}) })) : [];
   }
@@ -931,7 +936,7 @@ export class World {
     const stream = { id: 'ytn:demoStream1', source: 'kanal', kind: 'youtube', at: this.now - 12 * MIN, author: 'Kreslenie svetlom',
       title: 'Kreslíme svetlom naživo', text: '', url: 'https://www.youtube.com/watch?v=demoStream1', notice: true, live: true };
     const w = this.account.get('sk.karchi.window') as { count: number; minutes: number };
-    return { day: today(), today: today(), at: this.now - 10 * MIN, due: false, items: [stream, ...items], hiddenItems: [], users: [], errors: [],
+    return { day: today(), today: today(), at: this.now - 10 * MIN, due: false, items: [stream, ...items, ...this.more.feed], hiddenItems: [], users: [], errors: [],
       settings: { sources: SOURCES, instagram: false, hiddenStories: {} },
       policy: { count: w.count, minutes: w.minutes, next: null }, access: true, canOpen: false, locked: false,
       window: w, now: Date.now(), busy: false, instagramPaused: true, instagramConnected: false, youtubeConnected: true };
@@ -951,11 +956,16 @@ export type Options = {
   perChat?: number;
   /** The people answer what is sent (the demo); tests/bench keeps them quiet. */
   answer?: boolean;
+  /** Changes the world before anyone signs in (tests/speed: an account as large as a real one). */
+  grow?: (world: World) => void;
+  /** Answers compressed as asus's Caddy does and counts what went out, by path (`sent`). */
+  gzip?: boolean;
 };
 
 /** Serves the client and the pretend server on 127.0.0.1. `/demo` signs a browser in and opens Weft. */
 export function serve(o: Options) {
   const world = new World(o.extra ?? 0, o.perChat ?? 30);
+  o.grow?.(world);
   const app = realpathSync(o.app);
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body ?? {}), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
@@ -1298,11 +1308,36 @@ location.replace('/');
     return json({ error: 'not in the demo' }, 404);
   }
 
+  // An outage (`cut(true)`): asus's Caddy answers for a service that is down, also what waits for one at that moment.
+  const gone = () => new Response('', { status: 502 });
+  let isCut = false, endOutage: (r: Response) => void = () => {};
+  let outage = new Promise<Response>((done) => { endOutage = done; });
+  const cut = (on: boolean) => { isCut = on; if (on) { endOutage(gone()); outage = new Promise((done) => { endOutage = done; }); } };
+  const sent = new Map<string, number>();
+  async function packed(req: Request, path: string, res: Response): Promise<Response> {
+    if (!res.body || res.status === 304) return res;
+    let body: Uint8Array<ArrayBuffer> = new Uint8Array(await res.arrayBuffer());
+    const headers = new Headers(res.headers);
+    if (/json|text|javascript|svg/.test(headers.get('Content-Type') ?? '') && /gzip/.test(req.headers.get('Accept-Encoding') ?? '') && body.length > 500) {
+      body = Bun.gzipSync(body, { level: 5 });
+      headers.set('Content-Encoding', 'gzip');
+      headers.delete('Content-Length');
+    }
+    sent.set(path, (sent.get(path) ?? 0) + body.length);
+    return new Response(body, { status: res.status, headers });
+  }
+
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: o.port ?? 0,
     idleTimeout: 60,
-    async fetch(req) {
+    async fetch(req): Promise<Response> {
+      const u = new URL(req.url);
+      const got = isCut && u.pathname.startsWith('/_') ? gone() : await Promise.race([route(req), outage]);
+      return o.gzip ? packed(req, u.pathname, got) : got;
+    },
+  });
+  async function route(req: Request): Promise<Response> {
       const u = new URL(req.url);
       const path = decodeURIComponent(u.pathname);
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
@@ -1350,11 +1385,15 @@ location.replace('/');
       // as the archive: its imports stamp beside the list, and `end` under the last page of a chat no bridge serves
       if (path.startsWith('/_archive/') && /\bweft_guest=1\b/.test(req.headers.get('Cookie') || '')) return json({ error: 'not found' }, 404);
       if (path === '/_archive/test/arrive' && req.method === 'POST') { const { cid } = await req.json() as { cid: string }; world.arrived.set(cid, Date.now()); return json({}); }
-      if (path === '/_archive/chats') return json({ chats: world.archiveChats() }, 200, { 'X-Weft-Imports': '0' });
+      if (path === '/_archive/chats') { // as the archive: 304 to the tag of an unchanged list
+        const body = JSON.stringify({ chats: world.archiveChats() }), tag = `"${Bun.hash(body).toString(36)}"`;
+        const same = req.headers.get('If-None-Match') === tag;
+        return new Response(same ? null : body, { status: same ? 304 : 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Weft-Imports': '0', ETag: tag } });
+      }
       const msgs = path.match(/^\/_archive\/rooms\/(.+)\/messages$/);
       if (msgs?.[1]) {
         const before = Number(u.searchParams.get('before') || 9e15);
-        return json({ messages: world.archiveMessages(msgs[1]).filter((x) => x.ts < before).reverse(), until: 0, ...(msgs[1].startsWith('archive:') ? { end: true } : {}) });
+        return json({ messages: world.archiveMessages(msgs[1]).filter((x) => Number(x.ts) < before).reverse(), until: 0, ...(msgs[1].startsWith('archive:') ? { end: true } : {}) });
       }
       const held = path.match(/^\/_archive\/rooms\/(.+)\/media$/);
       if (held?.[1] && u.searchParams.get('limit') === '1') return json({ items: [], total: world.rooms.get(decodeURIComponent(held[1]))?.timeline.filter((e) => ['m.image', 'm.video', 'm.file', 'm.audio'].includes(String(e.content.msgtype))).length ?? 0 });
@@ -1366,7 +1405,7 @@ location.replace('/');
         if (got && u.searchParams.has('w') && NO_THUMBNAIL.has(kept[1]!)) return json({ error: 'no thumbnail of this file' }, 415);
         return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ error: 'no such file' }, 404);
       }
-      if (path === '/_archive/search') return json({ results: [] });
+      if (path === '/_archive/search') return json({ results: world.more.search?.(u.searchParams.get('q') ?? '') ?? [] });
       if (path === '/_archive/chats/link' && req.method === 'POST') {
         world.writes++;
         const b = (await req.json().catch(() => ({}))) as { chat?: string; room?: string };
@@ -1379,9 +1418,8 @@ location.replace('/');
       if (path.startsWith('/_calendar/')) return calendar(req, path, u.searchParams);
       if (path.startsWith('/_feed/')) return feed(path, u.searchParams);
       return json({ errcode: 'M_UNRECOGNIZED', error: 'not in the demo' }, 404);
-    },
-  });
-  return { server, world, url: `http://127.0.0.1:${server.port}` };
+  }
+  return { server, world, sent, cut, url: `http://127.0.0.1:${server.port}` };
 }
 
 /** Builds the client from app/src into `dir` (the npm packages first, once). */
