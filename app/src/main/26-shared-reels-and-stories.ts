@@ -1,7 +1,7 @@
 import type { Ev, Room, RoomModel } from '../types.ts';
 import type { pollOf } from './all.ts';
 import { T } from '../i18n.ts';
-import { DISCORD_POLL, LINKS, S, call, contentOf, fileGet, h, linkReader, linkSight, linkVer, mediaCache, memberName, num, q, render, renderSoon, sendLocal, setLinkSight } from './all.ts';
+import { DISCORD_POLL, LINKS, S, call, contentOf, fileGet, h, linkReader, linkSight, linkVer, mediaCache, mediaHold, memberName, num, q, render, renderSoon, sendLocal, setLinkSight } from './all.ts';
 // ------------------------------------------------------------------ shared reels and stories
 
 /* Instagram brings a reel or story shared in a chat as its picture until a client asks for the video, as Beeper
@@ -178,6 +178,6 @@ export function mediaFile(mxc: string) {
   if (mediaCache.get(key)) return Promise.resolve(mediaCache.get(key));
   return fileGet(mediaPath(mxc))
     .then((res) => (res.ok ? res.blob() : null))
-    .then((blob) => { if (!blob) return ''; const url = URL.createObjectURL(blob); mediaCache.set(key, url); return url; })
+    .then((blob) => (blob ? mediaHold(key, blob) : ''))
     .catch(() => '');
 }

@@ -1,6 +1,6 @@
 import type { Entry, Ev } from '../types.ts';
 import { settleTies } from '../page-order.ts';
-import { keyWaits, viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, missedUnder, viewerNews, renderChat, entrySteps, mailBox } from './all.ts';
+import { keyWaits, viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen, missedUnder, viewerNews, renderChat, entrySteps, mailBox, voice, bubbleMemo } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -171,7 +171,45 @@ export function media(mxc: string | null | undefined, size = 0, redraw = true, a
     pumpMedia();
   }
   if (redraw && mediaLoading.has(key)) { mediaRedraw.add(key); mediaAwaited = true; }
+  const bytes = heldFiles.get(key);
+  if (bytes !== undefined) { heldFiles.delete(key); heldFiles.set(key, bytes); } // drawn now, so let go last
   return mediaCache.get(key)!;
+}
+/** How many bytes of photos, videos and files may stay in memory for the next look at them. */
+const MEDIA_HELD = 150e6;
+const heldFiles = new Map<string, number>(); // mediaCache's key -> bytes, the one drawn last at the end
+let heldBytes = 0;
+let lettingGo: ReturnType<typeof setTimeout> | 0 = 0;
+/** A file that came: its address, under which its bytes stay in memory. Over MEDIA_HELD those not drawn for the longest
+ *  go; drawn again, they are read again (the device's copy first). Profile pictures are small and stay. */
+export function mediaHold(key: string, blob: Blob): string {
+  const url = URL.createObjectURL(blob);
+  mediaCache.set(key, url);
+  if (avatarKeys.has(key)) return url;
+  heldBytes += blob.size - (heldFiles.get(key) ?? 0);
+  heldFiles.set(key, blob.size);
+  if (heldBytes > MEDIA_HELD) lettingGo ||= setTimeout(letGo, 5000);
+  return url;
+}
+function letGo() {
+  lettingGo = 0;
+  // What is on the screen, in a kept message, playing or a chat's background keeps its address.
+  const used = new Set([voice.el.getAttribute('src')]);
+  let styles = document.getElementById('look-custom')?.textContent || '';
+  for (const root of [document, ...[...bubbleMemo.values()].map((b) => b.el).filter((el) => !el.isConnected)]) {
+    for (const el of root.querySelectorAll('[src^="blob:"], [poster^="blob:"]')) used.add(el.getAttribute('src')).add(el.getAttribute('poster'));
+    for (const el of root.querySelectorAll('[style*="blob:"]')) styles += el.getAttribute('style');
+  }
+  for (const [key, bytes] of heldFiles) {
+    if (heldBytes <= MEDIA_HELD) return;
+    const url = mediaCache.get(key);
+    if (url && (used.has(url) || styles.includes(url))) continue;
+    heldFiles.delete(key);
+    heldBytes -= bytes;
+    if (!url || avatarKeys.has(key)) continue;
+    mediaCache.delete(key);
+    URL.revokeObjectURL(url);
+  }
 }
 export let mediaAwaited = false; // set when a view asked for a file that will redraw the window on arrival
 /** `make(url)` for a loaded file, or `empty()`, which is replaced by `make(url)` when the file arrives. */
@@ -242,9 +280,7 @@ export function pumpMedia() {
           mediaCache.delete(key);
           return void mediaLoading.delete(key);
         }
-        const url = URL.createObjectURL(blob);
-        mediaCache.set(key, url);
-        mediaArrived(key, url);
+        mediaArrived(key, mediaHold(key, blob));
         if (gen === avatarGen) avatarKeep(key, blob);
       })
       .catch(() => {
