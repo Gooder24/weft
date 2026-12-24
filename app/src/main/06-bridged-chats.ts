@@ -184,8 +184,12 @@ export function sendStatusIn(r: Room, ev: Ev) {
 /** A receipt's content: its kinds (`m.read`), by the reader; a thread's receipt says what it read in that thread. */
 interface ReceiptKinds { 'm.read'?: Record<string, { thread_id?: string; ts?: number } | undefined> }
 export function updateRoom(r: Room, data: RoomSync) {
-  for (const ev of data.state?.events || []) roomState(r, ev);
   const tl: NonNullable<RoomSync['timeline']> = data.timeline || {};
+  // Only other people's new messages, or receipts and typing: roomModel adds them to what it has.
+  const came = tl.events || [], from = r.added?.to === r.version ? r.added : { from: r.version, to: 0, evs: [] };
+  r.added = !data.state?.events?.length && !(tl.limited && r.events.size) && came.every((ev) => ev.type === 'm.room.message' && ev.state_key === undefined && ev.sender !== S.userId && !r.events.has(ev.event_id))
+    ? { from: from.from, to: r.version + 1, evs: [...from.evs, ...came] } : undefined;
+  for (const ev of data.state?.events || []) roomState(r, ev);
   // A gap after a long time offline: drop what is held and page back from the new start.
   if (tl.limited && r.events.size) { r.events.clear(); r.historyDone = r.matrixDone = r.keptAll = r.island = false; r.prevBatch = null; r.epoch = (r.epoch || 0) + 1; r.archiveRetry = 0; r.runs = []; }
   if (!r.prevBatch && !r.matrixDone) r.prevBatch = tl.prev_batch || null;

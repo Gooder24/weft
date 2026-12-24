@@ -257,6 +257,8 @@ export function setWork(people: [string, (string | Member)?][], on: boolean) {
  *  (roomModel's `counted`). Kept per room version. */
 export function talkOf(r: Room | null | undefined): number[] | null {
   if (!r) return null;
+  // What came since is only other people's messages: his own times are what they were.
+  if (r.talk && r.added?.to === r.version && r.talk.version >= r.added.from) r.talk.version = r.version;
   if (r.talk?.version !== r.version) {
     // His messages of the last two days stay known when a limited sync empties the room or the kept copy has only
     // its newest events (`talkKept`, kept with the copy).
@@ -509,6 +511,29 @@ export function mediaFillIn(r: Room, ev: Ev) {
     && ['m.image', 'm.video'].includes(next?.msgtype as string) && next!.body === orig.content.body);
 }
 
+/** The model a room has with the messages sync added since (Room.added), or null when it has to be built anew. A group
+ *  with thousands of messages loaded is not gone through again for each one that comes: only a plain new message of
+ *  somebody else, after all there are, is added here, and the result is what building it anew gives. */
+function modelWithAdded(r: Room, cut: number, work: Map<string, number>, counted: number): RoomModel | null {
+  const m = r.model, a = r.added;
+  if (!m || !a || a.to !== r.version || a.from !== m.version || m.pending || r.pending.size || m.cut !== cut || m.work !== work) return null;
+  // A reading only takes messages off what waits: nothing to take off when nothing was counted.
+  if (counted !== m.counted && (counted < m.counted || m.heldCounted || m.goneCounted)) return null;
+  let { held, heldCounted } = m, last = m.messages.at(-1)?.origin_server_ts ?? 0;
+  const shown: Ev[] = [];
+  for (const ev of a.evs) {
+    const id = ev.event_id, c = ev.content;
+    if (!c || !Object.keys(c).length || c['m.relates_to']?.rel_type || c[RESEND_OF] || ev.unsigned?.redacted_because || r.events.get(id) !== ev
+      || m.redacted.has(id) || m.reactions.has(id) || m.editsApart.has(id) || bridgeFailure(ev) || isSetupChatter(r, ev)) return null;
+    if (isHeld(ev, cut)) { held++; if (ev.origin_server_ts > counted) heldCounted++; continue; }
+    if (ev.origin_server_ts < last) return null;
+    last = ev.origin_server_ts;
+    shown.push(ev);
+  }
+  for (const ev of shown) m.byId.set(ev.event_id, ev);
+  return { ...m, version: r.version, held, heldCounted, counted, messages: [...m.messages, ...shown], notes: memberNotes(r, m.memberEvents) };
+}
+
 /** Messages of a room with edits, reactions and deletions applied; cached per room version. */
 export function roomModel(r: Room): RoomModel {
   // One redraw asks for every chat's model many times: what reading windows and work let in is looked at once in it.
@@ -518,6 +543,12 @@ export function roomModel(r: Room): RoomModel {
   const work = workTimes();
   const talk = talkOf(r);
   if (r.model?.version === r.version && r.model.pending === r.pending.size && r.model.cut === cut && r.model.work === work) return r.model;
+  // The server counts only what came after Karchi's own last message and his receipt (also one from another device):
+  // held ones before them are not in its count.
+  const counted = Math.max(talk!.at(-1) || 0, r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts || 0);
+  const added = modelWithAdded(r, cut, work, counted);
+  r.added = undefined;
+  if (added) return (r.model = added);
   const all = [...r.events.values()].sort((a, b) => a.origin_server_ts - b.origin_server_ts);
   const redacted = new Set<string | undefined>();
   for (const ev of all) if (ev.type === 'm.room.redaction') redacted.add(ev.redacts || ev.content?.redacts);
@@ -614,11 +645,8 @@ export function roomModel(r: Room): RoomModel {
   const gone = (ev: Ev) => redacted.has(ev.event_id) || !!ev.unsigned?.redacted_because || !Object.keys(ev.content || {}).length;
   const heldAll = messages.filter((ev) => isHeld(ev, cut));
   const held = heldAll.filter((ev) => !gone(ev)).length;
-  // The server counts only what came after Karchi's own last message and his receipt (also one from another
-  // device): held ones before them are not in its count. A message deleted later stays in its count (Tuwunel counted
-  // it when it came), so a deleted one that waits is taken off too: else the chat stayed unread for good, as no
-  // receipt passes a held message.
-  const counted = Math.max(talk!.at(-1) || 0, r.events.get(r.receipts.get(S.userId!)!)?.origin_server_ts || 0);
+  // A message deleted later stays in the server's count (Tuwunel counted it when it came), so a deleted one that
+  // waits is taken off too: else the chat stayed unread for good, as no receipt passes a held message.
   const heldCounted = heldAll.filter((ev) => ev.sender !== S.userId && ev.origin_server_ts > counted).length;
   if (heldAll.length) messages = messages.filter((ev) => !isHeld(ev, cut));
   // Others' deleted messages the server still counts, taken off the count unless Karchi wants them in the inbox.
@@ -640,7 +668,7 @@ export function roomModel(r: Room): RoomModel {
   const notes = memberNotes(r, memberEvents);
   const reactBy = new Map<string, RoomModel['reactReads']>();
   for (const x of reactReads) (reactBy.get(x.user) || reactBy.set(x.user, []).get(x.user)!).push(x);
-  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, goneCounted, lastReaction, messages, byId, redacted, edits, editsApart, apartAt, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, notes, failed };
+  r.model = { version: r.version, pending: r.pending.size, cut, work, held, heldCounted, counted, goneCounted, lastReaction, messages, byId, redacted, edits, editsApart, apartAt, editCount, reactions, ownReacts, reactReads, reactBy, votes, votedAt, ended, memberEvents, notes, failed };
   return r.model;
 }
 

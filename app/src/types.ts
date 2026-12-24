@@ -99,6 +99,8 @@ export interface Room {
   orderOf?: { version: number; map: Map<string, number> };
   /** main/18-model.ts roomModel(): what the inbox and the chat show of it, kept per version. */
   model?: RoomModel | null;
+  /** What sync brought from the version `from` to `to`, when that was only other people's new messages (updateRoom). */
+  added?: { from: number; to: number; evs: Ev[] };
   /** The redraw (renderEpoch) its model was last looked at in. */
   modelAt?: number;
 }
@@ -107,6 +109,8 @@ export interface RoomModel {
   version: number; pending: number; cut: number; work: Map<string, number>;
   /** Messages waiting for a reading window: all of them, and those the server counts as unread. */
   held: number; heldCounted: number;
+  /** The time after which the server counts messages as unread: his newest message or receipt. */
+  counted: number;
   /** Others' deleted messages since Karchi read the chat, which the server still counts as unread. */
   goneCounted: number;
   /** The newest reaction of anyone (not waiting for a reading window), for the inbox row. */
@@ -126,7 +130,8 @@ export interface RoomModel {
   reactBy: Map<string, { user: string; event: string; event_ts?: number; ts: number }[]>;
   /** poll id -> sender -> answer ids of their last vote; when Karchi last voted; ended polls */
   votes: Map<string, Map<string, string[]>>; votedAt: Map<string, number>; ended: Set<string>;
-  /** Who came into or left a group (memberNotes). */
+  /** Who came into or left a group (memberNotes), and the member events that say so. */
+  memberEvents: Ev[];
   notes: { id: string; ts: number; text: string }[];
   /** Karchi's messages a network refused: own event id -> why, and whether the bridge is sure. */
   failed: Map<string, { reason: string; sure: boolean }>;
