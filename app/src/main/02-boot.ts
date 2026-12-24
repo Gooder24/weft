@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, Login } from '../types.ts';
-import { renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd } from './all.ts';
+import { roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd } from './all.ts';
 // ------------------------------------------------------------------ boot
 
 export let bootRun = 0;
@@ -22,9 +22,16 @@ export async function boot() {
   // The inbox opens from the copy kept on this computer while asus answers; the first sync replaces it.
   const keptUser = S.userId;
   takeAbsent();
-  kept.then((snap) => {
+  const shown = kept.then(async (snap) => {
     if (run !== bootRun || S.homeSynced || S.fromSnapshot || !keptUser || snap?.user !== keptUser || S.userId !== keptUser) return;
     hydrate(snap);
+    // every chat's messages are put together a few chats at a time, so the first draw finds them ready
+    let from = performance.now();
+    for (const r of [...S.rooms.values()]) {
+      if (performance.now() - from > 8) { await new Promise((done) => setTimeout(done)); from = performance.now(); }
+      if (run !== bootRun || S.view === 'main') return; // drawn meanwhile (asus answered, or it is away)
+      roomModel(r);
+    }
     cal.view = calDefault();
     show('main');
   });
@@ -70,7 +77,7 @@ export async function boot() {
   // Shown from the kept copy already, the window stays: a bridge that did not answer is no reason to leave it.
   if (!(S.fromSnapshot && S.view === 'main')) show(S.logins.length || S.edupage === false ? 'main' : 'connect');
   refreshLinks().then(renderSoon); // chat accounts' states, for the disconnected bar
-  await kept; // sync goes on from the copy when there is one
+  await shown; // sync goes on from the copy when there is one
   if (run !== bootRun) return;
   syncLoop();
   codesLoop();
