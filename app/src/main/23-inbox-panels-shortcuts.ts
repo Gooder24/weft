@@ -634,6 +634,23 @@ function homeAgain(): Child[] | null {
   if (!side || !home || root.querySelector(':scope > .veil')) return null;
   return [h('div', { class: 'shell' }, ref(side), h('div', { class: 'workarea' }, homeView())), ...[...root.children].slice(1).map(ref)];
 }
+/** News is drawn in two halves, so neither holds a key for long: the chats first, with what stands beside them (the
+ *  open chat, or the calendar at home) left as it is on the screen, then that beside alone (renderBeside). Says whether
+ *  only the first half was drawn. */
+export let listAlone = false;
+export function renderList(): boolean {
+  const open = lastDrawn?.open;
+  listAlone = S.view === 'main' && !S.panel && !S.overlay && S.surface !== 'feed' && !!lastDrawn && lastDrawn.box === S.box && S.box !== 'mail' && !S.newFrom?.short
+    && S.shownKey === (S.selected ? selKey() : null) && (S.selected ? open?.kind === 'room' && open.key === selKey() : !open);
+  try { render(); return listAlone; } finally { listAlone = false; }
+}
+export const renderBeside = () => (S.selected ? renderChat() : renderHome());
+/** What stands beside the chats now, when it is still what `open` needs. */
+function besideNow(open: Entry | null): Element | null {
+  const area = document.querySelector('#app > .shell > .workarea');
+  const el = area?.childElementCount === 1 && !document.querySelector('#app > .veil') ? area.firstElementChild : null;
+  return el?.matches(open ? `.workspace-message[data-key="${CSS.escape(`open:${open.key}`)}"]` : '.home') ? el : null;
+}
 /** Maily went to another sender, whose mails say nothing new of the chats: its list and pane are drawn, the chats and
  *  mails behind them are not counted again. */
 export let mailyAlone = false;
@@ -708,6 +725,9 @@ export function mainView(): Child[] {
   const named = open?.kind === 'room' ? (open.merged && groupOf(open.room!.id) ? open.title : roomTitle(open.room!))
     : newEdu ? newTitle(newEdu) : open ? titleOf(open.thread!) : '';
   document.title = `${unread ? `(${unread}) ` : ''}${named ? `${named} · ` : ''}Weft`;
+  const beside = listAlone && (open ? open.kind === 'room' : !S.selected) ? besideNow(open) : null;
+  if (beside) return [h('div', { class: `shell${open ? ' has-sel' : ''}` }, sideView(sideFoot(sections, mine)), h('div', { class: 'workarea' }, ref(beside))), ...panels()];
+  listAlone = false;
   const message = open?.kind === 'room' ? chatView(open.room!, open)
     : isMailKey(S.selected) ? mailView(S.selected)
     : S.box === 'mail' && !S.selected ? senderPane()

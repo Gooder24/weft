@@ -1,6 +1,6 @@
 import type { Ev } from '../types.ts';
 import { settleTies } from '../page-order.ts';
-import { viewerArrived, renderChat, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen } from './all.ts';
+import { viewerArrived, renderBeside, renderList, ARCHIVE_URL, S, SEEN, SEND_STATUS, call, eduOutDone, eduSettled, fileGet, isChat, joinedPeople, keepSoon, mediaPath, opened, q, render, retryEchoed, groupFaces, roomAvatar, roomModel, saveSeen } from './all.ts';
 // ------------------------------------------------------------------ authenticated media
 /** A file job in the media queue: its key, mxc, thumbnail size, and whether it is a quiet prefetch. */
 type MediaJob = [string, string, number, boolean];
@@ -34,10 +34,23 @@ addEventListener('keydown', () => { lastKey = performance.now(); }, true);
 /** News waited long enough while the keys never rested: it is drawn right after the next letter is on the screen. */
 let newsDue = false;
 addEventListener('input', () => {
-  if (newsDue) requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { if (newsDue) refresh(); }; c.port2.postMessage(0); });
+  if (newsDue) requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { if (newsDue) newsDraw(); }; c.port2.postMessage(0); });
 }, true);
 let newsWhole = false; // something but the open chat's older messages waits too
-const newsDraw = () => { if (newsWhole) return refresh(); newsDrawn(); if (S.view === 'main' && S.panel !== 'link') renderChat(); };
+/** The chats were drawn, what stands beside them (the open chat, the calendar) not yet: it comes next, before any newer
+ *  news, in the next gap between the keys or after the next letter. */
+let besideOwed = false;
+function newsDraw() {
+  if (S.view !== 'main' || S.panel === 'link') return newsDrawn();
+  const due = newsDue, owed = besideOwed || !newsWhole, more = newsWhole && besideOwed;
+  newsDrawn();
+  if (owed) renderBeside();
+  else if (renderList()) besideOwed = true;
+  if (!besideOwed && !more) return;
+  newsWhole = more;
+  newsDue = due;
+  newsTimer = setTimeout(newsTick);
+}
 /** Redraws for news: at once, or in the next gap between the keys. `chatOnly`: older messages of a chat came, which
  *  only the open chat shows. */
 export function refreshNews(chatOnly = false) {
@@ -59,7 +72,7 @@ function newsTick() {
 let typedTimer: ReturnType<typeof setTimeout> | 0 = 0;
 export function typedSoon() {
   clearTimeout(typedTimer);
-  typedTimer = setTimeout(refresh, 400);
+  typedTimer = setTimeout(refreshNews, 400);
 }
 /** render() drew everything: what waited is on the screen. */
 /** He types or searches just now: what can wait (the copies of old chats) waits. */
@@ -67,7 +80,7 @@ export const atKeys = () => S.overlay?.kind === 'search' || performance.now() - 
 /** News came that is not drawn yet. */
 export const newsWaits = () => !!newsTimer || newsDue;
 /** Drawn: nothing waits any more, but the chat drawn alone does not stand in for the list beside it. */
-export function newsDrawn(chatOnly = false) { if (chatOnly && newsWhole && (newsTimer || newsDue)) return; clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; newsDue = newsWhole = false; }
+export function newsDrawn(chatOnly = false) { if (chatOnly && newsWhole && (newsTimer || newsDue)) return; clearTimeout(newsTimer); clearTimeout(typedTimer); newsTimer = typedTimer = 0; newsDue = newsWhole = besideOwed = false; }
 // A file that arrives re-renders the window only when something drawn without it asked for it plainly.
 // Avatars and message pictures leave a placeholder instead and take the file in place: rebuilding the
 // whole window for each of the hundreds of thumbnails at start kept Weft busy for tens of seconds.
