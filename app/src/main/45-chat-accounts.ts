@@ -525,7 +525,7 @@ export async function loadDiscordServers() {
   } catch {
     S.discordServers = null;
   }
-  if (S.panel === 'settings') renderPanel();
+  if (S.panel === 'settings') renderPanelSoon();
 }
 
 /** On: a server the bridge has not taken yet is bridged with all its channels (new messages only: the bridge
@@ -545,7 +545,7 @@ export async function setServerShown(g: Guild, on: boolean) {
       return;
     } finally {
       S.serverBusy = null;
-      loadDiscordServers().then(back);
+      loadDiscordServers().then(() => requestAnimationFrame(back)); // once the panel is drawn
     }
   }
   if (on) delete off[g.id]; else off[g.id] = g.name;

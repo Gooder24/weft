@@ -1,5 +1,5 @@
 import type { Ev, Room } from '../types.ts';
-import { S, deviceAsk, keepable, kept, refresh, roomModel, serverSearch } from './all.ts';
+import { S, deviceAsk, keepable, kept, roomModel, serverSearch, renderPanelSoon } from './all.ts';
 // ------------------------------------------------------------------ Ctrl+K's old messages from the device
 
 /* The device keeps every chat's whole history (main/03-offline.ts). Ctrl+K finds old messages in those copies, not
@@ -42,7 +42,7 @@ export function deviceSearchStart() {
       Object.assign(deviceSearch, { ready: true, messages: m.messages });
       // typed while the copies were read; later, a copy was written again: its words may answer the open question
       if (S.overlay?.kind === 'search') (first ? serverSearch : deviceAsk)(S.overlay);
-      if (first && S.panel === 'settings') refresh();
+      if (first && S.panel === 'settings') renderPanelSoon();
       return;
     }
     if (m.op === 'said') { const done = saidAsked.get(m.n); saidAsked.delete(m.n); return void done?.(m.said); }

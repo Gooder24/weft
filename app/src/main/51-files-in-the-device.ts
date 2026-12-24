@@ -1,5 +1,5 @@
 import type { Ev } from '../types.ts';
-import { ARCHIVE_URL, S, archiveMedia, carouselOf, eduParts, keepable, kept, keptLoad, kvDo, mediaPath, refresh } from './all.ts';
+import { ARCHIVE_URL, S, archiveMedia, carouselOf, eduParts, keepable, kept, keptLoad, kvDo, mediaPath, refresh, renderPanelSoon } from './all.ts';
 // ------------------------------------------------------------------ files in the device
 // The photos, videos, voice messages and attachments of the messages the device keeps (main/03-offline.ts) are kept on
 // it too, in the cache `weft-files-v1`, each under the path Weft asks asus for it: the picture a bubble shows and the
@@ -94,7 +94,7 @@ export function setFilesOn(on: boolean) {
 }
 /** How many chats have every file of their kept messages on the device, of how many it keeps. */
 export function filesCount() {
-  if (!marks) marksLoad().then(() => { if (S.panel === 'settings') refresh(); }); // read once: Settings is drawn again with them
+  if (!marks) marksLoad().then(() => { if (S.panel === 'settings') renderPanelSoon(); }); // read once: Settings is drawn again with them
   let done = 0, all = 0;
   for (const r of S.rooms.values()) {
     if (!keepable(r)) continue;
@@ -119,7 +119,7 @@ async function takeAll() {
   const cache = await filesStore();
   const stop = () => S.offline || S.token !== token || at !== epoch || files.full || !filesOn();
   Object.assign(files, { running: true, full: false, missed: 0 });
-  if (S.panel === 'settings') refresh();
+  if (S.panel === 'settings') renderPanelSoon();
   try {
     const rooms = [...S.rooms.values()].filter(keepable).sort((a, b) => (kept.whole.get(b.id) ?? 0) - (kept.whole.get(a.id) ?? 0));
     for (const r of rooms) {
@@ -140,7 +140,7 @@ async function takeAll() {
   } finally {
     files.running = false;
     if (at === epoch) await marksSave(true);
-    if (S.panel === 'settings') refresh();
+    if (S.panel === 'settings') renderPanelSoon();
   }
 }
 /** Takes the files the device lacks, one after another. true: all are here, or asus has none such; false: some did not

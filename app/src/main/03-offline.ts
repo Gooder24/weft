@@ -3,7 +3,7 @@ import { BEACON_INFO } from '../location.ts';
 import type { KeptPage } from '../keep-worker.ts';
 import type { ArchiveChat } from './05-sync.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { renderSoon, roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf, olderOnly, atKeys } from './all.ts';
+import { renderSoon, roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf, olderOnly, atKeys, renderPanelSoon } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -471,7 +471,7 @@ async function keepAllHistory() {
   } finally {
     kept.running = false;
     await saveMarks(true);
-    if (S.panel === 'settings') refresh();
+    if (S.panel === 'settings') renderPanelSoon();
   }
 }
 /** Chats paged whole this session whose loaded messages cannot say where the copy joins (Room.island): not paged
