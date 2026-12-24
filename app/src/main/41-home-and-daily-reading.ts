@@ -67,7 +67,7 @@ export function showFeed() {
   if (S.surface === 'feed') return closeFeed();
   S.surface = 'feed'; S.panel = null; S.overlay = null;
   history.replaceState(history.state, '', workspaceUrl());
-  feed.enter(true); render();
+  feed.enter(true); // draws it
 }
 
 export function closeFeed() {

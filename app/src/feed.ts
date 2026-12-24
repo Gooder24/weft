@@ -62,6 +62,8 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
   const parse = (value: string | null) => { try { return JSON.parse(value || 'null'); } catch { return null; } };
   const active = () => { const w = readingWindow(); const now = Date.now(); return !!w && now >= w.start && now < w.end; };
   const minutes = () => readingWindow()?.minutes || 10;
+  // Made once: toLocaleTimeString makes a new one for every tile.
+  const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' }), day = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'numeric' });
   const pending = () => { try { return JSON.parse(localStorage.getItem(key()) || 'null'); } catch { return null; } };
   const cfg = (): Settings => ({ sources: [], hiddenStories: {}, instagram: false, ...state.doc?.settings, ...pending() });
   function accept(doc: FeedDoc) {
@@ -322,14 +324,14 @@ export function createFeed({ h, api, kv, refresh, offline, user, settingsPanel, 
     const v = n == null ? null : media.get(`${item.id}:${n}`);
     return v?.url ? h('img', { class: cls, src: v.url, alt, decoding: 'async' }) : h('span', { class: `${cls} feed-ph`, 'aria-hidden': 'true' });
   }
-  const hm2 = (t: number | undefined) => (t ? new Date(t).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '');
+  const hm2 = (t: number | undefined) => (t ? clock.format(t) : '');
   /** A tile's time, always to the minute: „16:00“ today, „včera 23:21“, „pi 20. 11. 16:40“ before that. */
   function when(t: number | undefined) {
     if (!t) return '';
     const d = new Date(t); const y = new Date(); y.setDate(y.getDate() - 1);
     if (d.toDateString() === new Date().toDateString()) return hm2(t);
     if (d.toDateString() === y.toDateString()) return T`včera ${hm2(t)}`;
-    return `${d.toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'numeric' })} ${hm2(t)}`;
+    return `${day.format(d)} ${hm2(t)}`;
   }
   /** When a video came out, exactly: „22. 11. 2026 16:00“ (YouTube itself only says how long ago). */
   const stamp = (t: number | undefined) => (t ? new Date(t).toLocaleString(LOCALE, { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
