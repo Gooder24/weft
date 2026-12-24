@@ -283,7 +283,17 @@ export function eduTakeBackTo(key: string, to: unknown) {
   saveNew();
 }
 
+const SIZES_ITSELF = !!globalThis.CSS?.supports?.('field-sizing', 'content');
 export function autosize(el: HTMLTextAreaElement) {
+  // The browser sizes a one-line box by its text alone; measuring it here would lay the window out three times a key.
+  if (SIZES_ITSELF && el.rows === 1) {
+    if (el.style.getPropertyValue('field-sizing') !== 'content') {
+      el.style.setProperty('field-sizing', 'content');
+      Object.assign(el.style, { height: 'auto', maxHeight: '200px', overflowY: 'auto' });
+    }
+    (el as HTMLTextAreaElement & ViewNode)._sized = el.value;
+    return;
+  }
   el.style.height = 'auto';
   el.style.height = `${Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, 200)}px`;
   el.style.overflowY = el.scrollHeight > el.clientHeight ? 'auto' : 'hidden';

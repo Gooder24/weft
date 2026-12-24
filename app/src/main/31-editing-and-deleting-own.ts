@@ -288,5 +288,20 @@ export function chatAwayCheck(box: HTMLElement) {
   if (b && b.hidden === away) b.hidden = !away; // a new chat's arrow is already hidden: no write, no mutation
 }
 
+// The message box grows with its text without a render: a chat that stood at its end stays there above it.
+let endOf: HTMLElement | null = null, endHeight = 0;
+const endWatch = new ResizeObserver(([e]) => {
+  const box = e!.target as HTMLElement, less = endHeight - box.clientHeight;
+  endHeight = box.clientHeight;
+  if (less > 0 && !S.onLine && box.scrollHeight - box.scrollTop - endHeight - less <= 40) box.scrollTop = box.scrollHeight;
+});
+export function chatKeepsEnd(box: HTMLElement) {
+  if (box === endOf) return;
+  endWatch.disconnect();
+  endOf = box;
+  endHeight = box.clientHeight;
+  endWatch.observe(box);
+}
+
 
 export const setSpotWant = (v: typeof spotWant) => (spotWant = v);

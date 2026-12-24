@@ -104,6 +104,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .side { flex: none; width: 240px; display: flex; flex-direction: column; background: var(--panel); border-right: var(--bw) solid var(--line); }
 .sidelist { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .sidelist > * { flex-shrink: 0; }
+/* Each paints by itself: a letter typed in the message box never paints the lists again. */
+.sidelist, .msgs { isolation: isolate; }
 .sidehead { position: relative; flex: none; display: flex; justify-content: flex-end; padding: 8px 6px 0 10px; }
 .filter { width: 32px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: var(--radius); background: none; cursor: pointer; }
 .filter svg { color: var(--muted); }

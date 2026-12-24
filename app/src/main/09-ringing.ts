@@ -626,7 +626,7 @@ export async function typingAsk(out: TypingOut) {
     out.shown = got.state;
     out.error = got.error || '';
     if (got.state === 'shown') dotsRun(true);
-    renderSoon();
+    refreshNews();
   } catch { /* no answer: the line stays away */ }
 }
 // The one thing in Weft that moves on its own (Karchi, 2026-11-25: „musí vidno že sa hýbu“): the dots of his own
