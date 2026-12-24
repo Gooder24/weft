@@ -98,8 +98,9 @@ function resumeReads() {
     if (x.sent || !r || S.readLater?.has(id)) continue;
     const known = r.receipts.get(S.userId!), to = r.events.get(x.ev)?.origin_server_ts, on = r.events.get(known!)?.origin_server_ts;
     // Only a receipt the server told of counts: hydrate sets the noted one without a time (a chat may have none yet). One
-    // sent later may still stand on an older message (a phone that came online): when it was sent says it only for want of better.
-    if (r.receiptAt.has(S.userId!) && (known === x.ev || (to && on ? on >= to : (r.receiptAt.get(S.userId!) || 0) >= x.at))) { noteRead(id, x.ev, true); continue; }
+    // sent later may still stand on an older message (a phone that came online), also one no longer loaded; when it was
+    // sent decides only when the message read here is not loaded.
+    if (r.receiptAt.has(S.userId!) && (known === x.ev || (to ? (on || 0) >= to : (r.receiptAt.get(S.userId!) || 0) >= x.at))) { noteRead(id, x.ev, true); continue; }
     (S.readLater ||= new Map<string, string>()).set(id, x.ev);
     if (!to) continue;
     r.readTo = Math.max(r.readTo, to); // read here up to it at once, not only when the receipt comes back

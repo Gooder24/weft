@@ -29,7 +29,8 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
   await page.reload();
   await until(page, () => document.querySelectorAll('.side .item.unread').length > 5, 'v inboxe nie sú neprečítané chaty');
   const demo = async (what: string, q: Record<string, string>) => { await Bun.sleep(10); await fetch(`${base}/_demo/${what}?${new URLSearchParams(q)}`); };
-  for (const text of ['Zajtra prší.', 'Vezmi si dáždnik.']) await demo('say', { chat: 'hermes', who: 'hermes', text });
+  // More than the copy holds of a chat (about 80), so that the first one is not in it.
+  for (const text of ['Zajtra prší.', ...Array.from({ length: 90 }, (_, i) => `Vezmi si dáždnik, ${i + 1}. raz.`)]) await demo('say', { chat: 'hermes', who: 'hermes', text });
   const copied = async () => {
     const started = await page.evaluate(() => Date.now());
     for (let i = 0; !((await page.evaluate(COPY)) as number > started - 1000); i++) { if (i > 120) fail('Weft si do 30 s neuložil kópiu inboxu'); await Bun.sleep(250); }
