@@ -187,13 +187,11 @@ export function mediaHold(key: string, blob: Blob): string {
 }
 function letGo() {
   lettingGo = 0;
-  // What is on the screen, in a kept message, playing or a chat's background keeps its address.
+  // What is on the screen, playing or a chat's background keeps its address (a video's still has it with #t=…).
   const used = new Set([voice.el.getAttribute('src')]);
   let styles = document.getElementById('look-custom')?.textContent || '';
-  for (const root of [document, ...[...bubbleMemo.values()].map((b) => b.el).filter((el) => !el.isConnected)]) {
-    for (const el of root.querySelectorAll('[src^="blob:"], [poster^="blob:"]')) used.add(el.getAttribute('src')).add(el.getAttribute('poster'));
-    for (const el of root.querySelectorAll('[style*="blob:"]')) styles += el.getAttribute('style');
-  }
+  for (const el of document.querySelectorAll('[src^="blob:"], [poster^="blob:"]')) used.add(el.getAttribute('src')?.split('#')[0] ?? null).add(el.getAttribute('poster'));
+  for (const el of document.querySelectorAll('[style*="blob:"]')) styles += el.getAttribute('style');
   for (const [key, bytes] of heldFiles) {
     if (heldBytes <= MEDIA_HELD) return;
     const url = mediaCache.get(key);
@@ -422,7 +420,7 @@ export function forgetAvatars(tell = true) {
  *  complete at once, so Ctrl+K's results and a newly opened chat show their pictures in the first frame instead of
  *  empty circles. The Image objects are held so the decoded copies stay (about 16 KB each). */
 export const AVATAR_WARM = 800;
-/** So many before the inbox is first drawn (about what its first rows show): the rest would hold that back. */
+/** So many before the inbox is first drawn: the rest would hold that back. */
 const AVATAR_FIRST = 24;
 export const avatarImgs = new Map<string, HTMLImageElement>(); // key -> decoded Image
 export let warming = false;

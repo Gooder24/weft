@@ -139,8 +139,10 @@ const queues: Record<'chats' | 'archive', Promise<unknown>> = { chats: Promise.r
 let resting: ReturnType<typeof setTimeout> | undefined;
 self.onmessage = (e: MessageEvent<Ask>) => {
   const m = e.data;
-  clearTimeout(resting);
-  resting = setTimeout(() => { last = null; }, 60_000);
+  if (m.op === 'page') {
+    clearTimeout(resting);
+    resting = setTimeout(() => { last = null; }, 60_000);
+  }
   if (m.op === 'part') { parts.set(m.id, [...(parts.get(m.id) || []), ...m.events]); return; }
   const of = m.op === 'archive' ? 'archive' : 'chats';
   queues[of] = queues[of].then(async () => {

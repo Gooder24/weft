@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, Login } from '../types.ts';
-import { roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resumeFrom, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd, afterEvents } from './all.ts';
+import { roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refresh, refreshLinks, render, resetRoom, resumeFrom, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd, afterEvents } from './all.ts';
 // ------------------------------------------------------------------ boot
 
 export let bootRun = 0;
@@ -103,7 +103,7 @@ export function clearSession() {
   for (const it of S.forwards || []) clearTimeout(it.gone as ReturnType<typeof setTimeout>);
   S.forwards = [];
   keepWorkerEnd(); S.archiveAt = 0;
-  S.fromSnapshot = false; resumeFrom(null, 0); // the next sign-in has none of the copy's chats: all of them come
+  S.fromSnapshot = false; resetRoom(); resumeFrom(null, 0); // the next sign-in has nothing of the copy: all of it comes
   cal.doc = null; cal.loaded = false; msForget(); msTasksForget();
   cal.absent = false; S.feedAbsent = S.feedGone = false; S.automationsAbsent = false; S.edupage = undefined; S.linksAbsent.clear();
   forgetCodes();

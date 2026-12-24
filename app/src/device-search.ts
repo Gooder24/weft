@@ -19,8 +19,9 @@ export interface Chunk { room: string; total: number; text: string; at: Int32Arr
  *  came from the archive, and its text as UTF-8 in `text` from `tat[k]` to `tat[k + 1]`. */
 export interface Slim { ids: string[]; who: Uint16Array; senders: string[]; old: Uint8Array; text: Uint8Array; tat: Int32Array }
 /** The form a chat's index is kept in on the device (words:<id>, search-worker.ts). What is read of a message (keptText,
- *  words.ts) or a Chunk's shape changed: one more, and every chat is indexed again. */
-export const WORDS_FORM = 1;
+ *  words.ts) or a Chunk's shape changed: one more, and every chat is indexed again. Also after a return to a release
+ *  from before 2026-12-24 18:43 (deploy-app --back), which writes a chat's copy without marking its index as old. */
+export const WORDS_FORM = 2;
 /** From this many events on a chat's copy is big. */
 export const BIG = 2000;
 /** A message found: its chat, its place among the chat's messages (`k`) and in the chat's copy (`pos`), its time. */

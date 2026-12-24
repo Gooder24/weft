@@ -114,7 +114,13 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
   const all = await page.$$eval('.side .item', (l) => l.length);
   await copied();
   await page.evaluate(() => sessionStorage.setItem('ended', '1'));
-  await page.reload();
+  // EduPage had more news meanwhile than one answer of the server brings.
+  await page.goto('about:blank');
+  const demo = async (what: string, q: Record<string, string>) => { await Bun.sleep(10); await fetch(`${base}/_demo/${what}?${new URLSearchParams(q)}`); };
+  const news = ['Zber papiera', 'Plavecký kurz', 'Školský ples'];
+  for (const text of news) await demo('say', { chat: 'edupage', who: 'teacher', text });
+  await demo('paged', { n: '1' });
+  await page.goto(base);
   await page.waitForSelector('input[name=password]', { timeout: 10000 }).catch(() => fail('po skončení relácie sa neukázalo prihlásenie'));
   await page.evaluate(() => localStorage.setItem('ep_show_all', '1'));
   await page.type('input[name=user]', 'you');
@@ -122,4 +128,6 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
   await page.keyboard.press('Enter');
   await page.waitForFunction((n) => document.querySelectorAll('.side .item').length >= n, { timeout: 15000 }, all)
     .catch(async () => fail(`po novom prihlásení je v inboxe ${await page.$$eval('.side .item', (l) => l.length)} chatov z ${all}`));
+  await page.waitForFunction((want) => { const side = document.querySelector<HTMLElement>('.side')!.innerText; return want.every((x) => side.includes(x)); }, { timeout: 8000 }, news)
+    .catch(() => fail('po novom prihlásení chýbajú staršie správy z EduPage'));
 }

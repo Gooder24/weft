@@ -3,7 +3,7 @@
 // it compares the bytes itself and shares only what is the same, so nobody's file changes; a later write to one leaves
 // the others alone. `bun main.ts dedupe` once a week (matrix-spike-archive-dedupe.timer).
 import { dlopen, FFIType, ptr } from 'bun:ffi';
-import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Smaller files would save next to nothing. */
@@ -26,9 +26,13 @@ function share(a: number, b: number, size: number) {
   return true;
 }
 
+/** A file open for reading; null when it is gone, as the services go on writing and renaming while this runs. */
+const opened = (path: string) => { try { return openSync(path, 'r'); } catch { return null; } };
+
 /** A file's first and last 64 kB: which ones are worth comparing whole. */
 function edges(path: string, size: number) {
-  const fd = openSync(path, 'r'), buf = new Uint8Array(2 * EDGE);
+  const fd = opened(path), buf = new Uint8Array(2 * EDGE);
+  if (fd === null) return null;
   try {
     readSync(fd, buf, 0, EDGE, 0);
     readSync(fd, buf, EDGE, EDGE, Math.max(0, size - EDGE));
@@ -43,16 +47,19 @@ const walk = function* (dir: string): Generator<string> {
   }
 };
 
-/** Files under `dirs` that are the same share their blocks. `stamp` says when this ran last: what was there then is done,
- *  so only new files are looked at, against the old ones as long as they. */
+/** Files under `dirs` that are the same share their blocks. `stamp` says when the last run began: what was there then is
+ *  done, so only files made since are looked at, against the old ones as long as they. (Their ctime is of no use: the
+ *  hourly copy links the attachments anew each time.) */
 export function dedupe(dirs: string[], stamp?: string) {
-  const since = stamp && existsSync(stamp) ? statSync(stamp).mtimeMs : 0, now = new Date();
+  const since = stamp && existsSync(stamp) ? Date.parse(readFileSync(stamp, 'utf8').trim()) || 0 : 0, now = new Date();
+  const inodes = new Set<string>(); // one file under two names has nothing to share with itself
   const bySize = new Map<number, { path: string; fresh: boolean }[]>();
   for (const dir of dirs) if (existsSync(dir)) for (const path of walk(dir)) {
-    const s = lstatSync(path);
-    if (s.size < LEAST) continue;
+    const s = lstatSync(path, { throwIfNoEntry: false }), inode = s && `${s.dev}:${s.ino}`;
+    if (!s || s.size < LEAST || inodes.has(inode!)) continue;
+    inodes.add(inode!);
     const same = bySize.get(s.size);
-    const one = { path, fresh: s.ctimeMs >= since };
+    const one = { path, fresh: s.birthtimeMs >= since };
     if (same) same.push(one); else bySize.set(s.size, [one]);
   }
   let files = 0, bytes = 0;
@@ -64,7 +71,8 @@ export function dedupe(dirs: string[], stamp?: string) {
       try {
         // old ones first: a new file joins what they share
         for (const { path, fresh } of group.sort((a, b) => Number(a.fresh) - Number(b.fresh))) {
-          const fd = openSync(path, 'r');
+          const fd = opened(path);
+          if (fd === null) continue;
           let shared = false;
           for (const first of firsts) {
             const did = share(first, fd, size);

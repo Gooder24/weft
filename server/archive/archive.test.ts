@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -794,7 +794,9 @@ test('the hourly copy of archive.db is whole and its own, also with news still i
   const src = join(dir, 'clone.db'), rows = (path: string) => { const c = new Database(path); try { return c.query('SELECT n FROM t ORDER BY n').values().flat(); } finally { c.close(); } };
   const c = new Database(src);
   c.run('PRAGMA journal_mode = WAL'); c.run('CREATE TABLE t(n)'); c.run('INSERT INTO t VALUES (1), (2)');
-  cloneTo(src, join(dir, 'clone-1.db'));
+  // Where this disk shares blocks, the copy must too: else half a gigabyte is written each hour and nobody knows.
+  const shares = Bun.spawnSync(['cp', '--reflink=always', src, join(dir, 'clone-0.db')], { stderr: 'ignore' }).exitCode === 0;
+  expect(cloneTo(src, join(dir, 'clone-1.db'))).toBe(shares);
   c.run('INSERT INTO t VALUES (3)');
   expect(rows(join(dir, 'clone-1.db'))).toEqual([1, 2]);
   const reader = new Database(src);
@@ -815,12 +817,17 @@ test('files stored twice share their blocks, others stay as they are, and a seco
   other[150_000]! ^= 1; // the same length, beginning and end
   const files: [string, Uint8Array][] = [[join(a, 'one'), photo], [join(b, 'deep', 'two'), photo], [join(b, 'three'), other], [join(a, 'small'), photo.slice(0, 900)], [join(b, 'small'), photo.slice(0, 900)]];
   for (const [path, data] of files) writeFileSync(path, data);
+  Bun.sleepSync(20); // the stamp is whole milliseconds
   const did = dedupe([a, b, join(dir, 'none')], stamp);
   if (did.can) expect(did).toEqual({ files: 1, bytes: 300_001, can: true }); // the tests' disk may not share blocks
   for (const [path, data] of files) expect(Buffer.compare(readFileSync(path), data)).toBe(0);
   if (!did.can) return;
-  Bun.sleepSync(20);
+  // The hourly copy links the attachments elsewhere: they are no news.
+  linkSync(join(a, 'one'), join(dir, 'dup-local-1')); linkSync(join(b, 'deep', 'two'), join(dir, 'dup-local-2'));
   expect(dedupe([a, b], stamp).files).toBe(0);
+  // Nor is a second name of one file here a disk that cannot share.
+  linkSync(join(b, 'three'), join(b, '.import-three'));
+  Bun.sleepSync(20); // a file's time is a few ms behind the clock
   writeFileSync(join(b, 'four'), other);
   expect(dedupe([a, b], stamp).files).toBe(1);
 });

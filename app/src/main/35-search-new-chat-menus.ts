@@ -501,8 +501,9 @@ export function openResult(x: SearchRow) {
   // Ctrl+K goes first, so the picked chat is drawn alone (renderOpened), as one picked in the list is.
   if (!S.panel) document.querySelector('#app > .veil.search')?.remove();
   if (!x.e.room?.archiveOnly) S.box = BOXES.find(([, , has]) => has(x.e))?.[0] || 'inbox';
+  if (!x.ev) S.findQuery = ''; // also of the chat already open, which select() draws at once
   select(x.e.key);
-  S.findQuery = x.ev ? query : '';
+  if (x.ev) S.findQuery = query;
   if (x.ev?.archived && x.e.kind === 'room') jumpToArchived(x.e.room!, x.ev);
   else if (x.ev && x.e.kind === 'room') jumpTo(x.e.room!, x.ev.event_id);
   else if (x.ev) { S.focusEvent = x.ev.event_id; S.focusScrolled = null; render(); }

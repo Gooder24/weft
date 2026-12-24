@@ -485,8 +485,8 @@ export class Rooms {
         return;
       }
       if (!it.last || it.last.edit || ts >= it.last.ts) it.last = { ts, sender: str(ev.sender), text: pySlice(summary(c), 300) };
-      // What the server counts: no notice, sticker or poll.
-      if (t === 'm.room.message' && c.msgtype !== 'm.notice' && ev.sender !== this.mx.user) it.counted = Math.max(it.counted ?? 0, ts);
+      // What the server counts: no notice, sticker or poll, and nothing before his own answer.
+      if (t === 'm.room.message' && c.msgtype !== 'm.notice') it.counted = ev.sender === this.mx.user ? 0 : Math.max(it.counted ?? 0, ts);
     }
   }
 

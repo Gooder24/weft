@@ -57,7 +57,11 @@ function byDifference(id: string) {
 }
 async function make(id: string) {
   const shell = await caches.open(shellOf(id));
-  if (await shell.match('/')) return true;
+  if (await shell.match('/')) { // whole; its `/` may be the page of a later release that was taken back
+    const own = await shell.match(`/releases/${id}/index.html`);
+    if (own) await shell.put('/', own);
+    return true;
+  }
   for (const old of (await releases()).filter((x) => x !== id).slice(0, 2)) {
     const had = await caches.open(shellOf(old));
     try {

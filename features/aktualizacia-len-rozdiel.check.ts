@@ -69,6 +69,12 @@ export default async function (weft: Weft) {
     await kept(e);
     for (let i = 0; (await kept(e)) > 3; i++) { if (i > 40) fail(`v zariadení ostalo ${await kept(e)} verzií, majú byť najviac 3`); await Bun.sleep(100); }
 
+    // Taken back (deploy-app --back): the one before runs again, and it is also what opens without the server.
+    for (const n of ['index.html', 'sw.js', 'release.json']) writeFileSync(join(app, n), repin(new Uint8Array(readFileSync(join(app, n))), e, d));
+    await page.goto(demo.url);
+    await runs('štvrtá', 'po stiahnutí poslednej verzie nebeží tá pred ňou');
+    await Bun.sleep(1500); // its worker takes over
+
     // Without the server, once the device has its copy of the inbox (within 15 s of a start).
     const copied = () => new Promise<boolean>((ok) => {
       const r = indexedDB.open('weft-offline', 1);
@@ -77,7 +83,7 @@ export default async function (weft: Weft) {
     for (let i = 0; !(await page.evaluate(copied)); i++) { if (i > 120) fail('Weft si do 30 s neuložil kópiu inboxu'); await Bun.sleep(250); }
     demo.server.stop(true);
     await page.goto(demo.url).catch(() => {});
-    await runs('piata', 'bez servera sa Weft neotvoril');
+    await runs('štvrtá', 'bez servera sa neotvorila verzia, ktorá platí');
   } finally {
     demo.server.stop(true);
     await context.close();
