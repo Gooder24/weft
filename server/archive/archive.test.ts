@@ -817,17 +817,21 @@ test('files stored twice share their blocks, others stay as they are, and a seco
   other[150_000]! ^= 1; // the same length, beginning and end
   const files: [string, Uint8Array][] = [[join(a, 'one'), photo], [join(b, 'deep', 'two'), photo], [join(b, 'three'), other], [join(a, 'small'), photo.slice(0, 900)], [join(b, 'small'), photo.slice(0, 900)]];
   for (const [path, data] of files) writeFileSync(path, data);
-  Bun.sleepSync(20); // the stamp is whole milliseconds
+  writeFileSync(join(a, 'late'), photo.subarray(0, 9000)); // still being written while the first run looks
   const did = dedupe([a, b, join(dir, 'none')], stamp);
   if (did.can) expect(did).toEqual({ files: 1, bytes: 300_001, can: true }); // the tests' disk may not share blocks
   for (const [path, data] of files) expect(Buffer.compare(readFileSync(path), data)).toBe(0);
   if (!did.can) return;
+  writeFileSync(join(a, 'late'), photo);
+  expect(dedupe([a, b], stamp).files).toBe(2); // and those of the hour before the last run once more
+  const hourLater = () => { Bun.sleepSync(20); writeFileSync(stamp, new Date(Date.now() + 3600e3).toISOString()); Bun.sleepSync(20); }; // a file's time is a few ms behind the clock
+  hourLater();
   // The hourly copy links the attachments elsewhere: they are no news.
   linkSync(join(a, 'one'), join(dir, 'dup-local-1')); linkSync(join(b, 'deep', 'two'), join(dir, 'dup-local-2'));
   expect(dedupe([a, b], stamp).files).toBe(0);
   // Nor is a second name of one file here a disk that cannot share.
   linkSync(join(b, 'three'), join(b, '.import-three'));
-  Bun.sleepSync(20); // a file's time is a few ms behind the clock
+  hourLater();
   writeFileSync(join(b, 'four'), other);
   expect(dedupe([a, b], stamp).files).toBe(1);
 });

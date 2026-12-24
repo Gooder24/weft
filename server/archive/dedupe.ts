@@ -48,17 +48,16 @@ const walk = function* (dir: string): Generator<string> {
 };
 
 /** Files under `dirs` that are the same share their blocks. `stamp` says when the last run began: what was there then is
- *  done, so only files made since are looked at, against the old ones as long as they. (Their ctime is of no use: the
- *  hourly copy links the attachments anew each time.) */
+ *  done, so only files made since are looked at, against the old ones as long as they, and those of the hour before, one
+ *  of which may have been half written or renamed then. (Their ctime is of no use: the hourly copy links the attachments
+ *  anew each time.) */
 export function dedupe(dirs: string[], stamp?: string) {
-  const since = stamp && existsSync(stamp) ? Date.parse(readFileSync(stamp, 'utf8').trim()) || 0 : 0, now = new Date();
+  const since = stamp && existsSync(stamp) ? (Date.parse(readFileSync(stamp, 'utf8').trim()) || 0) - 3600e3 : 0, now = new Date();
   const inodes = new Set<string>(); // one file under two names has nothing to share with itself
-  let gone = false; // renamed meanwhile, most likely: the next run looks again at all since the stamp before
   const bySize = new Map<number, { path: string; fresh: boolean }[]>();
   for (const dir of dirs) if (existsSync(dir)) for (const path of walk(dir)) {
     const s = lstatSync(path, { throwIfNoEntry: false }), inode = s && `${s.dev}:${s.ino}`;
-    if (!s) { gone = true; continue; }
-    if (s.size < LEAST || inodes.has(inode!)) continue;
+    if (!s || s.size < LEAST || inodes.has(inode!)) continue;
     inodes.add(inode!);
     const same = bySize.get(s.size);
     const one = { path, fresh: s.birthtimeMs >= since };
@@ -74,7 +73,7 @@ export function dedupe(dirs: string[], stamp?: string) {
         // old ones first: a new file joins what they share
         for (const { path, fresh } of group.sort((a, b) => Number(a.fresh) - Number(b.fresh))) {
           const fd = opened(path);
-          if (fd === null) { gone = true; continue; }
+          if (fd === null) continue;
           let shared = false;
           for (const first of firsts) {
             const did = share(first, fd, size);
@@ -88,6 +87,6 @@ export function dedupe(dirs: string[], stamp?: string) {
       } finally { for (const fd of firsts) closeSync(fd); }
     }
   }
-  if (stamp && !gone) writeFileSync(stamp, `${now.toISOString()}\n`);
+  if (stamp) writeFileSync(stamp, `${now.toISOString()}\n`);
   return { files, bytes, can: true };
 }
