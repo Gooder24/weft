@@ -1,6 +1,9 @@
 // The worker that searches old messages on the device (main/52-search-in-the-device.ts starts it and asks it): it
 // reads every chat's kept history (IndexedDB weft-offline, hist:<id>) into the index of device-search.ts, off the
-// window's own thread, and reads a found message back from its copy. Nothing here asks asus.
+// window's own thread, and reads a found message back from its copy. Nothing here asks asus. The index of each chat is
+// kept beside its copy (words:<id>), as reading and splitting hundreds of thousands of messages at every start took a
+// slow laptop's core for 8 s. Whoever writes the copy puts a number there instead (keep-worker.ts), so an index is always
+// of the copy beside it.
 // A question never waits for a copy: what was written again is indexed while nobody asks, and a question that comes
 // meanwhile is answered in between.
 //   in:  { op: 'load' }                      read every copy                    out: { op: 'ready', rooms, messages, upTo }
@@ -8,19 +11,19 @@
 //        { op: 'soon' }                      Ctrl+K opened: a question is near
 //        { op: 'find', n, stems, limit }     the newest messages with the stems out: { op: 'found', n, hits: [{ ev, text, by? }] }
 //        { op: 'said', n, ids: [room, id][] } these messages as the copies hold them out: { op: 'said', n, said: ({ sender, gone?, edits: [{ id, at, text }] } | null)[] }
-import { chunkOf, chunkSteps, editsFor, editsOf, findIn, goneOf, keptText, slimHit, type Chunk, type KeptEv } from './device-search.ts';
+import { WORDS_FORM, chunkOf, chunkSteps, editsFor, editsOf, findIn, goneOf, keptText, slimHit, type Chunk, type KeptEv } from './device-search.ts';
 
 type Question = { op: 'find'; n: number; stems: string[]; limit: number } | { op: 'said'; n: number; ids: [string, string][] };
 type Ask = Question | { op: 'load' } | { op: 'soon' } | { op: 'room'; id: string };
 const say = (m: unknown) => (self as unknown as { postMessage: (m: unknown) => void }).postMessage(m);
 
 let db: Promise<IDBDatabase> | null = null;
-const store = async () => (await (db ||= new Promise<IDBDatabase>((resolve, reject) => {
+const store = async (mode: IDBTransactionMode = 'readonly') => (await (db ||= new Promise<IDBDatabase>((resolve, reject) => {
   const req = indexedDB.open('weft-offline', 1);
   req.onupgradeneeded = () => req.result.createObjectStore('kv');
   req.onsuccess = () => resolve(req.result);
   req.onerror = () => reject(req.error);
-}))).transaction('kv').objectStore('kv');
+}))).transaction('kv', mode).objectStore('kv');
 const ask = <T>(req: IDBRequest<T>) => new Promise<T>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
 
 const chunks = new Map<string, Chunk>();
@@ -35,16 +38,43 @@ function put(id: string, c: Chunk | null) {
   if (c) chunks.set(id, c); else chunks.delete(id);
 }
 const index = (id: string, events: KeptEv[]) => put(id, events.length ? chunkOf(id, events) : null);
-const copy = async (id: string) => (await ask((await store()).get(`hist:${id}`) as IDBRequest<KeptEv[] | undefined>)) || [];
 
+/** What lies at words:<id>: a chat's index, or the number its copy was written under since. */
+type Words = { v: number; chunk: Chunk } | number | undefined;
+const mark = (w: Words) => (typeof w === 'number' ? w : 0);
+/** These chats' copies, and the mark each was read under. */
+async function read(ids: string[]) {
+  const st = await store();
+  return Promise.all(ids.map(async (id) => {
+    const [events, words] = await Promise.all([ask(st.get(`hist:${id}`) as IDBRequest<KeptEv[] | undefined>), ask(st.get(`words:${id}`) as IDBRequest<Words>)]);
+    return { id, events: events || [], mark: mark(words) };
+  }));
+}
+/** Keeps these chats' indexes on the device, unless a copy was written since it was read. */
+async function keepWords(of: { id: string; mark: number }[]) {
+  const st = await store('readwrite');
+  await Promise.all(of.map(async ({ id, mark: was }) => {
+    const chunk = chunks.get(id), key = `words:${id}`;
+    if (chunk && mark(await ask(st.get(key) as IDBRequest<Words>)) === was) await ask(st.put({ v: WORDS_FORM, chunk } satisfies Words, key));
+  })).catch(() => {}); // no room on the device: indexed again at the next start
+}
+
+const ofKind = (kind: string, after = '') => IDBKeyRange.bound(`${kind}:${after}`, `${kind}:\uffff`, !!after);
 async function load() {
-  const keys = await ask((await store()).getAllKeys(IDBKeyRange.bound('hist:', 'hist:￿'))) as string[];
-  // a few copies per transaction: the window's own writes get their turn in between
-  for (let i = 0; i < keys.length; i += 50) {
-    const st = await store();
-    const part = keys.slice(i, i + 50);
-    const got = await Promise.all(part.map((key) => ask(st.get(key) as IDBRequest<KeptEv[] | undefined>)));
-    part.forEach((key, j) => index(key.slice(5), got[j] || []));
+  const lack = new Set((await ask((await store()).getAllKeys(ofKind('hist'))) as string[]).map((key) => key.slice(5)));
+  // some per transaction: the window's own writes get their turn in between
+  for (let after = '', more = true; more;) {
+    const st = await store(), range = ofKind('words', after);
+    const [keys, words] = await Promise.all([ask(st.getAllKeys(range, 200)) as Promise<string[]>, ask(st.getAll(range, 200) as IDBRequest<Words[]>)]);
+    words.forEach((w, i) => { const id = keys[i]!.slice(6); if (typeof w === 'object' && w.v === WORDS_FORM && lack.delete(id)) put(id, w.chunk); });
+    more = keys.length === 200;
+    after = keys.at(-1)?.slice(6) || '';
+  }
+  const ids = [...lack];
+  for (let i = 0; i < ids.length; i += 50) {
+    const got = await read(ids.slice(i, i + 50));
+    for (const { id, events } of got) index(id, events);
+    await keepWords(got);
   }
 }
 
@@ -52,7 +82,7 @@ async function copyOf(id: string) {
   let c = held.get(id);
   held.delete(id);
   if (!c) {
-    const events = await copy(id);
+    const { events } = (await read([id]))[0]!;
     const gone = goneOf(events);
     c = { events, gone, edits: editsOf(events, gone) };
   }
@@ -119,13 +149,13 @@ async function answer() {
   }
 }
 async function indexAgain(id: string) {
-  const events = await copy(id);
+  const [got] = await read([id]), { events } = got!;
   held.delete(id);
   if (!events.length) return put(id, null);
   const steps = chunkSteps(id, events);
   for (let till = performance.now() + 8; ;) {
     const step = steps.next();
-    if (step.done) return put(id, step.value);
+    if (step.done) { put(id, step.value); return keepWords([got!]); }
     if (performance.now() < till) continue;
     await wait(0);
     await answer();

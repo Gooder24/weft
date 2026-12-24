@@ -52,6 +52,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   between keys (`refreshNews`), older messages and Ctrl+F redraw the chat alone (`renderChat`), a bubble is kept until
   something it shows changes (`bubbleReads`), what several views work out is worked out once a draw (`app/src/keep.ts`),
   the device's copies are written by `app/src/keep-worker.ts`, their pages never enter the chat's own room (`pageRoom`).
+  Ctrl+K's index of old messages lies beside each copy (`words:<id>`, `app/src/search-worker.ts`), so a start does not read
+  every message again: whoever writes `hist:<id>` marks it as old in the same transaction, and a change of what is read of a
+  message (`keptText`, `words.ts`) raises `WORDS_FORM`.
   A picked chat is drawn before the list beside it
   (`renderOpened`), the first one after a start as fast as the next, as a made-up chat is drawn out of sight in idle
   moments (`69-first-chat.ts`), news is drawn in two halves (`renderList`, `renderBeside`), a chat's model takes a new

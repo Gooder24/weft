@@ -14,4 +14,6 @@ Robím aj: nájdenú starú správu medzitým jej autor na sieti odstráni.
 Vidím: Ctrl+K ju už neukáže, hoci jej slová sú ešte v kópii.
 Robím aj: otvorím Nastavenia → Správy.
 Vidím: „Správy v zariadení“ hovorí, či Ctrl+K hľadá staré správy v zariadení, alebo sa na ne ešte pýta aj servera.
+Robím aj: zavriem Weft, otvorím ho znova a hneď hľadám starú správu.
+Vidím: nájde ju bez čakania: slová chatov si Weft necháva v zariadení a pri štarte ich nečíta zo všetkých správ znova.
 Poznámka: od 2026-12-11. Kým zariadenie nemá všetko (chat ešte nie je celý, prišli správy mimo kópie, kópie sa ešte čítajú), pýta sa Weft asusu ako predtým, takže výsledky nie sú nikdy horšie. Index drží worker v pamäti (na x270 okolo 45 MB), v desktopovej appke sa načíta sám po štarte, inde pri prvom Ctrl+K.

@@ -13,6 +13,16 @@ const unmark = (room: string) => new Promise<boolean>((done) => {
   };
 });
 
+/** In the page: how many chats' copies the device holds, and how many of those with the index Ctrl+K reads at a start. */
+const indexes = () => new Promise<[number, number]>((done) => {
+  const req = indexedDB.open('weft-offline', 1);
+  req.onerror = () => done([1, 0]);
+  req.onsuccess = () => {
+    const st = req.result.transaction('kv').objectStore('kv'), a = st.count(IDBKeyRange.bound('hist:', 'hist:\uffff')), b = st.getAll(IDBKeyRange.bound('words:', 'words:\uffff'));
+    b.onsuccess = () => { req.result.close(); done([a.result, b.result.filter((w) => typeof w === 'object').length]); };
+  };
+});
+
 /** The desktop app (its own window, as on x270) reads the copies by itself: its Settings say that Ctrl+K searches on the
  *  device without Ctrl+K ever being pressed there. */
 async function desktopApp(w: Weft) {
@@ -160,6 +170,8 @@ async function inBrowser(w: Weft) {
       await page.waitForSelector('.cmdinput', { timeout: 5000 });
       await key('Escape');
       await settings('[data-search=device]', 40000); // the copies are read again, and hold everything
+      const [copies, kept] = await page.evaluate(indexes);
+      if (kept < copies) fail(`index starých správ ostal v zariadení len pre ${kept} z ${copies} chatov, ďalší štart by ostatné čítal celé znova`);
       asked.length = 0;
     };
     await start();

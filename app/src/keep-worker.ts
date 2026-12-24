@@ -43,6 +43,7 @@ async function add(id: string, sent: [string, unknown][]) {
   await kv('readwrite', (st) => {
     const get = st.get(`hist:${id}`) as IDBRequest<KeptMsg[] | undefined>;
     get.onsuccess = () => { st.put(mergeKept(get.result || [], events), `hist:${id}`); };
+    st.put(Date.now() + Math.random(), `words:${id}`); // its kept index is of the copy before (search-worker.ts)
     if (sent.length) {
       const was = st.get(`sent:${id}`) as IDBRequest<[string, unknown][] | undefined>;
       was.onsuccess = () => { st.put([...new Map([...(was.result || []), ...sent])], `sent:${id}`); };
