@@ -17,8 +17,9 @@ import type { Kind, Prefs, Rule, Rules, Seen, Sender, Thread } from '../mail-sen
 // in ../mail-senders.ts.
 
 export const mailRules = () => (S.account[SENDERS] || {}) as Rules;
-export const mailSeen = () => (S.account[SEEN_MAIL] || {}) as Seen;
-export const mailPrefs = () => (S.account[MAIL_PREFS] || {}) as Prefs;
+const NONE = {}; // the same one each time: the lists below are made again only when one of these changes
+export const mailSeen = () => (S.account[SEEN_MAIL] || NONE) as Seen;
+export const mailPrefs = () => (S.account[MAIL_PREFS] || NONE) as Prefs;
 /** A mail thread's sender as the archive names it (its newest mail of someone else), kept by takeArchiveChats. */
 export const senderOf = (r: Room | null | undefined) => r?.mailFrom || '';
 /** A thread of an address Karchi wants, newer than his word: it is in the inbox like a work address's (workMailNew). */

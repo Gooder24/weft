@@ -3,7 +3,8 @@ import type { Inbox, InboxEntry } from '../types.ts';
 import { noteAccount, INBOX, S, preview, putAccount, render } from './all.ts';
 // ------------------------------------------------------------------ inbox
 
-export const inboxState = () => (S.account[INBOX] || {}) as Inbox;
+const NONE: Inbox = {}; // the same one each time: lists made from it are kept until it changes
+export const inboxState = () => (S.account[INBOX] || NONE) as Inbox;
 export let inboxTimer: ReturnType<typeof setTimeout> | undefined;
 /** A change of one chat's inbox state: a field set, or null or false to clear it. */
 export type InboxPatch = { [K in keyof InboxEntry]?: InboxEntry[K] | null };

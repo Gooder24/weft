@@ -190,13 +190,14 @@ export const alikeNames = (a: Set<string>, b: Set<string>): boolean => (a.size >
 /** For each chat with name words, the chats of other networks whose names are alike. */
 export function alikeChats(words: Map<Room, Set<string>>): Map<Room, Room[]> {
   const byWord = new Map<string, Room[]>();
-  for (const [r, w] of words) for (const x of w) byWord.set(x, [...(byWord.get(x) || []), r]);
+  for (const [r, w] of words) for (const x of w) { const rs = byWord.get(x); if (rs) rs.push(r); else byWord.set(x, [r]); }
   const near = new Map<Room, Room[]>();
   for (const [r, w] of words) near.set(r, [...new Set([...w].flatMap((x) => byWord.get(x)!))].filter((y) => y !== r && y.app !== r.app && alikeNames(w, words.get(y)!)));
   return near;
 }
 
 export let nameMemo = { key: -1 } as NameIndex;
+const nameOf = new WeakMap<Room, { version: number; sig: string; words: { exact: string[]; loose: string[] } | null }>();
 /** Each live one-to-one chat's name words, computed again only when chats change. `exact` and `near`: the names as
  *  written, for automatic merging. `likely`: with short first names too, the chats to suggest, each the only such chat
  *  of its network both ways. */
@@ -204,14 +205,26 @@ export function nameIndex() {
   let key = S.rooms.size;
   for (const r of S.rooms.values()) key += r.version || 0;
   if (nameMemo.key === key) return nameMemo;
+  // A message changes its room, not its people's names: the chats are compared again only when a name did.
+  let named = 0, same = true;
+  for (const r of S.rooms.values()) {
+    const had = nameOf.get(r);
+    if (had?.version === (r.version || 0)) { if (had.words) named++; continue; }
+    const w = canMerge(r) ? nameWords(r) : [];
+    const words = w.length ? { exact: w, loose: nameWords(r, true) } : null;
+    const sig = words ? `${words.exact.join(' ')}|${words.loose.join(' ')}` : '';
+    if (had?.sig !== sig) same = false;
+    nameOf.set(r, { version: r.version || 0, sig, words });
+    if (words) named++;
+  }
+  if (same && nameMemo.exact?.size === named) { nameMemo.key = key; return nameMemo; }
   const exact = new Map<Room, Set<string>>();
   const loose = new Map<Room, Set<string>>();
   for (const r of S.rooms.values()) {
-    if (!canMerge(r)) continue;
-    const w = nameWords(r);
-    if (!w.length) continue;
-    exact.set(r, new Set(w));
-    loose.set(r, new Set(nameWords(r, true)));
+    const words = nameOf.get(r)?.words;
+    if (!words) continue;
+    exact.set(r, new Set(words.exact));
+    loose.set(r, new Set(words.loose));
   }
   const near = alikeChats(exact);
   const all = alikeChats(loose);
@@ -449,10 +462,11 @@ function* chatEntrySteps(all: boolean, extra: Set<string> | null): Generator<voi
   const list: Entry[] = threads().map((t): Entry => ({ key: t.id, kind: 'thread', app: 'edupage', thread: t, title: titleOf(t), last: t.last, count: isUnread(t) ? 1 : 0 }));
   const muted = mutedRooms();
   const off = serversOff();
+  const stashed = stashedRooms();
   let n = 0;
   for (const r of S.rooms.values()) {
     if (!(++n % 50)) yield;
-    if (r.archiveOnly && !all && r.id !== S.selected && !extra?.has(r.id) && !stashedRooms().has(r.id) && !unsentIn(r.id) && !workMailNew(r)) continue;
+    if (r.archiveOnly && !all && r.id !== S.selected && !extra?.has(r.id) && !stashed.has(r.id) && !unsentIn(r.id) && !workMailNew(r)) continue;
     if (!isChat(r) || serverOff(r, off) || (!all && shipmentAway(r))) continue; // shipments in Feed (50-shipments.ts)
     const m = roomModel(r);
     if (r.archiveOnly) {
