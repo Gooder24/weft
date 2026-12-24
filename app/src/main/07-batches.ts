@@ -495,7 +495,8 @@ export function firstNew(r: Room, count: number, receipt: string | undefined) {
   const mine = list.findLastIndex((ev) => ev.sender === S.userId && !mirrorMark(ev));
   const read = r.events.get(receipt!)?.origin_server_ts;
   // By position, not time: an album's photos share one timestamp. A receipt on a reaction falls back to its time.
-  const at = list.findIndex((ev) => ev.event_id === receipt);
+  // Looked for from the newest one: that is where a receipt nearly always is.
+  const at = receipt ? list.findLastIndex((ev) => ev.event_id === receipt) : -1;
   const after = read ? Math.max(mine, at >= 0 ? at : list.findLastIndex((ev) => ev.origin_server_ts <= read)) : mine;
   const others = list.slice(after + 1).filter((ev) => ev.sender !== S.userId);
   const ev = read ? others[0] : others.at(-Math.min(count, others.length));
