@@ -1,7 +1,7 @@
 import type { Content, Ev, Overlay, Room, RoomModel } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened, type RelayItem, renderViewer } from './all.ts';
+import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened, type RelayItem, renderViewer, listWaits } from './all.ts';
 // ------------------------------------------------------------------ forward: a message again, in another chat
 /** The content a forwarded copy carries: its text (msgtype m.text) or its file, as Matrix keeps it. */
 type FwdContent = { msgtype: string; body: string; [k: string]: unknown };
@@ -237,7 +237,7 @@ export function markRoomRead(r: Room, force = false) {
   // Mail is read in Weft only (the archive is read-only): the newest mail of the thread is kept as seen, wherever it was
   // opened (Ctrl+é, Ctrl+K, Maily, outside a reading window), so it never comes into the inbox as new later (Karchi,
   // 2026-12-22: „keď dám seen tak som si logicky ten mail pozrel“).
-  if (r?.archiveOnly && MAIL_APPS.includes(r.app as string) && !r.archiveLastMine && !mailOpened(r) && (force || !preview())) { const seen = r.archiveLast || 0; setTimeout(() => { if ((inboxState()[r.id]?.seen || 0) < seen) setChatState(r.id, { seen }); }); }
+  if (r?.archiveOnly && MAIL_APPS.includes(r.app as string) && !r.archiveLastMine && !mailOpened(r) && (force || !preview())) { const seen = r.archiveLast || 0; setTimeout(() => { if ((inboxState()[r.id]?.seen || 0) < seen) setChatState(r.id, { seen }, !listWaits); }); }
   if (r?.archiveOnly || (preview() && !force)) return; // Karchi's own „Prečítané“ goes out at once
   // A receipt there tells WhatsApp Karchi saw the person's status: they would find him among its viewers.
   if (r?.statusRoom) return;

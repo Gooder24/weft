@@ -602,19 +602,23 @@ export function renderPanelSoon() {
 }
 /** A chat was just picked in the list: it is drawn first, alone with its row marked, and the list beside it (one less
  *  unread, another title) right after it is on the screen. */
+export let listWaits = false; // the list is about to be drawn: what the opening changes in it needs no draw of its own
 export function renderOpened() {
   const open = lastDrawn?.list.find((e) => e.key === selKey());
-  const row = open?.kind === 'room' && !newsWaits() && document.querySelector<HTMLElement>(`.sidelist > .item[data-key="${CSS.escape(open.key)}"]`);
-  if (!row) return render();
+  if (open?.kind !== 'room' || newsWaits()) return render();
+  const row = document.querySelector<HTMLElement>(`.sidelist > .item[data-key="${CSS.escape(open.key)}"]`);
+  if (!row && S.box !== 'mail') return render(); // Maily's rows are senders
   const was = lastDrawn!;
-  lastDrawn = { ...was, open: open! };
-  opening = true;
+  lastDrawn = { ...was, open };
+  opening = listWaits = true;
   renderChat();
-  if (!opening) return; // the whole window was drawn
+  if (!opening) { listWaits = false; return; } // the whole window was drawn
   opening = false;
-  for (const x of document.querySelectorAll('.sidelist > .item.sel')) x.classList.remove('sel');
-  row.classList.add('sel');
-  requestAnimationFrame(() => setTimeout(refreshNews));
+  if (row) {
+    for (const x of document.querySelectorAll('.sidelist > .item.sel')) x.classList.remove('sel');
+    row.classList.add('sel');
+  }
+  requestAnimationFrame(() => setTimeout(() => { listWaits = false; refreshNews(); }));
 }
 /** The calendar moved, opened something or takes letters: it is drawn alone where it stands at home, the chats beside
  *  it stay as they are on the screen. With a chat, a panel, a window or Feed there everything is drawn. */

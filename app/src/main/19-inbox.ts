@@ -10,14 +10,14 @@ export let inboxTimer: ReturnType<typeof setTimeout> | undefined;
 export type InboxPatch = { [K in keyof InboxEntry]?: InboxEntry[K] | null };
 /** Changes the server has not confirmed yet, in order: a window closed meanwhile leaves them for the next start (03-offline.ts). */
 export const inboxLate: [string, InboxPatch][] = [];
-/** Changes a chat's inbox state (null clears a field) and saves it a moment later. */
-export function setChatState(key: string, patch: InboxPatch) {
+/** Changes a chat's inbox state (null clears a field) and saves it a moment later; `draw` false: the caller draws it. */
+export function setChatState(key: string, patch: InboxPatch, draw = true) {
   if (preview()) (S.previewPatches ||= []).push([key, patch]); // laid over the server's inbox state after the first sync
   inboxLate.push([key, patch]);
   S.account[INBOX] = patchInbox({ ...inboxState() }, key, patch);
   noteAccount(INBOX);
   saveInboxSoon();
-  render();
+  if (draw) render();
 }
 /** `all` (a copy of the inbox state) with one chat's fields changed; null or false clears a field. */
 export function patchInbox(all: Inbox, key: string, patch: InboxPatch) {
