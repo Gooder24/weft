@@ -17,7 +17,7 @@ import { S, closeMembers, focusBox, galDraw, mediaLoading, membersPop, opaque, o
  *  and so do an old message's from the archive. */
 export function galleryOf(r: Room) {
   const m = roomModel(r);
-  return m.messages.filter((ev) => !ev.pending && !isRedacted(m, ev)).flatMap((ev) => {
+  return m.messages.filter((ev) => !ev.pending && !isRedacted(m, ev)).flatMap((ev): Pic[] => {
     if (ev.archiveFiles) return archiveMedia(ev);
     const c = contentOf(m, ev);
     if (ev.type !== 'm.sticker' && !['m.image', 'm.video'].includes(c.msgtype!)) return [];
