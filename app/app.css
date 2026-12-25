@@ -1476,7 +1476,9 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .feed-actions svg { width: 16px; height: 16px; }
 /* Kalendarix reference: a full workspace, compact pixel type and calendar-colour fills. */
 /* The list keeps room for a name at every width (at 11 px a character is 7 px). */
-.shell { display: grid; grid-template-columns: clamp(250px, 24vw, 320px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+/* The list ends on a whole pixel (round): on a fraction the message box, drawn as a layer of its own, is smeared over two
+   pixels, blurry in every window whose 24 % is not whole. A browser without round() keeps the line before it. */
+.shell { display: grid; grid-template-columns: clamp(250px, 24vw, 320px) minmax(0, 1fr); grid-template-columns: clamp(250px, round(24vw, 1px), 320px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .home { display: flex; padding: 0; min-height: 0; overflow: hidden; }
 .home-calendar { display: flex; min-width: 0; flex: 1; height: auto; min-height: 0; padding: 0; border: 0; font: 11px/1.25 var(--font); }
 .home-start { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-width: 0; padding: 24px; text-align: center; color: var(--muted); background: var(--card); }
