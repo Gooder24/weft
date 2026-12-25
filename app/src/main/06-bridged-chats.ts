@@ -168,12 +168,16 @@ export function roomEvent(r: Room, ev: Ev, old: boolean = false) {
   if (!old) r.tip = ev.event_id; // sync brought it
 }
 
+/** While someone is being added to a group (71-add-to-group.ts): what the bridges answered meanwhile, by event, as an
+ *  invitation gets its answer the way a message does, also before its own request came back. */
+export const invited: { answers: Map<string, { ok: boolean; failed: boolean; reason: string }> | null } = { answers: null };
 /** Keeps what the room's bridge said of one of Karchi's messages. Only the bridge is believed: its own bot, and in a
  *  Discord DM the other person's ghost, as whom the legacy Discord bridge speaks there (nobody but the bridge can write
  *  as a ghost). A later word never takes back an earlier one (a delivery after the network took it, receipts in any order). */
 export function sendStatusIn(r: Room, ev: Ev) {
   const id = ev.content?.['m.relates_to']?.event_id;
   if (!id || ev.sender === S.userId || !((r.bridgebot ? ev.sender === r.bridgebot : isBot(ev.sender)) || (r.app === 'discord' && /^@discordg?_\d+:/.test(ev.sender)))) return;
+  invited.answers?.set(id, { ok: ev.content.status === 'SUCCESS', failed: /^FAIL/.test(ev.content.status || ''), reason: String(ev.content.message || ev.content.reason || '') });
   const was: Sent = r.sent.get(id) || { ok: false, to: [] };
   const to = Array.isArray(ev.content.delivered_to_users) ? ev.content.delivered_to_users.filter((u) => typeof u === 'string' && u !== S.userId) : [];
   const ok = was.ok || ev.content.status === 'SUCCESS';

@@ -24,7 +24,7 @@ export default async function (w: Weft) {
   await page.keyboard.press('Enter');
   await until(page, () => (document.querySelector<HTMLElement>('[data-scroll=chat]')?.innerText ?? '').includes('Podklady sú v priečinku'), 'príspevok sa v kanáli neukáže');
   await until(page, () => [...document.querySelectorAll('.msg.mine')].some((e) => e.textContent!.includes('Podklady sú') && !!e.querySelector('.mstate.untold'))
-    && (document.querySelector<HTMLElement>('[data-scroll=chat]')?.innerText ?? '').includes('Dobre, dám vedieť'), 'príspevok neodišiel do kanála alebo odpoveď naň neprišla');
+    && /Super, ďakujem!|Jasné 👍|Dobre, dám vedieť|Haha, presne tak|Ok, platí/.test(document.querySelector<HTMLElement>('[data-scroll=chat]')?.innerText ?? ''), 'príspevok neodišiel do kanála alebo odpoveď naň neprišla');
   await page.evaluate(() => { const m = [...document.querySelectorAll<HTMLElement>('.msg.mine')].find((e) => e.textContent!.includes('Podklady sú'))!; (m.querySelector('.bubble') ?? m).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 700, clientY: 400 })); });
   await until(page, () => [...document.querySelectorAll<HTMLElement>('button, [role=menuitem]')].some((e) => e.innerText.includes('Kopírovať')), 'pravý klik na príspevok neotvorí ponuku');
   const menu = await page.$$eval('[role=menu], .menu, .overlay', (m) => m.map((e) => (e as HTMLElement).innerText).join(' '));

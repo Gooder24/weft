@@ -240,7 +240,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Gmail, Superhuman, Clean Email and Inbox Zero do) never shows it again and unsubscribes, Ctrl+E „Videné“ and leaving
   a sender whose mail was in sight make it seen, and so does opening a mail anywhere (`seen` of its thread in the inbox
   state, `mailOpened`; Karchi, 2026-12-22): a seen mail is not in the inbox, also with the read chats shown, and with nothing
-  new the Maily row is gone (`features/maily-videne`); an account marked „Práca: do inboxu“ stays out of it. The connector
+  new the Maily row is gone (`features/maily-videne`); an account marked „Práca: do inboxu“ stays out of it. A sender's
+  page shows each mail's pictures small and its files, from Gmail and Outlook alike (`features/maily-prilohy`). The connector
   host (`server/connect/unsubscribe.ts`, `Host.optoutRound` each minute) takes every Nechcem two minutes after it
   (Chcem meanwhile sends nothing), five senders a round, and reads how the sender offers it from the List-Unsubscribe
   of its newest mail still in the mailbox (up to five tried) through the bridges' read-only `POST …/unsubscribe/headers`:
@@ -276,6 +277,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   each, signed in on Microsoft's page through Microsoft Graph Command Line Tools (no own app needed; an Entra app in
   `microsoft/state/microsoft-client.json` replaces it; he pastes the `http://localhost` address it redirects to). A work sign-in asks at once for the permissions of every Outlook and Teams feature Karchi left ticked (Settings → Účty → Outlook or Teams → „Čo smie Weft“, one choice for both, `POST /features`, `state/features.json`; mail and chats always; the bridge never uses what is off); where users may not consent, an admin grants all of it for the whole organization with one link (`weft ms-consent`, `GET /consent`, also in the refusal), and the next sign-in asks only for mail and chats. Outlook works like Gmail: all mail read-only into the
   archive (`archive:outlook:…`, „Odpovedať mailom“; new mail every 30 s), Nový mail and `weft mail` send through Graph (20 MB of files).
+  A mail's files are only listed in the archive (`message_media`, `outlook-…`; the bridge's table `outlook_files` says the
+  old mail was gone through): asus takes each from the mailbox once Weft opens it and keeps it, so a mail gone from the
+  mailbox before that has none.
   Teams one-to-one, group and meeting chats are real rooms through the appservice `appservices/teams.yaml`
   (ghosts `@teams_<Entra id>`, polled every 20 s): text, mentions, photos, files, replies, edits, deletions and
   reactions both ways, and Karchi's reading as Teams „videné“ (whole chat, only once he reached its newest message); an ended call or meeting comes as a call row („Call (3:12)“ marked `com.beeper.action_message`, `call_log`); Ctrl+N finds people of the school or work directory. Every chat Teams has gets a room once (its newest 20 messages, already read); older history is in the archive like Messenger's: the bridge's `GET /history` (the archive's bridge token) pages it as Weft scrolls, `bun main.ts history teams` (the archive) reads all of it ahead, photos into `archive/media/teams/`, files as their Teams link. Channels only those he turns on (below).
@@ -456,7 +460,11 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Check: `overenie/nova-sprava/run.sh`. „Nová
   skupina na WhatsAppe“ (also Ctrl+J) makes a group through the bridge's `POST /v3/create_group/group` after Karchi
   confirms; whom WhatsApp would not add gets the bridge's invitation in their chat only on a second yes. Check:
-  `overenie/whatsapp-skupina/run.sh` (the bridge faked). What tells people of one name apart (Karchi, 2026-12-17) stands
+  `overenie/whatsapp-skupina/run.sh` (the bridge faked). „Pridať človeka do skupiny…“ (a group's member list, its menu,
+  Ctrl+J; Karchi, 2026-12-25; `app/src/main/71-add-to-group.ts`) invites people of that network, on WhatsApp also saved
+  contacts and a full number, into a WhatsApp, Messenger or Instagram group whose bridge says it may (`member_actions`),
+  after a question, and says who did not get in and why (`features/pridat-cloveka-do-skupiny`). People on WhatsApp are named as Karchi saved
+  them in his phone (asus `whatsapp/config.yaml` `displayname_template` starts with `.FullName`, not the guests' one). What tells people of one name apart (Karchi, 2026-12-17) stands
   under each name: the @username, number or address from the bridge's identifiers, and from Weft's own route
   `GET /v3/weft/profile/<id>` who of the people Karchi follows follows them (Instagram, one query a person as an opened
   profile makes: the first five rows by themselves, others once marked; the bridge keeps an answer an hour, asks once in
@@ -597,6 +605,11 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   `desktop/main.js`; check `SPRAVY_SELFTEST=copy`, `desktop/selftest-copy.js`, under Xvfb with xclip). The open chat says
   „Skopírované“ centred under its last message (`typingPend`). An older message from the archive (a mail too) has ⋯ and the menu for copying only,
   never Upraviť or Odstrániť; an EduPage thread copies a notice or reply by its right click, and Ctrl+C its first message.
+- Deleting a message: „Odstrániť pre všetkých“ as long as the network lets him (WhatsApp 2 days), and on WhatsApp and X
+  „Odstrániť u mňa“ for any message, own or theirs, however old (Karchi, 2026-12-25): WhatsApp through the bridge's
+  `POST /v3/weft/delete-for-me/<room>/<event>` (`server/bridges/whatsapp-weft-delete.patch`, on top of
+  `whatsapp-weft-profile.patch`), never by a redaction of his, which would delete for everyone. Check:
+  `features/whatsapp-odstranit-u-mna`.
 - Forwarding any other message („Preposlať“: the bar over a message, its ⋯ menu, Ctrl+J for the newest) sends a copy
   into a picked chat as Karchi's own new message: text without the quote it answers or mentions, a file or voice
   message as the same upload; a note over the message box says whether it went. The picker, like „Keď odpíše…“, stands
@@ -884,7 +897,10 @@ aside; there is no `build.json` then, so `--check` says so. Checks:
 
 What Karchi uses is listed in `features/` (one file per feature, each with a browser check against the pretend
 server): `tools/browser-slot bun features/run.ts` runs them, `git push` runs the ones your change touches, and a
-feature is deleted or weakened only with his `Súhlas-Karchi:` trailer. How to prove a Weft change the way he will
+feature is deleted or weakened only with his `Súhlas-Karchi:` trailer. What every account must do (read, open a
+file, write, send a file, reply, react, edit, delete, find a person, add one to a group; Karchi, 2026-12-25) is `features/zaklad-uctov`: every
+account in `LINKS` and `APPS` is tried on all of it, the exceptions are listed in its `.md`, a new one needs his yes too,
+and a new network fails until it is in the check. How to prove a Weft change the way he will
 see it (plan, launch, doctor, drive, evidence): `.claude/skills/verify-weft/SKILL.md`.
 
 Real data through a tunnel, every write faked:

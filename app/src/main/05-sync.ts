@@ -33,7 +33,7 @@ export interface SyncData {
 export interface ArchiveChat {
   id: string; network: string; title?: string; to?: { account?: string; mail?: string; [k: string]: unknown } | null;
   /** `code`: a one-time code in it: the archive's word on the whole mail (server/archive/core.ts), else the worker's on the preview (keep-worker.ts). */
-  last?: { id: string; ts?: number | string; body?: string; me?: boolean; code?: boolean; [k: string]: unknown } | null;
+  last?: { id: string; ts?: number | string; body?: string; me?: boolean; code?: boolean; files?: Obj[]; [k: string]: unknown } | null;
 }
 
 // How far sync is, for the kept copy (main/03-offline.ts): a start goes on from there, so asus sends what is new and not
@@ -238,6 +238,10 @@ export function takeArchiveChats(chats: ArchiveChat[], gone: string[] = [], more
       r.events.set(chat.last.id, archivedEvent(r, chat.last as Archived));
       r.historyDone = false;
       r.version++;
+    } else if (chat.last?.files?.length) {
+      // The files of a message already here: a mail's come with the list since 2026-12-25, an Outlook one's even later.
+      const ev = r.events.get(chat.last.id)!;
+      if (ev.archived && JSON.stringify(ev.archiveFiles) !== JSON.stringify(chat.last.files)) { ev.archiveFiles = chat.last.files; r.version++; }
     }
   }
   for (const id of gone) if (S.rooms.get(id)?.archiveOnly) { S.rooms.delete(id); S.archiveGen++; }

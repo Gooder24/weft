@@ -1,9 +1,9 @@
 import { canRate, editImportance } from './61-labs.ts';
 import { T } from '../i18n.ts';
-import type { ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
+import type { CallError, ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
 export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
 import { icon } from '../icons.ts';
-import { atKeys, drawOlder, renderChat, ROOM_FEATURES, S, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn, renderOwn } from './all.ts';
+import { atKeys, drawOlder, renderChat, LINKS, ROOM_FEATURES, S, appOf, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, prov, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ editing and deleting own messages
 
 /** How long, and how many times, a network lets a sent message be edited or deleted (seconds), for a room
@@ -14,18 +14,21 @@ export const LIMITS: Record<string, { edit?: number; delete?: number; edits?: nu
   instagram: { edit: 900, edits: 5 },
 };
 /** A room's own announcement of what a message may do (com.beeper.room_features). */
-type RoomFeatures = { edit?: number; edit_max_age?: number; edit_max_count?: number; delete?: number; delete_max_age?: number };
-/** What the room's bridge says Karchi may do with a sent message (its com.beeper.room_features: a level above 0
- *  is allowed, ages in seconds), or LIMITS when it says nothing. */
-// What the room's bridge announces, else LIMITS by network. Of several announcements the one under the same
-// state key as the room's m.bridge wins, else the first by key; an empty one announces nothing.
-export function msgRules(r: Room): MsgRules {
-  if (phoneChat(r)) return { editOk: false, deleteOk: false }; // what the phone sent stays as it went
+type RoomFeatures = { edit?: number; edit_max_age?: number; edit_max_count?: number; delete?: number; delete_max_age?: number; delete_for_me?: boolean; member_actions?: { invite?: number } };
+/** What the room's bridge announces, if anything. Of several announcements the one under the same state key as the
+ *  room's m.bridge wins, else the first by key; an empty one announces nothing. */
+export function roomFeatures(r: Room): RoomFeatures | undefined {
   const bridgeKey = [...r.state.keys()].find((k) => k.startsWith('m.bridge|'))?.slice('m.bridge|'.length);
-  if (r.postRoom) return { editOk: false, deleteOk: false }; // a channel of Teams: only there
   const found = [...r.state].filter(([k, c]) => k.startsWith(`${ROOM_FEATURES}|`) && c && Object.keys(c).length)
     .map(([k, c]): [string, Content] => [k.slice(ROOM_FEATURES.length + 1), c]).sort(([a], [b]) => (a === bridgeKey ? -1 : b === bridgeKey ? 1 : a < b ? -1 : a > b ? 1 : 0));
-  const f = found[0]?.[1] as RoomFeatures | undefined;
+  return found[0]?.[1] as RoomFeatures | undefined;
+}
+/** What Karchi may do with a sent message: what the room's bridge says (a level above 0 is allowed, ages in seconds),
+ *  or LIMITS by network when it says nothing. */
+export function msgRules(r: Room): MsgRules {
+  if (phoneChat(r)) return { editOk: false, deleteOk: false }; // what the phone sent stays as it went
+  if (r.postRoom) return { editOk: false, deleteOk: false }; // a channel of Teams: only there
+  const f = roomFeatures(r);
   if (!f) return { editOk: true, deleteOk: true, ...(LIMITS[r.app!] || {}) };
   return { editOk: f.edit! > 0, edit: f.edit_max_age, edits: f.edit_max_count, deleteOk: f.delete! > 0, delete: f.delete_max_age };
 }
@@ -37,7 +40,12 @@ export function canEdit(r: Room, m: RoomModel, ev: Ev) {
 }
 // A call's line is the network's record of it, not a message Karchi wrote: it is never edited or deleted from here; nor
 // is a copy the archive keeps (an older message, a mail).
-export const canDelete = (r: Room, m: RoomModel, ev: Ev) => { const l = msgRules(r); return ev.sender === S.userId && !ev.pending && !ev.archived && !r.archiveOnly && !isRedacted(m, ev) && !callOf(ev) && l.deleteOk && ageOk(ev, l.delete); };
+const removable = (r: Room, m: RoomModel, ev: Ev) => !ev.pending && !ev.archived && !r.archiveOnly && !isRedacted(m, ev) && !callOf(ev);
+export const canDelete = (r: Room, m: RoomModel, ev: Ev) => { const l = msgRules(r); return ev.sender === S.userId && removable(r, m, ev) && l.deleteOk && ageOk(ev, l.delete); };
+/** „Odstrániť u mňa“: any message, own or theirs, however old, leaves Karchi's side only. WhatsApp does it through Weft's
+ *  own route of its bridge (server/bridges/whatsapp-weft-delete.patch), X by a plain deletion, as its bridge announces. */
+export const canForget = (r: Room, m: RoomModel, ev: Ev) => removable(r, m, ev)
+  && ((r.app === 'whatsapp' && !!r.bridgebot && !r.statusRoom) || !!roomFeatures(r)?.delete_for_me);
 /** The text of a message without the quote of the message it answers (the reply fallback). */
 export function plainBody(c: Content) {
   const body = c.body || '';
@@ -97,6 +105,24 @@ export async function saveEdit(r: Room) {
 export async function deleteMessage(r: Room, ev: Ev) {
   if (!confirm(T('Odstrániť správu pre všetkých?'))) return;
   await sendLocal(r, 'm.room.redaction', { redacts: ev.event_id }, T('Správu sa nepodarilo odstrániť.'));
+}
+export async function forgetMessage(r: Room, ev: Ev) {
+  const net = appOf(r.app)?.name || '', days = Math.round((msgRules(r).delete || 0) / 86400);
+  const late = ev.sender === S.userId && days && !canDelete(r, roomModel(r), ev) ? ' ' + T`Pre všetkých to ${net} dovolí len ${days} dni od odoslania.` : '';
+  if (!confirm(T`Odstrániť správu len u teba? Zmizne z Weftu aj z tvojho telefónu, ostatní ju uvidia ďalej.` + late)) return;
+  if (r.app !== 'whatsapp') return sendLocal(r, 'm.room.redaction', { redacts: ev.event_id }, T('Správu sa nepodarilo odstrániť.'));
+  const local = { event_id: txnId(), type: 'm.room.redaction', content: { redacts: ev.event_id }, redacts: ev.event_id, sender: S.userId!, origin_server_ts: Date.now() };
+  const show = (on: boolean) => { if (on) r.events.set(local.event_id, local); else r.events.delete(local.event_id); r.version++; renderOwn(); };
+  show(true);
+  try {
+    await prov(LINKS.find((a) => a.id === 'whatsapp')!, 'POST', `/weft/delete-for-me/${q(r.id)}/${q(ev.event_id)}`);
+    setTimeout(() => show(false), 10e3); // the bridge's own deletion came by sync long before
+  } catch (err) {
+    show(false);
+    const e = err as CallError;
+    alert(e.status === 404 && e.errcode !== 'M_NOT_FOUND' ? T('Tento WhatsApp most to ešte nevie. Odstráň ju v telefóne, zmizne aj tu.')
+      : e.errcode === 'M_NOT_FOUND' ? T('WhatsApp túto správu už nemá alebo nie je pripojený, takže ju nejde odstrániť.') : T('Správu sa nepodarilo odstrániť, WhatsApp neodpovedal. Skús to o chvíľu.'));
+  }
 }
 /** Shows an edit or a deletion at once and sends it; the server's copy replaces it when it comes back. */
 export async function sendLocal(r: Room, type: string, content: Content, failed: string) {
@@ -168,8 +194,9 @@ export function msgMenuView(o: Overlay) {
       ev.sender !== S.userId && !ev.archived && !r.archiveOnly && !isConnector(r) && !isBot(ev.sender) && !dmPartner(r) ? item(icon('label'), T`Prezývka pre ${memberName(r, ev.sender)}…`, null, () => openNickFor([ev.sender], networkName(r, ev.sender))) : null],
     // A shared post or reel: the one place besides Preposlať where its address shows.
     ((link) => (link ? [item(icon('forward'), T('Preposlať…'), null, () => openForward(link)), item(icon('link'), T('Kopírovať odkaz'), null, () => copyLink(link))] : []))(isRedacted(m, ev) ? '' : shareLink(contentOf(m, ev))),
-    // The one thing that reaches other people and cannot be undone: last, apart, in the error colour.
-    [canDelete(r, m, ev) ? item(icon('trash'), T('Odstrániť pre všetkých'), null, () => deleteMessage(r, ev), true) : null],
+    // What cannot be undone: last, apart; the one that reaches other people under it in the error colour.
+    [canForget(r, m, ev) ? item(icon('trash'), T('Odstrániť u mňa'), null, () => forgetMessage(r, ev)) : null,
+      canDelete(r, m, ev) ? item(icon('trash'), T('Odstrániť pre všetkých'), null, () => deleteMessage(r, ev), true) : null],
   ]);
 }
 

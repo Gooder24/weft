@@ -1,7 +1,7 @@
-import type { Ev, Room, RoomModel } from '../types.ts';
+import type { Ev, Obj, Room, RoomModel } from '../types.ts';
 import type { pollOf } from './all.ts';
 import { T } from '../i18n.ts';
-import { DISCORD_POLL, LINKS, S, call, contentOf, fileGet, h, linkReader, linkSight, linkVer, mediaCache, mediaHold, memberName, num, q, render, renderSoon, sendLocal, setLinkSight } from './all.ts';
+import { DISCORD_POLL, LINKS, MAIL_APPS, S, archiveMedia, call, contentOf, fileGet, h, linkReader, linkSight, linkVer, mediaCache, mediaHold, memberName, num, openViewer, q, render, renderSoon, sendLocal, setLinkSight } from './all.ts';
 // ------------------------------------------------------------------ shared reels and stories
 
 /* Instagram brings a reel or story shared in a chat as its picture until a client asks for the video, as Beeper
@@ -152,6 +152,43 @@ export async function archiveDownload(f: { id: string; name?: string }) {
   const a = h('a', { href: URL.createObjectURL(await res.blob()), download: f.name || 'subor' }) as HTMLAnchorElement;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+}
+
+/** An old message's text without the lines that name its files, which show as files: "[Súbor] name" from Discord, a
+ *  bare "[Fotka]" from an export, "[Príloha: name]" from a mail. */
+export const withoutFileLines = (text: string, files: Obj[]) => {
+  if (!files.length) return text;
+  const lines = new Set(files.flatMap((f) => {
+    const kind = ARCHIVE_KINDS[f.kind as keyof typeof ARCHIVE_KINDS] || T('Súbor');
+    return [`[${kind}] ${f.name}`, `[${kind}]`];
+  }));
+  const mailed = (line: string) => /^\[\p{L}+: /u.test(line) && files.some((f) => line.endsWith(`: ${f.name}]`));
+  return text.split('\n').filter((line) => !lines.has(line.trim()) && !mailed(line.trim())).join('\n').trim();
+};
+const opening = new Set<unknown>();
+/** A click on an old message's file (`n` in its archiveFiles): a picture or video opens, another file downloads. A mail's
+ *  picture asus has not taken from the mailbox yet (Outlook gives files one by one) is taken now and then opens; from
+ *  then on it shows in place. */
+export async function openArchiveFile(r: Room, ev: Ev, n: number) {
+  const f = ev.archiveFiles?.[n] as { id: string; name?: string; here?: boolean } | undefined;
+  if (!f) return;
+  const viewable = { ...ev, archiveFiles: ev.archiveFiles!.map((x, i) => (i === n ? { ...x, here: true } : x)) };
+  const picture = archiveMedia(viewable).find((x) => x.event_id === `${ev.event_id}#a${n}`);
+  if (!picture || (f.here !== true && !MAIL_APPS.includes(r.app as string))) return archiveDownload(f);
+  if (f.here !== true) {
+    if (opening.has(f.id)) return;
+    opening.add(f.id);
+    const res = await fileGet(`/_archive/media/${f.id}`).catch(() => null);
+    await res?.arrayBuffer().catch(() => null);
+    opening.delete(f.id);
+    if (!res?.ok) return void alert(res?.status === 404 ? T('Súbor už v schránke nie je, mail alebo príloha tam bola zmazaná.') : T('Súbor sa nepodarilo otvoriť, skús to o chvíľu.'));
+    const now = r.events.get(ev.event_id);
+    if (now) now.archiveFiles = viewable.archiveFiles;
+    r.version++;
+    render();
+    if (S.overlay) return; // something else was opened meanwhile
+  }
+  openViewer(r, picture.event_id);
 }
 
 export async function download(mxc: string, name?: string) {

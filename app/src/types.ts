@@ -216,7 +216,7 @@ export type SearchRow = { e: Entry; ev?: Ev; text?: string; sender?: string; who
 /** A bridge's contact or search result as Ctrl+N keeps it (the overlay's `contacts` and `found`; main/35 contactList, main/33 writeOther). */
 export type BridgeContact = { id?: string; name?: string; app?: string; avatar_url?: string; dm_room_mxid?: string; note?: string; login?: string; discord?: unknown; discordProfile?: string; [k: string]: unknown };
 /** A person of Ctrl+N's WhatsApp group form (main/37-new-whatsapp-group.ts): the id the bridge takes, the person as ghostKey names them. */
-export type GroupPerson = { id: string; key: string; name: string; avatar?: string; sortTs?: number; /** main/58-mirror.ts: their network and the chat with them */ app?: string; room?: string };
+export type GroupPerson = { id: string; key: string; name: string; /** their Matrix user, when `id` is the bridge's own */ mxid?: string; avatar?: string; sortTs?: number; /** main/58-mirror.ts: their network and the chat with them */ app?: string; room?: string };
 /** Ctrl+N's WhatsApp group form (main/37-new-whatsapp-group.ts): the people picked, the name, and where creating stands. */
 export type NewGroup = { name: string; picked: GroupPerson[]; state: 'idle' | 'creating'; error: string; checking: string };
 /** The form (main/58-mirror.ts) of a new copy: who reads it, then how. `made` is the chat already made, so a retry never makes a second. */

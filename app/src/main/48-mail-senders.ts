@@ -2,7 +2,7 @@ import type { Room } from '../types.ts';
 import { LANG, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { keptFor } from '../keep.ts';
-import { codesInInbox, inboxState, batchWindow, sk, MAIL_APPS, S, appOf, avatar, closeOverlay, dayLabel, fullDate, h, listDate, offered, preview, putAccount, render, renderMaily, roomModel, select, setBox, togglePanel, WORK, workMailAccount, workMailKeyed } from './all.ts';
+import { codesInInbox, inboxState, batchWindow, sk, MAIL_APPS, S, appOf, archiveMedia, avatar, closeOverlay, dayLabel, fullDate, h, listDate, mediaInPlace, offered, openArchiveFile, preview, putAccount, render, renderMaily, roomModel, select, setBox, sizeNote, togglePanel, withoutFileLines, WORK, workMailAccount, workMailKeyed } from './all.ts';
 import { MAIL_PREFS, SEEN_MAIL, SENDERS, decideRule, forgetSeen, groupSenders, isFresh, markSeen, newSince, rawCount, rawSenders, wanted } from '../mail-senders.ts';
 import { FORWARD, MAX_TO, readForward } from '../mail-forward.ts';
 import type { Forward, Forwards } from '../mail-forward.ts';
@@ -186,11 +186,24 @@ function hintOf(s: Sender) {
   if (s.threads.length === 1) return T('prvý mail od nich');
   return T`${mailsWord(s.threads.length)} od ${fullDate(s.threads.at(-1)!.ts)}`;
 }
-/** The newest mail's text of a thread, short. */
-function previewOf(id: string) {
+/** A thread's newest mail: its text, short, and its files, which open right here (Karchi, 2026-12-25: „nemôžem to
+ *  stiahnuť alebo pozrieť“). A picture shows small and opens large; another file downloads. */
+function newestOf(id: string) {
   const r = S.rooms.get(id);
-  const body = r ? String(roomModel(r).messages.at(-1)?.content?.body || '') : '';
-  return body.replace(/\s+/g, ' ').trim().slice(0, 200);
+  const ev = r && roomModel(r).messages.at(-1);
+  if (!r || !ev) return { text: '', files: null };
+  const files = ev.archiveFiles || [];
+  const pictures = archiveMedia(ev);
+  return {
+    text: withoutFileLines(String(ev.content?.body || ''), files).replace(/\s+/g, ' ').trim().slice(0, 200),
+    files: files.length ? h('div', { class: 'mailfiles' }, files.map((f, n) => {
+      const it = pictures.find((x) => x.file === f);
+      const name = String(f.name || T('Súbor')), open = () => { dropUnsub(); void openArchiveFile(r, ev, n); };
+      return it && it.content.msgtype === 'm.image'
+        ? h('button', { class: 'mthumb', 'data-key': `file:${f.id}`, title: name, 'aria-label': T`Otvoriť ${name}`, onclick: open }, mediaInPlace(it.content.url, 480, (url) => h('img', { src: url, alt: '' }), () => h('span', { class: 'mwait' })))
+        : h('button', { class: 'mfile', 'data-key': `file:${f.id}`, onclick: open }, icon('file'), `${name}${sizeNote(f.size as number | undefined)}`);
+    })) : null,
+  };
 }
 const SHOWN = 30; // threads drawn at first in the pane; „Ďalšie“ shows the rest
 export function senderPane() {
@@ -218,10 +231,13 @@ export function senderPane() {
       h('div', { class: 'from' }, h('b', {}, s.addr), ` · ${app?.name || s.app}${s.account ? ` ${s.account}` : ''}`),
       h('div', { class: 'reason' }, icon('eye'), h('span', {}, hintOf(s)))),
     h('div', { class: 'mails', 'data-scroll': `mail:${s.addr}` },
-      list.slice(0, more).map((t) => h('button', {
-        class: `mailrow${fresh.includes(t) ? '' : ' old'}`, 'data-key': t.id, title: T('Otvoriť mail'),
-        onclick: () => { dropUnsub(); select(t.id); },
-      }, h('time', {}, `${dayLabel(t.ts)} ${listDate(t.ts).includes(':') ? listDate(t.ts) : ''}`.trim()), h('b', {}, t.subject || T('(bez predmetu)')), h('p', {}, previewOf(t.id)))),
+      list.slice(0, more).map((t) => {
+        const last = newestOf(t.id);
+        return h('div', { class: 'mailitem', 'data-key': t.id }, h('button', {
+          class: `mailrow${fresh.includes(t) ? '' : ' old'}`, title: T('Otvoriť mail'),
+          onclick: () => { dropUnsub(); select(t.id); },
+        }, h('time', {}, `${dayLabel(t.ts)} ${listDate(t.ts).includes(':') ? listDate(t.ts) : ''}`.trim()), h('b', {}, t.subject || T('(bez predmetu)')), h('p', {}, last.text)), last.files);
+      }),
       list.length > more ? h('button', { class: 'ghost mmore', onclick: () => { S.mailMore = s.addr; renderMaily(); } }, T`Ďalšie: ${list.length - more}`) : null),
     flash,
     h('div', { class: 'mbar' },

@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer, renderOwn } from './all.ts';
+import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, canForget, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -897,7 +897,7 @@ export function msgActs(r: Room, m: RoomModel, ev: Ev, mine: boolean) {
     shareLink(contentOf(m, ev)) ? h('button', { class: 'qmenu', title: T('Preposlať…'), onclick: () => openForward(shareLink(contentOf(m, ev))!) }, icon('forward'))
       : forwardContent(m, ev) ? h('button', { class: 'qfwd', title: T('Preposlať'), onclick: () => forwardMessage(r, ev) }, icon('forward')) : null,
     contentOf(m, ev).msgtype === 'm.audio' && contentOf(m, ev).url ? h('button', { class: 'qmenu', title: T('Stiahnuť hlasovku'), onclick: () => downloadVoice(r, ev, contentOf(m, ev)) }, icon('download')) : null,
-    h('button', { class: 'qmenu', title: !mine ? T('Kopírovať a ďalšie') : canEdit(r, m, ev) || canDelete(r, m, ev) ? T('Kopírovať, upraviť, odstrániť, počkať na odpoveď') : T('Kopírovať, počkať na odpoveď'), onclick: (e: MouseEvent) => openMsgMenu(e, r, ev) }, icon('more-horizontal')));
+    h('button', { class: 'qmenu', title: !mine ? T('Kopírovať a ďalšie') : canEdit(r, m, ev) || canDelete(r, m, ev) || canForget(r, m, ev) ? T('Kopírovať, upraviť, odstrániť, počkať na odpoveď') : T('Kopírovať, počkať na odpoveď'), onclick: (e: MouseEvent) => openMsgMenu(e, r, ev) }, icon('more-horizontal')));
 }
 
 /** The reactions in the hover bar: the ones Karchi uses most, filled up with common ones. */

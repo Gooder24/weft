@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { BridgeContact, CallError, Child, GroupPerson, Obj, Overlay } from '../types.ts';
 import { icon } from '../icons.ts';
-import { APPS, LINKS, REMOTE_TIMEOUT, S, appLabel, avatar, call, closeOverlay, cmdInput, contactList, discordProfileUrl, dmPartner, eduChipOfGhost, eduDown, eduPick, eduPickView, entries, ghostKey, h, hiddenApps, highlighted, isPriamo, linkArchived, listScroll, mailAccounts, memberName, nameScore, norm, openDiscord, openMail, openNewChat, openRemote, prov, q, remoteAsk, remoteDrop, remoteSearch, remoteView, render, resultRow, select, togglePanel, txnId } from './all.ts';
+import { APPS, LINKS, REMOTE_TIMEOUT, S, appLabel, avatar, call, closeOverlay, cmdInput, contactList, discordProfileUrl, dmPartner, eduChipOfGhost, eduDown, eduPick, eduPickView, entries, entryRooms, ghostKey, h, hiddenApps, highlighted, isPriamo, linkArchived, listScroll, mailAccounts, memberName, nameScore, norm, openDiscord, openMail, openNewChat, openRemote, prov, q, remoteAsk, remoteDrop, remoteSearch, remoteView, render, resultRow, select, togglePanel, txnId } from './all.ts';
 // ------------------------------------------------------------------ new WhatsApp group
 /** A participant WhatsApp did not add: the bridge's invitation to the group, when it has one. */
 type FailedInvite = { user_mxid?: string; dm_room_mxid?: string; invite_content?: Obj; invite_event_type?: string };
@@ -32,24 +32,24 @@ export function openNewGroup() {
   openGroup(S.overlay!);
 }
 
-/** WhatsApp people Karchi can add: those of his WhatsApp chats, then the bridge's contacts. `id` is what the bridge
+/** People of a network (WhatsApp) Karchi can add to a group: those of his chats there, then the bridge's contacts. `id` is what the bridge
  *  takes (a ghost's Matrix id or a WhatsApp user id), `key` the person as ghostKey names them. */
-export function groupPeople(o: Overlay) {
+export function groupPeople(o: Overlay, app = 'whatsapp') {
   const out: GroupPerson[] = [];
   const seen = new Set<string>();
-  for (const e of entries(true, true)) {
-    if (e.kind !== 'room' || e.app !== 'whatsapp') continue;
-    const p = dmPartner(e.room);
+  for (const e of entries(true, true)) for (const r of entryRooms(e)) { // a merged chat's person too
+    if (r.app !== app || r.archiveOnly) continue;
+    const p = dmPartner(r);
     const key = p && ghostKey(p[0]);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push({ id: p[0], key, name: memberName(e.room, p[0]), avatar: p[1].avatar, sortTs: e.sortTs });
+    out.push({ id: p[0], key, name: memberName(r, p[0]), avatar: p[1].avatar, sortTs: e.sortTs });
   }
   for (const c of o.contacts || []) {
-    const key = `whatsapp:${c.id}`;
-    if (c.app !== 'whatsapp' || seen.has(key)) continue;
+    const key = `${app}:${c.id}`;
+    if (c.app !== app || seen.has(key)) continue;
     seen.add(key);
-    out.push({ id: c.id!, key, name: c.name || c.id!, avatar: c.avatar_url, sortTs: 0 });
+    out.push({ id: c.id!, key, name: c.name || c.id!, avatar: c.avatar_url, sortTs: 0, ...(typeof c.mxid === 'string' ? { mxid: c.mxid } : {}) });
   }
   return out;
 }

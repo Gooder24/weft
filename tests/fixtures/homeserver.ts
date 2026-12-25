@@ -86,6 +86,21 @@ const BRIDGES: Record<string, [string, string]> = {
   discordbot: ['discordbot', 'Discord bot'], // Karchi's own bot (server/connect/discord.ts)
   snapchat: ['snapchat', 'Snapchat'], // from the phone's notifications (server/connect/connectors/phone.ts SOCIAL)
 };
+// What each bridge announces of its rooms (com.beeper.room_features), as the real ones did on 2026-12-25; the legacy
+// Discord bridge, Teams and the connectors announce nothing. `members` only in groups.
+const META = { edit: 2, edit_max_age: 900, edit_max_count: 5, delete: 2, reaction: 2, reply: 2, members: { invite: 2, kick: 2 } };
+const FEATURES: Record<string, Json> = {
+  messenger: META, instagram: { ...META, members: { ...META.members, leave: 2 } },
+  whatsapp: { edit: 2, edit_max_age: 900, delete: 2, delete_max_age: 172800, reaction: 2, reply: 2, members: { invite: 2, kick: 2, leave: 2 } },
+  matrix: { edit: 2, delete: 2, reaction: 2, reply: 2 }, telegram: { edit: 2, delete: 2, reaction: 2, reply: 2 },
+  twitter: { edit: -2, delete: -2, delete_for_me: true, reaction: 2, reply: 2 },
+};
+// WhatsApp contacts Karchi saved in his phone and has no chat with: Nikola can be added to a group, Lea's privacy says no.
+const CONTACTS: Record<string, Json[]> = {
+  whatsapp: [['421900666111', 'Nikola Vážna'], ['421900666222', 'Lea Tichá']].map(([id, name]) => ({ id, name: `${name} (WA)`, mxid: `@whatsapp_${id}:${HS}`, identifiers: [`tel:+${id}`] })),
+  telegram: [{ id: '77000009', name: 'Tibor Telegramový', mxid: `@telegram_77000009:${HS}`, identifiers: ['telegram:tibor_tg'] }],
+};
+const PRIVATE = `@whatsapp_421900666222:${HS}`;
 const CHATS: Chat[] = [
   { id: 'tomas-m', net: 'messenger', people: ['tomas_m'], messages: [
     [190, 'tomas_m', 'Ideš v sobotu na ten koncert?'], [186, null, 'Asi hej, ešte riešim lístok'],
@@ -178,7 +193,10 @@ const MAIL: [string, string, string, [number, string | null, string, Json[]?][]]
     { id: 7003, name: 'stary-subor.bin', kind: 'file', mime: 'application/octet-stream', size: 5, here: false },
     { id: 7004, name: 'velka-mapa.png', kind: 'image', mime: 'image/png', size: 68, here: true, w: 4000, h: 3000 }]]]],
   ['gmail', 'kniznica', 'Pripomienka: vrátenie knihy', [[30 * 60, 'Mestská knižnica <kniznica@mesto.example>', 'Dobrý deň, výpožička „Malý princ“ končí o 3 dni.']]],
-  ['outlook', 'rozvrh', 'Zmena rozvrhu na budúci týždeň', [[4 * 60, 'Študijné oddelenie <studijne@skola.example>', 'V utorok odpadá 3. hodina, náhradou je konzultácia v piatok.']]],
+  ['outlook', 'rozvrh', 'Zmena rozvrhu na budúci týždeň', [[4 * 60, 'Študijné oddelenie <studijne@skola.example>', 'V utorok odpadá 3. hodina, náhradou je konzultácia v piatok.\n[Príloha: rozvrh-januar.png]\n[Príloha: konzultacie.docx]', [
+    // Outlook gives a mail's files one by one, so asus takes each once it is opened
+    { id: 7005, name: 'rozvrh-januar.png', kind: 'file', mime: 'image/png', size: 68, here: false },
+    { id: 7006, name: 'konzultacie.docx', kind: 'file', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 9, here: false }]]]],
   ['gmail', 'kod-412', 'Kód #412: Rust na mikrokontroléroch', [[2 * 60, 'Týždenník Kód <newsletter@kod.example>', 'Tento týždeň: Rust na mikrokontroléroch, nový Bun a prečo sa oplatí čítať zdrojáky.']]],
   ['gmail', 'kod-411', 'Kód #411: SQLite všade', [[6 * DAY / MIN, 'Týždenník Kód <newsletter@kod.example>', 'SQLite v prehliadači, na serveri aj v telefóne.']]],
   ['gmail', 'kod-410', 'Kód #410: Malé webové appky', [[13 * DAY / MIN, 'Týždenník Kód <newsletter@kod.example>', 'Ako postaviť appku bez frameworku.']]],
@@ -360,7 +378,8 @@ const FILES: [string, ArrayBuffer, string][] = [
   ['av-tomas-w', png('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO4U2GDFTEMLQkAOxFkASW8RxQAAAAASUVORK5CYII='), 'image/png'],
   ['foto1', PNG, 'image/png'], ['video1', bytes('video'), 'video/mp4'], ['video1t', PNG, 'image/png'],
   ['hlas1', bytes('hlas'), 'audio/ogg'], ['subor1', bytes('trasa'), 'application/gpx+xml']];
-const ARCHIVE_FILES: Record<string, [ArrayBuffer, string]> = { 7001: [PNG, 'image/png'], 7002: [bytes('%PDF-1.4'), 'application/pdf'], 7003: [bytes('stary'), 'application/octet-stream'], 7004: [PNG, 'image/png'] };
+const ARCHIVE_FILES: Record<string, [ArrayBuffer, string]> = { 7001: [PNG, 'image/png'], 7002: [bytes('%PDF-1.4'), 'application/pdf'], 7003: [bytes('stary'), 'application/octet-stream'], 7004: [PNG, 'image/png'],
+  7005: [PNG, 'image/png'], 7006: [bytes('docx'), 'application/octet-stream'] };
 /** Pictures the archive can make no thumbnail of (too large to decode there): the whole file comes, `?w=` answers 415. */
 const NO_THUMBNAIL = new Set(['7004']);
 /** An old Instagram chat of the export only the archive has: its folder ends with the thread's id, which the bridge
@@ -565,12 +584,42 @@ export class World {
       }
     } finally { this.telling = false; }
   }
-  setState(rid: string, type: string, content: Json) {
+  setState(rid: string, type: string, content: Json, key = '', by = ME) {
     const r = this.rooms.get(rid)!;
-    const e = this.event(rid, ME, Date.now(), type, content, '');
-    r.state = [...r.state.filter((x) => x.type !== type || x.state_key !== ''), e];
+    const e = this.event(rid, by, Date.now(), type, content, key);
+    r.state = [...r.state.filter((x) => x.type !== type || x.state_key !== key), e];
     r.timeline.push(e);
     this.change(rid, 'timeline', e);
+    return e.event_id;
+  }
+  /** Someone invited into a group: the bridge adds them there and they join, or the network refuses (their privacy). */
+  invites: string[] = [];
+  inviteTo(rid: string, user: string, content: Json) {
+    const id = this.setState(rid, 'm.room.member', content, user);
+    if (content.membership !== 'invite') return id;
+    this.invites.push(user);
+    setTimeout(() => {
+      const r = this.rooms.get(rid)!, name = (Object.values(CONTACTS).flat().find((c) => c.mxid === user)?.name ?? Object.values(PEOPLE).find(([u]) => u === user)?.[1] ?? user) as string;
+      if (user !== PRIVATE) { r.members.set(user, name); this.setState(rid, 'm.room.member', { membership: 'join', displayname: name }, user, user); }
+      const said = this.taken(r, id, Date.now(), user === PRIVATE ? 'failed to change participant: code 403' : '');
+      if (said) { r.timeline.push(said); this.change(rid, 'timeline', said); }
+    }, this.takeLag);
+    return id;
+  }
+  /** A message deleted: Karchi's own redaction, or (`by`) what the bridge takes out of the room after „delete for me“. */
+  forgotten: string[] = [];
+  redact(rid: string, target: string, txn?: string, by = ME) {
+    const r = this.rooms.get(rid)!;
+    const e = this.event(rid, by, Date.now(), 'm.room.redaction', { redacts: target });
+    (e as MEvent & { redacts?: string }).redacts = target;
+    if (txn) e.unsigned = { transaction_id: txn };
+    const gone = r.timeline.find((x) => x.event_id === target);
+    if (!gone) return null;
+    gone.content = {};
+    gone.unsigned = { redacted_because: e };
+    r.timeline.push(e);
+    this.change(rid, 'timeline', e);
+    return e.event_id;
   }
   /** A bridge makes a group of these people (POST …/create_group/group); what it was asked for is in `groups`. */
   groups: Json[] = [];
@@ -595,6 +644,40 @@ export class World {
       this.event(rid, people[0]![0], Date.now(), 'm.room.message', { msgtype: 'm.text', body: 'V sobotu na Rysy?' }));
     this.change(rid, 'join', null);
     return rid;
+  }
+  /** Files of the mails asus took from the mailbox (this server's only: the checks run beside each other). */
+  fetched = new Set<string>();
+  files = (list?: Json[]) => list?.map((f) => (this.fetched.has(String(f.id)) ? { ...f, here: true } : f));
+  /** The Matrix bridge's second login, Priamo (basics). */
+  priamo = false;
+  /** One chat and one group on every network a person has an account on, all alike (GET /_demo/basics): what every account
+   *  must do is tried in them (features/zaklad-uctov). In each their words, a picture and a file, the way bridges bring them. */
+  basics() {
+    this.priamo = true;
+    const at = (rid: string, who: string, ago: number, content: Json) => this.event(rid, who, Date.now() - ago * MIN, 'm.room.message', content);
+    const ghost: Record<string, string> = { messenger: 'facebook_190001', instagram: 'instagram_290001', whatsapp: 'whatsapp_421900190001', telegram: 'telegram_77190001', discord: 'discord_900000000000190001',
+      teams: 'teams_6f1c2a4e-0000-4000-8000-000000190001', matrix: 'matrix_zoe=3aexample.org', twitter: 'twitter_1500190001', priamo: 'matrix_zoe=3a=5b200=3aabcd=3a=3a1=5d' };
+    for (const [net, local] of Object.entries(ghost)) {
+      const b = BRIDGES[net === 'priamo' ? 'matrix' : net]!, zoe = `@${local}:${HS}`, bot = `@${net === 'priamo' ? 'matrix' : net}bot:${HS}`, name = `Zoe ${net}`;
+      for (const group of [false, true]) {
+        const id = `zaklad-${net}${group ? '-skupina' : ''}`, rid = `!${id}:${HS}`;
+        const r = this.room(rid, ME, group ? [[zoe, name], [`${zoe.replace(':', '9:')}`, `Yvo ${net}`]] : [[zoe, name]], group ? `Skupina ${net}` : undefined,
+          { bridgebot: bot, protocol: { id: b[0], displayname: b[1] }, channel: { id, displayname: group ? `Skupina ${net}` : name, ...(net === 'priamo' ? { 'fi.mau.receiver': '@you:[200:abcd::2]' } : {}) } });
+        const says = FEATURES[net === 'priamo' ? 'matrix' : net];
+        if (says) {
+          const { members: may, ...f } = says;
+          r.state.push(this.event(rid, bot, this.now - DAY, 'com.beeper.room_features', { ...f, ...(group && may ? { member_actions: may } : {}) }, id));
+        }
+        r.timeline.push(at(rid, zoe, 9, { msgtype: 'm.image', body: 'fotka.png', url: `mxc://${HS}/foto1`, info: { mimetype: 'image/png', w: 1600, h: 1200, size: 68 } }),
+          at(rid, zoe, 8, { msgtype: 'm.file', body: 'subor.gpx', url: `mxc://${HS}/subor1`, info: { mimetype: 'application/gpx+xml', size: 5 } }), at(rid, zoe, 7, { msgtype: 'm.text', body: `Ahoj z ${net}` }));
+        this.change(rid, 'join', null);
+      }
+    }
+    const edu = this.rooms.get(`!edupage:${HS}`)!, said = at(edu.id, PEOPLE.teacher![0], 6, { msgtype: 'm.text',
+      body: 'Ahoj z edupage\n\nPrílohy:\n- fotka.png: https://demo.edupage.org/files/fotka.png\n- subor.pdf: https://demo.edupage.org/files/subor.pdf' });
+    edu.timeline.push(said);
+    this.change(edu.id, 'timeline', said);
+    return Object.keys(ghost);
   }
   /** Someone of a chat writes (GET /_demo/say?chat=krivan&who=peter&text=…[&answer=…]): `chat` is its id here or a whole room id,
    *  `answer` words of the message it replies to. Gives the new event's id. */
@@ -661,6 +744,10 @@ export class World {
         if (c.server) bridge.network = { id: c.server[0], displayname: c.server[1] };
       }
       const r = this.room(rid, ME, members, c.name, bridge);
+      if (FEATURES[c.net]) {
+        const { members: may, ...f } = FEATURES[c.net]!;
+        r.state.push(this.event(rid, String(bridge!.bridgebot), this.now - 30 * DAY, 'com.beeper.room_features', { ...f, ...(c.name ? { member_actions: may } : {}) }, String((bridge!.channel as Json).id)));
+      }
       for (const [ago, who, text, content] of c.messages) r.timeline.push(this.event(rid, who ? person(who)[0] : ME, this.now - ago * MIN, 'm.room.message', { msgtype: c.track ? 'm.notice' : 'm.text', body: text, ...content }));
       // Old messages edited long ago: the edit follows its message in the timeline, so the devices' copies hold both.
       // (one of them twice)
@@ -935,13 +1022,13 @@ export class World {
     const old = this.linked.has(OLD_IG.chat) ? [] : [{ id: OLD_IG.chat, network: 'instagram', title: OLD_IG.title, to: { app: 'instagram', query: OLD_IG.query },
       last: { id: 'arch-ig-1', ts: this.now - OLD_IG.messages[1]![0] * MIN, sender: 'Ty', me: true, body: OLD_IG.messages[1]![2], preview: true } }];
     return [...old, ...this.more.chats, ...MAIL.map(([net, cid, subject, msgs]) => {
-      const [ago, sender, body] = msgs[msgs.length - 1]!;
+      const [ago, sender, body, files] = msgs[msgs.length - 1]!;
       const ts = this.arrived.get(cid) ?? this.now - ago * MIN;
       const from = msgs.findLast(([, who]) => who !== null)?.[1] ?? null;
       return { id: `archive:${net}:demo-${cid}`, network: net, title: `${MAIL_ACCOUNT[net]} · ${subject}`,
         to: { app: net, mail: addrOf(from), subject: `Re: ${subject}`, account: MAIL_ACCOUNT[net] },
-        // preview: the list's row is the message without its files, as the archive's (server/archive/core.ts)
-        last: { id: `arch-${cid}-${msgs.length - 1}${this.arrived.has(cid) ? `-${ts}` : ''}`, ts, sender: sender ?? 'Ty', me: sender === null, body, preview: true } };
+        // preview: the list's row is the message cut short, with its files, as the archive's (server/archive/core.ts)
+        last: { id: `arch-${cid}-${msgs.length - 1}${this.arrived.has(cid) ? `-${ts}` : ''}`, ts, sender: sender ?? 'Ty', me: sender === null, body, preview: true, ...(files ? { files: this.files(files) } : {}) } };
     })];
   }
 
@@ -952,7 +1039,7 @@ export class World {
     const more = this.more.messages?.(room);
     if (more) return more;
     const m = MAIL.find(([net, cid]) => room === `archive:${net}:demo-${cid}`);
-    return m ? m[3].map(([ago, sender, body, files], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, ...(files ? { files } : {}) })) : [];
+    return m ? m[3].map(([ago, sender, body, files], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, ...(files ? { files: this.files(files) } : {}) })) : [];
   }
 
   feedDoc() {
@@ -1062,7 +1149,12 @@ location.replace('/');
       if (rest === 'messages') return json({ chunk: [], start: q.get('from') ?? '', state: [] });
       if (rest === 'joined_members') return json({ joined: Object.fromEntries([...r.members].map(([u, n]) => [u, { display_name: n }])) });
       if (rest === 'members') return json({ chunk: r.state.filter((e) => e.type === 'm.room.member') });
-      if (rest.startsWith('state/') && m === 'PUT') { world.setState(rid, decodeURIComponent(rest.split('/')[1]!), await body()); return json({ event_id: '$state' }); }
+      if (rest.startsWith('state/') && m === 'PUT') {
+        const type = decodeURIComponent(rest.split('/')[1]!), key = decodeURIComponent(rest.split('/')[2] ?? '');
+        return json({ event_id: type === 'm.room.member' ? world.inviteTo(rid, key, await body()) : world.setState(rid, type, await body(), key) });
+      }
+      const redact = rest.match(/^redact\/([^/]+)\/(.+)$/);
+      if (redact && m === 'PUT') return json({ event_id: world.redact(rid, decodeURIComponent(redact[1]!), redact[2]) ?? '$gone' });
       if (rest.startsWith('state')) return json(rest === 'state' ? r.state : {});
       const send = rest.match(/^send\/([^/]+)\/(.+)$/);
       if (send && m === 'PUT') return json({ event_id: world.send(rid, decodeURIComponent(send[1] ?? ''), await body(), send[2] ?? '', o.answer ?? true) });
@@ -1140,7 +1232,20 @@ location.replace('/');
   async function bridge(req: Request, path: string) {
     const net = path.split('/')[2] ?? '';
     if (net === 'discord' && path.endsWith('/ping')) return json({ Discord: { logged_in: true, connected: true, id: '900000000000000000' } });
-    if (path.endsWith('/whoami')) return json({ logins: LOGINS[net] ?? [] });
+    if (path.endsWith('/whoami')) return json({ logins: [...LOGINS[net] ?? [], ...(net === 'matrix' && world.priamo ? [{ id: '@you:[200:abcd::2]', name: '@you:[200:abcd::2]', state: { state_event: 'CONNECTED' } }] : [])] });
+    if (CONTACTS[net] && path.endsWith('/v3/contacts')) return json({ contacts: CONTACTS[net] });
+    // server/bridges/whatsapp-weft-delete.patch: the bridge takes the message out of the room by itself
+    const forget = net === 'whatsapp' && req.method === 'POST' ? /\/v3\/weft\/delete-for-me\/([^/]+)\/([^/]+)$/.exec(path) : null;
+    if (forget) {
+      const [rid, target] = [decodeURIComponent(forget[1]!), decodeURIComponent(forget[2]!)];
+      if (!world.rooms.has(rid) || !world.redact(rid, target, undefined, `@whatsappbot:${HS}`)) return json({ errcode: 'M_NOT_FOUND', error: 'No such message on WhatsApp' }, 404);
+      world.forgotten.push(target);
+      return json({});
+    }
+    if (net === 'edupage' && path.endsWith('/weft/attachment')) { // its copy of a file, once Weft shows the message
+      const name = String(((await req.json().catch(() => ({}))) as Json).url).split('/').pop()!, picture = name.endsWith('.png');
+      return json({ name, url: `mxc://${HS}/${picture ? 'foto1' : 'subor1'}`, mimetype: picture ? 'image/png' : 'application/pdf', size: 68, ...(picture ? { w: 1600, h: 1200 } : {}) });
+    }
     if (net === 'telegram' && path.endsWith('/login/start/qr')) {
       return json({
         login_id: 'tg-qr-1',
@@ -1395,6 +1500,7 @@ location.replace('/');
       if (path === '/_demo/read') return json({ read: world.read(u.searchParams.get('chat') || '', u.searchParams.get('who') || '') });
       if (path === '/_demo/seen') return json({ taken: world.seenThere(u.searchParams.get('chat') || '', u.searchParams.get('text') || '') });
       if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
+      if (path === '/_demo/basics') return json({ nets: world.basics() });
       if (path === '/_demo/facegroup') return json({ room: world.faceGroup() });
       if (path === '/_demo/groups') return json({ groups: world.groups });
       if (path === '/_demo/mscal') { if (u.searchParams.has('consent')) world.ms.consent = u.searchParams.get('consent') === '1'; return json(world.ms.ops); }
@@ -1457,6 +1563,7 @@ location.replace('/');
         world.asked.push(u.pathname + u.search);
         const got = ARCHIVE_FILES[kept[1]!];
         if (got && u.searchParams.has('w') && NO_THUMBNAIL.has(kept[1]!)) return json({ error: 'no thumbnail of this file' }, 415);
+        if (got && Number(kept[1]) >= 7005) world.fetched.add(kept[1]!); // asus keeps what it took
         return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ error: 'no such file' }, 404);
       }
       if (path === '/_archive/search') return json({ results: world.more.search?.(u.searchParams.get('q') ?? '') ?? [] });

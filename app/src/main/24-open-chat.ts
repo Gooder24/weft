@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { Ev, MediaInfo, Room, RoomModel } from '../types.ts';
-import { locationCard, ARCHIVE_KINDS, S, archiveDownload, archiveMedia, callLabel, callOf, carouselOf, carouselStrip, contentOf, download, fetchReel, findIn, forwardOf, forwardView, gifVideo, h, isRedacted, linkCards, linkified, media, mediaInPlace, mediaLabel, memberName, mentionParts, mentionText, openViewer, pollIn, pollView, reelContent, reelState, shareLink, sharedVideo, sharedWords, sizeNote, videoStill, voiceView } from './all.ts';
+import { locationCard, S, archiveMedia, callLabel, callOf, carouselOf, carouselStrip, contentOf, download, fetchReel, findIn, forwardOf, forwardView, gifVideo, h, isRedacted, linkCards, linkified, media, mediaInPlace, mediaLabel, memberName, mentionParts, mentionText, openArchiveFile, openViewer, pollIn, pollView, reelContent, reelState, shareLink, sharedVideo, sharedWords, sizeNote, videoStill, voiceView, withoutFileLines } from './all.ts';
 // ------------------------------------------------------------------ open chat
 
 export function bubbleBody(r: Room, m: RoomModel, ev: Ev) {
@@ -75,16 +75,15 @@ export function bubbleBody(r: Room, m: RoomModel, ev: Ev) {
   // An old message's attachments (the archive keeps them, or fetches them from Discord when asked): their
   // "[Súbor] name" lines become the files themselves.
   const files = ev.archiveFiles || [];
-  // "[Súbor] name" from Discord, a bare "[Fotka]" from an export.
-  if (files.length) text = text.split('\n').filter((line) => !files.some((f) => [`[${ARCHIVE_KINDS[f.kind as keyof typeof ARCHIVE_KINDS] || T('Súbor')}] ${f.name}`, `[${ARCHIVE_KINDS[f.kind as keyof typeof ARCHIVE_KINDS] || T('Súbor')}]`].includes(line.trim()))).join('\n').trim();
+  text = withoutFileLines(text, files);
   // Mentions come as pills in formatted_body; the body may name them otherwise (Instagram: @username).
   const said = !files.length && c.format === 'org.matrix.custom.html' && typeof c.formatted_body === 'string' ? mentionParts(c.formatted_body) : null;
   // Its photos and videos show as the homeserver's do; the viewer pages through them with the chat's other ones.
   const pictures = ev.pending ? [] : archiveMedia(ev);
   return [text ? h('div', { class: 'mtext' }, c.msgtype === 'm.emote' ? `* ${memberName(r, ev.sender)} ` : null, said ? mentionText(said, findIn(ev)) : linkified(text, findIn(ev))) : null,
-    files.map((f) => {
+    files.map((f, n) => {
       const it = pictures.find((x) => x.file === f);
-      if (!it) return h('button', { class: 'mfile', onclick: () => archiveDownload(f as Parameters<typeof archiveDownload>[0]) }, icon('file'), `${f.name}${sizeNote(f.size as number | undefined)}`);
+      if (!it) return h('button', { class: 'mfile', onclick: () => openArchiveFile(r, ev, n) }, icon('file'), `${f.name}${sizeNote(f.size as number | undefined)}`);
       const video = it.content.msgtype === 'm.video';
       return h('button', { class: `mimg${video ? ' video' : ''}`, style: size(it.content.info), title: f.name, onclick: () => openViewer(r, it.event_id),
         'aria-label': mediaLabel(video ? T('Video') : T('Obrázok'), f.name as string | undefined) },

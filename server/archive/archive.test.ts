@@ -468,6 +468,58 @@ describe('the homeserver copy', () => {
   });
 });
 
+describe("a mail's files", () => {
+  test('the list says them, and an Outlook one comes from the bridge the first time it is opened, then from asus', async () => {
+    const c = archive('mail-files');
+    const uri = 'outlook-attachment/o/AAMk/f%2F1/mapa%20v%C3%BDletu.png';
+    c.run("INSERT INTO chats VALUES ('o1', 'outlook', 'ty@example.com · Mapa', 'archive:o1', 'outlook')");
+    c.run("INSERT INTO messages VALUES ('o1:1', 'o1', 1796000000000, 'Eva <eva@example.com>', 0, 'Mapa\n[Príloha: mapa výletu.png]')");
+    c.run('INSERT INTO message_media (message, position, kind, mime, bytes, original_uri) VALUES (?, 0, ?, ?, 9, ?)', ['o1:1', 'image', 'image/png', uri]);
+    const id = Number(c.query("SELECT rowid FROM message_media WHERE message = 'o1:1'").values()[0]![0]);
+    const files = () => (conversations(c).find((x) => x.id === 'archive:o1')!.last as { files?: unknown[] }).files;
+    expect(files()).toEqual([{ id, name: 'mapa výletu.png', kind: 'image', mime: 'image/png', size: 9, here: false }]);
+    expect((conversations(c).find((x) => x.id === 'archive:ig1')!.last as { files?: unknown[] }).files).toBeUndefined();
+
+    writeFileSync(join(dir, 'bridge-token'), 'secret\n');
+    const asked: (string | null)[] = [];
+    let there = false;
+    const bridge = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => {
+      const u = new URL(req.url);
+      if (u.pathname !== '/attachment' || req.headers.get('authorization') !== 'Bearer secret') return new Response('no', { status: 401 });
+      asked.push(u.searchParams.get('uri'));
+      return there ? new Response('PNG bytes') : new Response('gone', { status: 404 });
+    } });
+    BRIDGES.outlook = `http://127.0.0.1:${bridge.port}`;
+    const hs = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ user_id: ME }) });
+    const a = new Archive({ ...config({}), home: dir, db: join(dir, 'mail-files.db'), hs: `http://127.0.0.1:${hs.port}`, ownerFile: join(dir, 'files-owner'),
+      media: join(dir, 'media'), thumbs: join(dir, 'thumbs') });
+    const get = () => a.fetch(new Request(`http://archive/_archive/media/${id}`, { headers: { Authorization: 'Bearer good' } }));
+    try {
+      expect((await get()).status).toBe(502); // no longer in the mailbox: said, and asked again next time
+      there = true;
+      const res = await get();
+      expect([res.status, res.headers.get('content-type'), await res.text()]).toEqual([200, 'image/png', 'PNG bytes']);
+      expect(res.headers.get('content-disposition')).toContain("mapa%20v%C3%BDletu.png");
+      expect(await (await get()).text()).toBe('PNG bytes');
+      expect(asked).toEqual([uri, uri]);
+      expect(files()).toMatchObject([{ id, here: true, size: 9 }]);
+    } finally {
+      bridge.stop(true);
+      hs.stop(true);
+    }
+  });
+
+  test('the files of mail kept by their names only change the stamp once, so that devices read the mail again', () => {
+    const c = archive('files-stamp');
+    c.run('CREATE TABLE outlook_files (account TEXT PRIMARY KEY, next TEXT NOT NULL, done INTEGER NOT NULL)');
+    c.run("INSERT INTO outlook_files VALUES ('o', 'x', 0)");
+    const stamp = () => new Archive({ ...config({}), home: dir, db: join(dir, 'files-stamp.db'), media: join(dir, 'media'), thumbs: join(dir, 'thumbs') }).importsStamp();
+    const before = stamp();
+    c.run("UPDATE outlook_files SET next = '', done = 1");
+    expect(stamp()).toBe(`${before}+1`);
+  });
+});
+
 describe('older pages through a bridge', () => {
   test('pages until one brings a message, then knows the chat\'s start', async () => {
     const c = archive('bridge');

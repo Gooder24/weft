@@ -22,6 +22,11 @@ export const PROTOCOLS: Record<string, string> = {
 const S = `[${PY_SPACE}]`;
 export const DISCORD_CDN = new RegExp(`^https://cdn\\.discordapp\\.com/attachments/\\p{Nd}+/\\p{Nd}+/[^?#/${PY_SPACE}]+$`, 'u');
 
+/** A file of an Outlook mail the archive has not taken yet: the bridge gives it by this address (matrix-microsoft files.go). */
+export const OUTLOOK_FILE = 'outlook-attachment/';
+/** An attachment not on asus whose network still gives it once Weft asks. */
+export const askable = (uri: string) => DISCORD_CDN.test(uri) || uri.startsWith(OUTLOOK_FILE);
+
 /** Python's isinstance(v, int) as SQLite stores it (True is 1). */
 const pyIntOf = (v: unknown) => (typeof v === 'boolean' ? Number(v) : typeof v === 'number' && Number.isInteger(v) ? v : null);
 const positive = (v: unknown) => {
@@ -147,7 +152,7 @@ export function messagePolls(c: Database, ids: string[]) {
 /** The name a downloaded attachment gets: Discord's own, else what the export or the bridge called it. */
 export function mediaName(uri: string, path: string | null) {
   if (uri.startsWith('gmail-attachment/')) return unquote(uri.slice(uri.indexOf('/') + 1));
-  if (DISCORD_CDN.test(uri)) return unquote(uri.slice(uri.lastIndexOf('/') + 1));
+  if (askable(uri)) return unquote(uri.slice(uri.lastIndexOf('/') + 1));
   const bare = uri.split('?')[0]!;
   const name = !uri.startsWith('mxc://') ? bare.slice(bare.lastIndexOf('/') + 1) : '';
   return name.includes('.') ? name : `subor${splitext(path ?? '')[1]}`;
@@ -161,8 +166,8 @@ export function messageFiles(c: Database, ids: string[]) {
     for (const [rowid, msg, kind, mime, size, uri, path, w, h, dur] of c.query(`SELECT rowid, message, kind, mime, bytes, original_uri,
         path, w, h, duration FROM message_media WHERE message IN (${chunk.map(() => '?').join(',')}) ORDER BY message, position`).values(...chunk)) {
       const u = String(uri);
-      if (!(path || u.startsWith('mxc://') || DISCORD_CDN.test(u))) continue;
-      // here: the file is on asus or the homeserver, so Weft may show it in place (a Discord one waits for a click)
+      if (!(path || u.startsWith('mxc://') || askable(u))) continue;
+      // here: the file is on asus or the homeserver, so Weft may show it in place (a Discord or Outlook one waits for a click)
       const list = out.get(String(msg)) ?? [];
       list.push({ id: rowid, name: mediaName(u, path as string | null), kind, mime, size, here: Boolean(path || u.startsWith('mxc://')),
         ...(w && h ? { w, h } : {}), ...(dur ? { dur } : {}) });
@@ -365,12 +370,14 @@ export function conversations(c: Database) {
   // Joined old chats are one conversation, under its newest chat's name; Meta's export may spell a name decomposed.
   const seen = new Set<string>();
   const out: Json[] = [];
+  // A mail's files, so that Maily's row shows them without opening the mail.
+  const files = messageFiles(c, rows.filter((r) => r[1] === 'gmail' || r[1] === 'outlook').map((r) => String(r[4])));
   for (const [chat, network, title, room, ident, ts, sender, me, body, mail] of rows) {
     const r = String(room);
     if (seen.has(r)) continue;
     seen.add(r);
     out.push({ id: r, network, title: String(title || 'Chat').normalize('NFC'), to: to.get(String(chat)) ?? to.get(r.replace(/^archive:/, '')) ?? null,
-      last: { id: ident, ts, sender, me: Boolean(me), body, preview: true, ...(mail && Number(ts) > recent ? { code: codeMail(c, String(ident), String(title || '')) } : {}) } });
+      last: { id: ident, ts, sender, me: Boolean(me), body, preview: true, ...(files.has(String(ident)) ? { files: files.get(String(ident)) } : {}), ...(mail && Number(ts) > recent ? { code: codeMail(c, String(ident), String(title || '')) } : {}) } });
   }
   return out;
 }

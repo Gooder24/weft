@@ -1,0 +1,271 @@
+Two things for Weft's WhatsApp bridge, on top of whatsapp-weft-profile.patch (v26.10; build notes there: apply this one
+after it, `patch -p1`, then the same `go build -tags goolm`; it needs nothing new in whatsmeow).
+
+1. POST /_matrix/provision/v3/weft/delete-for-me/{roomID}/{eventID} answers {}: WhatsApp's own „Delete for me“ of one
+   message, own or theirs, however old. Nobody else learns of it; the phone and the other linked devices delete it too.
+2. Once per start every person with a name saved in the phone gets the name `displayname_template` gives them now (the
+   owner's config puts .FullName first), from the bridge's database only: nothing is asked of WhatsApp.
+
+Tests: go test -tags goolm ./pkg/connector -run Weft
+---
+diff -urN a/pkg/connector/client.go b/pkg/connector/client.go
+--- a/pkg/connector/client.go
++++ b/pkg/connector/client.go
+@@ -101,6 +101,7 @@
+ }
+ 
+ type WhatsAppClient struct {
++	weftNames sync.Once
+ 	Main      *WhatsAppConnector
+ 	UserLogin *bridgev2.UserLogin
+ 	Client    *whatsmeow.Client
+diff -urN a/pkg/connector/connector.go b/pkg/connector/connector.go
+--- a/pkg/connector/connector.go
++++ b/pkg/connector/connector.go
+@@ -165,6 +165,7 @@
+ 		return fmt.Errorf("failed to migrate to LID DMs: %w", err)
+ 	}
+ 	wa.registerWeftProfile()
++	wa.registerWeftDelete()
+ 	go func() {
+ 		err = wa.syncMismatchingGhosts(wa.Bridge.BackgroundCtx)
+ 		if err != nil {
+diff -urN a/pkg/connector/handlewhatsapp.go b/pkg/connector/handlewhatsapp.go
+--- a/pkg/connector/handlewhatsapp.go
++++ b/pkg/connector/handlewhatsapp.go
+@@ -175,6 +175,7 @@
+ 
+ 	case *events.Connected:
+ 		log.Debug().Msg("Connected to WhatsApp socket")
++		wa.weftNames.Do(func() { go wa.weftSavedNames(wa.Main.Bridge.BackgroundCtx) })
+ 		wa.UserLogin.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected})
+ 		if wa.offlineSyncWaiter.Load() == nil {
+ 			go func() {
+diff -urN a/pkg/connector/weftdelete.go b/pkg/connector/weftdelete.go
+--- a/pkg/connector/weftdelete.go
++++ b/pkg/connector/weftdelete.go
+@@ -0,0 +1,116 @@
++package connector
++
++// Weft deletes one message for its owner only, as WhatsApp's own „Delete for me“:
++//
++//	POST /_matrix/provision/v3/weft/delete-for-me/{roomID}/{eventID}   → {}
++//
++// Any message, own or theirs, however old: nobody else learns of it. The phone and the other linked devices delete it
++// too (an app state change, the same one a phone makes), and it leaves the room as when the phone deletes it.
++
++import (
++	"context"
++	"errors"
++	"net/http"
++	"time"
++
++	"go.mau.fi/util/exhttp"
++	"go.mau.fi/util/ptr"
++	"go.mau.fi/whatsmeow/appstate"
++	"go.mau.fi/whatsmeow/proto/waSyncAction"
++	"go.mau.fi/whatsmeow/types"
++	"go.mau.fi/whatsmeow/types/events"
++	"maunium.net/go/mautrix"
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/database"
++	"maunium.net/go/mautrix/id"
++
++	"go.mau.fi/mautrix-whatsapp/pkg/waid"
++)
++
++var errWeftNotDeletable = errors.New("not a WhatsApp message")
++
++// weftDeleteForMe is the app state change for one message of a chat, and the event a phone's own would come as.
++func weftDeleteForMe(chat types.JID, msg *database.Message, own func(types.JID) bool) (appstate.PatchInfo, *events.DeleteForMe, error) {
++	parsed, err := waid.ParseMessageID(msg.ID)
++	if err != nil {
++		return appstate.PatchInfo{}, nil, errWeftNotDeletable
++	}
++	fromMe, sender := "0", "0"
++	evt := &events.DeleteForMe{ChatJID: chat, MessageID: parsed.ID, IsFromMe: own(parsed.Sender), Timestamp: time.Now()}
++	if evt.IsFromMe {
++		fromMe = "1"
++	} else {
++		evt.SenderJID = parsed.Sender.ToNonAD()
++		if chat.Server == types.GroupServer { // in a one-to-one chat the sender is the chat
++			sender = evt.SenderJID.String()
++		}
++	}
++	return appstate.PatchInfo{
++		Type: appstate.WAPatchRegularHigh,
++		Mutations: []appstate.MutationInfo{{
++			Index:   []string{appstate.IndexDeleteMessageForMe, chat.String(), parsed.ID, fromMe, sender},
++			Version: 3,
++			Value: &waSyncAction.SyncActionValue{
++				DeleteMessageForMeAction: &waSyncAction.DeleteMessageForMeAction{
++					DeleteMedia:      ptr.Ptr(false),
++					MessageTimestamp: ptr.Ptr(msg.Timestamp.Unix()),
++				},
++			},
++		}},
++	}, evt, nil
++}
++
++func (wa *WhatsAppConnector) registerWeftDelete() {
++	mc, ok := wa.Bridge.Matrix.(bridgev2.MatrixConnectorWithProvisioning)
++	if !ok || mc.GetProvisioning() == nil {
++		return
++	}
++	prov := mc.GetProvisioning()
++	prov.GetRouter().HandleFunc("POST /v3/weft/delete-for-me/{roomID}/{eventID}", func(w http.ResponseWriter, r *http.Request) {
++		var client *WhatsAppClient
++		login := prov.GetUser(r).GetDefaultLogin()
++		if login != nil {
++			client, _ = login.Client.(*WhatsAppClient)
++		}
++		if client == nil || client.Client == nil || !client.IsLoggedIn() {
++			mautrix.MNotFound.WithMessage("WhatsApp is not connected").Write(w)
++			return
++		}
++		ctx := r.Context()
++		msg, err := wa.Bridge.DB.Message.GetPartByMXID(ctx, id.EventID(r.PathValue("eventID")))
++		if err != nil {
++			mautrix.MUnknown.WithMessage("The bridge could not read the message").Write(w)
++			return
++		}
++		portal, err := wa.Bridge.GetPortalByMXID(ctx, id.RoomID(r.PathValue("roomID")))
++		if err != nil || portal == nil || msg == nil || msg.Room != portal.PortalKey || (portal.Receiver != "" && portal.Receiver != login.ID) {
++			mautrix.MNotFound.WithMessage("No such message on WhatsApp").Write(w)
++			return
++		}
++		if up, err := wa.Bridge.DB.UserPortal.Get(ctx, login.UserLogin, portal.PortalKey); err != nil || up == nil {
++			mautrix.MNotFound.WithMessage("No such message on WhatsApp").Write(w)
++			return
++		}
++		chat, err := waid.ParsePortalID(portal.ID)
++		if err != nil {
++			mautrix.MNotFound.WithMessage("No such message on WhatsApp").Write(w)
++			return
++		}
++		patch, evt, err := weftDeleteForMe(chat, msg, client.IsOwnJID)
++		if err != nil {
++			mautrix.MNotFound.WithMessage("No such message on WhatsApp").Write(w)
++			return
++		}
++		// Whoever asked may be gone by the time WhatsApp answers: a change sent is also taken out of the room.
++		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
++		defer cancel()
++		if err = client.Client.SendAppState(ctx, patch); err != nil {
++			client.UserLogin.Log.Err(err).Msg("Weft: delete for me failed")
++			mautrix.MUnknown.WithMessage("WhatsApp did not delete it: " + err.Error()).Write(w)
++			return
++		}
++		// Usually the change came back by itself already; removing a message twice does nothing.
++		client.handleWADeleteForMe(ctx, evt)
++		exhttp.WriteEmptyJSONResponse(w, http.StatusOK)
++	})
++}
+diff -urN a/pkg/connector/weftdelete_test.go b/pkg/connector/weftdelete_test.go
+--- a/pkg/connector/weftdelete_test.go
++++ b/pkg/connector/weftdelete_test.go
+@@ -0,0 +1,48 @@
++package connector
++
++import (
++	"reflect"
++	"testing"
++	"time"
++
++	"go.mau.fi/whatsmeow/appstate"
++	"go.mau.fi/whatsmeow/types"
++	"maunium.net/go/mautrix/bridgev2/database"
++
++	"go.mau.fi/mautrix-whatsapp/pkg/waid"
++)
++
++func TestWeftDeleteForMe(t *testing.T) {
++	me := types.NewJID("100", types.HiddenUserServer)
++	other := types.NewJID("200", types.HiddenUserServer)
++	group := types.NewJID("1203630", types.GroupServer)
++	own := func(jid types.JID) bool { return jid.User == me.User }
++	at := time.Unix(1_796_000_000, 0)
++	for _, c := range []struct {
++		name         string
++		chat, sender types.JID
++		index        []string
++	}{
++		{"own in a chat", other, me, []string{"deleteMessageForMe", "200@lid", "ABC", "1", "0"}},
++		{"theirs in a chat", other, other, []string{"deleteMessageForMe", "200@lid", "ABC", "0", "0"}},
++		{"own in a group", group, me, []string{"deleteMessageForMe", "1203630@g.us", "ABC", "1", "0"}},
++		{"theirs in a group", group, other, []string{"deleteMessageForMe", "1203630@g.us", "ABC", "0", "200@lid"}},
++	} {
++		patch, evt, err := weftDeleteForMe(c.chat, &database.Message{ID: waid.MakeMessageID(c.chat, c.sender, "ABC"), Timestamp: at}, own)
++		if err != nil {
++			t.Fatalf("%s: %v", c.name, err)
++		}
++		if patch.Type != appstate.WAPatchRegularHigh || len(patch.Mutations) != 1 || !reflect.DeepEqual(patch.Mutations[0].Index, c.index) {
++			t.Errorf("%s: %+v", c.name, patch)
++		}
++		if got := patch.Mutations[0].Value.GetDeleteMessageForMeAction().GetMessageTimestamp(); got != at.Unix() {
++			t.Errorf("%s: time %d", c.name, got)
++		}
++		if evt.IsFromMe != own(c.sender) || evt.MessageID != "ABC" || evt.ChatJID != c.chat || (!evt.IsFromMe && evt.SenderJID != c.sender) {
++			t.Errorf("%s: event %+v", c.name, evt)
++		}
++	}
++	if _, _, err := weftDeleteForMe(other, &database.Message{ID: "fake:x:y"}, own); err == nil {
++		t.Error("a message WhatsApp never had was taken")
++	}
++}
+diff -urN a/pkg/connector/weftnames.go b/pkg/connector/weftnames.go
+--- a/pkg/connector/weftnames.go
++++ b/pkg/connector/weftnames.go
+@@ -0,0 +1,52 @@
++package connector
++
++// The names Karchi saved in the phone, for the people who are here already. The bridge renders a person's name when
++// their contact changes, so a new displayname_template would otherwise reach nobody until then. Once per start, from
++// the bridge's own database: WhatsApp is asked nothing, pictures stay as they are.
++
++import (
++	"context"
++
++	"go.mau.fi/whatsmeow/types"
++	"maunium.net/go/mautrix/bridgev2"
++
++	"go.mau.fi/mautrix-whatsapp/pkg/waid"
++)
++
++func (wa *WhatsAppClient) weftSavedNames(ctx context.Context) {
++	log := wa.UserLogin.Log.With().Str("action", "weft saved names").Logger()
++	ctx = log.WithContext(ctx)
++	contacts, err := wa.GetStore().Contacts.GetAllContacts(ctx)
++	if err != nil {
++		log.Err(err).Msg("Failed to get contacts")
++		return
++	}
++	renamed := 0
++	for jid, contact := range contacts {
++		if ctx.Err() != nil {
++			return
++		} else if contact.FullName == "" {
++			continue
++		}
++		name := wa.contactToUserInfo(ctx, jid, contact, "", false).Name
++		if name == nil {
++			continue
++		}
++		both := []types.JID{jid} // a person has a ghost by their number and one by their hidden id
++		if jid.Server == types.DefaultUserServer {
++			if lid, err := wa.GetStore().LIDs.GetLIDForPN(ctx, jid); err == nil && !lid.IsEmpty() {
++				both = append(both, lid)
++			}
++		}
++		for _, one := range both {
++			ghost, err := wa.Main.Bridge.GetExistingGhostByID(ctx, waid.MakeUserID(one))
++			if err != nil {
++				log.Err(err).Stringer("jid", one).Msg("Failed to get ghost")
++			} else if ghost != nil && ghost.Name != *name {
++				ghost.UpdateInfo(ctx, &bridgev2.UserInfo{Name: name})
++				renamed++
++			}
++		}
++	}
++	log.Info().Int("renamed", renamed).Msg("Saved names are up to date")
++}

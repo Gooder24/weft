@@ -2,7 +2,7 @@ import { canCategorize, editCommunities } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, Child, Entry, LinkApp, Login, MailDraft, Overlay, Room, StashFile } from '../types.ts';
 import { icon } from '../icons.ts';
-import { msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, takeFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon, renderMail } from './all.ts';
+import { addPeopleItem, msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, takeFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon, renderMail } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -289,6 +289,7 @@ export function menuView(o: Overlay) {
       personChat(e) ? item(icon('user'), T('Profil'), null, () => openProfile(e)) : null,
       // A chat made from a platform's mails: its own page (the bar that offered it under the chat is gone; Karchi, 2026-12-14).
       room && platformLink(room) ? item(icon('arrow-right'), T`Otvoriť ${appOf(room.app)?.name || ''}`, null, () => window.open(platformLink(room), '_blank', 'noopener')) : null,
+      ((x) => (x ? item(icon('plus'), x.label, null, x.run) : null))(addPeopleItem(room)),
       mirrorMenu(e).map((x) => item(icon('user'), x.label, null, x.run)),
       bcBeta() && bcKeyOf(e as Pick<Entry, 'kind' | 'key' | 'room' | 'rooms'>) ? item(icon('users'), T('Rozoslať…'), null, () => openBroadcast(bcKeyOf(e as Pick<Entry, 'kind' | 'key' | 'room' | 'rooms'>))) : null],
     // Merged chats: one more of the person's chats, or apart again.

@@ -2,10 +2,12 @@
 // Teams room, the bridge fetches one more page from the network (its GET /history, patched in), as the network's web
 // client does on scrolling up. Teams may also be paged back whole ahead of time (`archive history teams`).
 import type { Database } from 'bun:sqlite';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, normalize } from 'node:path';
+import { splitext } from '../lib/mimetypes.ts';
 import { isRecord, pyStrip } from '../lib/py.ts';
-import { ADD_MEDIA, KINDS, MEDIA_KINDS } from './core.ts';
+import { ADD_MEDIA, KINDS, MAX_MEDIA, mediaName, MEDIA_KINDS } from './core.ts';
 import { write, type Row } from './db.ts';
 import { Locks } from './media.ts';
 
@@ -14,6 +16,7 @@ type Json = Record<string, unknown>;
 /** Bridges patched with messenger-archivefetch.patch (Instagram: instagram-archivefetch.patch, Teams its own). */
 export const BRIDGES: Record<string, string> = {
   messenger: 'http://127.0.0.1:29325', instagram: 'http://127.0.0.1:29326', teams: 'http://127.0.0.1:29330',
+  outlook: 'http://127.0.0.1:29330', // no history of its own, only a mail's file (fetchOutlookFile)
 };
 /** Networks `history` may page back whole ahead of time (Karchi's yes, 2026-11-27); Meta's only as Weft scrolls. */
 export const HISTORY_AHEAD = new Set(['teams']);
@@ -179,4 +182,29 @@ export async function historyAhead(c: Database, cfg: Bridges, network: string, o
     }
     log(`history: ${n + 1}/${rooms.length} ${room}: ${count(room)} older messages`);
   }
+}
+
+/** One file of an Outlook mail, its path under ./media: asked of the bridge the first time Weft opens it, then kept. */
+export function fetchOutlookFile(c: Database, cfg: Bridges, rowid: number, uri: string) {
+  return roomLocks.with(`file:${rowid}`, async () => {
+    const row = c.query('SELECT path, bytes FROM message_media WHERE rowid = ?').values(rowid)[0];
+    if (row?.[0]) return String(row[0]);
+    if (Number(row?.[1] ?? 0) > MAX_MEDIA) throw new Error('too large');
+    const res = await fetch(`${BRIDGES.outlook}/attachment?${new URLSearchParams({ uri })}`, {
+      headers: { Authorization: `Bearer ${readFileSync(cfg.tokenFile, 'utf8').trim()}` }, signal: AbortSignal.timeout(100_000),
+    });
+    if (!res.ok) throw new Error(`outlook ${res.status}`);
+    const data = new Uint8Array(await res.arrayBuffer());
+    if (data.length > MAX_MEDIA) throw new Error('too large');
+    const ext = splitext(mediaName(uri, null))[1].toLowerCase();
+    const rel = `outlook/${createHash('sha256').update(data).digest('hex')}${/^\.[a-z0-9]{1,9}$/.test(ext) ? ext : ''}`;
+    const full = join(cfg.media, rel);
+    if (!existsSync(full)) {
+      mkdirSync(join(cfg.media, 'outlook'), { recursive: true, mode: 0o700 });
+      writeFileSync(`${full}.${rowid}`, data, { mode: 0o600 });
+      renameSync(`${full}.${rowid}`, full);
+    }
+    c.run('UPDATE message_media SET path = ?, bytes = ? WHERE rowid = ?', [rel, data.length, rowid]);
+    return rel;
+  });
 }

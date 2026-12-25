@@ -19,8 +19,8 @@ import { homeserver, MINT, q, tokenLogin, type Call } from '../lib/hs.ts';
 import { fail, json } from '../lib/http.ts';
 import { isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pySlice, unquote } from '../lib/py.ts';
 import { Beeper, BadPiece, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
-import { BridgeDown, bridgeState, fetchMore, StillEmpty, type Bridges } from './bridges.ts';
-import { acceptsGzip, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
+import { BridgeDown, bridgeState, fetchMore, fetchOutlookFile, StillEmpty, type Bridges } from './bridges.ts';
+import { acceptsGzip, askable, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
   NATIVE_DUPLICATE, historyPage, PROTOCOLS, roomExportEnd, roomMedia, roomPeople, roomReceipts } from './core.ts';
 import { open, write } from './db.ts';
 import * as discord from './discord.ts';
@@ -255,7 +255,10 @@ export class Archive {
     if (top !== this.imports.top || performance.now() - this.imports.at > 600_000) {
       const stamp = String(this.c.query(`SELECT count(*) FROM chats c CROSS JOIN messages m ON m.chat = c.id
           WHERE c.source NOT IN ${LIVE}`).values()[0]![0]);
-      this.imports = { at: performance.now(), top, stamp };
+      // Outlook mail kept by its files' names only got the files (matrix-microsoft files.go): once for each account.
+      const [files] = this.c.query("SELECT count(*) FROM sqlite_master WHERE name = 'outlook_files'").values()[0]![0]
+        ? this.c.query('SELECT count(*) FROM outlook_files WHERE done').values()[0]! : [0];
+      this.imports = { at: performance.now(), top, stamp: files ? `${stamp}+${files}` : stamp };
     }
     return this.imports.stamp;
   }
@@ -377,11 +380,12 @@ export class Archive {
    *  is a file or a homeserver that could not be read this time. */
   private async mediaFile(ident: number, args: Map<string, string>) {
     const row = this.c.query('SELECT path, kind, original_uri, thumb, mime FROM message_media WHERE rowid=?').values(ident)[0];
-    if (!row || !(row[0] || String(row[2]).startsWith('mxc://') || DISCORD_CDN.test(String(row[2])))) return fail(404, 'no such file');
+    if (!row || !(row[0] || String(row[2]).startsWith('mxc://') || askable(String(row[2])))) return fail(404, 'no such file');
     let [path, kind] = row as [string | null, string];
     const uri = String(row[2]), thumb = row[3] as string | null, mime = String(row[4]);
     try {
       if (!path && DISCORD_CDN.test(uri)) path = await fetchDiscordFile(this.c, this.paths, ident, uri);
+      else if (!path && askable(uri)) path = await fetchOutlookFile(this.c, this.bridges, ident, uri);
       if (args.get('w')) {
         if (kind === 'file' && mime.startsWith('video/')) kind = 'video'; // a video kept as a file still has a frame
         const data = await thumbnail(this.paths, { path, kind, uri, thumb }, this.hsToken, args.get('fit') === 'scale' ? 480 : 0);
