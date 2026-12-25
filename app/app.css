@@ -1534,6 +1534,7 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
   .feed-keys { display: none; }
 }
 
+.phonetabs { display: none; }
 /* The calendar fills the workspace when no conversation is open; an open one takes it over (beside the feed only). */
 .shell > .side { width: auto; min-width: 0; min-height: 0; }
 .workarea { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
@@ -1549,11 +1550,24 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
   .workarea.has-chat > .workspace-message { border-right: 0; border-bottom: 1px solid var(--line-strong); }
 }
 @media (max-width: 700px) {
-  /* On a phone the list and the calendar share the screen about evenly; the list is what is used most. */
-  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, .8fr) minmax(0, 1fr); }
-  .shell.has-sel { grid-template-rows: minmax(0, 1fr); }
-  .shell > .side { display: flex; border-bottom: 1px solid var(--line-strong); }
+  /* A phone shows one page at a time (phoneTabs): the chats, or the calendar with the foot's sections under it. */
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .shell > .side { display: flex; }
+  .shell:not(.has-sel) > .side:not(.oncalendar) > .sidefoot, .shell:not(.has-sel):has(> .side:not(.oncalendar)) > .workarea { display: none; }
+  .shell:not(.has-sel):has(> .side.oncalendar) { grid-template-rows: minmax(0, 1fr) auto; }
+  .shell > .side.oncalendar { grid-row: 2; }
+  .side.oncalendar > :not(.sidefoot, .phonetabs) { display: none; }
+  .side.oncalendar > .sidefoot { max-height: 40dvh; }
+  .phonetabs { flex: none; display: flex; border-top: 1px solid var(--line-strong); padding-bottom: env(safe-area-inset-bottom); }
+  .phonetabs button { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs); cursor: pointer; }
+  .phonetabs button.on { color: var(--text); background: var(--hover); }
+  .feed-launch { flex-wrap: wrap; row-gap: 0; }
+  .feed-launch kbd { display: none; }
   .shell.has-sel > .side { display: none; }
+  /* Maily keeps its senders, and with them the way back, over the mails of the one chosen. */
+  .shell.has-sel:has(> .workarea > .workspace-message > .mailpane) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .shell.has-sel:has(> .workarea > .workspace-message > .mailpane) > .side { display: flex; border-bottom: 1px solid var(--line-strong); }
+  .shell.has-sel > .side > .phonetabs { display: none; }
   .workarea.has-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr); }
   .workarea.has-chat > .workspace-message { border-right: 0; border-bottom: 1px solid var(--line-strong); }
   .shell .workspace-message > .detail { display: flex; }
@@ -1769,6 +1783,12 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .stashinfo { display: flex; align-items: center; gap: 8px; padding: 2px 8px; color: var(--muted); font-size: var(--fs); }
 .stashinfo span { flex: 1; min-width: 0; }
 .ccompose .stashbtn { display: flex; align-items: center; gap: 4px; }
+/* On a small phone the text gets a row of its own over the buttons; beside them it was one word wide. */
+@media (max-width: 420px) {
+  .ccompose .crow:not(.rec) { flex-wrap: wrap; }
+  .ccompose .crow:not(.rec) > textarea { order: -1; flex: 1 0 100%; }
+  .ccompose .crow:not(.rec) > .send { margin-left: auto; }
+}
 .meta .annmark { flex: none; align-self: center; padding: 0 4px; border: 1px solid var(--muted); border-radius: var(--radius-s); color: var(--muted); font-style: normal; font-size: var(--fs); line-height: var(--lh); }
 .item.sel .meta .annmark { border-color: var(--accent-text); color: var(--accent-text); }
 @media (max-width: 560px) { .stashrow.on .stashtext { -webkit-line-clamp: 5; } }

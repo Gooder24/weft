@@ -282,6 +282,7 @@ export default {
   "Známky": "Grades",
   "Ľudia": "People",
   "Kalendár": "Calendar",
+  "Stránky": "Pages",
   "Automatizácie": "Automations",
   "{} je odpojený": "{} is disconnected",
   "{} je odhlásený": "{} is signed out",

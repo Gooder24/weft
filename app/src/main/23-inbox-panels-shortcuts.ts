@@ -680,7 +680,18 @@ function mailAgain(): Child[] | null {
   if (!side || form?.getAttribute('data-key') !== `open:${S.selected}` || root.querySelector(':scope > .veil')) return null;
   return [h('div', { class: 'shell has-sel' }, ref(side), h('div', { class: 'workarea' }, openView(mailView(S.selected as string), S.selected))), ...[...root.children].slice(1).map(ref)];
 }
-const sideView = (foot: Child) => h('div', { class: 'side' }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()), foot);
+/** On a phone the chats and the calendar are two pages (Karchi, 2026-12-25: on an iPhone 5s both at once left the list
+ *  under two rows). Weft opens on the chats; the sections of the foot stand with the calendar. A wider window shows both
+ *  at once and has no tabs (app.css, 700 px). */
+let phonePage: 'chats' | 'calendar' = 'chats';
+const phoneTabs = () => h('nav', { class: 'phonetabs', 'aria-label': T('Stránky') }, ([['chats', T('Správy')], ['calendar', T('Kalendár')]] as const).map(([id, label]) =>
+  h('button', { type: 'button', class: phonePage === id ? 'on' : '', 'aria-current': phonePage === id ? 'page' : null, onclick: () => showPhonePage(id) }, label)));
+function showPhonePage(id: typeof phonePage) {
+  if (id === 'calendar' && cal.view === 'week') cal.view = 'list'; // seven columns are 40 px each there: nothing in them can be read
+  phonePage = id;
+  render();
+}
+const sideView = (foot: Child) => h('div', { class: `side${phonePage === 'calendar' && S.box !== 'mail' ? ' oncalendar' : ''}` }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()), foot, phoneTabs());
 /** Keyed by the open chat: another chat starts from a fresh pane (its own scroll), the same one is patched. */
 const openView = (message: Child, key: string | null) => h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${key}` }, message);
 let opening = false;
