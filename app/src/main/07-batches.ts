@@ -741,11 +741,12 @@ export const nickOf = (id: string): string => (S.account[NICKS] as Record<string
 export const bareName = (s: string) => String(s).replace(/\s+\(WA\)$/, '');
 /** A person's name as the network gives it, never a nickname. A Messenger or Instagram ghost the bridge never
  *  named (its localpart as the name) gets the name the archive knows for it (peopleOf), else its localpart; with
- *  `guess` false never the archive's, which comes from an export and does not prove who it is (merging). */
+ *  `guess` false never the archive's, which comes from an export and does not prove who it is (merging), nor one
+ *  found while typing "@". */
 export function networkName(r: Room | null | undefined, id: string, guess: boolean = true) {
   if (id === S.userId) return T('Ty');
   const local = id.slice(1).split(':')[0]!;
-  const name = r?.members.get(id)?.name || S.names.get(id) || dc.names.get(id) || '';
+  const name = r?.members.get(id)?.name || S.names.get(id) || (guess && dc.names.get(id)) || '';
   if ((name && name !== local) || !guess) return bareName(name || local);
   return bareName((META_GHOST.test(local) && peopleOf(r)?.[id]?.name) || name || local);
 }

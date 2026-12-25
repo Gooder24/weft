@@ -224,8 +224,10 @@ function readUpToEvent(r: Room, id: string, ts?: number) {
   if (ts) { r.readTo = Math.max(r.readTo, ts); r.readId = id; return; }
   // After his own last message nothing is unread.
   if (r.readId === id || [...r.events.values()].findLast((ev) => ev.type === 'm.room.message' && ev.content?.['m.relates_to']?.rel_type !== 'm.replace')?.sender === S.userId) return;
+  const was = r.readId;
   call<Ev>('GET', `/rooms/${q(r.id)}/event/${q(id)}`).then((ev) => {
-    if (!ev.origin_server_ts || ev.origin_server_ts < r.readTo) return; // a later receipt came meanwhile
+    // A later receipt came meanwhile. Without one he read on here (offline), and Weft counts from there.
+    if (!ev.origin_server_ts || (ev.origin_server_ts < r.readTo && r.readId !== was)) return;
     readUpToEvent(r, id, ev.origin_server_ts);
     r.version++;
     renderSoon();

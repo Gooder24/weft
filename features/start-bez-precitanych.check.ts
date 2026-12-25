@@ -22,6 +22,7 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
         while (!document.querySelector('.side .sidelist')) await new Promise((r) => setTimeout(r, 50));
         return Response.json({ errcode: 'M_UNKNOWN_TOKEN' }, { status: 401 });
       }
+      if (sessionStorage.getItem('unsent') && /\/receipt\/m\.read\//.test(String(input))) throw new TypeError('disconnected');
       return real(input, init);
     }) as typeof fetch;
   });
@@ -30,7 +31,8 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
   await until(page, () => document.querySelectorAll('.side .item.unread').length > 5, 'v inboxe nie sú neprečítané chaty');
   const demo = async (what: string, q: Record<string, string>) => { await Bun.sleep(10); await fetch(`${base}/_demo/${what}?${new URLSearchParams(q)}`); };
   // More than the copy holds of a chat (about 80), so that the first one is not in it.
-  for (const text of ['Zajtra prší.', ...Array.from({ length: 90 }, (_, i) => `Vezmi si dáždnik, ${i + 1}. raz.`)]) await demo('say', { chat: 'hermes', who: 'hermes', text });
+  const flood = async (first: string) => { for (const text of [first, ...Array.from({ length: 90 }, (_, i) => `Vezmi si dáždnik, ${i + 1}. raz.`)]) await demo('say', { chat: 'hermes', who: 'hermes', text }); };
+  await flood('Zajtra prší.');
   const copied = async () => {
     const started = await page.evaluate(() => Date.now());
     for (let i = 0; !((await page.evaluate(COPY)) as number > started - 1000); i++) { if (i > 120) fail('Weft si do 30 s neuložil kópiu inboxu'); await Bun.sleep(250); }
@@ -94,6 +96,22 @@ export default async function ({ page, base, key, openChat, offline }: Weft) {
   const now = await page.evaluate(names);
   if (now.includes(third)) fail(`chat ${third} prečítaný bez siete je po spustení so sieťou znova neprečítaný`);
   for (const n of left) if (!now.includes(n)) fail(`po návrate siete chýba neprečítaný chat ${n}`);
+
+  // The same once more, but messages came after what was read here and its receipt does not get through: they are unread.
+  await flood('Kedy prídeš?');
+  await copied();
+  await offline(true);
+  await openChat(third);
+  await page.evaluate(() => sessionStorage.setItem('unsent', '1'));
+  await page.goto('about:blank');
+  for (const text of ['Čakám ťa o šiestej.', 'Alebo radšej o siedmej?']) await demo('say', { chat: 'hermes', who: 'hermes', text });
+  await demo('seen', { chat: 'hermes', text: 'Kedy prídeš?' });
+  await offline(false);
+  await page.goto(`${base}/`);
+  await until(page, () => document.querySelectorAll('.side .item.unread').length > 0, 'po návrate siete neprišli neprečítané chaty', 20000);
+  await Bun.sleep(1500);
+  if (!(await page.evaluate(names)).includes(third)) fail(`správy, ktoré prišli do chatu ${third} po prečítaní bez siete, nie sú neprečítané`);
+  await page.evaluate(() => sessionStorage.removeItem('unsent'));
 
   // Archived and closed at once, another chat archived on the phone meanwhile: both stay archived.
   const [mine, theirs] = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.side .item.unread')].filter((e) => e.dataset.key!.startsWith('!')).map((e) => [e.dataset.key!, e.querySelector<HTMLElement>('.who > span')!.innerText])) as [[string, string], [string, string]];
