@@ -22,6 +22,7 @@ export default async function (w: Weft) {
   await page.reload();
   await page.waitForSelector('.side .item', { timeout: 20000 });
   await toggle(w, 'things');
+  if (!(await page.$('.feed-launch [data-key="lab:things"]')) || (await texts('.sidefoot')).join().includes('Moje veci')) fail('Moje veci nie sú v lište pod kalendárom, alebo ostali aj pod chatmi');
   const link = '[data-key="lab:things"]', chips = () => texts('.labs .chip'), rows = () => texts('.labs .res');
   await page.click(link);
   await until(page, () => document.querySelector('[data-key="shelf:ai"]')?.textContent === 'AI 2', 'Tému, ktorá sa ešte zisťovala, Weft sám nedoplnil');
@@ -47,14 +48,27 @@ export default async function (w: Weft) {
   await until(page, () => document.querySelector('[data-key="shelf:rast"]')?.textContent === 'Učenie 1', 'Presun po obnovení zmizol');
   await page.type('.labs .cmdinput', 'investor');
   if ((await rows()).length !== 1) fail('Hľadanie nenašlo jeden príspevok');
-  await page.setViewport({ width: 390, height: 844 });
+  await page.setViewport({ width: 320, height: 568 });
   await shot(w, 'labs-things-phone');
+  if (await page.$eval('.labs .chips', (x) => x.getBoundingClientRect().height) > 60) fail('Na telefóne témy zaberajú viac riadkov');
   const room = await page.$eval('.labs .res .rmeta', (x) => x.getBoundingClientRect().width);
   if (room < 150) fail(`Na mobile ostalo na názov len ${room} px`);
+  await key('Escape');
+  await page.click('.phonetabs button:nth-child(2)'); // on a phone the row stands on the calendar's page
+  await until(page, () => { const r = document.querySelector('.feed-launch [data-key="lab:things"]')?.getBoundingClientRect(); return !!r?.width && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }, 'Na telefóne pod kalendárom nie je celé tlačidlo Moje veci');
+  await shot(w, 'labs-things-phone-page');
+  await page.click(link);
+  await page.waitForSelector('.labs .cmdinput', { timeout: 8000 });
+  await page.click('.labs .cmdinput', { count: 3 });
+  await page.type('.labs .cmdinput', 'investor');
   await page.setViewport({ width: 1366, height: 768 });
+  await until(page, () => /How I found my first investor/.test(document.querySelector('.labs .res b')?.textContent || ''), 'Po obnovení neprišiel názov príspevku'); // asked again after the reload
   await clickText(page, '.labs .res b', 'How I found my first investor');
   await until(page, () => !!document.querySelector('.chat .msg.mine.focus'), 'Neotvorila sa správa s príspevkom');
-  await page.click(link);
+  await key('Control+j'); // an open chat covers the calendar and its row
+  await page.keyboard.type('moje veci');
+  await key('Enter');
+  await page.waitForSelector('.labs [data-key="shelf:ai"]', { timeout: 8000 });
   await page.click('[data-key="shelf:ai"]');
   await page.click('.labs .res');
   await until(page, () => !!document.querySelector('.board-item[data-key="odkaz"]'), 'Vec z nástenky neotvorila nástenku');

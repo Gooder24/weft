@@ -4,10 +4,10 @@ import { asksForReply, replyWindow } from '../app/src/attention.ts';
 
 export default async function (w: Weft) {
   const { page, key, texts, base } = w;
-  const hour = 3600000;
-  if (replyWindow(hour, 2 * hour, 4 * hour - 1)?.due || !replyWindow(hour, 2 * hour, 4 * hour)?.due ||
-    replyWindow(hour, 2 * hour, 169 * hour) || replyWindow(hour, undefined, 5 * hour) ||
-    replyWindow(hour, hour - 1, 5 * hour) || asksForReply('Pozri https://example.com/?test=1')) fail('Chybná hranica času alebo otáznik v odkaze');
+  const day = 86400000;
+  if (replyWindow(day, 2 * day, 9 * day - 1)?.due || !replyWindow(day, 2 * day, 9 * day)?.due || !replyWindow(day, 2 * day, 3 * day, 1)?.due ||
+    replyWindow(day, 2 * day, 31 * day) || replyWindow(day, undefined, 9 * day) ||
+    replyWindow(day, day - 1, 9 * day) || asksForReply('Pozri https://example.com/?test=1')) fail('Chybná hranica času alebo otáznik v odkaze');
   const sends: string[] = [];
   page.on('request', (req) => { if (req.url().includes('/send/')) sends.push(req.url()); });
   await fetch(base + '/_demo/replies');
@@ -24,6 +24,18 @@ export default async function (w: Weft) {
   await page.click('.labs [aria-label^="Skryť · Samuel"]');
   if ((await texts('.labs .res')).join().includes('Samuel')) fail('Skrytý návrh ostal v zozname');
   await key('Escape');
+  // A shorter wait picked in Labs shows also what was read four days ago; back on seven days it goes again.
+  const after = async (n: string) => {
+    await key('Control+,');
+    await page.click('[data-tab="labs"]');
+    await clickText(page, '.setpane label, .setpane button', n);
+    await shot(w, 'labs-replies-days');
+    await key('Escape');
+  };
+  await after('3 dni');
+  await until(page, () => document.querySelector('[data-key="lab:replies"] .n')?.textContent === '3', 'Po voľbe 3 dni nepribudla otázka prečítaná pred štyrmi dňami');
+  await after('7 dní');
+  await until(page, () => document.querySelector('[data-key="lab:replies"] .n')?.textContent === '2', 'Po návrate na 7 dní ostala čerstvá otázka');
   await page.reload();
   await page.waitForSelector(link, { timeout: 8000 });
   await page.click(link);
@@ -37,8 +49,8 @@ export default async function (w: Weft) {
   await key('Enter');
   await until(page, () => document.querySelector('[data-key="lab:replies"] .n')?.textContent === '2', 'Po odpovedi návrh nezmizol');
   await page.click(link);
-  const after = await texts('.labs .res');
-  if (after.length !== 2 || !after.some((s) => s.includes('Samuel')) || after.some((s) => s.includes('Viera'))) fail('Po odpovedi zmizol nesprávny návrh');
+  const left = await texts('.labs .res');
+  if (left.length !== 2 || !left.some((s) => s.includes('Samuel')) || left.some((s) => s.includes('Viera'))) fail('Po odpovedi zmizol nesprávny návrh');
   await shot(w, 'labs-replies-after');
   await fetch(base + '/_demo/say?chat=labs-samuel&who=@labs-samuel:demo.localhost&text=Ano');
   await until(page, () => document.querySelector('[data-key="lab:replies"] .n')?.textContent === '1' &&

@@ -773,7 +773,7 @@ function panels(): Child[] {
     opaque(S.panel === 'profile' ? lookPanelHeld() || panel(profileView()) : null), // held while a look's slider is dragged or its colour's code typed
     // Patched, so a send or an arrival never takes the cursor out of its text box.
     S.panel === 'board' ? panel(board.view()) : null,
-    ['later', 'remind', 'stashask', 'chvila', 'approve'].includes(S.overlay?.kind as string) ? overlayView() : opaque(overlayView()), // the „when“ lists and the approval card are patched: what is typed there and clicks stay
+    ['later', 'remind', 'stashask', 'chvila'].includes(S.overlay?.kind as string) ? overlayView() : opaque(overlayView()), // the „when“ lists are patched: their typed time and clicks stay
     codeView(),
     board.popView(),
     ringView(),

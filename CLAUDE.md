@@ -387,10 +387,12 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   Checks: `bun test tests/page-order`, `features/offline-cela-historia`, `features/historia-zo-zariadenia`, `features/subory-v-zariadeni`,
   `features/hladanie-v-zariadeni`, `bun test tests/device-search`.
 - Labs „Ľudia a správy“ (`app/src/main/61-labs.ts`, `sk.karchi.labs`): two of them ask the calendar judge's model on
-  asus. „Bez odpovede“ takes a read question or request by the rule in `app/src/attention.ts`; a text the rule lets go is
+  asus. „Bez odpovede“ takes a question or request unanswered 7 days after it was read (`sk.karchi.labs` `repliesAfter`: 3 or
+  14; Karchi, 2026-12-25) by the rule in `app/src/attention.ts`; a text the rule lets go is
   asked about at POST `/_when/reply`, and what only the model found carries „Odhad“. „Moje veci“ (`70-my-things.ts`,
   `app/src/things.ts`) lists what Karchi sent to their own chats (a bridge's chat whose channel id is the account's own)
-  in 30 days and to the board, by topic: only the links' addresses and what the bridge said of them go to POST
+  in 30 days and to the board, by topic. It opens from the row under the calendar (`homeView`) and Ctrl+J, not from
+  under the chats: it is no message to answer (Karchi, 2026-12-25). Only the links' addresses and what the bridge said of them go to POST
   `/_things/sort` (`server/things/`, owner only, port 29339), which sorts them in the background and reads a reel's
   caption through `/_links/resolve`, one each 20 s and at most 60 a day. A topic moved by hand is `sk.karchi.things`.
   Laya, a small classifier Karchi wanted to try for both (2026-12-25), was much worse: 7 of 20 waiting messages against
@@ -686,8 +688,8 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   EduPage `--to` a teacher or `--reply`), Gmail mail, calendar. `tools/deploy-api` copies it with weft-api and writes
   asus `~/matrix-spike/cli/weft`, the launcher every machine runs through karchi-skills `weft/` (over `ssh asus`); its
   own device „Weft: agenti“, token in `~/matrix-spike/cli/token`. Drafts go to account data `sk.karchi.drafts`; Weft puts
-  each on top of the chat's stash once (only `weft` prunes that list) and lists them in „Na schválenie“ (below), with
-  `--why` and the agent's name (`--by`, `WEFT_BY`, an MCP client's own). `weft waiting` lists who waits for his answer
+  each on top of the chat's stash once (only `weft` prunes that list), with the agent's
+  name (`--by`, `WEFT_BY`, an MCP client's own). `weft waiting` lists who waits for his answer
   (`waiting.ts`: the last word in a one-to-one chat, a mention or an answer to him in a group, until he writes or reacts;
   bots, mail, school and connectors left out; `kind` only says what the words look like). A room prints as its first 8
   letters and is read alone from its state (~0.1 s; the whole list takes a /sync, 2–4 s), a live message's file is `weft file
@@ -729,12 +731,9 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   lacks it (another window may overwrite the list); the draft shows „odosiela sa…“ and leaves only once the list says
   sent (in every window, also when the window that sent it is closed), a refused one stays with a note. The inbox row says „odložené N“. Checks: `overenie/stash/two.cjs` (two browser contexts against the
   fake homeserver `overenie/stash/fakehs.py`), `overenie/stash/send_once.py` (a throwaway Tuwunel).
-- „Na schválenie“ (`app/src/main/62-approve.ts`, overlay `approve`; Karchi, 2026-12-22: agents draft, he approves) is one card for every stash item an
-  agent wrote (`by`): its row under the chats and Ctrl+J's, only while something waits. A card shows the chat's last four
-  messages, `why` and the text to edit in place; Ctrl+Enter sends through send-later as the stash does, but 10 s later
-  (`UNDO_MS`), so „Vrátiť“ (Ctrl+Z) still takes it back (`unsendStashed`). A chat with news since the draft, or with
-  messages held for a reading window (said, never shown), asks for a second press. Mails, EduPage and drafts with files
-  open where they are sent from; there is no „approve all“. Check: `features/na-schvalenie`.
+- Weft has no list of drafts to approve (Karchi, 2026-12-25: „to approve nemala byť vo wefte funkcia ale iba v mojich
+  skilloch“): it was built on 2026-12-22 and removed. An agent shows its text in the thread and he approves it there
+  (skill `weft`); it comes to „Odložené“ when he says so.
 - Old Discord messages (`bun server/archive/main.ts collect discord`, GET only: the guild in `WEFT_DISCORD_GUILD` with DMs, another with `--guild ID --no-dms`, only some of its channels with `--channel ID,ID`; test `server/archive/history.test.ts`) keep
   their attachments as rows without a file; the archive downloads one into `media/discord/` when Weft's file button
   or `weft file ID` asks, after Discord re-signs its expired link (`POST /attachments/refresh-urls`). A server's

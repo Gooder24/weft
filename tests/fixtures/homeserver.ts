@@ -401,24 +401,24 @@ export class World {
   /** Direct chats for the Labs checks only. The reader and the time belong to the exact message. */
   replyExamples() {
     const cases = [
-      ['Viera', false, 'Pošli mi prosím noty do zajtra.', 3],
-      ['Samuel', true, 'Prídeš zajtra na skúšku?', 4],
+      ['Viera', false, 'Pošli mi prosím noty do zajtra.', 8],
+      ['Samuel', true, 'Prídeš zajtra na skúšku?', 9],
       ['Lenka', true, 'Prinesieš gitaru?', 0],
-      ['Ivan', false, 'Prosím o potvrdenie účasti.', 1],
-      ['Anna', false, 'Ďakujem!', 3],
-      ['Daniel', false, 'Program koncertu by som potreboval do piatka.', 3], // only the judge (/_when/reply) sees that he waits
+      ['Ivan', false, 'Prosím o potvrdenie účasti.', 4],
+      ['Anna', false, 'Ďakujem!', 8],
+      ['Daniel', false, 'Program koncertu by som potreboval do piatka.', 8], // only the judge (/_when/reply) sees that he waits
     ] as const;
-    for (const [name, mine, body, hours] of cases) {
+    for (const [name, mine, body, days] of cases) {
       const peer = `@labs-${name.toLowerCase()}:${HS}`, rid = `!labs-${name.toLowerCase()}:${HS}`;
       const r = this.room(rid, ME, [[peer, name]], undefined, {
         bridgebot: `@whatsappbot:${HS}`, protocol: { id: BRIDGES.whatsapp![0] },
         channel: { id: peer, displayname: name, 'fi.mau.receiver': ME },
       });
-      const ev = this.event(rid, mine ? ME : peer, this.now - 6 * HOUR, 'm.room.message', { msgtype: 'm.text', body });
+      const ev = this.event(rid, mine ? ME : peer, this.now - 10 * DAY, 'm.room.message', { msgtype: 'm.text', body });
       r.timeline.push(ev);
-      if (hours) {
+      if (days) {
         r.receipts.set(mine ? peer : ME, ev.event_id);
-        this.readTimes.set(ev.event_id, this.now - hours * HOUR);
+        this.readTimes.set(ev.event_id, this.now - days * DAY);
       }
       this.change(rid, 'join', null);
     }

@@ -3,7 +3,7 @@
 Návrh k otázke „čím Weft láka oproti Beeperu, vieme pridať Grok Bot, Dots, Duet a Muse, ako by to fungovalo, a
 ako spraviť schvaľovanie tak dobré, aby to bolo v pohode“. Napísali ho agenti 23. 11. 2026: prieskum a zhrnutie
 Claude Opus 5.5, nezávislý druhý názor Claude Fable 5.2 (xhigh), ktorý dal hlavne návrh schvaľovania. Je to
-plánovací dokument; z neho stojí `weft mcp` (22. 12. 2026: čítanie a koncept cez stdio, bez OAuth a verejnej adresy) a zoznam „Na schválenie“ (`app/src/main/62-approve.ts`). Stránky cudzích služieb sme čítali v ten deň a zdroje sú na
+plánovací dokument; z neho stojí `weft mcp` (22. 12. 2026: čítanie a koncept cez stdio, bez OAuth a verejnej adresy); zoznam „Na schválenie“ stál od 22. do 25. 12. a Karchi ho dal preč, schvaľuje sa vo vlákne (skill `weft`). Stránky cudzích služieb sme čítali v ten deň a zdroje sú na
 konci. Čo vieme len z cudzích článkov, je pri tom napísané.
 
 ## Krátko

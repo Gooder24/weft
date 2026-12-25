@@ -1,5 +1,4 @@
 import { labLinks } from './61-labs.ts';
-import { approveLink } from './62-approve.ts';
 import type { Entry, Overlay } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
@@ -212,7 +211,6 @@ function section(id: SecId, label: string, list: unknown[], empty: string, rows:
 export function sideFoot(s: SideSections, chats: Entry[]) {
   const now = Date.now();
   return h('div', { class: 'sidefoot', 'data-scroll': 'sidefoot' },
-    approveLink(),
     labLinks(chats),
     ...section('chvila', T('Na chvíľu'), s.chvila, T('Pravý klik na chat → Ukázať na chvíľu…: jeho správy uvidíš hneď, aj mimo okna, kým mu neodpíšeš alebo do času, ktorý vyberieš.'),
       () => s.chvila.map((e) => secRow(e, tempWords(e, now), tempReply(e, now) ? T('Ukazuje sa hneď, kým mu neodpíšeš (najviac hodinu)') : T('Ukazuje sa hneď, aj mimo okna na čítanie')))),

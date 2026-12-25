@@ -5,7 +5,7 @@ import { icon } from '../icons.ts';
 import type { BoardItem } from '../board.ts';
 import type { CallError, Ev, Obj, Overlay, Room } from '../types.ts';
 import { labOn, openMessage, picker, save, lookFor, unavailable, type Row } from './61-labs.ts';
-import { S, board, call, contentOf, dayLabel, entryOf, h, isRedacted, loadRoomHistory, notOffered, plainBody, refreshNews, render, roomModel, toggleBoard } from './all.ts';
+import { S, board, call, contentOf, dayLabel, h, isRedacted, loadRoomHistory, notOffered, plainBody, refreshNews, render, roomModel, toggleBoard } from './all.ts';
 // ------------------------------------------------------------------ „Moje veci“ (Labs): what Karchi sends to themselves, by topic
 
 /* Karchi's own chats (a bridge's chat with themselves) of the last 30 days and the board of the desktop app. The links'
@@ -100,6 +100,8 @@ const topicOf = (t: Item): Topic => placed(t.key) || sorted.get(t.url)?.group ||
 /** A link beside Karchi's own words stands under its topic and among the notes: the words are often what to do with it. */
 const shelves = (t: Item): Shelf[] => (t.kind === 'file' ? (t.own ? ['files', 'notes'] : ['files']) : t.kind === 'note' ? ['notes'] : t.own ? [topicOf(t), 'notes'] : [topicOf(t)]);
 
+/** What it is, not whose chat it came by: a list of things, not of messages. */
+const kindIcon = (t: Item) => (t.kind === 'file' ? 'file' : t.kind === 'note' ? 'clipboard-note' : ['reel', 'video', 'short'].includes(classify(t.url)[1]) ? 'video' : 'link');
 function whence(t: Item) {
   const site = t.kind === 'link' ? `${siteName(t.url)}${classify(t.url)[1] === 'reel' ? ' reel' : ''}` : '';
   return ['board' in t.from ? T('Nástenka') : '', site].filter(Boolean).join(' · ');
@@ -146,7 +148,7 @@ export function thingsView(o: Overlay) {
     if ((shelf && !on.includes(shelf)) || !matches([title, note, t.url, t.text].join(' '))) continue;
     rows.push({
       title, note, run: () => openThing(t),
-      ...('ev' in t.from ? { entry: entryOf(t.from.r.id) } : { pic: h('div', { class: 'avwrap thingpic' }, icon('clipboard-note')) }),
+      pic: h('div', { class: 'thingpic' }, icon(kindIcon(t))),
       ...(t.kind === 'link' ? { action: T('Presunúť'), act: () => { o.thing = t.key; o.query = ''; o.index = 0; render(); } } : {}),
     });
   }
@@ -157,4 +159,4 @@ export function thingsView(o: Overlay) {
 }
 const titleOf = (t: Item) => (t.own || sorted.get(t.url)?.title || t.text || whence(t) || T('Súbor')).slice(0, 200);
 export const openThings = () => { askNext = 0; void ask(); };
-export const thingsNote = () => T('Videá, odkazy a poznámky, čo si posielaš do chatu so sebou a na nástenku, zoradí podľa témy. Nič neposiela ani nemaže.');
+export const thingsNote = () => T('Videá, odkazy a poznámky z chatu so sebou a z nástenky zoradí podľa témy. Otvoríš ich pod kalendárom alebo cez Ctrl+J.');

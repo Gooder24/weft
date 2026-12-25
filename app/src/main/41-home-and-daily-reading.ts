@@ -1,3 +1,4 @@
+import { labOn, openMyThings } from './61-labs.ts';
 import { createFeed } from '../feed.ts';
 import type { FeedItem } from '../feed.ts';
 import type { Room } from '../types.ts';
@@ -99,10 +100,11 @@ function homeCalendar() {
 }
 
 export function homeView() {
-  const needing = shipmentsNeeding();
+  const needing = shipmentsNeeding(), things = labOn('things');
   return h('main', { class: 'detail home', 'data-scroll': 'home' },
     cal.absent ? homeStart() : homeCalendar(),
-    S.feedAbsent && !board.available ? null : h('div', { class: 'feed-launch' }, S.feedAbsent ? null : [h('button', { class: 'ghost', onclick: showFeed, 'aria-expanded': String(S.surface === 'feed') }, S.surface === 'feed' ? T('Zavrieť feed') : T('Otvoriť denný feed')), h('kbd', {}, 'Ctrl+Shift+F'), needing ? h('span', { class: 'shipneed' }, needing === 1 ? T('Zásielka ťa potrebuje') : T`Zásielky ťa potrebujú: ${needing}`) : null],
+    S.feedAbsent && !board.available && !things ? null : h('div', { class: 'feed-launch' }, S.feedAbsent ? null : [h('button', { class: 'ghost', onclick: showFeed, 'aria-expanded': String(S.surface === 'feed') }, S.surface === 'feed' ? T('Zavrieť feed') : T('Otvoriť denný feed')), h('kbd', {}, 'Ctrl+Shift+F'), needing ? h('span', { class: 'shipneed' }, needing === 1 ? T('Zásielka ťa potrebuje') : T`Zásielky ťa potrebujú: ${needing}`) : null],
+      things ? h('button', { class: 'ghost', 'data-key': 'lab:things', onclick: openMyThings }, T('Moje veci')) : null,
       board.available ? [h('button', { class: 'ghost', onclick: toggleBoard }, T('Nástenka')), h('kbd', {}, 'Ctrl+B')] : null, h('span', { class: 'mobile-workspace-options' }, workspaceStatus(), h('button', { class: 'ghost', 'aria-label': T('Nastavenia'), onclick: () => togglePanel('settings') }, T('Nastavenia')))),
     S.surface === 'feed' ? h('section', { class: 'feed-drawer', 'aria-label': T('Denný feed') }, feedKids()) : null);
 }

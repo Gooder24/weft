@@ -1,4 +1,4 @@
-import { asksForReply, estimateImportance, replyWindow, type Estimate, type Importance } from '../attention.ts';
+import { REPLY_DAYS, asksForReply, estimateImportance, replyWindow, type Estimate, type Importance } from '../attention.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, Obj, Overlay, Room, RoomModel } from '../types.ts';
@@ -16,6 +16,9 @@ const labels = () => ({
 });
 const labs: Lab[] = ['communities', 'importance', 'replies', 'things'];
 export const labOn = (id: Lab) => S.account[LABS]?.[id] === true;
+const DAYS = [3, REPLY_DAYS, 14];
+const replyDays = () => DAYS.find((n) => String(n) === S.account[LABS]?.repliesAfter) ?? REPLY_DAYS;
+const daysWord = (n: number) => (n < 5 ? T`${n} dni` : T`${n} dní`);
 // Each PUT replaces the whole account-data key. While one is in flight, show
 // edits immediately and send only the latest snapshot once it has settled.
 const saving = new Map<string, { token: string | null; latest: Obj }>();
@@ -54,15 +57,17 @@ export function attentionSettings() {
   const notes = {
     communities: T('Zaraď ľudí do vlastných spoločenstiev. Nájdeš ich pod zoznamom chatov alebo cez Ctrl+J.'),
     importance: T('Weft odhadne dôležitosť správy. Pravým klikom na správu ju zmeníš. Dôležité správy nájdeš pod chatmi.'),
-    replies: T('Dve hodiny po prečítaní otázky alebo prosby v osobnom chate navrhne, komu odpísať alebo sa pripomenúť. Nič neodošle.'),
+    replies: T('Keď otázka alebo prosba v osobnom chate ostane po prečítaní dlho bez odpovede, navrhne, komu odpísať alebo sa pripomenúť. Nič neodošle.'),
     things: thingsNote(),
   };
-  return sk.section(T('Ľudia a správy'), ...labs.map((id) => sk.toggle({
+  return sk.section(T('Ľudia a správy'), ...labs.flatMap((id) => [sk.toggle({
     label: labels()[id], note: notes[id], on: labOn(id), input: { 'data-root': 'labs:' + id },
     change: (on) => saveLab(id, on || undefined),
-  })));
+  }), id === 'replies' && labOn(id) ? sk.choice({ label: T('Bez odpovede ukázať po'), value: String(replyDays()), options: DAYS.map((n): [string, string] => [String(n), daysWord(n)]),
+    change: (n) => saveLab('repliesAfter', n === String(REPLY_DAYS) ? undefined : n) }) : null]));
 }
 const openLab = (lab: Lab, extra: Obj = {}) => { openOverlay('labs', { lab, ...extra }); if (lab === 'things') openThings(); };
+export const openMyThings = () => openLab('things');
 export const labTools = () => labs.filter(labOn).map((id) => [labels()[id], 'labs', '', () => openLab(id)]);
 
 /** `entry`: whose picture stands before it; `pic`: another one. */
@@ -240,12 +245,12 @@ let wake: ReturnType<typeof setTimeout> | undefined, wakeAt = Infinity;
 // One candidate per person, after merging the networks. Never infer a read from
 // unread counts, delivery, a reaction, or merely opening a chat.
 function suggestions(chats: Entry[]) {
-  const now = Date.now(), list: Suggestion[] = [];
+  const now = Date.now(), days = replyDays(), list: Suggestion[] = [];
   let next = Infinity;
   if (labOn('replies') && !copyUnsure()) for (const e of chats) {
     const ev = e.lastMsg, r = e.lastRoom || e.room;
     if (!ev || !r || e.archived || e.low || e.unread || ev.type !== 'm.room.message' || ev.pending || ev.waiting || ev.archived ||
-      now - ev.origin_server_ts > 7 * 864e5 || mirrorMark(ev)) continue;
+      now - ev.origin_server_ts > 30 * 864e5 || mirrorMark(ev)) continue;
     const mine = ev.sender === S.userId;
     const reader = mine ? dmPartner(r)?.[0] : S.userId;
     if (!reader) continue;
@@ -255,19 +260,20 @@ function suggestions(chats: Entry[]) {
     if ((receipt !== ev.event_id && receipt !== edit?.event_id) || isRedacted(m, ev) || m.messages.at(-1) !== ev ||
       lastFailed(e) || entryRooms(e).some((part) => roomModel(part).held)) continue;
     if ([...(m.reactions.get(ev.event_id)?.values() || [])].some((users) => users.includes(reader))) continue;
-    const timing = replyWindow(edit?.origin_server_ts || ev.origin_server_ts, read, now);
+    const timing = replyWindow(edit?.origin_server_ts || ev.origin_server_ts, read, now, days);
     if (!timing) continue;
+    next = Math.min(next, timing.next);
+    if (!timing.due) continue; // the model is asked only about what is to be shown
     const content = contentOf(m, ev);
     if (content.msgtype !== 'm.text') continue;
     const guess = !asksForReply(plainBody(content));
     if (guess && !waitsForReply(plainBody(content))) continue;
-    next = Math.min(next, timing.next);
-    if (timing.due) list.push({ e, r, ev, mine, read, hidden: S.account[SKIP]?.[r.id] === ev.event_id, guess });
+    list.push({ e, r, ev, mine, read, hidden: S.account[SKIP]?.[r.id] === ev.event_id, guess });
   }
   if (next !== wakeAt) {
     clearTimeout(wake);
     wakeAt = next;
-    if (next === Infinity) wake = undefined; else wake = setTimeout(() => { wakeAt = Infinity; if (S.view === 'main') render(); }, next - now + 1);
+    if (next === Infinity) wake = undefined; else wake = setTimeout(() => { wakeAt = Infinity; if (S.view === 'main') render(); }, Math.min(next - now + 1, 864e5)); // setTimeout takes 24 days at most
   }
   return list;
 }
@@ -288,7 +294,7 @@ function replies(o: Overlay, chats: Entry[]) {
       } });
   }
   const view = picker(o, o.hidden ? T('Skryté návrhy') : labels().replies, T('Meno alebo text správy'), rows,
-    T('Žiadne návrhy.'), T('Len prečítané otázky a prosby z posledných 7 dní. Otvorí sa chat, nič sa neodošle.'));
+    T('Žiadne návrhy.'), T`Prečítané otázky a prosby, ktoré sú bez odpovede ${daysWord(replyDays())} a viac, najviac mesiac staré. Nič sa neodošle.`);
   if (o.hidden || all.some((x) => x.hidden)) view.push(h('button', { class: 'ghost', onclick: () => {
     o.hidden = !o.hidden; o.query = ''; o.index = 0; render();
   } }, o.hidden ? T('Späť na návrhy') : T('Skryté návrhy')));
@@ -304,9 +310,9 @@ export function labView(o: Overlay) {
   return id === 'communities' ? communities(o, chats) : id === 'replies' ? replies(o, chats) : important(o, chats);
 }
 export function labLinks(chats: Entry[]) {
-  const enabled = labs.filter(labOn);
-  if (!enabled.length && !wake) return null;
   thingsSoon();
+  const enabled = labs.filter((id) => id !== 'things' && labOn(id)); // „Moje veci“ are opened under the calendar (homeView)
+  if (!enabled.length && !wake) return null;
   const count = suggestions(chats).filter((x) => !x.hidden).length;
   return enabled.map((id) => h('button', { class: 'sidesec', 'data-key': 'lab:' + id, onclick: () => openLab(id) },
     h('b', {}, labels()[id]), id === 'replies' ? h('span', { class: 'n' }, String(count)) : null,

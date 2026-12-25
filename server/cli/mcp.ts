@@ -22,9 +22,9 @@ export const TOOLS: Tool[] = [
   { name: 'search', description: 'Messages containing the words, newest first.',
     props: { words: { type: 'string' }, chat: CHAT, limit: { type: 'integer' } }, required: ['words'],
     argv: (a) => ['search', ...opt('--chat', a.chat), ...opt('-n', a.limit).map((x) => x.replace('=', '')), '--', String(a.words)] },
-  { name: 'draft', description: 'Leaves a reply for him to approve. It is not sent; there is no tool that sends.', writes: true,
-    props: { chat: CHAT, text: { type: 'string' }, why: { type: 'string', description: 'One short line he sees above it: what it answers or rests on' } }, required: ['chat', 'text'],
-    argv: (a, by) => ['draft', ...opt('--why', a.why), ...opt('--by', by), '--', String(a.chat), String(a.text)] },
+  { name: 'draft', description: 'Leaves a reply in his stash (Odložené), when he asked for that. It is not sent; there is no tool that sends.', writes: true,
+    props: { chat: CHAT, text: { type: 'string' } }, required: ['chat', 'text'],
+    argv: (a, by) => ['draft', ...opt('--by', by), '--', String(a.chat), String(a.text)] },
 ];
 
 const MODERN = '2026-07-28';

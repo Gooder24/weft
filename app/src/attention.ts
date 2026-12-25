@@ -22,9 +22,12 @@ export function estimateImportance(body: string): Estimate {
   return { level: 'normal', reason: 'other' };
 }
 
-const HOUR = 3600000;
-export function replyWindow(sent: number, read: number | undefined, now: number) {
+const DAY = 86400000;
+/** How many days a read question waits before it is suggested, until another number is picked in Labs. */
+export const REPLY_DAYS = 7;
+/** When a question read at `read` is suggested: `days` later, until it is 30 days old. */
+export function replyWindow(sent: number, read: number | undefined, now: number, days = REPLY_DAYS) {
   if (!read || read < sent || read > now) return null;
-  const from = read + 2 * HOUR, until = sent + 7 * 24 * HOUR;
+  const from = read + days * DAY, until = sent + 30 * DAY;
   return from < until && now < until ? { due: now >= from, next: now < from ? from : until } : null;
 }

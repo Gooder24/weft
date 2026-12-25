@@ -9,14 +9,14 @@ import { isBack, INBOX, inboxLate, AGENT_DRAFTS, S, hmDrafts, appOf, autosize, b
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy
 // until a sync shows them there, and checked again for a while after, in case a slower window wrote an older copy.
 /** A stashed item as this window draws and takes it: stash.ts's fields and the ones the chat box and the list read. */
-type Item = StashItem & { body: string; files?: StashFile[]; picks?: Pick[]; remind?: number; by?: string; why?: string; relay?: { title?: string }; elsewhere?: boolean };
+type Item = StashItem & { body: string; files?: StashFile[]; picks?: Pick[]; remind?: number; by?: string; relay?: { title?: string }; elsewhere?: boolean };
 type StashFile = { url: string; name: string; mimetype?: string; size?: number };
 /** A stash operation, with the time this window made it and, once the server has it there, when it was seen. */
 type Op = StashOp & { at?: number; ok?: number };
 type AddOp = Extract<Op, { op: 'add' }>;
 type DelOp = Extract<Op, { op: 'del' }>;
 /** An agent's draft in sk.karchi.drafts (`weft draft`, the relay), before it lands in its chat's stash. */
-type AgentDraft = { id?: string; room?: string; body?: string; files?: StashFile[]; at?: number; by?: string; why?: string; relay?: { title?: string }; mail?: unknown };
+type AgentDraft = { id?: string; room?: string; body?: string; files?: StashFile[]; at?: number; by?: string; relay?: { title?: string }; mail?: unknown };
 /** A draft handed over to the send-later service (ep_stash_send): what it sends and when, `old` its failure then. */
 type StashSend = { id: string; room: string; content: Content; at: number; old?: number };
 /** What a failed request brings: asus's status, its message and its JSON error. */
@@ -117,7 +117,7 @@ export function adoptAgentDrafts() {
   const add: Op[] = [];
   for (const it of (S.account[AGENT_DRAFTS]?.items || []) as AgentDraft[]) {
     if (!it?.id || !it.room || !(it.body || it.files?.length) || Date.now() - (it.at || 0) > GONE_MS) continue;
-    const op: Op = { op: 'add', item: { id: `agent:${it.id}`, room: it.room, body: it.body || '', at: it.at, pos: it.at, by: it.by || 'agent', ...(it.why ? { why: String(it.why) } : {}), ...(it.files?.length ? { files: it.files } : {}), ...(it.relay ? { relay: it.relay } : {}), ...(it.mail ? { mail: it.mail } : {}) } };
+    const op: Op = { op: 'add', item: { id: `agent:${it.id}`, room: it.room, body: it.body || '', at: it.at, pos: it.at, by: it.by || 'agent', ...(it.files?.length ? { files: it.files } : {}), ...(it.relay ? { relay: it.relay } : {}), ...(it.mail ? { mail: it.mail } : {}) } };
     if (!stashHas(view, op) && !ops.some((o) => sameOp(o, op))) add.push(op);
   }
   if (add.length) stashDo(...add);
@@ -247,37 +247,22 @@ export async function takeStashFiles(r: Room, it: Item) {
  *  transaction id through once. Two devices hand over the same id, so a repeated write changes nothing. The service's
  *  list is one blob another window may overwrite with an older copy, so the hand-over is kept (ep_stash_send) and
  *  made again after every sync that lacks it, and the draft leaves the stash only once the service says it is sent. */
-export function sendStashed(r: Room, it: Item, wait = 0) {
+export function sendStashed(r: Room, it: Item) {
   if (isMailDraft(it)) return takeMailDraft(it); // a mail goes from the mail form, where Karchi sees whom it goes to
   const to: Room = S.rooms.get(it.room) && liveChat(S.rooms.get(it.room)) ? S.rooms.get(it.room) as Room : r;
   // Files come down first: they go out from the box; so does everything where the send-later service is not offered.
   if (it.files?.length || !offered.later()) return takeStashed(r, it);
   const sends = stashSends();
-  if ((!wait && S.editing?.room === r.id) || !it.body.trim() || sends[it.id]) return;
+  if (S.editing?.room === r.id || !it.body.trim() || sends[it.id]) return;
   const key = `stash:${it.id}`;
   if (it.picks?.length) picked.set(key, it.picks);
   let content: Content;
   try { content = textMessage(to, it.body.trim(), 0, key); } finally { picked.delete(key); }
-  if (!saveStashSends({ ...sends, [it.id]: { id: `stash-${it.id}`, room: to.id, content, at: Date.now() + wait } })) return;
+  if (!saveStashSends({ ...sends, [it.id]: { id: `stash-${it.id}`, room: to.id, content, at: Date.now() } })) return;
   wakeWith(it);
   noteHeldReply(to);
   render();
   pushStashSends();
-}
-/** How long a draft approved in „Na schválenie“ (62-approve.ts, `wait`) stays on asus before it goes. */
-export const UNDO_MS = 10000;
-/** Takes a waiting hand-over back: the draft stays. Too late once the service sent it. */
-export async function unsendStashed(id: string) {
-  const { [id]: s, ...rest } = stashSends();
-  if (!s || !saveStashSends(rest)) return;
-  render();
-  let late = false;
-  await saveLater((list) => {
-    const x = list.find((y) => y.id === s.id);
-    late = !!(x?.sent || x?.failed);
-    return x && !late ? list.filter((y) => y !== x) : list;
-  });
-  if (late) alert(T('Už odišlo.'));
 }
 export const stashSendsKey = () => `ep_stash_send:${S.userId}`;
 export const stashSends = (): Record<string, StashSend> => (S.userId ? readJson(stashSendsKey(), {}) : {});
@@ -335,7 +320,7 @@ export function checkStashSends() {
   if (missing) pushStashSends();
 }
 /** Saves an edited item as a new one in its place; a window that changed the same item meanwhile keeps its version too. */
-export function saveStashEdit(it: Item, body: string): Item | void {
+export function saveStashEdit(it: Item, body: string) {
   S.stashEdit = null;
   if (body.trim() === it.body.trim()) return render();
   const id = newStashId();
@@ -347,7 +332,6 @@ export function saveStashEdit(it: Item, body: string): Item | void {
   else stashDo({ op: 'add', item }, { op: 'del', id: it.id });
   S.stashSel = body.trim() ? id : null;
   render();
-  if (body.trim()) return item;
 }
 /** Alt+↑/↓: the item swaps places with its neighbour (as a new item, so moves from two windows never fight). */
 export function moveStashed(r: Room, it: Item, by: number) {
