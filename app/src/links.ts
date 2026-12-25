@@ -50,6 +50,8 @@ export const readsItself = (url: string, app: string) => !['gmail', 'outlook'].i
 export const HELD = { status: 'held', reason: T('Odkaz z mailu sa nečíta sám — môže byť sledovací.') };
 
 const NAMES: Record<string, string> = { instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', x: 'X' };
+/** Where a link leads, in words: Instagram, YouTube, else its host. */
+export const siteName = (url: string) => NAMES[classify(url)[0]] || hostOf(url);
 const KINDS: Record<string, string> = { profile: T('profil'), post: T('príspevok'), reel: 'reel', video: 'video', short: 'Shorts', story: T('príbeh'), page: T('stránka'), short_link: T('krátky odkaz') };
 
 /** [platform, kind] from the address alone (the reader on asus decides the same way and follows short links). */

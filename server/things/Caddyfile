@@ -1,0 +1,4 @@
+# Import inside the shared (bridges) route in matrix-spike/web/Caddyfile. For the owner only, so not on the public site.
+handle /_things/* {
+    reverse_proxy 127.0.0.1:29339
+}

@@ -454,6 +454,7 @@ span.cell:hover { outline: 0; }
 /* Chat pictures: a round avatar with the app's badge, or initials on a color of the chat's own. */
 .avwrap { position: relative; flex: none; width: 40px; height: 40px; }
 .avwrap .icon { width: 40px; height: 40px; }
+.thingpic { display: grid; place-items: center; }
 .av { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; display: block; }
 /* Initials sit on a light colour of the chat's own (hsl 45% 64%, app.js): dark letters read on every hue (≥ 5.2 : 1). */
 .initials, .mav.initials { display: flex; align-items: center; justify-content: center; color: var(--media-page); font-size: var(--fs); font-weight: 600; }

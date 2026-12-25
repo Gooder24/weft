@@ -1,24 +1,25 @@
 import { asksForReply, estimateImportance, replyWindow, type Estimate, type Importance } from '../attention.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import type { Entry, Ev, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { LABS, S, appOf, cmdInput, contentOf, copyUnsure, dayLabel, dmPartner, entries, entryAvatar, entryRooms,
+import type { CallError, Child, Entry, Ev, Obj, Overlay, Room, RoomModel } from '../types.ts';
+import { openThings, thingsNote, thingsSoon, thingsView } from './70-my-things.ts';
+import { LABS, S, appOf, call, cmdInput, contentOf, copyUnsure, dayLabel, dmPartner, entries, entryAvatar, entryRooms,
   h, hiddenApps, isConnector, isNetGroup, isRedacted, jumpTo, lastFailed, messageSummary, mirrorMark, norm, openOverlay,
-  pickResults, plainBody, putAccount, render, resultRow, roomModel, select, shownPart, sk, timeLabel } from './all.ts';
+  pickResults, plainBody, putAccount, refreshNews, render, resultRow, roomModel, select, shownPart, sk, timeLabel } from './all.ts';
 
 const GROUPS = 'sk.karchi.communities';
 const LEVELS = 'sk.karchi.importance';
 const SKIP = 'sk.karchi.reply.dismissed';
-type Lab = 'communities' | 'importance' | 'replies';
+type Lab = 'communities' | 'importance' | 'replies' | 'things';
 const labels = () => ({
-  communities: T('Spoločenstvá'), importance: T('Dôležité správy'), replies: T('Bez odpovede'),
+  communities: T('Spoločenstvá'), importance: T('Dôležité správy'), replies: T('Bez odpovede'), things: T('Moje veci'),
 });
-const labs: Lab[] = ['communities', 'importance', 'replies'];
+const labs: Lab[] = ['communities', 'importance', 'replies', 'things'];
 export const labOn = (id: Lab) => S.account[LABS]?.[id] === true;
 // Each PUT replaces the whole account-data key. While one is in flight, show
 // edits immediately and send only the latest snapshot once it has settled.
 const saving = new Map<string, { token: string | null; latest: Obj }>();
-function save(key: string, value: Obj) {
+export function save(key: string, value: Obj) {
   const active = saving.get(key);
   if (active && active.token === S.token) {
     S.account[key] = active.latest = value;
@@ -54,17 +55,19 @@ export function attentionSettings() {
     communities: T('Zaraď ľudí do vlastných spoločenstiev. Nájdeš ich pod zoznamom chatov alebo cez Ctrl+J.'),
     importance: T('Weft odhadne dôležitosť správy. Pravým klikom na správu ju zmeníš. Dôležité správy nájdeš pod chatmi.'),
     replies: T('Dve hodiny po prečítaní otázky alebo prosby v osobnom chate navrhne, komu odpísať alebo sa pripomenúť. Nič neodošle.'),
+    things: thingsNote(),
   };
   return sk.section(T('Ľudia a správy'), ...labs.map((id) => sk.toggle({
     label: labels()[id], note: notes[id], on: labOn(id), input: { 'data-root': 'labs:' + id },
     change: (on) => saveLab(id, on || undefined),
   })));
 }
-const openLab = (lab: Lab, extra: Obj = {}) => openOverlay('labs', { lab, ...extra });
+const openLab = (lab: Lab, extra: Obj = {}) => { openOverlay('labs', { lab, ...extra }); if (lab === 'things') openThings(); };
 export const labTools = () => labs.filter(labOn).map((id) => [labels()[id], 'labs', '', () => openLab(id)]);
 
-type Row = { title: string; note?: string; tag?: string; run: () => void; entry?: Entry; action?: string; act?: () => void };
-function picker(o: Overlay, title: string, hint: string, rows: Row[], empty: string, foot = '') {
+/** `entry`: whose picture stands before it; `pic`: another one. */
+export type Row = { title: string; note?: string; tag?: string; run: () => void; entry?: Entry; pic?: Child; action?: string; act?: () => void };
+export function picker(o: Overlay, title: string, hint: string, rows: Row[], empty: string, foot = '') {
   const list = shownPart(o, rows, 30);
   o.flat = list.map((row) => row.run);
   if (o.index! >= list.length) o.index = 0;
@@ -72,7 +75,7 @@ function picker(o: Overlay, title: string, hint: string, rows: Row[], empty: str
     h('div', { class: 'rsec' }, title), cmdInput(o, hint),
     pickResults(o, list.length ? list.map((row, i) => h('div', { class: 'rrow' },
       resultRow(o, row, i, [
-        row.entry ? entryAvatar(row.entry) : null,
+        row.entry ? entryAvatar(row.entry) : row.pic || null,
         h('div', { class: 'rmeta' }, h('b', { title: row.title }, row.title), row.note ? h('small', {}, row.note) : null),
         row.tag ? h('kbd', {}, row.tag) : null,
       ]), row.act ? h('button', { class: 'linkbtn rlink', onclick: row.act, 'aria-label': row.action + ' · ' + row.title }, row.action) : null))
@@ -80,7 +83,7 @@ function picker(o: Overlay, title: string, hint: string, rows: Row[], empty: str
     foot ? h('div', { class: 'rnote dim' }, foot) : null,
   ];
 }
-const lookFor = (o: Overlay) => {
+export const lookFor = (o: Overlay) => {
   const words = norm(o.query).split(/\s+/).filter(Boolean);
   return (text: string) => words.every((word) => norm(text).includes(word));
 };
@@ -172,7 +175,7 @@ function importance(o: Overlay) {
   }));
   return picker(o, T('Dôležitosť správy'), T('Vyber dôležitosť'), rows.filter((x) => lookFor(o)(x.title)), T('Žiadna zhoda.'), messageSummary(m, ev).slice(0, 160));
 }
-function openMessage(r: Room, ev: Ev) {
+export function openMessage(r: Room, ev: Ev) {
   S.overlay = null;
   select(r.id);
   jumpTo(r, ev.event_id);
@@ -198,7 +201,41 @@ function important(o: Overlay, chats: Entry[]) {
     T('Len načítané správy. Pravým klikom na správu zmeníš jej dôležitosť.'));
 }
 
-type Suggestion = { e: Entry; r: Room; ev: Ev; mine: boolean; read: number; hidden: boolean };
+// The rule in attention.ts knows question marks and the usual words. A message it lets go is asked about once: the
+// calendar judge's model on asus (server/when, POST /_when/reply) says whether its sender waits for an answer. One at a time; with
+// no answer from it (down, not offered) the rule alone decides for ten minutes.
+const waits = new Map<string, boolean | undefined>(); // text -> its word, undefined while asked
+const waitQueue: string[] = [];
+let waitBusy = false, waitDownUntil = 0;
+function waitsForReply(text: string) {
+  if (!text.trim() || S.offline || Date.now() < waitDownUntil) return waits.get(text) === true;
+  if (!waits.has(text)) {
+    waits.set(text, undefined);
+    waitQueue.push(text);
+    queueMicrotask(askWaits);
+  }
+  return waits.get(text) === true;
+}
+async function askWaits() {
+  if (waitBusy) return;
+  waitBusy = true;
+  while (waitQueue.length && labOn('replies')) {
+    const text = waitQueue.shift()!;
+    try {
+      const said = await call<{ reply: boolean }>('POST', '/reply', { text: [...text].slice(0, 500).join('') }, '/_when', AbortSignal.timeout(30e3));
+      if (typeof said.reply !== 'boolean') throw new Error('no answer'); // a body cut short reads as {}
+      waits.set(text, said.reply);
+    } catch (e) {
+      waitDownUntil = Date.now() + ((e as CallError).status === 503 ? 60e3 : 10 * 60e3);
+      for (const t of [text, ...waitQueue.splice(0)]) waits.delete(t);
+    }
+  }
+  for (const t of waitQueue.splice(0)) waits.delete(t); // switched off meanwhile
+  waitBusy = false;
+  refreshNews();
+}
+
+type Suggestion = { e: Entry; r: Room; ev: Ev; mine: boolean; read: number; hidden: boolean; guess: boolean };
 let wake: ReturnType<typeof setTimeout> | undefined, wakeAt = Infinity;
 // One candidate per person, after merging the networks. Never infer a read from
 // unread counts, delivery, a reaction, or merely opening a chat.
@@ -221,9 +258,11 @@ function suggestions(chats: Entry[]) {
     const timing = replyWindow(edit?.origin_server_ts || ev.origin_server_ts, read, now);
     if (!timing) continue;
     const content = contentOf(m, ev);
-    if (content.msgtype !== 'm.text' || !asksForReply(plainBody(content))) continue;
+    if (content.msgtype !== 'm.text') continue;
+    const guess = !asksForReply(plainBody(content));
+    if (guess && !waitsForReply(plainBody(content))) continue;
     next = Math.min(next, timing.next);
-    if (timing.due) list.push({ e, r, ev, mine, read, hidden: S.account[SKIP]?.[r.id] === ev.event_id });
+    if (timing.due) list.push({ e, r, ev, mine, read, hidden: S.account[SKIP]?.[r.id] === ev.event_id, guess });
   }
   if (next !== wakeAt) {
     clearTimeout(wake);
@@ -235,12 +274,12 @@ function suggestions(chats: Entry[]) {
 function replies(o: Overlay, chats: Entry[]) {
   const all = suggestions(chats), matches = lookFor(o);
   const rows: Row[] = [];
-  for (const { e, r, ev, mine, read, hidden } of all) {
+  for (const { e, r, ev, mine, read, hidden, guess } of all) {
     const text = messageSummary(roomModel(r), ev);
     if (hidden !== !!o.hidden || !matches(e.title + ' ' + text)) continue;
     rows.push({ title: e.title + ' · ' + (mine ? T('Pripomenúť sa?') : T('Odpísať?')), entry: e,
       note: (mine ? T('Ty') + ' · ' : '') + text.slice(0, 130) + ' · ' + (mine ? T`Druhá strana prečítala ${stamp(read)}` : T`Prečítal si ${stamp(read)}`),
-      run: () => openMessage(r, ev), action: hidden ? T('Obnoviť') : T('Skryť'),
+      tag: guess ? T('Odhad') : '', run: () => openMessage(r, ev), action: hidden ? T('Obnoviť') : T('Skryť'),
       act: () => {
         const next = { ...S.account[SKIP] };
         if (hidden) delete next[r.id]; else next[r.id] = ev.event_id;
@@ -255,10 +294,11 @@ function replies(o: Overlay, chats: Entry[]) {
   } }, o.hidden ? T('Späť na návrhy') : T('Skryté návrhy')));
   return view;
 }
-const unavailable = () => h('div', { class: 'empty' }, T('Táto možnosť už nie je dostupná.'));
+export const unavailable = () => h('div', { class: 'empty' }, T('Táto možnosť už nie je dostupná.'));
 export function labView(o: Overlay) {
   const id = o.lab as Lab;
   if (!labOn(id)) return unavailable();
+  if (id === 'things') return thingsView(o);
   if (id === 'importance' && o.event) return importance(o);
   const hidden = hiddenApps(), chats = entries().filter((e) => e.kind === 'room' && !hidden.has(e.app!));
   return id === 'communities' ? communities(o, chats) : id === 'replies' ? replies(o, chats) : important(o, chats);
@@ -266,6 +306,7 @@ export function labView(o: Overlay) {
 export function labLinks(chats: Entry[]) {
   const enabled = labs.filter(labOn);
   if (!enabled.length && !wake) return null;
+  thingsSoon();
   const count = suggestions(chats).filter((x) => !x.hidden).length;
   return enabled.map((id) => h('button', { class: 'sidesec', 'data-key': 'lab:' + id, onclick: () => openLab(id) },
     h('b', {}, labels()[id]), id === 'replies' ? h('span', { class: 'n' }, String(count)) : null,

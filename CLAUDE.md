@@ -20,7 +20,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `server/lib/` holds what the services share (`users.ts` who a person is and where their data lives, `public-net.ts` downloads that
   reach only the internet, `http.ts`, `matrix.ts`, `config.ts`, `sqlite.ts`). `server/api/main.ts` is weft-api (unit `matrix-spike-weft-api`):
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
-  deploys it to asus `~/matrix-spike/api/` (`WEFT_API_OFF` in its unit switches a service off). Moved so far: typing, when, sendlater,
+  deploys it to asus `~/matrix-spike/api/` (`WEFT_API_OFF` in its unit switches a service off). Moved so far: typing, when, things, sendlater,
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
   server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`), landing (the public page, below), mirror (a group's copy, below). The people map (`server/people/people.ts`, Ctrl+M's
   data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm package (`entities`) comes from `bun.lock`, installed on asus by the deploy.
@@ -386,6 +386,15 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   first, so whatever pages history in calls `settleTies` (`app/src/page-order.ts`) after it.
   Checks: `bun test tests/page-order`, `features/offline-cela-historia`, `features/historia-zo-zariadenia`, `features/subory-v-zariadeni`,
   `features/hladanie-v-zariadeni`, `bun test tests/device-search`.
+- Labs „Ľudia a správy“ (`app/src/main/61-labs.ts`, `sk.karchi.labs`): two of them ask the calendar judge's model on
+  asus. „Bez odpovede“ takes a read question or request by the rule in `app/src/attention.ts`; a text the rule lets go is
+  asked about at POST `/_when/reply`, and what only the model found carries „Odhad“. „Moje veci“ (`70-my-things.ts`,
+  `app/src/things.ts`) lists what Karchi sent to their own chats (a bridge's chat whose channel id is the account's own)
+  in 30 days and to the board, by topic: only the links' addresses and what the bridge said of them go to POST
+  `/_things/sort` (`server/things/`, owner only, port 29339), which sorts them in the background and reads a reel's
+  caption through `/_links/resolve`, one each 20 s and at most 60 a day. A topic moved by hand is `sk.karchi.things`.
+  Laya, a small classifier Karchi wanted to try for both (2026-12-25), was much worse: 7 of 20 waiting messages against
+  20, 17 of 34 captions against 31. Checks: `bun test server/when server/things`, `features/labs-odpovede`, `features/labs-moje-veci`.
 - Merged chats (like Beeper): one person's DMs on Messenger, Instagram, WhatsApp and Discord become one inbox row
   and one history. Clear cases merge on their own after each sync (`autoMerge`: the same full name, also with a middle
   name, only once on each network, or one person of the people map; same group ids on every device; Settings → Správy

@@ -66,3 +66,4 @@ export * from './66-microsoft-tasks.ts';
 export * from './67-microsoft-presence.ts';
 export * from './68-microsoft-channels.ts';
 export * from './69-first-chat.ts';
+export * from './70-my-things.ts';

@@ -375,6 +375,23 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 export class World {
   readonly now = Date.now();
   private readTimes = new Map<string, number>();
+  /** What one sends to oneself, for „Moje veci“ in Labs: a chat with oneself has the account's own id on the network. */
+  ownThings() {
+    const b = BRIDGES.instagram!, rid = `!ja-ig:${HS}`, me = '17840000000000001', reel = 'https://www.instagram.com/reel/';
+    const r = this.room(rid, ME, [[`@instagram_${me}:${HS}`, 'Ty']], undefined, {
+      bridgebot: `@instagrambot:${HS}`, protocol: { id: b[0], displayname: b[1] }, channel: { id: me, displayname: 'Ty', 'fi.mau.receiver': me },
+    });
+    const say = (days: number, content: Json) => r.timeline.push(this.event(rid, ME, this.now - days * DAY, 'm.room.message', { msgtype: 'm.text', ...content }));
+    const share = (id: string, words = '') => ({ msgtype: 'm.video', body: `${words}[${reel}${id}/](${reel}${id}/?id=1&is_sponsored=false)`, external_url: `${reel}${id}/?id=1&is_sponsored=false` });
+    say(40, { body: 'staré, to tu už nemá byť' });
+    say(6, share('agenti'));
+    say(5, share('ticho'));
+    say(4, share('investor', '**startup.tipy How I found my first investor…**\n'));
+    say(3, { body: 'toto si pozri cez víkend https://example.com/navrh-appky?utm_source=x', 'com.beeper.linkpreviews': [{ matched_url: 'https://example.com/navrh-appky?utm_source=x', 'og:title': '500 app screens' }] });
+    say(2, { body: 'Kúpiť struny na gitaru' });
+    say(1, { msgtype: 'm.image', body: 'IMG_0042.png', url: `mxc://${HS}/foto1`, info: { mimetype: 'image/png', w: 1600, h: 1200, size: 68 } });
+    this.change(rid, 'join', null);
+  }
   /** Direct chats for the Labs checks only. The reader and the time belong to the exact message. */
   replyExamples() {
     const cases = [
@@ -383,6 +400,7 @@ export class World {
       ['Lenka', true, 'Prinesieš gitaru?', 0],
       ['Ivan', false, 'Prosím o potvrdenie účasti.', 1],
       ['Anna', false, 'Ďakujem!', 3],
+      ['Daniel', false, 'Program koncertu by som potreboval do piatka.', 3], // only the judge (/_when/reply) sees that he waits
     ] as const;
     for (const [name, mine, body, hours] of cases) {
       const peer = `@labs-${name.toLowerCase()}:${HS}`, rid = `!labs-${name.toLowerCase()}:${HS}`;
@@ -1342,6 +1360,7 @@ location.replace('/');
       return o.gzip ? packed(req, u.pathname, got) : got;
     },
   });
+  let sortAsks = 0; // /_things/sort: the first answer still lacks one topic, as on asus
   async function route(req: Request): Promise<Response> {
       const u = new URL(req.url);
       const path = decodeURIComponent(u.pathname);
@@ -1357,6 +1376,15 @@ location.replace('/');
       if (path === '/_typing/wait') { await Bun.sleep(200); return json({ state: 'shown', net: 'demo' }); }
       if (path === '/_demo/say') return json({ said: world.say(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('text') || '', u.searchParams.get('answer') || '') });
       if (path === '/_demo/vote') return json({ voted: world.vote(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('answer') || '') });
+      if (path === '/_when/reply') return json({ reply: String(((await req.json()) as Json).text).includes('potreboval') });
+      if (path === '/_demo/things') { world.ownThings(); return json({}); }
+      if (path === '/_things/sort') {
+        const links = ((await req.json()) as { links: { url: string; text: string }[] }).links;
+        const all = links.map(({ url, text }) => [url, /agent/i.test(url + text) ? { group: 'ai', title: 'Three agents that review each other' }
+          : /reel\/ticho/.test(url) ? { group: 'none', title: '🫶' } : /investor/i.test(text) ? { group: 'firma', title: text.replace(/^\S+: /, '') } : { group: 'app', title: text }] as const);
+        const part = sortAsks++ ? all : all.filter(([, one]) => one.group !== 'ai');
+        return json({ sorted: Object.fromEntries(part), waiting: all.length - part.length });
+      }
       if (path === '/_demo/replies') { world.replyExamples(); return json({}); }
       if (path === '/_demo/read') return json({ read: world.read(u.searchParams.get('chat') || '', u.searchParams.get('who') || '') });
       if (path === '/_demo/seen') return json({ taken: world.seenThere(u.searchParams.get('chat') || '', u.searchParams.get('text') || '') });

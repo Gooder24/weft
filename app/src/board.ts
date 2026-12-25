@@ -513,5 +513,5 @@ export function createBoard({ h, render, isOpen, open, contacts = () => [], toCh
   }
   const popShown = () => !!(b.st?.ask || (b.pop && !isOpen() && find(b.pop)));
 
-  return { available: !!api, view, key, paste, popView, popKey, popShown, entered: () => { b.pop = null; unnotify('weft-board'); if (api) api.call('scan'); } };
+  return { available: !!api, items, pick: select, view, key, paste, popView, popKey, popShown, entered: () => { b.pop = null; unnotify('weft-board'); if (api) api.call('scan'); } };
 }

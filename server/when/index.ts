@@ -1,6 +1,7 @@
 // Weft's judge for calendar suggestions: is a message with a time a plan to put into the calendar?
 //
 //   POST /_when/judge {"text": "...", "when": "št 19. 11. 17:00"}  ->  {"plan": true, "title": "Tréning"}
+//   POST /_when/reply {"text": "..."}                              ->  {"reply": true}
 //
 // app/src/when.ts finds the time on the device; this only answers what words cannot: "zajtra o 17:00 tréning, nemôžem
 // ostať dlho" is a plan, "tréning sa presúva" and "pošlem ti video, preskoč na 12:34" are not. A small language model
@@ -9,7 +10,13 @@
 // hash of the text and time (neither the text nor the title) in state/judged.sqlite; one question is asked of the
 // model at a time, and when it is busy or down the app falls back to what when.js alone would offer.
 //
+// The second question is for „Bez odpovede“ in Labs: does the sender wait for an answer? app/src/attention.ts knows
+// question marks and the usual words; "kedy mám prísť" has neither. On 40 made-up Slovak messages without a question
+// mark, 20 of them waiting for an answer, the rule found 1 and this model all 20 with 2 false (2026-12-25; Laya, a
+// classifier of 322 M parameters, found 7 with 2 false).
+//
 //   bun server/when/index.ts ask "text" "when"   asks the model once (no cache), for checks
+//   bun server/when/index.ts reply "text"        the same for the second question
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -45,31 +52,57 @@ const SCHEMA = {
   required: ['plan', 'title'],
 };
 
+const REPLY_PROMPT = `You read one chat message, mostly Slovak and often without a question mark, and decide whether \
+its sender now waits for the reader to answer or to do something for them.
+
+reply=true: a question (also an indirect one or one without "?"), a request, an offer or a choice the reader has to \
+answer.
+reply=false: news, a status, thanks, a greeting, a wish, a confirmation or an agreement, a reaction, a goodbye, an \
+apology, something the sender already did or will do on their own, an advert, an automatic notice.
+A message that only tells something is false, even when one could politely react to it.
+
+Examples: "Kde si" true; "Pošli mi to heslo na wifi" true; "Rád by som vedel, či prídete" true; "Už idem" false; \
+"Super, tak dohodnuté" false; "Zajtra nás bude päť" false; "Balík je na pošte" false; "Dúfam, že sa máš dobre" false.`;
+
+const REPLY_SCHEMA = { type: 'object', properties: { reply: { type: 'boolean' } }, required: ['reply'] };
+
 type Verdict = { plan: boolean; title: string | null };
 
-/** The model's answer; throws when it cannot answer now. */
-export async function ask(llm: string, text: string, when: string, timeoutMs: number): Promise<Verdict> {
+/** The model's answer as an object; throws when it cannot answer now. */
+async function answer(llm: string, prompt: string, schema: unknown, content: string, maxTokens: number, timeoutMs: number) {
   const res = await fetch(`${llm}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: `Message: ${text}\nTime read from it: ${when}` }],
-      temperature: 0, max_tokens: 48, cache_prompt: true,
-      response_format: { type: 'json_schema', json_schema: { name: 'judgement', schema: SCHEMA } },
+      messages: [{ role: 'system', content: prompt }, { role: 'user', content }],
+      temperature: 0, max_tokens: maxTokens, cache_prompt: true,
+      response_format: { type: 'json_schema', json_schema: { name: 'judgement', schema } },
     }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`model ${res.status}`);
   const data: unknown = await res.json();
-  const content = (data as { choices?: { message?: { content?: unknown } }[] }).choices?.[0]?.message?.content;
-  const out: unknown = JSON.parse(String(content));
+  const out: unknown = JSON.parse(String((data as { choices?: { message?: { content?: unknown } }[] }).choices?.[0]?.message?.content));
   if (!isRecord(out)) throw new Error('model answered no object');
+  return out;
+}
+
+export async function ask(llm: string, text: string, when: string, timeoutMs: number): Promise<Verdict> {
+  const out = await answer(llm, PROMPT, SCHEMA, `Message: ${text}\nTime read from it: ${when}`, 48, timeoutMs);
   const title = pySlice(String(truthy(out.title) ? out.title : '').split(/\s+/).filter(Boolean).join(' '), 60);
   return { plan: truthy(out.plan), title: title || null };
 }
 
+/** Whether the sender waits for an answer, as `plan`. */
+export async function askReply(llm: string, text: string, timeoutMs: number): Promise<Verdict> {
+  const out = await answer(llm, REPLY_PROMPT, REPLY_SCHEMA, `Message: ${text}`, 24, timeoutMs);
+  if (typeof out.reply !== 'boolean') throw new Error('model answered no verdict');
+  return { plan: out.reply, title: null };
+}
+
 /** One holder at a time; a waiter may give up after a while. */
 class Turn {
+  ownerWaiting = 0; // the owner's questions waiting for the model: others then wait their turn
   private busy = false;
   private queue: (() => void)[] = [];
   tryTake() {
@@ -100,13 +133,12 @@ class Turn {
 
 export class Judge {
   readonly db: Database;
-  private model = new Turn(); // one question to the model at a time
   asked: { at: number; friend: boolean }[] = [];
-  private ownerWaiting = 0; // the owner's questions waiting for the model: others then wait their turn
 
-  constructor(readonly opts: { state: string; llm: string; waitMs: number; perMinute: number }) {
+  /** `file`: where this judge keeps its verdicts; `ask`: its question; `model`: the turn at the model, one for both. */
+  constructor(readonly model: Turn, readonly opts: { state: string; file: string; ask: (text: string, when: string) => Promise<Verdict>; waitMs: number; perMinute: number }) {
     mkdirSync(opts.state, { recursive: true, mode: 0o700 });
-    const path = join(opts.state, 'judged.sqlite');
+    const path = join(opts.state, opts.file);
     this.db = openDb(path);
     chmodSync(path, 0o600);
     this.db.exec('create table if not exists verdicts (key text primary key, plan integer, at real)');
@@ -127,14 +159,14 @@ export class Judge {
     // The owner waits for the model; anyone else asks only while it is free, so at most one of their questions (a few
     // seconds) is ever ahead of his.
     if (person) {
-      if (this.ownerWaiting || !this.model.tryTake()) return null;
+      if (this.model.ownerWaiting || !this.model.tryTake()) return null;
     } else {
-      this.ownerWaiting++;
+      this.model.ownerWaiting++;
       let got: boolean;
       try {
         got = await this.model.take(this.opts.waitMs);
       } finally {
-        this.ownerWaiting--;
+        this.model.ownerWaiting--;
       }
       if (!got) return null;
     }
@@ -150,7 +182,7 @@ export class Judge {
       this.asked.push({ at: now, friend });
       let out: Verdict;
       try {
-        out = await ask(this.opts.llm, text, when, this.opts.waitMs);
+        out = await this.opts.ask(text, when);
       } catch {
         return null;
       }
@@ -163,7 +195,10 @@ export class Judge {
 }
 
 export function whenService(opts: { hs: string; owner: string; port: number; llm: string; state: string; waitMs?: number; perMinute?: number }) {
-  const judge = new Judge({ state: opts.state, llm: opts.llm, waitMs: opts.waitMs ?? 25_000, perMinute: opts.perMinute ?? 40 });
+  const common = { state: opts.state, waitMs: opts.waitMs ?? 25_000, perMinute: opts.perMinute ?? 40 };
+  const model = new Turn(); // one question to the model at a time
+  const judge = new Judge(model, { ...common, file: 'judged.sqlite', ask: (text, when) => ask(opts.llm, text, when, common.waitMs) });
+  const replies = new Judge(model, { ...common, file: 'replies.sqlite', ask: (text) => askReply(opts.llm, text, common.waitMs) });
   const users = new Users({ hs: opts.hs, owner: opts.owner });
   const asks = new Limit(120, 3600); // questions an hour of one person other than the owner: the model is shared
   const service: Service & { judge: Judge } = {
@@ -172,7 +207,8 @@ export function whenService(opts: { hs: string; owner: string; port: number; llm
     judge,
     async fetch(req) {
       const url = new URL(req.url);
-      if (req.method !== 'POST' || url.pathname !== '/_when/judge') return fail(404, 'not found');
+      const reply = url.pathname === '/_when/reply';
+      if (req.method !== 'POST' || (url.pathname !== '/_when/judge' && !reply)) return fail(404, 'not found');
       const user = await users.who(bearer(req));
       if (!user) return fail(401, "a token of this server's people only");
       const person = user === opts.owner ? '' : user;
@@ -183,15 +219,16 @@ export function whenService(opts: { hs: string; owner: string; port: number; llm
         const body: unknown = raw.length ? JSON.parse(new TextDecoder().decode(raw)) : {};
         if (!isRecord(body)) throw new Error('not an object');
         const t = body.text;
-        const w = body.when;
+        const w = reply ? '' : body.when;
         if ((typeof t !== 'string' && typeof t !== 'number') || (typeof w !== 'string' && typeof w !== 'number')) throw new Error('missing');
         [text, when] = [String(t), String(w)];
       } catch {
-        return fail(400, 'text and when, please');
+        return fail(400, reply ? 'text, please' : 'text and when, please');
       }
       if (!text.trim() || [...text].length > 500 || [...when].length > 60) return fail(400, 'text missing or too long');
       if (person && !asks.take(person)) return fail(503, 'the model is busy or down');
-      const out = await judge.get(text, when, person);
+      const out = await (reply ? replies : judge).get(text, when, person);
+      if (reply) return out ? json({ reply: out.plan }) : fail(503, 'the model is busy or down');
       return out ? json(out) : fail(503, 'the model is busy or down');
     },
   };
@@ -210,4 +247,7 @@ export default function when() {
 
 if (import.meta.main && process.argv[2] === 'ask') {
   console.log(JSON.stringify(await ask(env('WHEN_LLM', 'http://127.0.0.1:29332'), process.argv[3] ?? '', process.argv[4] ?? '', 25_000)));
+}
+if (import.meta.main && process.argv[2] === 'reply') {
+  console.log(JSON.stringify({ reply: (await askReply(env('WHEN_LLM', 'http://127.0.0.1:29332'), process.argv[3] ?? '', 25_000)).plan }));
 }

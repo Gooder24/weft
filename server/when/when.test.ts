@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'weft-when-'));
 process.env.APPSERVICE_DIR = join(dir, 'appservices'); // none: every account of the fake server is a person
 const hs = fakeWhoami();
 // The model: counts questions, answers after `delay` ms with `content`.
-const model = { asked: 0, delay: 0, content: JSON.stringify({ plan: true, title: '  Tréning \n večer ' }) as unknown };
+const model = { asked: 0, delay: 0, down: false, content: JSON.stringify({ plan: true, title: '  Tréning \n večer ' }) as unknown };
 const llm = Bun.serve({
   port: 0,
   hostname: '127.0.0.1',
@@ -19,7 +19,10 @@ const llm = Bun.serve({
     const body = (await req.json()) as { messages: { content: string }[] };
     model.asked++;
     await Bun.sleep(model.delay);
-    if (!body.messages[1]?.content.startsWith('Message: ')) return json({}, 400);
+    const said = body.messages[1]?.content ?? '';
+    if (!said.startsWith('Message: ') || model.down) return json({}, 400);
+    // The question whether a message waits for an answer names no time: here a question mark is what waits.
+    if (!said.includes('Time read from it')) return json({ choices: [{ message: { content: JSON.stringify({ reply: said.includes('?') }) } }] });
     return json({ choices: [{ message: { content: model.content } }] });
   },
 });
@@ -95,4 +98,24 @@ test("friends' questions never use up the owner's minute", async () => {
   expect(friend).toEqual([200, 200, 503]);
   expect(await ask('owner', 'pondelok o 8:00 test')).toBe(200);
   s.stop(true);
+});
+
+test('whether a message waits for an answer: the model is asked once a text', async () => {
+  const reply = async (token: string, body: unknown) => {
+    const res = await fetch(`http://127.0.0.1:${server.port}/_when/reply`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  const before = model.asked;
+  expect(await reply('owner', { text: 'Prídeš?' })).toEqual({ status: 200, body: { reply: true } });
+  expect(await reply('owner', { text: 'Som doma.' })).toEqual({ status: 200, body: { reply: false } });
+  expect(await reply('owner', { text: 'Prídeš?' })).toEqual({ status: 200, body: { reply: true } });
+  expect(model.asked).toBe(before + 2);
+  expect((await reply('anna', { text: 'Prídeš?' })).body).toEqual({ reply: true }); // asked again: nobody learns from another's verdict
+  expect(model.asked).toBe(before + 3);
+  expect((await reply('nope', { text: 'Prídeš?' })).status).toBe(401);
+  expect(await reply('owner', {})).toEqual({ status: 400, body: { error: 'text, please' } });
+  model.down = true;
+  expect((await reply('owner', { text: 'A zajtra?' })).status).toBe(503);
+  model.down = false;
+  expect((await reply('owner', { text: 'A zajtra?' })).body).toEqual({ reply: true }); // a failure is not kept
 });
