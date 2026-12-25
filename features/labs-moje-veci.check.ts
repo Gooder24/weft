@@ -6,8 +6,8 @@ export default async function (w: Weft) {
   const { page, key, texts, base } = w;
   if (cleanLink('https://www.instagram.com/reel/A/?igsh=x') !== 'https://www.instagram.com/reel/A/' || cleanLink('https://youtu.be/a?si=x&t=5') !== 'https://youtu.be/a?t=5' ||
     thingOf({ msgtype: 'm.text' }, '  ') || thingOf({ msgtype: 'm.location' }, 'geo') || thingOf({ msgtype: 'm.text' }, 'pozri https://example.com/a')?.own !== 'pozri') fail('Zle prečítaná vec z chatu');
-  const sends: string[] = [], asked: string[] = [];
-  page.on('request', (req) => { if (req.url().includes('/send/')) sends.push(req.url()); if (req.url().includes('/_things/')) asked.push(req.postData() || ''); });
+  const sends: string[] = [], asked: string[] = [], older: string[] = [];
+  page.on('request', (req) => { if (req.url().includes('/send/')) sends.push(req.url()); if (req.url().includes('/_things/')) asked.push(req.postData() || ''); if (/_archive\/rooms\/[^/]*ja-/.test(decodeURIComponent(req.url())) && !req.url().includes('local=1')) older.push(req.url()); });
   // The desktop shell stands in with a board of two texts: a link and what must never leave this device.
   await page.evaluateOnNewDocument(() => {
     const now = Date.now();
@@ -17,6 +17,7 @@ export default async function (w: Weft) {
     ] };
     (window as unknown as { desktop: unknown }).desktop = { board: { call: async (op: string) => (op === 'state' || op === 'scan' ? state : null), send: async () => null, on: () => () => {} }, focus: async () => {}, callNetworks: [], followNetworks: [] };
   });
+  await fetch(base + '/_demo/paged?n=3'); // the rest of the chat comes page by page, as from a real homeserver
   await fetch(base + '/_demo/things');
   await page.reload();
   await page.waitForSelector('.side .item', { timeout: 20000 });
@@ -25,13 +26,14 @@ export default async function (w: Weft) {
   await page.click(link);
   await until(page, () => document.querySelector('[data-key="shelf:ai"]')?.textContent === 'AI 2', 'Tému, ktorá sa ešte zisťovala, Weft sám nedoplnil');
   const have = (await chips()).join(' | ');
-  if (have !== 'Všetko 8 | AI 2 | Appky a technika 1 | Firma a startup 1 | Nezaradené 1 | Poznámky 3 | Fotky a súbory 1') fail('Iné témy alebo počty: ' + have);
+  if (have !== 'Všetko 9 | AI 2 | Appky a technika 1 | Firma a startup 1 | Nezaradené 1 | Poznámky 4 | Fotky a súbory 1') fail('Iné témy alebo počty: ' + have);
   const all = await rows();
-  if (all.length !== 8 || all.some((s) => s.includes('staré')) || !all[0]?.includes('Nástenka') && !all[0]?.includes('example.com')) fail('Iné veci v prehľade: ' + all);
+  if (all.length !== 9 || all.some((s) => s.includes('staré')) || !all[0]?.includes('Nástenka') && !all[0]?.includes('example.com')) fail('Iné veci v prehľade: ' + all);
+  if (older.length) fail('Prehľad si pýtal staršie správy až od siete (riziko banu): ' + older);
   await shot(w, 'labs-things-list');
   await page.click('[data-key="shelf:notes"]');
   const notes = await rows();
-  if (notes.length !== 3 || !notes.some((s) => /toto si pozri cez víkend.*Appky a technika.*example\.com.*500 app screens/.test(s))) fail('Odkaz s mojimi slovami nie je v Poznámkach aj s témou: ' + notes);
+  if (notes.length !== 4 || !notes.some((s) => /toto si pozri cez víkend.*Appky a technika.*example\.com.*500 app screens/.test(s))) fail('Odkaz s mojimi slovami nie je v Poznámkach aj s témou: ' + notes);
   await page.click('[data-key="shelf:none"]');
   if ((await rows()).length !== 1) fail('Nezaradené neukázali len video bez popisu');
   await page.click('.labs .rlink');

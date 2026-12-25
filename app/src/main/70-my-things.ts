@@ -55,10 +55,11 @@ const sorted = new Map<string, { group: Topic; title: string }>();
 let waiting = 0, asking = false, absent = false, askNext = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-/** The own chats back to 30 days, page by page while more comes. */
+/** The own chats back to 30 days, page by page, from the homeserver alone: past its oldest message a page would have the
+ *  archive ask the bridge, and so the network, for more, which only a person scrolling there may do. */
 async function fill() {
   for (const r of ownChats()) {
-    for (let page = 0; page < 40 && !r.historyDone; page++) {
+    for (let page = 0; page < 40 && r.prevBatch && !r.matrixDone; page++) {
       const first = roomModel(r).messages[0], from = r.prevBatch;
       if (first && first.origin_server_ts < since()) break;
       await loadRoomHistory(r);

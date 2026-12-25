@@ -52,19 +52,25 @@ const SCHEMA = {
   required: ['plan', 'title'],
 };
 
-const REPLY_PROMPT = `You read one chat message, mostly Slovak and often without a question mark, and decide whether \
-its sender now waits for the reader to answer or to do something for them.
+const REPLY_PROMPT = `You read one chat message, mostly Slovak and often without a question mark, and say what kind of \
+message it is.
 
-reply=true: a question (also an indirect one or one without "?"), a request, an offer or a choice the reader has to \
-answer.
-reply=false: news, a status, thanks, a greeting, a wish, a confirmation or an agreement, a reaction, a goodbye, an \
-apology, something the sender already did or will do on their own, an advert, an automatic notice.
-A message that only tells something is false, even when one could politely react to it.
+question: asks the reader something, also indirectly or without "?" ("Kde si", "Rád by som vedel, či prídete")
+request: wants the reader to do, send, find or decide something ("Pošli mi to heslo na wifi", "Potrebujem od teba ten podpis")
+offer: offers something the reader has to accept or refuse ("Môžem ťa zviezť, ak chceš")
+info: tells news, a plan or a state, also when it concerns the reader ("Už idem", "Zajtra nás bude päť", "Začnite bez Petra")
+done: something is finished, sent, attached or fixed ("Balík je na pošte", "Tu máš tie fotky")
+thanks: thanks or praise
+agreement: a confirmation, an agreement, a refusal or an answer ("Super, tak dohodnuté", "Neviem")
+reaction: laughter, surprise, a joke, a feeling
+greeting: a greeting, a wish, a goodbye, an apology ("Dúfam, že sa máš dobre")
+notice: an advert, a code, an automatic or mass message`;
 
-Examples: "Kde si" true; "Pošli mi to heslo na wifi" true; "Rád by som vedel, či prídete" true; "Už idem" false; \
-"Super, tak dohodnuté" false; "Zajtra nás bude päť" false; "Balík je na pošte" false; "Dúfam, že sa máš dobre" false.`;
-
-const REPLY_SCHEMA = { type: 'object', properties: { reply: { type: 'boolean' } }, required: ['reply'] };
+// The kind, not yes or no: asked for yes or no, the same model said yes to 12 of 44 made-up messages that ask nothing,
+// asked for the kind to 2 (2026-12-25; it finds 41 of 44 that do ask).
+const ASKING = ['question', 'request', 'offer'];
+const KINDS = [...ASKING, 'info', 'done', 'thanks', 'agreement', 'reaction', 'greeting', 'notice'];
+const REPLY_SCHEMA = { type: 'object', properties: { kind: { type: 'string', enum: KINDS } }, required: ['kind'] };
 
 type Verdict = { plan: boolean; title: string | null };
 
@@ -96,8 +102,8 @@ export async function ask(llm: string, text: string, when: string, timeoutMs: nu
 /** Whether the sender waits for an answer, as `plan`. */
 export async function askReply(llm: string, text: string, timeoutMs: number): Promise<Verdict> {
   const out = await answer(llm, REPLY_PROMPT, REPLY_SCHEMA, `Message: ${text}`, 24, timeoutMs);
-  if (typeof out.reply !== 'boolean') throw new Error('model answered no verdict');
-  return { plan: out.reply, title: null };
+  if (typeof out.kind !== 'string' || !KINDS.includes(out.kind)) throw new Error('model answered no verdict');
+  return { plan: ASKING.includes(out.kind), title: null };
 }
 
 /** One holder at a time; a waiter may give up after a while. */

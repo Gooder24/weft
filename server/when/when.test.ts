@@ -22,7 +22,7 @@ const llm = Bun.serve({
     const said = body.messages[1]?.content ?? '';
     if (!said.startsWith('Message: ') || model.down) return json({}, 400);
     // The question whether a message waits for an answer names no time: here a question mark is what waits.
-    if (!said.includes('Time read from it')) return json({ choices: [{ message: { content: JSON.stringify({ reply: said.includes('?') }) } }] });
+    if (!said.includes('Time read from it')) return json({ choices: [{ message: { content: JSON.stringify({ kind: said.includes('?') ? 'question' : 'info' }) } }] });
     return json({ choices: [{ message: { content: model.content } }] });
   },
 });

@@ -377,10 +377,13 @@ export class World {
   private readTimes = new Map<string, number>();
   /** What one sends to oneself, for „Moje veci“ in Labs: a chat with oneself has the account's own id on the network. */
   ownThings() {
-    const b = BRIDGES.instagram!, rid = `!ja-ig:${HS}`, me = '17840000000000001', reel = 'https://www.instagram.com/reel/';
-    const r = this.room(rid, ME, [[`@instagram_${me}:${HS}`, 'Ty']], undefined, {
-      bridgebot: `@instagrambot:${HS}`, protocol: { id: b[0], displayname: b[1] }, channel: { id: me, displayname: 'Ty', 'fi.mau.receiver': me },
-    });
+    const own = (net: string, me: string) => {
+      const b = BRIDGES[net]!;
+      return this.room(`!ja-${net}:${HS}`, ME, [[`@${net}_${me}:${HS}`, 'Ty']], undefined, {
+        bridgebot: `@${net}bot:${HS}`, protocol: { id: b[0], displayname: b[1] }, channel: { id: me, displayname: 'Ty', 'fi.mau.receiver': me },
+      });
+    };
+    const r = own('instagram', '17840000000000001'), rid = r.id, reel = 'https://www.instagram.com/reel/';
     const say = (days: number, content: Json) => r.timeline.push(this.event(rid, ME, this.now - days * DAY, 'm.room.message', { msgtype: 'm.text', ...content }));
     const share = (id: string, words = '') => ({ msgtype: 'm.video', body: `${words}[${reel}${id}/](${reel}${id}/?id=1&is_sponsored=false)`, external_url: `${reel}${id}/?id=1&is_sponsored=false` });
     say(40, { body: 'staré, to tu už nemá byť' });
@@ -390,7 +393,10 @@ export class World {
     say(3, { body: 'toto si pozri cez víkend https://example.com/navrh-appky?utm_source=x', 'com.beeper.linkpreviews': [{ matched_url: 'https://example.com/navrh-appky?utm_source=x', 'og:title': '500 app screens' }] });
     say(2, { body: 'Kúpiť struny na gitaru' });
     say(1, { msgtype: 'm.image', body: 'IMG_0042.png', url: `mxc://${HS}/foto1`, info: { mimetype: 'image/png', w: 1600, h: 1200, size: 68 } });
-    this.change(rid, 'join', null);
+    // All of this one is younger than the 30 days the list shows: what is older only the network would have.
+    const m = own('messenger', '61550000000000001');
+    m.timeline.push(this.event(m.id, ME, this.now - 2.5 * DAY, 'm.room.message', { msgtype: 'm.text', body: 'Zavolať do servisu' }));
+    for (const id of [rid, m.id]) this.change(id, 'join', null);
   }
   /** Direct chats for the Labs checks only. The reader and the time belong to the exact message. */
   replyExamples() {
