@@ -3,7 +3,7 @@ import type { SideSections } from './53-sidebar.ts';
 import type { Child, Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { closeViewer, renderViewer, ref, copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle, newsWaits, refreshNews, recount } from './all.ts';
+import { closeViewer, renderViewer, ref, copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle, newsWaits, refreshNews, recount, msEnsure, msTasksEnsure } from './all.ts';
 import { loadBot } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
@@ -260,10 +260,11 @@ export function pointerMoved(o: Overlay, ev: MouseEvent) {
 export const openOverlay = (kind: string, extra: Obj = {}) => {
   if (S.panel === 'link') cancelLink();
   remoteDrop(S.overlay);
+  const alone = kind === 'labs' && !S.panel && !S.menu;
   S.panel = null;
   S.menu = false;
   S.overlay = { kind, query: '', index: 0, from: pointerAt, ...extra };
-  render();
+  if (alone) renderPanel(); else render();
 };
 /** Ctrl+K lays its overlay over the window as it is: rebuilding the whole window first made it open slowly. */
 export function openSearch() {
@@ -599,6 +600,8 @@ export function renderPanel() {
   try { render(); } finally { panelAlone = false; }
 }
 export let panelAlone = false;
+/** The chats the window drew last, for a panel or an overlay drawn alone over them. */
+export const drawnList = () => (panelAlone && !mailBox() ? lastDrawn!.list : null);
 /** The same for answers that come one after another: one draw shows all that came by the next frame. */
 let panelDue = false;
 export function renderPanelSoon() {
@@ -636,7 +639,7 @@ export const refreshHome = () => { if (S.view === 'main' && S.panel !== 'link') 
 function homeAgain(): Child[] | null {
   const root = document.getElementById('app')!, side = root.querySelector(':scope > .shell > .side'), home = root.querySelector(':scope > .shell > .workarea > .home:only-child');
   if (!side || !home || root.querySelector(':scope > .veil')) return null;
-  return [h('div', { class: 'shell' }, ref(side), h('div', { class: 'workarea' }, homeView())), ...[...root.children].slice(1).map(ref)];
+  return [h('div', { class: 'shell' }, ref(side), h('div', { class: 'workarea' }, homeNow())), ...[...root.children].slice(1).map(ref)];
 }
 /** News is drawn in two halves, so neither holds a key for long: the chats first, with what stands beside them (the
  *  open chat, or the calendar at home) left as it is on the screen, then that beside alone (renderBeside). Says whether
@@ -667,7 +670,7 @@ export function renderMaily() {
 function mailyAgain(): Child[] | null {
   const root = document.getElementById('app')!;
   if (!root.querySelector(':scope > .shell > .workarea > .workspace-message:only-child > .mailpane') || root.querySelector(':scope > .veil')) return null;
-  return [h('div', { class: 'shell has-sel' }, sideView(null), h('div', { class: 'workarea' }, openView(senderPane(), null))), ...[...root.children].slice(1).map(ref)];
+  return [h('div', { class: 'shell has-sel' }, sideView(() => null), h('div', { class: 'workarea' }, openView(senderPane(), null))), ...[...root.children].slice(1).map(ref)];
 }
 /** Only the new mail's form changed (the people offered under Komu): it is drawn alone. */
 export let mailAlone = false;
@@ -689,9 +692,30 @@ const phoneTabs = () => h('nav', { class: 'phonetabs', 'aria-label': T('Stránky
 function showPhonePage(id: typeof phonePage) {
   if (id === 'calendar' && cal.view === 'week') cal.view = 'list'; // seven columns are 40 px each there: nothing in them can be read
   phonePage = id;
-  render();
+  listGiven = !newsWaits() && lastDrawn?.box === S.box ? lastDrawn.list : null; // the chats are the ones just drawn
+  try { render(); } finally { listGiven = null; }
 }
-const sideView = (foot: Child) => h('div', { class: `side${phonePage === 'calendar' && S.box !== 'mail' ? ' oncalendar' : ''}` }, sideHead(), workspaceStatus(), nowPlaying(), h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()), foot, phoneTabs());
+const phone = matchMedia('(max-width: 700px)');
+phone.addEventListener('change', () => { if (S.view === 'main') render(); });
+/** Only one page is seen (app.css, 700 px), so only that one is built. Maily and Feed show two parts at once there. */
+const onePage = () => phone.matches && S.box !== 'mail' && S.surface !== 'feed';
+/** The page out of sight stays as it was last drawn; coming to it draws it. */
+const homeNow = () => {
+  if (!onePage() || phonePage === 'calendar') return homeView();
+  void msEnsure(); // what the calendar asks for as it is drawn: there when he comes to it
+  void msTasksEnsure();
+  const was = document.querySelector('#app > .shell > .workarea > .home');
+  return was && !was.querySelector('.feed-drawer') ? ref(was) : h('main', { class: 'detail home', 'data-scroll': 'home' });
+};
+/** `under`: an open chat covers all of it on a phone. */
+function sideView(foot: () => Child, under = false) {
+  const one = onePage(), away = one && phonePage === 'calendar';
+  const was = one && (under || away) ? document.querySelector('#app > .shell > .side') : null, list = was?.querySelector(':scope > .sidelist');
+  if (under && was) return ref(was);
+  return h('div', { class: `side${phonePage === 'calendar' && S.box !== 'mail' ? ' oncalendar' : ''}` }, sideHead(), workspaceStatus(), nowPlaying(),
+    list ? ref(list) : h('div', { class: 'sidelist', 'data-scroll': 'side', onscroll: sideScrolled }, sideItems()),
+    one && !away ? h('div', { class: 'sidefoot', 'data-scroll': 'sidefoot' }) : foot(), phoneTabs());
+}
 /** Keyed by the open chat: another chat starts from a fresh pane (its own scroll), the same one is patched. */
 const openView = (message: Child, key: string | null) => h('section', { class: 'workspace-message', 'aria-label': T('Otvorená správa'), 'data-key': `open:${key}` }, message);
 let opening = false;
@@ -740,7 +764,7 @@ export function mainView(): Child[] {
     : newEdu ? newTitle(newEdu) : open ? titleOf(open.thread!) : '';
   document.title = `${unread ? `(${unread}) ` : ''}${named ? `${named} · ` : ''}Weft`;
   const beside = listAlone && (open ? open.kind === 'room' : !S.selected) ? besideNow(open) : null;
-  if (beside) return [h('div', { class: `shell${open ? ' has-sel' : ''}` }, sideView(sideFoot(sections, mine)), h('div', { class: 'workarea' }, ref(beside))), ...panels()];
+  if (beside) return [h('div', { class: `shell${open ? ' has-sel' : ''}` }, sideView(() => sideFoot(sections, mine), !!open), h('div', { class: 'workarea' }, ref(beside))), ...panels()];
   listAlone = false;
   const message = open?.kind === 'room' ? chatView(open.room!, open)
     : isMailKey(S.selected) ? mailView(S.selected)
@@ -753,10 +777,10 @@ export function mainView(): Child[] {
   const home = !message || S.surface === 'feed';
   return [
     h('div', { class: `shell${message ? ' has-sel' : ''}` },
-      sideView(S.box === 'inbox' ? sideFoot(sections, mine) : null),
+      sideView(() => (S.box === 'inbox' ? sideFoot(sections, mine) : null), !!message),
       h('div', { class: `workarea${message && home ? ' has-chat' : ''}` },
         message ? openView(message, open?.key || S.selected) : null,
-        home ? homeView() : null)),
+        home ? homeNow() : null)),
     ...panels(),
   ];
 }
@@ -773,7 +797,7 @@ function panels(): Child[] {
     opaque(S.panel === 'profile' ? lookPanelHeld() || panel(profileView()) : null), // held while a look's slider is dragged or its colour's code typed
     // Patched, so a send or an arrival never takes the cursor out of its text box.
     S.panel === 'board' ? panel(board.view()) : null,
-    ['later', 'remind', 'stashask', 'chvila'].includes(S.overlay?.kind as string) ? overlayView() : opaque(overlayView()), // the „when“ lists are patched: their typed time and clicks stay
+    ['later', 'remind', 'stashask', 'chvila', 'labs'].includes(S.overlay?.kind as string) ? overlayView() : opaque(overlayView()), // the „when“ lists are patched: their typed time and clicks stay
     codeView(),
     board.popView(),
     ringView(),
@@ -789,7 +813,11 @@ export function sideRange(n: number): [number, number] {
   const list = document.querySelector<HTMLElement>('.sidelist');
   if (n <= SIDE_ALL) return [0, n];
   const rowH = sideRowH || 56;
-  if (!list?.isConnected || !list.clientHeight) return [0, Math.min(n, 30)];
+  if (!list?.isConnected) return [0, Math.min(n, 30)];
+  if (!list.clientHeight) { // out of sight (a phone's other page, an open chat): the rows it showed last
+    const size = Math.max(30, sideDrawn[1] - sideDrawn[0]), from = Math.min(sideDrawn[0], Math.max(0, n - size));
+    return [from, Math.min(n, from + size)];
+  }
   const top = list.querySelector(':scope > [data-key="__top"]');
   const y0 = top ? top.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop : 0;
   const span = Math.ceil(list.clientHeight / rowH) + 30;
@@ -841,8 +869,10 @@ export let sideWatched: HTMLElement | null = null;
 export function sideRemeasure() {
   const list = sideWatched;
   if (!list?.isConnected) return;
+  const was = sideRowH, [from, to] = sideDrawn;
   sideRowH = list.querySelector<HTMLElement>(':scope > .item')?.offsetHeight || sideRowH;
-  sideScrolled({ currentTarget: list }, true);
+  const now = sideRange(sideLen());
+  if (sideRowH !== was || now[0] !== from || now[1] !== to) sideScrolled({ currentTarget: list }, true);
 }
 export const sideResize = new ResizeObserver(sideRemeasure);
 document.fonts?.ready.then(sideRemeasure);

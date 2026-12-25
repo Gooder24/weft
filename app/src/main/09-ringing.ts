@@ -273,6 +273,14 @@ export function loadRoomHistory(r: Room) {
 export const pause = () => new Promise<void>((ok) => { setTimeout(ok); });
 /** Whether a page of older messages changes the open chat alone: the chat's newest message, which the list shows, stays. */
 export const olderOnly = (r: Room) => { const tip = roomModel(r).messages.at(-1); return () => !!tip && !r.unread && roomModel(r).messages.at(-1) === tip; };
+/** Whether older messages of `r` show anywhere: in the open chat, or in what stands over it (a gallery, a profile's
+ *  statuses). „Moje veci“ draws itself once it has all its pages. */
+const historySeen = (r: Room) => {
+  const open = S.rooms.get(S.selected!);
+  return !!S.panel || (!!S.overlay && S.overlay.kind !== 'labs') || (!!open && timelineOf(open).parts.includes(r));
+};
+/** Draws a page of older messages that came; `older`: they change nothing in the list (olderOnly). */
+export const historyCame = (r: Room, older: boolean) => { if (!older) refreshNews(); else if (historySeen(r)) refreshNews('chat'); };
 export async function historyPage(r: Room, stored = false): Promise<boolean | void> {
   if (r.loading || r.historyDone) return;
   r.paged = true;
@@ -320,7 +328,7 @@ export async function historyPage(r: Room, stored = false): Promise<boolean | vo
   // What the chat now holds is worked out apart from drawing it, so neither holds up a key or the wheel for long.
   if (!stored) { await pause(); roomModel(r); await pause(); }
   r.loading = false;
-  if (!stored) refreshNews(alone!() ? 'chat' : 'all');
+  if (!stored) historyCame(r, alone!());
   return ok;
 }
 

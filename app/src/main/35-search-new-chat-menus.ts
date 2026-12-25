@@ -643,7 +643,7 @@ export function growAtEnd(o: Overlay, e: Event) {
   // A finger pushing a list that does not scroll (five rows) up by 30 px counts as going down too.
   const down = e.type === 'wheel' ? (e as WheelEvent).deltaY > 0 : e.type === 'touchmove' ? o.touchY! - ((e as TouchEvent).touches[0]?.clientY ?? o.touchY!) > 30 : !!o.touched;
   if (down && searchRest?.box === b && b.scrollTop + b.clientHeight > b.scrollHeight - 40) searchDrawRest(); // rows not drawn yet come first
-  if (down && o.grow && S.overlay === o && !(searchRest?.box === b) && b.scrollTop + b.clientHeight > b.scrollHeight - 40 && o.grow()) render();
+  if (down && o.grow && S.overlay === o && !(searchRest?.box === b) && b.scrollTop + b.clientHeight > b.scrollHeight - 40 && o.grow()) renderPanel();
 }
 /** A picker's list of chats; more of them come as it is scrolled. */
 export const growsAtEnd = (o: Overlay) => ({ onwheel: (e: WheelEvent) => growAtEnd(o, e), ontouchstart: (e: TouchEvent) => { o.touched = true; o.touchY = e.touches[0]?.clientY ?? 0; },

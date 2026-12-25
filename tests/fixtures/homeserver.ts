@@ -394,6 +394,8 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 export class World {
   readonly now = Date.now();
   private readTimes = new Map<string, number>();
+  /** `who` read up to `event` at `ts`. */
+  readAt(r: Room, who: string, event: string, ts: number) { r.receipts.set(who, event); this.readTimes.set(event, ts); }
   /** What one sends to oneself, for „Moje veci“ in Labs: a chat with oneself has the account's own id on the network. */
   ownThings() {
     const own = (net: string, me: string) => {

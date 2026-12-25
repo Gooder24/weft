@@ -5,7 +5,7 @@ export { kvDo, readSnapshot };
 import type { KeptPage } from '../keep-worker.ts';
 import type { ArchiveChat } from './05-sync.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { pause, renderSoon, roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf, olderOnly, atKeys, renderPanelSoon, renderOwn } from './all.ts';
+import { pause, renderSoon, roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf, olderOnly, historyCame, atKeys, renderPanelSoon, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -555,7 +555,7 @@ export async function readKept(r: Room, need?: string) {
     await pause();
   }
   r.loading = false;
-  refreshNews(alone() ? 'chat' : 'all');
+  historyCame(r, alone());
   return !!page?.taken;
 }
 /** The copy's next page into the room; null when the copy cannot be read (or the room was emptied meanwhile). */

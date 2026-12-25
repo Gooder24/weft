@@ -1,11 +1,11 @@
-import { REPLY_DAYS, asksForReply, estimateImportance, replyWindow, type Estimate, type Importance } from '../attention.ts';
+import { REPLY_DAYS, asksForReply, estimateImportance, needsNoReply, replyWindow, type Estimate, type Importance } from '../attention.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, Obj, Overlay, Room, RoomModel } from '../types.ts';
 import { openThings, thingsNote, thingsSoon, thingsView } from './70-my-things.ts';
-import { LABS, S, appOf, call, cmdInput, contentOf, copyUnsure, dayLabel, dmPartner, entries, entryAvatar, entryRooms,
+import { LABS, S, appOf, call, cmdInput, contentOf, copyUnsure, dayLabel, dmPartner, drawnList, entries, entryAvatar, entryRooms,
   h, hiddenApps, isConnector, isNetGroup, isRedacted, jumpTo, lastFailed, messageSummary, mirrorMark, norm, openOverlay,
-  pickResults, plainBody, putAccount, refreshNews, render, resultRow, roomModel, select, shownPart, sk, timeLabel } from './all.ts';
+  pickResults, plainBody, putAccount, refreshNews, render, renderPanel, resultRow, roomModel, select, shownPart, sk, timeLabel } from './all.ts';
 
 const GROUPS = 'sk.karchi.communities';
 const LEVELS = 'sk.karchi.importance';
@@ -72,8 +72,9 @@ export const labTools = () => labs.filter(labOn).map((id) => [labels()[id], 'lab
 
 /** `entry`: whose picture stands before it; `pic`: another one. */
 export type Row = { title: string; note?: string; tag?: string; run: () => void; entry?: Entry; pic?: Child; action?: string; act?: () => void };
-export function picker(o: Overlay, title: string, hint: string, rows: Row[], empty: string, foot = '') {
-  const list = shownPart(o, rows, 30);
+/** A long list gives its rows as functions: only those shown are built. */
+export function picker(o: Overlay, title: string, hint: string, rows: (Row | (() => Row))[], empty: string, foot = '') {
+  const list = shownPart(o, rows, 30).map((row) => (typeof row === 'function' ? row() : row));
   o.flat = list.map((row) => row.run);
   if (o.index! >= list.length) o.index = 0;
   return [
@@ -90,7 +91,11 @@ export function picker(o: Overlay, title: string, hint: string, rows: Row[], emp
 }
 export const lookFor = (o: Overlay) => {
   const words = norm(o.query).split(/\s+/).filter(Boolean);
-  return (text: string) => words.every((word) => norm(text).includes(word));
+  return (text: string) => {
+    if (!words.length) return true;
+    const plain = norm(text);
+    return words.every((word) => plain.includes(word));
+  };
 };
 const peopleOfEntry = (e: Entry) => {
   const rooms = entryRooms(e);
@@ -224,12 +229,14 @@ function waitsForReply(text: string) {
 async function askWaits() {
   if (waitBusy) return;
   waitBusy = true;
+  let found = false;
   while (waitQueue.length && labOn('replies')) {
     const text = waitQueue.shift()!;
     try {
       const said = await call<{ reply: boolean }>('POST', '/reply', { text: [...text].slice(0, 500).join('') }, '/_when', AbortSignal.timeout(30e3));
       if (typeof said.reply !== 'boolean') throw new Error('no answer'); // a body cut short reads as {}
       waits.set(text, said.reply);
+      found ||= said.reply;
     } catch (e) {
       waitDownUntil = Date.now() + ((e as CallError).status === 503 ? 60e3 : 10 * 60e3);
       for (const t of [text, ...waitQueue.splice(0)]) waits.delete(t);
@@ -237,7 +244,7 @@ async function askWaits() {
   }
   for (const t of waitQueue.splice(0)) waits.delete(t); // switched off meanwhile
   waitBusy = false;
-  refreshNews();
+  if (found) refreshNews('list');
 }
 
 type Suggestion = { e: Entry; r: Room; ev: Ev; mine: boolean; read: number; hidden: boolean; guess: boolean };
@@ -266,9 +273,9 @@ function suggestions(chats: Entry[]) {
     if (!timing.due) continue; // the model is asked only about what is to be shown
     const content = contentOf(m, ev);
     if (content.msgtype !== 'm.text') continue;
-    const guess = !asksForReply(plainBody(content));
-    if (guess && !waitsForReply(plainBody(content))) continue;
-    list.push({ e, r, ev, mine, read, hidden: S.account[SKIP]?.[r.id] === ev.event_id, guess });
+    const body = plainBody(content), guess = !asksForReply(body), hidden = S.account[SKIP]?.[r.id] === ev.event_id;
+    if (guess && !hidden && (needsNoReply(body) || !waitsForReply(body))) continue; // a hidden one was suggested before
+    list.push({ e, r, ev, mine, read, hidden, guess });
   }
   if (next !== wakeAt) {
     clearTimeout(wake);
@@ -296,7 +303,7 @@ function replies(o: Overlay, chats: Entry[]) {
   const view = picker(o, o.hidden ? T('Skryté návrhy') : labels().replies, T('Meno alebo text správy'), rows,
     T('Žiadne návrhy.'), T`Prečítané otázky a prosby, ktoré sú bez odpovede ${daysWord(replyDays())} a viac, najviac mesiac staré. Nič sa neodošle.`);
   if (o.hidden || all.some((x) => x.hidden)) view.push(h('button', { class: 'ghost', onclick: () => {
-    o.hidden = !o.hidden; o.query = ''; o.index = 0; render();
+    o.hidden = !o.hidden; o.query = ''; o.index = 0; renderPanel();
   } }, o.hidden ? T('Späť na návrhy') : T('Skryté návrhy')));
   return view;
 }
@@ -306,7 +313,7 @@ export function labView(o: Overlay) {
   if (!labOn(id)) return unavailable();
   if (id === 'things') return thingsView(o);
   if (id === 'importance' && o.event) return importance(o);
-  const hidden = hiddenApps(), chats = entries().filter((e) => e.kind === 'room' && !hidden.has(e.app!));
+  const hidden = hiddenApps(), chats = (drawnList() || entries()).filter((e) => e.kind === 'room' && !hidden.has(e.app!));
   return id === 'communities' ? communities(o, chats) : id === 'replies' ? replies(o, chats) : important(o, chats);
 }
 export function labLinks(chats: Entry[]) {

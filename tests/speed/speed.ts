@@ -5,7 +5,7 @@
 //   BROWSER_SLOT_MEM=4G tools/browser-slot bun tests/speed/speed.ts            the table
 //   … --check                      a minute of the main uses; fails when one is over its limit (LIMITS) in every
 //                                  round it gets (features/weft-sa-neseka runs it)
-//   … --only typing,search         only these groups (start, typing, search, chat, views, away)
+//   … --only typing,search         only these groups (start, typing, search, chat, views, away, labs, phone)
 //   … --json out.json --rounds 3 --cpu 4 --stage <a built client>
 //   … --profile search             writes a .cpuprofile of that group beside --json
 //
@@ -20,7 +20,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import puppeteer, { type CDPSession, type Page } from 'puppeteer-core';
 import { buildApp, serve, type World } from '../fixtures/homeserver.ts';
-import { HUGE_GROUP, LONG_CHAT, RARE, REAL, arrive, grow } from './big.ts';
+import { HUGE_GROUP, LONG_CHAT, RARE, REAL, arrive, grow, growLabs } from './big.ts';
 
 const { values: opt } = parseArgs({ options: { cpu: { type: 'string', default: '4' }, rounds: { type: 'string', default: '3' }, only: { type: 'string' }, json: { type: 'string' },
   stage: { type: 'string' }, check: { type: 'boolean' }, profile: { type: 'string' }, trace: { type: 'boolean' }, bare: { type: 'boolean' } } }); // --trace: what a start downloads; --bare: without the copies of whole histories
@@ -121,7 +121,7 @@ if (fast.length > 1 && fast.length < speeds.length) Bun.spawnSync(['taskset', '-
 const stage = opt.stage ? resolve(opt.stage) : mkdtempSync(join(tmpdir(), 'weft-speed-app-'));
 if (!opt.stage) buildApp(resolve(import.meta.dir, '..', '..'), stage);
 let world!: World;
-const demo = serve({ app: stage, answer: false, gzip: true, grow: (w) => { world = w; grow(w, opt.check ? { ...REAL, long: 6000, group: 4000, rest: 20_000 } : REAL); } });
+const demo = serve({ app: stage, answer: false, gzip: true, grow: (w) => { world = w; grow(w, opt.check ? { ...REAL, long: 6000, group: 4000, rest: 20_000 } : REAL); if (wants('labs') || wants('phone')) growLabs(w); } });
 const browser = await puppeteer.launch({ executablePath: CHROME!, headless: true, defaultViewport: { width: 1366, height: 768 }, protocolTimeout: 600_000,
   args: ['--no-sandbox', '--password-store=basic', '--disable-frame-rate-limit', '--disable-gpu-vsync', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'] });
 
@@ -429,6 +429,64 @@ const groups: Record<string, () => Promise<void>> = {
     await key('Escape');
     await key('Control+0');
     await Bun.sleep(300);
+  },
+  /** What Labs adds: „Bez odpovede“ counts in the foot of every draw, „Moje veci“ lists hundreds of things. */
+  async labs() {
+    await key('Escape');
+    await key('Escape');
+    await there('.feed-launch [data-key="lab:things"]');
+    const stop = incoming(500, 'skola');
+    await measure(use('labs', 'Doma, chodia správy'), () => Bun.sleep(8000));
+    stop();
+    await measure(use('labs', 'Moje veci'), () => page.click('.feed-launch [data-key="lab:things"]'), `document.querySelectorAll('.labs .res').length > 20`);
+    await measure(use('labs', 'Moje veci: téma'), () => page.click('.labs [data-key="shelf:app"]'), `document.querySelector('.labs [data-key="shelf:app"].on')`);
+    await page.focus('.labs .cmdinput');
+    await measure(use('labs', 'Moje veci: hľadanie'), () => type('autobus vlak', 110), '', 300);
+    await key('Escape');
+    await Bun.sleep(300);
+    await measure(use('labs', 'Bez odpovede'), () => page.click('.sidefoot [data-key="lab:replies"]'), `document.querySelectorAll('.labs .res').length > 3`);
+    await key('Escape');
+    await Bun.sleep(300);
+  },
+  /** A small phone (320 × 568, an iPhone 5s) under a finger: the two pages, a chat and back. */
+  async phone() {
+    await page.setViewport({ width: 320, height: 568, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await page.waitForFunction(LISTED, { timeout: 120_000 });
+    await slow(cpu);
+    await there('.phonetabs');
+    await Bun.sleep(4000);
+    const swipe = (y: number, times: number) => (async () => { for (let i = 0; i < times; i++) await cdp.send('Input.synthesizeScrollGesture', { x: 160, y: 300, yDistance: y, speed: 2400, gestureSourceType: 'touch' }); })();
+    const tab = (n: number) => page.tap(`.phonetabs button:nth-child(${n})`);
+    const seen = (sel: string) => `document.querySelector('${sel}')?.offsetHeight`;
+    for (let i = 0; i < 2; i++) {
+      await measure(use('phone', i ? 'Telefón: Kalendár' : 'Telefón: prvý raz Kalendár'), () => tab(2), `${seen('.home-calendar')} && ${seen('.sidefoot')}`);
+      await measure(use('phone', 'Telefón: Správy'), () => tab(1), `${seen('.sidelist')} && !${seen('.home-calendar')}`);
+    }
+    const stop = incoming(500, 'skola');
+    await measure(use('phone', 'Telefón: zoznam, chodia správy'), () => Bun.sleep(6000));
+    stop();
+    await measure(use('phone', 'Telefón: listovanie zoznamu'), () => swipe(-450, 8));
+    await toTop();
+    await bump(HUGE_GROUP);
+    await Bun.sleep(500);
+    const at = await rowAt(HUGE_GROUP);
+    await measure(use('phone', 'Telefón: otvorenie chatu'), () => page.touchscreen.tap(at!.x, at!.y), titled(HUGE_GROUP), 900);
+    await measure(use('phone', 'Telefón: listovanie v chate'), () => swipe(450, 8));
+    await page.focus(BOX);
+    const more = incoming(400, 'skola');
+    await measure(use('phone', 'Telefón: písanie, chodia správy'), () => type('Ahoj, prídem o piatej a potom ideme.', 60));
+    more();
+    await clear();
+    await measure(use('phone', 'Telefón: späť na zoznam'), () => page.tap('.chat .back'), `${seen('.sidelist')} && !document.querySelector('.chat')`);
+    await tab(2);
+    await Bun.sleep(400);
+    await measure(use('phone', 'Telefón: Moje veci'), () => page.tap('.feed-launch [data-key="lab:things"]'), `document.querySelectorAll('.labs .res').length > 20`);
+    await measure(use('phone', 'Telefón: Moje veci, listovanie'), () => swipe(-300, 5));
+    await key('Escape');
+    await tab(1);
+    await page.setViewport({ width: 1366, height: 768 });
+    await page.waitForFunction(LISTED, { timeout: 120_000 });
+    await slow(cpu);
   },
   /** The uses with a limit, in about twenty seconds. */
   async check() {

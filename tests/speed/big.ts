@@ -156,6 +156,27 @@ export function grow(world: World, size: Size = REAL) {
   for (let i = 0; i < 60; i++) world.media.set(`snimka${i}`, world.media.get('foto1')!);
 }
 
+/** What Labs lists: a chat with oneself of 300 links, notes and files in 30 days, and 40 people whose read question waits. */
+export function growLabs(world: World) {
+  world.ownThings();
+  const own = [...world.rooms.values()].find((r) => r.id.startsWith('!ja-instagram'))!, words = (i: number, n: number) => Array.from({ length: n }, (_, k) => WORDS[(i * 13 + k * 7) % WORDS.length]).join(' ');
+  own.timeline.unshift(...Array.from({ length: 300 }, (_, i): MEvent => ({ event_id: `$vec${i}`, room_id: own.id, sender: ME, type: 'm.room.message', origin_server_ts: world.now - (300 - i) * 2 * HOUR,
+    content: i % 5 === 4 ? { msgtype: 'm.text', body: words(i, 9) } : { msgtype: 'm.text', body: i % 3 ? `https://example.com/clanok-${i}` : `${words(i, 5)} https://example.com/clanok-${i}`,
+      'com.beeper.linkpreviews': [{ matched_url: `https://example.com/clanok-${i}`, 'og:title': words(i + 3, 7), 'og:description': words(i, 30) }] }, unsigned: {} })));
+  own.timeline.sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+  world.account.set('sk.karchi.labs', { things: true, replies: true });
+  let asked = 0;
+  for (const r of world.rooms.values()) {
+    if (!r.id.startsWith('!velky-') || r.members.size !== 2 || ++asked % 12) continue;
+    const last = r.timeline.findLast((e) => e.type === 'm.room.message')!;
+    last.sender = [...r.members.keys()].find((u) => u !== ME)!;
+    last.origin_server_ts = Math.max(...r.timeline.map((e) => e.origin_server_ts), world.now - 12 * DAY);
+    last.content = { msgtype: 'm.text', body: asked % 24 ? 'Prídeš v sobotu na skúšku?' : 'Tie noty by som potreboval čím skôr.' };
+    r.timeline = [...r.timeline.filter((e) => e !== last && e.origin_server_ts <= last.origin_server_ts), last];
+    world.readAt(r, ME, last.event_id, world.now - 9 * DAY);
+  }
+}
+
 /** The next message that comes to the account: somebody writes into `room` (a chat's short id), or into any chat. */
 export function arrive(world: World, n: number, room?: string) {
   const r = room ? world.rooms.get(`!${room}:${HS}`)! : [...world.rooms.values()][30 + (n * 37) % 400]!;

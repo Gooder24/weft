@@ -43,3 +43,30 @@ Pri listovaní do histórie sa na 4× spomalenom počítači ojedinele ukáže 1
 
 Štart appky stiahne 613 kB namiesto 2759, nová verzia len rozdiel 1,3 kB až 50 kB namiesto 651 kB. Čo sa nesmie vrátiť, stráži
 `features/weft-sa-neseka` (limity v `tests/speed/speed.ts`).
+
+## Telefón a Labs (25. 12. 2026)
+
+To isté meranie na malom telefóne (320 × 568, prst) a v Labs s 300 vecami; procesor 4× spomalený, stred z dvoch až
+troch behov. Telefón predtým kreslil aj stránku, ktorú nevidno (kalendár za zoznamom, zoznam za otvoreným chatom).
+
+| Použitie | Blok pred | Blok po | Vidno pred | Vidno po |
+|---|---|---|---|---|
+| Štart appky so zapnutými Labs | 387 | 277 | 1312 | 1014 |
+| Moje veci | 92 | 38 | 104 | 47 |
+| Moje veci: téma | 73 | 29 | 81 | 37 |
+| Moje veci: hľadanie | 47 | 32 |  |  |
+| Bez odpovede | 64 | 18 | 72 | 26 |
+| Telefón: prvý raz Kalendár | 77 | 67 | 101 | 91 |
+| Telefón: Správy | 90 | 31 | 121 | 60 |
+| Telefón: Kalendár | 93 | 74 | 118 | 99 |
+| Telefón: zoznam, chodia správy | 28 | 21 |  |  |
+| Telefón: listovanie zoznamu | 19 | 18 |  |  |
+| Telefón: otvorenie chatu | 57 | 63 | 99 | 103 |
+| Telefón: listovanie v chate | 8 | 26 |  |  |
+| Telefón: písanie, chodia správy | 26 | 22 |  |  |
+| Telefón: späť na zoznam | 68 | 64 | 95 | 91 |
+| Telefón: Moje veci | 96 | 31 | 119 | 54 |
+| Telefón: Moje veci, listovanie | 11 | 7 |  |  |
+
+„Moje veci“ pri štarte nič nesťahujú ani neposielajú: staršie správy si prečítajú, až keď ich otvoríš. Predtým to pri 1000
+veciach bolo 22 žiadostí a 126 kB pri každom štarte.

@@ -22,6 +22,9 @@ export function estimateImportance(body: string): Estimate {
   return { level: 'normal', reason: 'other' };
 }
 
+/** A bare „ok“, a thanks or only emoji: nobody waits for an answer to that. „??“ does ask. */
+export const needsNoReply = (body: string) => estimateImportance(body).reason === 'ack' || !/[\p{L}\p{N}?]/u.test(words(body));
+
 const DAY = 86400000;
 /** How many days a read question waits before it is suggested, until another number is picked in Labs. */
 export const REPLY_DAYS = 7;

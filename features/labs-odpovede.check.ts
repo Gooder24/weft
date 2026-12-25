@@ -1,6 +1,6 @@
 import { clickText, fail, until, type Weft } from './weft.ts';
 import { shot, toggle } from './labs.ts';
-import { asksForReply, replyWindow } from '../app/src/attention.ts';
+import { asksForReply, needsNoReply, replyWindow } from '../app/src/attention.ts';
 
 export default async function (w: Weft) {
   const { page, key, texts, base } = w;
@@ -8,6 +8,7 @@ export default async function (w: Weft) {
   if (replyWindow(day, 2 * day, 9 * day - 1)?.due || !replyWindow(day, 2 * day, 9 * day)?.due || !replyWindow(day, 2 * day, 3 * day, 1)?.due ||
     replyWindow(day, 2 * day, 31 * day) || replyWindow(day, undefined, 9 * day) ||
     replyWindow(day, day - 1, 9 * day) || asksForReply('Pozri https://example.com/?test=1')) fail('Chybná hranica času alebo otáznik v odkaze');
+  if (!needsNoReply('Ok!') || !needsNoReply('👍') || needsNoReply('??') || needsNoReply('Potreboval by som tie noty')) fail('Model by sa pýtal na „ok“, alebo by vynechal prosbu');
   const sends: string[] = [];
   page.on('request', (req) => { if (req.url().includes('/send/')) sends.push(req.url()); });
   await fetch(base + '/_demo/replies');
