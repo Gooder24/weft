@@ -68,5 +68,8 @@ troch behov. Telefón predtým kreslil aj stránku, ktorú nevidno (kalendár za
 | Telefón: Moje veci | 96 | 31 | 119 | 54 |
 | Telefón: Moje veci, listovanie | 11 | 7 |  |  |
 
+Listovanie v chate samo nespomalelo: do dvoch z troch behov sa trafilo jednorazové triedenie „Mojich vecí“ (asi 30 ms, desať
+sekúnd po prvom kalendári). S odloženým triedením vyšlo 10 ms.
+
 „Moje veci“ pri štarte nič nesťahujú ani neposielajú: staršie správy si prečítajú, až keď ich otvoríš. Predtým to pri 1000
 veciach bolo 22 žiadostí a 126 kB pri každom štarte.
