@@ -7,7 +7,6 @@ async function main(): Promise<void> {
     const p = c.page;
     await openStart(c);
 
-    // 2. idle with sync running: nothing is touched, so every long frame here is background work
     // What a render with nothing changed still touches in the DOM (should be nothing).
     await new Promise<void>((r) => setTimeout(r, 8000));
     const pt = await p.evaluate(() => { const e = document.querySelectorAll<HTMLElement>('.sidelist > .item')[1]!; const r = e.getBoundingClientRect(); return { x: r.x + 60, y: r.y + 20 }; });

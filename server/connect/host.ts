@@ -316,9 +316,8 @@ export class Host {
 
   /** A mail of `addr` newer than `after` (not deleted in its mailbox meanwhile): one to read the headers from again. */
   private newerMail(addr: string, after: number) {
-    const gone = this.archive.query("SELECT 1 FROM sqlite_master WHERE name = 'mail_gone'").get() ? 'AND m.id NOT IN (SELECT id FROM mail_gone)' : '';
     return this.archive.query<{ sender: string }, [string, number]>(`SELECT m.sender AS sender FROM messages m JOIN chats c ON c.id = m.chat
-      WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 AND m.ts > ? ${gone}`).all(addr, after).some((r) => addrOf(r.sender) === addr);
+      WHERE c.network IN ('gmail', 'outlook') AND m.me = 0 AND instr(lower(m.sender), ?) > 0 AND m.ts > ? ${this.notGone()}`).all(addr, after).some((r) => addrOf(r.sender) === addr);
   }
 
   /** Whether unsubscribing from `addr` is still to be tried: never tried, on its way, failed with tries left, or its

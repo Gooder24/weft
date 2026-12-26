@@ -13,7 +13,7 @@ const el = (tag: string, cls?: string | null, ...kids: (Node | string | null | u
   for (const k of kids) if (k != null) n.append(k);
   return n;
 };
-// Weft's avatar: the picture, else initials on a colour of their own (app.js hue/initialsOf).
+// Weft's avatar: the picture, else initials on a colour of their own (app/src/main/22-view.ts hue/initialsOf).
 const hue = (t: string) => [...String(t)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7);
 const initials = (t: string) => String(t).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]!.toUpperCase()).join('') || '?';
 // A hidden person keeps a colour of their own (apart from the others in a group) but no letters.

@@ -10,9 +10,7 @@ async function main(): Promise<void> {
   await withPage(async (c) => {
     const p = c.page;
     await openStart(c);
-    // 2. idle with sync running: nothing is touched, so every long frame here is background work
     console.log('-- idle');
-    // Behaviour checks for the patching render (no measuring): every write is faked by the proxy above.
     const fails: string[] = [];
     const ok = (name: string, cond: unknown, info: unknown = ''): void => {
       console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${info ? ` (${info})` : ''}`);
@@ -108,7 +106,7 @@ async function main(): Promise<void> {
     const typed = await p.evaluate(() => { const t = document.querySelector<HTMLTextAreaElement>('.ccompose textarea')!; return { v: t.value, at: t.selectionStart, focus: document.activeElement === t }; });
     ok('draft, caret and focus kept through renders', typed.v === 'skúška patchu' && typed.at === typed.v.length - 2 && typed.focus, JSON.stringify(typed));
     // the same textarea element stays (no rebuild)
-    const same = await p.evaluate(() => { const t = document.querySelector('.ccompose textarea'); window.__keep = t; window.__dbg.render(); return document.querySelector('.ccompose textarea') === t; });
+    const same = await p.evaluate(() => { const t = document.querySelector('.ccompose textarea'); window.__dbg.render(); return document.querySelector('.ccompose textarea') === t; });
     ok('message box element is kept by a render', same);
     // 4. switch chats: own draft per chat, the old one shows as a draft in the list
     let k2: string | undefined;

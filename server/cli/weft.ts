@@ -89,7 +89,7 @@ const TOKEN_FILE = env('TOKEN_FILE', join(SPIKE, 'cli', 'token'));
 const NAMES_FILE = env('NAMES_FILE', join(dirname(TOKEN_FILE), 'names.json')); // chats' names from the last full list (nameSeen)
 const ARCHIVE_DB = env('ARCHIVE_DB', join(SPIKE, 'archive', 'archive.db'));
 const INBOX = 'sk.karchi.inbox'; // Weft's per-chat state (low, archived, ...)
-const MERGES = 'sk.karchi.merges'; // {"groups": [{id, rooms}]}: one person's chats Weft shows as one (app.js mergeData)
+const MERGES = 'sk.karchi.merges'; // {"groups": [{id, rooms}]}: one person's chats Weft shows as one (app/src/main/20-merged-chats.ts mergeData)
 export const DISCORD_SERVERS = 'sk.karchi.discord.servers'; // {"off": {guild id: name}}: servers switched off in Weft
 const NICKS = 'sk.karchi.nicknames'; // names Karchi gave: {user id: name} for a person, {room id: name} for a group
 const DRAFTS = 'sk.karchi.drafts'; // {"items": [{id, room, body, files?, at, by}]}; Weft moves each into the stash as agent:<id>
@@ -988,7 +988,7 @@ async function linkCards(mx: Matrix, c: Json, net = '') {
 
 // ------------------------------------------------------------------ messages
 
-/** Whether Weft hides a school notice by Karchi's Settings → EduPage over the bridge's facts (app.js noticeShow), so
+/** Whether Weft hides a school notice by Karchi's Settings → EduPage over the bridge's facts (app/src/main/22-view.ts noticeShow), so
  *  agents read EduPage as he sees it and never have to guess what is his. */
 async function eduHidden(mx: Matrix) {
   const facts = await mx.account(EDU_FACTS), rules = await mx.account(EDU_RULES);

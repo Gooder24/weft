@@ -1,5 +1,5 @@
 // Mails that only carried a sign-in token (a one-time code, a sign-in link): worth nothing an hour later, so the host
-// moves them to Trash (Karchi, 2026-12-22: „tie tokeny sa musia vymazávať“), and never forwards one (forward.ts).
+// moves them to Trash (Karchi, 2026-12-22: „tie tokeny sa musia vymazávať“), and never forwards one (host.ts).
 // Stricter than app/src/mail-code.ts, which only decides what the inbox shows: that one also finds a parcel's pick-up
 // code, an eSIM's activation code, a meeting's passcode or a card's PIN, all of which Karchi still needs. So here the
 // subject itself must speak of signing in or verifying, and nothing in it may speak of anything else. When in doubt

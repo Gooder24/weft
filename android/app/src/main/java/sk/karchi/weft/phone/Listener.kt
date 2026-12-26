@@ -94,13 +94,8 @@ class Listener : NotificationListenerService() {
 
     private fun hash(vararg parts: String?) = parts.joinToString("\u0000").hashCode().toUInt().toString(36)
 
-    private fun sender(m: Bundle): String? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            @Suppress("DEPRECATION") val person = m.getParcelable<Parcelable>("sender_person") as? Person
-            person?.name?.let { return it.toString() }
-        }
-        return m.getCharSequence("sender")?.toString()
-    }
+    private fun sender(m: Bundle): String? =
+        person(m)?.name?.toString() ?: m.getCharSequence("sender")?.toString()
 
     /** The notification's own answer button, as a watch or a car uses it. */
     private fun replyAction(n: Notification): Notification.Action? {

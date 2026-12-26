@@ -842,6 +842,7 @@ export class Mirror {
 
   stateOf(it: MirrorItem): MirrorState {
     const count = (sql: string) => this.get<{ n: number }>(sql, it.id)?.n || 0;
+    const readers = this.readers.stateOf(it);
     return {
       sent: count("SELECT count(DISTINCT src) n FROM sent WHERE item = ? AND dir = 'in' AND kind IN ('copy', 'joined', 'file')"),
       out: count("SELECT count(DISTINCT src) n FROM sent WHERE item = ? AND dir = 'out' AND kind = 'out'"),
@@ -851,7 +852,7 @@ export class Mirror {
         .map((f) => ({ room: f.room, event: f.event, why: f.why, at: f.at, ...(f.out ? { out: true } : {}) })),
       ...(this.meta(`left:${it.id}`) ? { left: true } : {}),
       ...(this.eye.on(it) ? { signs: this.eye.stateOf(it) } : {}),
-      ...(this.readers.stateOf(it) ? { readers: this.readers.stateOf(it) } : {}),
+      ...(readers ? { readers } : {}),
       ...(it.history && this.past ? { history: this.past.stateOf(it) } : {}),
     };
   }

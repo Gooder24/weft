@@ -85,7 +85,8 @@ export class PastSender {
   stateOf(it: MirrorItem): MirrorState['history'] {
     if (!it.history) return undefined;
     if (!this.gathered(it)) return { total: 0, left: 0 };
-    return { total: Number(this.m.meta(`past:${it.id}`)), left: this.m.get<{ n: number }>('SELECT count(*) n FROM past WHERE item = ?', it.id)!.n, ready: true, ...(Number(this.m.meta(`past-lost:${it.id}`)) ? { lost: Number(this.m.meta(`past-lost:${it.id}`)) } : {}), ...(this.sentToday() >= this.day ? { tomorrow: true } : {}) };
+    const lost = Number(this.m.meta(`past-lost:${it.id}`));
+    return { total: Number(this.m.meta(`past:${it.id}`)), left: this.m.get<{ n: number }>('SELECT count(*) n FROM past WHERE item = ?', it.id)!.n, ready: true, ...(lost ? { lost } : {}), ...(this.sentToday() >= this.day ? { tomorrow: true } : {}) };
   }
   forget(item: string) {
     this.m.run('DELETE FROM past WHERE item = ?', item);

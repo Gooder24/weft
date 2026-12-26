@@ -48,7 +48,6 @@ export type Dbg = {
 declare global {
   interface Window {
     __dbg: Dbg;
-    __keep?: Element | null;
   }
 }
 
