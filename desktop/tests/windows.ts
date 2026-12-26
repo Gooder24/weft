@@ -31,7 +31,7 @@ const built = spawnSync('bun', ['build', '--compile', join(import.meta.dir, 'fix
 if (built.status !== 0) throw new Error('fake ssh did not build');
 const sshLog = join(home, 'ssh.log');
 
-type Hit = { host: string; path: string; ua: string; chua: string; cookie: string; auth: string; dest: string; purpose: string };
+type Hit = { host: string; path: string; ua: string; chua: string; cookie: string; dest: string; purpose: string };
 const hits: Hit[] = [];
 const reports: Record<string, unknown> = {};
 let leak = 0;
@@ -45,7 +45,7 @@ const uaReport = `({ ua: navigator.userAgent, brands: navigator.userAgentData &&
 async function site(req: Request): Promise<Response> {
   const u = new URL(req.url);
   const host = (req.headers.get('host') || '').split(':')[0];
-  hits.push({ host, path: u.pathname, ua: req.headers.get('user-agent') || '', chua: req.headers.get('sec-ch-ua') || '', cookie: req.headers.get('cookie') || '', auth: req.headers.get('authorization') || '', dest: req.headers.get('sec-fetch-dest') || '', purpose: req.headers.get('sec-purpose') || req.headers.get('purpose') || '' });
+  hits.push({ host, path: u.pathname, ua: req.headers.get('user-agent') || '', chua: req.headers.get('sec-ch-ua') || '', cookie: req.headers.get('cookie') || '', dest: req.headers.get('sec-fetch-dest') || '', purpose: req.headers.get('sec-purpose') || req.headers.get('purpose') || '' });
   if (u.pathname === '/r') { reports[`${host}${u.searchParams.get('k')}`] = await req.json().catch(() => null); return new Response('ok'); }
   if (host === 'login.weft.test') {
     // strict CSP like Discord's: no inline script, connections to its own origin only

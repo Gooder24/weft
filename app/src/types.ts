@@ -2,7 +2,6 @@
 
 import type { CountedMap } from './keep.ts';
 import type { StashItem } from './stash.ts';
-export type { StashItem };
 
 /** What h() takes as children: nodes, text, and lists of them; null and false are left out. */
 export type Child = Node | string | number | null | undefined | false | Child[];

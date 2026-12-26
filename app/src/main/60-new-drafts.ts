@@ -1,5 +1,6 @@
 import { T } from '../i18n.ts';
-import type { Entry, MailDraft, Overlay, StashItem } from '../types.ts';
+import type { StashItem } from '../stash.ts';
+import type { Entry, MailDraft, Overlay } from '../types.ts';
 import { icon } from '../icons.ts';
 import { backPreview, bringFiles, EDU_NEW, MAIL, S, boxStash, ctxItem, ctxMenu, deleteDraft, doneBoxStash, eduNew, eduOf, eduToLabel, entryOf, fileContent, hiddenApps, hiddenHere, imageSize, mailApp, newStashId, openStashAsk, render, saveNew, select, selectAfter, setChatState, setDraft, stashDo, stashFor, stashMemo, stashNow, stashedFiles, takeMailDraft, wakeWith, h, avatar, EDU_GROUPS } from './all.ts';
 // ------------------------------------------------------------------ new messages begun and left
