@@ -1607,8 +1607,8 @@ async function mailAccounts(mx: Matrix): Promise<Login[]> {
 
 /** One line of at most `n` characters. */
 const line = (s: string, n: number) => cut(s.replace(/\s+/g, ' ').trim(), n);
-/** An agent's draft in sk.karchi.drafts; Weft puts it on top of the chat's stash (room "mail:new": over the inbox as a
- *  new mail) with `by`, who wrote it. `mail`: {to, subject, from: "<app>:<login>", cc?}, what the mail form opens with. */
+/** An agent's draft in sk.karchi.drafts; Weft puts it on top of the chat's stash (room "mail:new": a new
+ *  mail in „Odložené“) with `by`, who wrote it. `mail`: {to, subject, from: "<app>:<login>", cc?}, what the mail form opens with. */
 async function putDraft(mx: Matrix, room: string, text: string, files: Upload[], by: string | null | undefined, mail: Json | null = null) {
   const item: Json = { id: crypto.randomUUID(), room, body: text, at: Date.now(), by: line(by ?? '', 40) || process.env.WEFT_BY || 'agent' };
   if (mail) item.mail = mail;

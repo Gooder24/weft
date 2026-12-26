@@ -225,7 +225,6 @@ async function main() {
     ok('the line under each Nechcem is whole, Trash count included', (await p.$$eval('.mailset .srow .strash', (els) => els.every((e) => e.scrollWidth <= e.clientWidth + 1))), await text(p, '.mailset .srow .strash'));
     demo.world.optoutAfter = Infinity;
     await shot('09-settings-after');
-    // A window left open on another Settings tab: one Esc closes Settings, and the window does not come back.
     await p.click('.mailset .srow[data-addr="studijne@skola.example"]');
     await p.click('.mailset .srow[data-addr="studijne@skola.example"]');
     ok('a group left already offers no window', !(await text(p, '.mailset .srowwrap.on .sacts button span')).includes('Odísť zo skupiny'));

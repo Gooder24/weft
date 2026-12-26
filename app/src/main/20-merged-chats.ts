@@ -267,8 +267,8 @@ export function* nameSteps(): Generator<void, NameIndex> {
 }
 export const hash36 = (text: string): string => { let x = 2166136261; for (const c of text) x = Math.imul(x ^ c.codePointAt(0)!, 16777619) >>> 0; return x.toString(36); };
 
-type MergePlan = { id: string; rooms: string[]; add: string[]; auto: Clue | null }[];
-/** The merges automatic merging would make now, in order: [{ id, rooms, add, auto }]. Pure: writes nothing. */
+type MergePlan = { id: string; rooms: string[]; auto: Clue | null }[];
+/** The merges automatic merging would make now, in order: [{ id, rooms, auto }]. Pure: writes nothing. */
 function* autoMergePlan({ exact, near }: NameIndex): Generator<void, MergePlan> {
   const data = mergeData();
   const live = [...S.rooms.values()].filter(canMerge);
@@ -322,7 +322,7 @@ function* autoMergePlan({ exact, near }: NameIndex): Generator<void, MergePlan> 
     }
     if (!add.length || members.length < 2) continue;
     const g = touched[0] ? { ...touched[0], rooms: members } : { id: `a${hash36(comp.ids.join(' '))}`, rooms: members, auto: comp.why };
-    plan.push({ id: g.id, rooms: members, add, auto: touched[0] ? null : comp.why });
+    plan.push({ id: g.id, rooms: members, auto: touched[0] ? null : comp.why });
     groups = [...groups.filter((x) => x !== touched[0]), g];
   }
   return plan;

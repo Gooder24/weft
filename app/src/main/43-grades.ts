@@ -197,7 +197,7 @@ function tryView(book: GradeBook) {
     if (!(top > 0) || !(got >= 0) || got > top) return;
     const percent = got / top * 100;
     trial.points = '';
-    addTrial({ value: got, max: top, percent: Number(percent.toFixed(1)), mark: scale ? scaleMark(percent, scale) : '', weight: 1, title: T('Skúšaná'), scale: scale || undefined });
+    addTrial({ value: got, max: top, percent: Number(percent.toFixed(1)), mark: scale ? scaleMark(percent, scale) : '', weight: 1, scale: scale || undefined });
   };
   return h('div', { class: 'gtry' },
     h('label', { class: 'gtry-row' }, h('span', {}, T('Predmet')),
@@ -235,7 +235,7 @@ function tryView(book: GradeBook) {
           onclick: () => { trial.weight = w; render(); } }, weightLabel(w))))),
       h('div', { class: 'gmarks', role: 'group', 'aria-label': T('Pridať známku') }, [1, 2, 3, 4, 5].map((mark) => {
         const after = average([...all, { id: '', subject: '', date: 0, value: String(mark), mark, weight: trial.weight }]);
-        return h('button', { title: T`Pridať ${mark} s váhou ${weightLabel(trial.weight)}`, onclick: () => addTrial({ value: String(mark), mark, weight: trial.weight, title: T('Skúšaná') }) },
+        return h('button', { title: T`Pridať ${mark} s váhou ${weightLabel(trial.weight)}`, onclick: () => addTrial({ value: String(mark), mark, weight: trial.weight }) },
           h('b', {}, String(mark)), h('small', {}, `→ ${after}`));
       })),
       h('div', { class: 'gscale' }, T('Vážený priemer ako na EduPage; výslednú známku dáva učiteľ.')),

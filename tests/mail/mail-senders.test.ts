@@ -5,7 +5,7 @@ import { decideRule, forgetSeen, groupSenders, isFresh, markSeen, nameOfSender, 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 7, 12);
 const t = (id: string, addr: string, daysAgo: number, extra: Partial<Thread> = {}): Thread =>
-  ({ id, addr, name: '', app: 'gmail', account: 'ty@example.com', ts: NOW - daysAgo * DAY, mine: false, subject: id, preview: '', ...extra });
+  ({ id, addr, name: '', app: 'gmail', account: 'ty@example.com', ts: NOW - daysAgo * DAY, mine: false, subject: id, ...extra });
 const THREADS = [
   t('kod1', 'news@kod.example', 1, { name: 'Týždenník Kód' }), t('kod2', 'news@kod.example', 3), t('kod3', 'news@kod.example', 20),
   t('jan', 'jan@example.com', 2, { name: 'Ján' }), t('jan-old', 'jan@example.com', 30, { mine: true }),
@@ -68,6 +68,6 @@ test('going back from Nechcem to Chcem brings only what comes from then on; a ca
 });
 
 test('a thread opened anywhere is seen, until a newer mail comes', () => {
-  const t = { id: 't', addr: 'a@b.sk', name: 'A', app: 'gmail', account: 'ty@b.sk', ts: 500, mine: false, subject: '', preview: '' };
+  const t = { id: 't', addr: 'a@b.sk', name: 'A', app: 'gmail', account: 'ty@b.sk', ts: 500, mine: false, subject: '' };
   expect([isFresh(t, 100), isFresh({ ...t, seen: 500 }, 100), isFresh({ ...t, seen: 499 }, 100)]).toEqual([true, false, true]);
 });

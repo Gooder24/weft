@@ -46,7 +46,7 @@ export function mailThreads(): Thread[] {
     const title = r.bridgeName || '';
     const sep = title.indexOf(' · ');
     list.push({ id: r.id, addr: senderOf(r), name: r.mailName || '', app: r.app!, account: r.mailAddress || '',
-      ts: r.archiveLast || 0, mine: !!r.archiveLastMine, subject: sep < 0 ? '' : title.slice(sep + 3), preview: '', seen: inbox[r.id]?.seen || 0 });
+      ts: r.archiveLast || 0, mine: !!r.archiveLastMine, subject: sep < 0 ? '' : title.slice(sep + 3), seen: inbox[r.id]?.seen || 0 });
   }
   threadMemo = { tick: mailTick, work, codes, inbox, list };
   return list;

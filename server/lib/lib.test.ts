@@ -10,7 +10,7 @@ import { home, Limit, localpart, namespaces, pythonRegex, UnreadablePattern, Use
 const dir = mkdtempSync(join(tmpdir(), 'weft-lib-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-// A homeserver that knows three tokens: the owner, a friend and a WhatsApp puppet.
+// A homeserver that knows these tokens, among them the owner's, a friend's and a WhatsApp puppet's.
 const TOKENS: Record<string, string> = { owner: '@owner:example.org', friend: '@janka:example.org', puppet: '@whatsapp_421900:example.org', bot: '@whatsappbot:example.org', signal: '@signal_7:example.org', other: '@x:elsewhere.org' };
 let calls = 0;
 const hs = Bun.serve({

@@ -152,7 +152,7 @@ export function grow(world: World, size: Size = REAL) {
   world.account.set('m.direct', Object.fromEntries([...world.rooms.values()].filter((r) => r.members.size === 2).map((r) => [[...r.members.keys()][1], [r.id]])));
   // Every old chat and most of the live ones he once put away.
   world.account.set('sk.karchi.inbox', Object.fromEntries([...world.rooms.keys()].filter((_, i) => i % 3 === 2).map((k) => [k, { done: world.now - 400 * DAY }])));
-  for (let i = 0; i < 60; i++) world.media.set(i < 40 ? `tvar${i}` : `x${i}`, world.media.get('av-tomas-m')!);
+  for (let i = 0; i < 40; i++) world.media.set(`tvar${i}`, world.media.get('av-tomas-m')!);
   for (let i = 0; i < 60; i++) world.media.set(`snimka${i}`, world.media.get('foto1')!);
 }
 

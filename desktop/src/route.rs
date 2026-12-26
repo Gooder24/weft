@@ -158,10 +158,7 @@ impl Route {
         let req = if self.resolve {
             match outside(&host, port).await {
                 Some(to) => connect_request(to),
-                None => {
-                    self.note(|s| push(&mut s.refused, format!("{host}:{port}")));
-                    return reply(&mut conn, 2).await;
-                }
+                None => return reply(&mut conn, 2).await,
             }
         } else {
             req

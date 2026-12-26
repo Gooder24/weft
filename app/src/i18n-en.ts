@@ -936,7 +936,6 @@ export default {
   "{} do {} %": "{} up to {} %",
   "Stupnica z EduPage: {}": "EduPage's scale: {}",
   "Skúsiť ďalšiu známku": "Try another grade",
-  "Skúšaná": "Tried",
   "Teraz": "Now",
   "So skúšanými": "With the tried ones",
   "{} · zobrať preč": "{} · remove",

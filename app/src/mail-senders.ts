@@ -22,7 +22,7 @@ export type Seen = Record<string, number | undefined>;
 export type Prefs = { show?: 'new' | 'all'; from?: number; tokens?: boolean };
 /** One mail thread as the archive lists it: the newest other sender's address, its account, the newest mail's time; `seen`: up to when
  *  Karchi opened it. */
-export type Thread = { id: string; addr: string; name: string; app: string; account: string; ts: number; mine: boolean; subject: string; preview: string; seen?: number };
+export type Thread = { id: string; addr: string; name: string; app: string; account: string; ts: number; mine: boolean; subject: string; seen?: number };
 export type Sender = { addr: string; name: string; app: string; account: string; threads: Thread[]; newest: number; fresh: number };
 
 export const normAddr = (a: string | null | undefined) => String(a || '').trim().toLowerCase();
