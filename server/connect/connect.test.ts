@@ -5,9 +5,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parse as packeta, place } from './connectors/packeta.ts';
+import { packeta as packetaConnector, parse as packeta, place } from './connectors/packeta.ts';
 import { dayEnd, parse as vinted, vinted as vintedConnector } from './connectors/vinted.ts';
-import { packeta as packetaConnector } from './connectors/packeta.ts';
 import { number } from './connectors/phone.ts';
 import { parse as orders, things } from './connectors/orders.ts';
 import { fold, lateBy, lateNotice } from './track.ts';
@@ -1239,7 +1238,7 @@ describe('unsubscribe', () => {
   test('a newest mail the mailbox no longer has (404) or one without the header gives way to an older one', async () => {
     const { add, host, archive } = setup();
     for (let i = 1; i <= 7; i++) add(G(i), NEWS, `Kód #${i}\n x`, NOW - (10 - i) * 86_400_000);
-    // G(7) deleted in Gmail, G(6) without the header, G(5) has it; G(4) is gone in the archive's eyes too.
+    // G(7) deleted in Gmail, G(6) without the header, G(5) has it.
     const bridge = unsubBridge({ [G(6)]: { unsubscribe: '', post: '' }, [G(5)]: { unsubscribe: '<https://kod.example/u>', post: '' } });
     const h = new Host({ ...host.opts, bridges: { gmail: bridge.url, outlook: bridge.url } });
     expect(await h.unsubOffer('news@kod.example')).toEqual({ offer: { how: 'web', url: 'https://kod.example/u' }, net: 'gmail', login: 'ty@example.com' });

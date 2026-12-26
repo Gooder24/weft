@@ -47,7 +47,6 @@ const SRC = (process.env.MATRIX_EDUPAGE || '~/matrix-edupage').replace(/^~/, os.
 const secret = (): string => crypto.randomBytes(16).toString('hex');
 let failed = 0;
 const check = (name: string, ok: unknown, info: unknown = ''): void => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info && !ok ? ` (${String(info).slice(0, 400)})` : ''}`); };
-const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-edupage-go-'));
 const procs: ChildProcess[] = [];
@@ -365,7 +364,7 @@ logging:
   } finally {
     if (browser) await browser.close().catch(() => {});
     for (const p of procs) p.kill('SIGTERM');
-    await pause(500);
+    await Bun.sleep(500);
     if (failed && process.env.KEEP_LOGS) fs.cpSync(base, process.env.KEEP_LOGS, { recursive: true });
     fs.rmSync(base, { recursive: true, force: true });
     console.log(failed ? `${failed} FAILED` : 'all passed');

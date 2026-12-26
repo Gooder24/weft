@@ -940,10 +940,10 @@ describe('how far they read, shown to the group', () => {
     expect(await say('/znak 👀')).toContain('patrí jedno emoji');
     expect(await say('/znak')).toContain('Tvoj znak v skupine je 😂');
     expect(a.told(GROUP).some((x) => x.includes('/znak'))).toBe(false);
-    // Too late to change the legend: it is said again.
     // There and back within the time a message can be changed: the legend follows.
     await say('/znak 🐼'); await say('/znak 🐝'); await say('/znak 🐼');
     expect([a.signs(), a.told(GROUP).at(-1)]).toEqual([['tretia 🐼'], expect.stringContaining('🐼 Jano')]);
+    // Too late to change the legend: it is said again.
     const before = a.w.all.filter((x) => x.room === GROUP && x.type === 'm.room.message' && !x.content['m.relates_to']).length;
     a.w.clock += 20 * 60e3;
     await say('/znak 🦉');

@@ -155,7 +155,7 @@ export default async function ({ page, openChat }: Weft) {
   if (s5.length !== 1 || s5[0] !== a.id) fail(`po pohnutí myšou nie je ukázaná len lišta správy pod myšou (ukázaných líšt: ${s5.length})`);
   await page.screenshot({ path: 'features/out/lista-reakcii.png' });
 
-  // 5. A long message of his in a narrower window: its bar goes over or under it, and the way there holds too.
+  // 5. A long message of his in a narrower window: the way to its bar holds too.
   await page.focus('.ccompose textarea');
   await page.keyboard.type('Zoberiem aj mapu, termosku, náhradné ponožky, čelovku s batériami, lekárničku, pršiplášť a niečo sladké na vrchol, aby sme mali čo jesť, keď budeme čakať na ostatných pri chate.');
   await page.keyboard.press('Enter');
@@ -185,7 +185,7 @@ export default async function ({ page, openChat }: Weft) {
     return b.left >= c.left && b.right <= c.right && b.top >= c.top && b.bottom <= c.bottom;
   });
   if (!(await pickedInside())) fail('lišta dlhej správy vybranej klávesnicou presahuje okraj chatu');
-  // The mouse comes to the other long message (its bar placed over it) and leaves the chat: the picked one keeps its place.
+  // The mouse comes to the other long message and leaves the chat: the picked one keeps its place.
   const firstLong = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-scroll=chat] .msg.mine')].find((e) => e.innerText.includes('niečo sladké'))!.dataset.event!);
   const fl = (await box(sel(firstLong, '> .mrow .bubble')))!;
   await page.mouse.move(mid(fl).x, mid(fl).y, { steps: 3 });

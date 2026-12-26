@@ -22,8 +22,7 @@ const hs = Bun.serve({
       const user = TOKENS[bearer(req)];
       return user ? json({ user_id: user }) : json({ errcode: 'M_UNKNOWN_TOKEN', error: 'nope' }, 401);
     },
-    '/_matrix/client/v3/user/:user/account_data/:type': (req) =>
-      req.method === 'PUT' ? json({}) : json({ errcode: 'M_NOT_FOUND', error: 'none' }, 404),
+    '/_matrix/client/v3/user/:user/account_data/:type': () => json({ errcode: 'M_NOT_FOUND', error: 'none' }, 404),
     '/_matrix/client/v3/rooms/:room/send/:type/:txn': (req) => json({ event_id: `$${req.params.txn}` }),
   },
 });

@@ -72,8 +72,7 @@ export default async function ({ page, key }: Weft) {
   await until(page, () => document.querySelectorAll('.setpane .lookdemo .bubble').length === 3, 'Vzhľad chatov neukazuje ukážku správ');
   const more = '[data-root="more:windows-how"]';
   await page.waitForSelector(more, { timeout: 5000 }).catch(() => fail('Správy nemajú riadok „Ako fungujú okná na čítanie“ so šípkou'));
-  const state = () => page.evaluate((sel) => ({ open: document.querySelector(sel)?.getAttribute('aria-expanded'), sub: !!document.querySelector('[data-key="sub:windows-how"]') }), more);
-  if ((await state()).sub) fail('podrobnosti sú rozbalené bez toho, aby som ich chcel');
+  if (await page.$('[data-key="sub:windows-how"]')) fail('podrobnosti sú rozbalené bez toho, aby som ich chcel');
   await page.focus(more);
   await key('Enter');
   await until(page, () => document.querySelector('[data-root="more:windows-how"]')?.getAttribute('aria-expanded') === 'true' && !!document.querySelector('[data-key="sub:windows-how"]'), 'Enter riadok so šípkou nerozbalí');
@@ -83,8 +82,6 @@ export default async function ({ page, key }: Weft) {
   await page.focus(more);
   await key('Enter');
   await until(page, () => document.querySelector('[data-root="more:windows-how"]')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('[data-key="sub:windows-how"]'), 'druhý Enter riadok nezbalí');
-  const s = await state();
-  if (s.open !== 'false') fail('riadok so šípkou nehovorí, že je zbalený');
 
   // On a narrow window (560 px) nothing sticks out of its row.
   await page.setViewport({ width: 560, height: 900 });

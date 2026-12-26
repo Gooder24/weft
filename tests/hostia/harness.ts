@@ -50,15 +50,8 @@ export async function call(method: string, url: string, body?: unknown, token?: 
 }
 
 export async function api(url: string, method: string, p: string, body?: unknown, token?: string): Promise<{ status: number; data: Body }> {
-  const res = await fetch(url + p, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let data: Body;
-  try { data = JSON.parse(text); } catch { data = text; }
-  return { status: res.status, data };
+  const [status, data] = await call(method, url + p, body, token);
+  return { status, data };
 }
 
 export async function until<T>(fn: () => T | PromiseLike<T>, seconds = 30): Promise<Awaited<T> | undefined> {
@@ -145,16 +138,14 @@ export class Server {
     return [data.user_id, data.access_token];
   }
 
-  /** Starts a service with HS, OWNER and APPSERVICE_DIR set; returns its port (env PORT). */
-  async service(argv: string[], env: Record<string, string>, port?: number): Promise<number> {
-    port ??= await freePort();
+  /** Starts a service with HS, OWNER, APPSERVICE_DIR and PORT set and waits until it listens. */
+  async service(argv: string[], env: Record<string, string>, port: number) {
     const log = openSync(join(this.base, `svc-${port}.log`), 'w');
     this.procs.push(Bun.spawn(argv, {
       env: { ...process.env, HS: this.url, OWNER: this.owner[0], APPSERVICE_DIR: this.appservices, PORT: String(port), ...env },
       stdout: log, stderr: log,
     }));
     await waitPort(port);
-    return port;
   }
 
   async [Symbol.asyncDispose]() {

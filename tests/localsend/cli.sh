@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The board against the official LocalSend CLI (github.com/localsend/localsend releases), pinned by version and hash.
-# Everything runs in a new user and network namespace with one dummy interface: no port opens on this machine's
+# Everything runs in a new user and network namespace with dummy interfaces only: no port opens on this machine's
 # networks. Usage: tests/localsend/cli.sh runs the Tauri shell's board (desktop/board, `cargo test` built here first);
 # BOARD=js runs the Electron shell's desktop/localsend.js instead, and NODE=<electron> on Electron's own TLS (BoringSSL).
 set -eu

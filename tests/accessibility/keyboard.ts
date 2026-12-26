@@ -70,8 +70,6 @@ async function main(): Promise<number> {
     await page.keyboard.type('not-a-real-password');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('.err')?.textContent === 'Meno alebo heslo nesedí.');
-    const message = await page.$eval('.err', (el) => (el.textContent ?? '').trim());
-    check('enter-submits-and-shows-error', message === 'Meno alebo heslo nesedí.', `error shown: "${message}"`);
     check('focus-kept-after-error', (await focusedName(page)) === 'password', `focus after the error is on: ${await focusedName(page)}`);
     const live = await page.$eval('.err', (el) => ({ role: el.getAttribute('role'), live: el.getAttribute('aria-live') }));
     check('error-announced', live.role === 'alert' || live.live === 'polite' || live.live === 'assertive',
@@ -82,8 +80,7 @@ async function main(): Promise<number> {
     await page.waitForFunction(() => document.querySelector('.err')?.textContent === 'Meno alebo heslo nesedí.');
     check('retry-focus', (await focusedName(page)) === 'password', `focus after retry: ${await focusedName(page)}`);
     check('password-retained', await page.$eval(PASSWORD, (el) => (el as HTMLInputElement).value === 'not-a-real-password'), 'password remains editable after refusal');
-    if (app.blocked.length) check('nothing-left-the-server', false, app.blocked.join('; '));
-    else check('nothing-left-the-server', true, 'no request left the static server');
+    check('nothing-left-the-server', !app.blocked.length, app.blocked.join('; ') || 'no request left the static server');
   } finally {
     await app.close();
   }

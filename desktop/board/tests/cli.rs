@@ -496,13 +496,11 @@ async fn localsend_cli_both_ways() {
     let defaults = weft_board::Options::new(d.join("x"), d.join("x.json"), String::new());
     let mut s = Spec::new().await;
     s.port = defaults.port;
-    s.board_ports = Some(defaults.board_ports.clone());
     s.hosts = vec!["10.77.0.1".into()];
     s.tailnet = net(Some("100.110.0.1"));
     let x = started(board(&d, "minex", s)).await;
     let mut s = Spec::new().await;
     s.port = defaults.port;
-    s.board_ports = Some(defaults.board_ports);
     s.hosts = vec![];
     s.tailnet = tailnet(Some("100.101.0.1"), vec![("10.77.0.1", true)]);
     let y = started(board(&d, "miney", s)).await;

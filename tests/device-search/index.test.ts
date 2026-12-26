@@ -38,9 +38,11 @@ test('an edit replaces the text, a removed message and an edit event are no mess
   expect(ids(events, 'r', 'prázdna')).toEqual([]);
 });
 
+/** An edit of message 1. */
+const edit = (id: string, ts: number, body: string, more: Partial<KeptEv> = {}) =>
+  msg(id, ts, `* ${body}`, { content: { msgtype: 'm.text', body: `* ${body}`, 'm.new_content': { msgtype: 'm.text', body }, 'm.relates_to': { rel_type: 'm.replace', event_id: '1' } }, ...more });
+
 test('an edit that was removed itself changes nothing: the message says what it said', () => {
-  const edit = (id: string, ts: number, body: string, more: Partial<KeptEv> = {}) =>
-    msg(id, ts, `* ${body}`, { content: { msgtype: 'm.text', body: `* ${body}`, 'm.new_content': { msgtype: 'm.text', body }, 'm.relates_to': { rel_type: 'm.replace', event_id: '1' } }, ...more });
   const events = [msg('1', 1, 'pôvodná veta'), edit('e1', 2, 'tajná oprava'), { event_id: 'r', type: 'm.room.redaction', origin_server_ts: 3, redacts: 'e1', content: {} },
     edit('e2', 4, 'skrytá zmena', { unsigned: { redacted_because: {} } })];
   expect(ids(events, 'r', 'pôvodná')).toEqual(['1']);
@@ -49,8 +51,6 @@ test('an edit that was removed itself changes nothing: the message says what it 
 });
 
 test('a message names its edits that count, newest first: the older one says it once the newer is removed', () => {
-  const edit = (id: string, ts: number, body: string, more: Partial<KeptEv> = {}) =>
-    msg(id, ts, `* ${body}`, { content: { msgtype: 'm.text', body: `* ${body}`, 'm.new_content': { msgtype: 'm.text', body }, 'm.relates_to': { rel_type: 'm.replace', event_id: '1' } }, ...more });
   const first = msg('1', 1, 'pôvodná veta');
   const events = [first, edit('e1', 2, 'prvá oprava'), edit('x', 3, 'cudzia oprava', { sender: '@iny:x' }), edit('e2', 4, 'druhá oprava')];
   expect(editsFor(events, first).map((x) => x.event_id)).toEqual(['e2', 'e1']);

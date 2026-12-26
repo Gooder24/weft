@@ -392,9 +392,8 @@ pub async fn fake(id: Option<&Identity>, host: &str, port: u16, handler: Handler
     let l = loop {
         match TcpListener::bind((host, port)).await {
             Ok(l) => break l,
-            Err(e) if tries < 100 => {
+            Err(_) if tries < 100 => {
                 tries += 1;
-                let _ = e;
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             Err(e) => panic!("bind {host}:{port}: {e}"),

@@ -60,7 +60,6 @@ describe('fetch reaches only the public internet', () => {
     }
   });
   test('a public name that answers a local address is refused before any byte goes out', async () => {
-    // The network itself, against a server on 127.0.0.1 reached as a public name: refused before any byte goes out.
     let reached = 0;
     const local = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => (reached++, new Response('x')) });
     try {

@@ -113,7 +113,7 @@ export function page(lang: Lang) {
       <label for="email">${w.email}</label>
       <input id="email" name="email" type="email" autocomplete="email" maxlength="200" required aria-describedby="say">
       <fieldset><legend>${w.where}</legend>
-        ${[['windows', 'Windows'], ['mac', 'Mac'], ['android', 'Android'], ['web', w.web]].map(([v, t]) => `<label><input type="checkbox" name="where" value="${v}">${t}</label>`).join('')}
+        ${[['windows', 'Windows'], ['mac', 'Mac'], ['android', 'Android'], ['web', w.browser]].map(([v, t]) => `<label><input type="checkbox" name="where" value="${v}">${t}</label>`).join('')}
       </fieldset>
       <fieldset><legend>${w.which}</legend>
         <label><input type="radio" name="edition" value="stone">${w.stoneShort}</label>

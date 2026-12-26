@@ -46,6 +46,8 @@ const raw = (port, method, p, body, tls = {}) => new Promise((resolve, reject) =
 });
 
 const raw2 = (port) => raw(port, 'GET', `${API}/info`);
+/** Whether something listens there. */
+const knock = (port, host) => new Promise((r) => { const c = require('node:net').connect(port, host); c.once('connect', () => { c.destroy(); r(true); }); c.once('error', () => r(false)); });
 /** Holds the first call of obj[key] that pick(args) chooses until release(), the way a slow disk would; inside
  *  resolves once it is held. Async functions only; restore() puts the original back. */
 function hold(obj, key, pick) {
@@ -777,15 +779,13 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
   });
 
   await check('a transfer over an address the board left ends, so his devices can send again', async () => {
-    let self = '127.0.0.40';
-    const k = createPeer({ dir: path.join(tmp, 'k3', 'in'), statePath: path.join(tmp, 'k3.json'), alias: 'Weft k3', lan: false, hosts: ['127.0.0.1'],
-      port: await freePort(), trusted: () => true, tailnet: async () => ({ self, peers: [] }), log: () => {} });
-    await k.start();
-    const two = { info: { alias: 'mobil', fingerprint: 'fp-k3' }, files: { a: { id: 'a', fileName: 'a.txt', size: 1, fileType: 'text/x' }, b: { id: 'b', fileName: 'b.txt', size: 1, fileType: 'text/x' } } };
+    const at = { ip: '127.0.0.40' };
+    const k = await lone('k3', at);
+    const two = twoFiles('fp-k3');
     const prep = await raw(k.port, 'POST', `${API}/prepare-upload`, two, { host: '127.0.0.40' });
     assert.equal(prep.status, 200);
     assert.equal((await raw(k.port, 'POST', `${API}/upload?sessionId=${prep.data.sessionId}&fileId=a&token=${prep.data.files.a}`, Buffer.from('a'), { host: '127.0.0.40' })).status, 200);
-    self = '127.0.0.41';
+    at.ip = '127.0.0.41';
     await k.scan();
     assert.equal(k.state().items.find((x) => x.files?.[0]?.name === 'a.txt')?.status, 'partial');
     assert.equal((await raw(k.port, 'POST', `${API}/prepare-upload`, { ...two, info: { alias: 'mobil', fingerprint: 'fp-k3b' } })).status, 200);
@@ -793,10 +793,8 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
   });
 
   await check('a transfer over an address the board left that its sender breaks off ends too', async () => {
-    let self = '127.0.0.44';
-    const k = createPeer({ dir: path.join(tmp, 'k4', 'in'), statePath: path.join(tmp, 'k4.json'), alias: 'Weft k4', lan: false, hosts: ['127.0.0.1'],
-      port: await freePort(), trusted: () => true, tailnet: async () => ({ self, peers: [] }), log: () => {} });
-    await k.start();
+    const at = { ip: '127.0.0.44' };
+    const k = await lone('k4', at);
     const two = { info: { alias: 'mobil', fingerprint: 'fp-k4' }, files: { a: { id: 'a', fileName: 'a.txt', size: 2, fileType: 'text/x' }, b: { id: 'b', fileName: 'b.txt', size: 1, fileType: 'text/x' } } };
     const prep = await raw(k.port, 'POST', `${API}/prepare-upload`, two, { host: '127.0.0.44' });
     assert.equal(prep.status, 200);
@@ -806,7 +804,7 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
     up.on('error', () => {});
     up.write('a');
     await until(() => item()?.got === 1);
-    self = '127.0.0.45';
+    at.ip = '127.0.0.45';
     await k.scan();
     assert.equal(item().status, 'receiving'); // its byte came: it may still finish
     up.destroy(); // the sender gives up, and can no longer reach the board to cancel
@@ -817,10 +815,8 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
   });
 
   await check('an upload whose sender left while the board named its file ends, also over an address it left', async () => {
-    let self = '127.0.0.46';
-    const k = createPeer({ dir: path.join(tmp, 'k5', 'in'), statePath: path.join(tmp, 'k5.json'), alias: 'Weft k5', lan: false, hosts: ['127.0.0.1'],
-      port: await freePort(), trusted: () => true, tailnet: async () => ({ self, peers: [] }), log: () => {} });
-    await k.start();
+    const at = { ip: '127.0.0.46' };
+    const k = await lone('k5', at);
     const two = { info: { alias: 'mobil', fingerprint: 'fp-k5' }, files: { a: { id: 'a', fileName: 'a.txt', size: 2, fileType: 'text/x' }, b: { id: 'b', fileName: 'b.txt', size: 1, fileType: 'text/x' } } };
     const prep = await raw(k.port, 'POST', `${API}/prepare-upload`, two, { host: '127.0.0.46' });
     assert.equal(prep.status, 200);
@@ -848,18 +844,16 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
       await after;
     } finally { fsp.open = open; }
     const item = k.state().items.find((x) => x.files?.[0]?.name === 'a.txt');
-    self = '127.0.0.47';
+    at.ip = '127.0.0.47';
     await k.scan();
     await until(() => item && k.state().items.find((x) => x.id === item.id).status === 'stopped'); // once its leftovers are gone
     assert.equal((await raw(k.port, 'POST', `${API}/prepare-upload`, { ...two, info: { alias: 'mobil', fingerprint: 'fp-k5b' } })).status, 200);
-    await until(() => !fs.readdirSync(path.join(tmp, 'k5', 'in')).some((n) => n.includes('a.txt'))); // nothing half left behind
+    await until(() => !left(k).length); // nothing half left behind
     await k.stop();
   });
 
   await check('an upload whose sender left while its file was opening leaves nothing behind', async () => {
-    const k = createPeer({ dir: path.join(tmp, 'k6', 'in'), statePath: path.join(tmp, 'k6.json'), alias: 'Weft k6', lan: false, hosts: ['127.0.0.1'],
-      port: await freePort(), trusted: () => true, tailnet: async () => ({ self: '127.0.0.250', peers: [] }), log: () => {} });
-    await k.start();
+    const k = await lone('k6');
     const prep = await raw(k.port, 'POST', `${API}/prepare-upload`, { info: { alias: 'mobil', fingerprint: 'fp-k6' }, files: { a: { id: 'a', fileName: 'a.txt', size: 2, fileType: 'text/x' } } });
     assert.equal(prep.status, 200);
     // Hold the board while it opens the file it writes into, the way a slow disk would.
@@ -877,35 +871,29 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
       up.destroy();
       await raw2(k.port); // a whole new TLS connection: the board has seen the first one close
       release();
-      await until(() => !fs.readdirSync(path.join(tmp, 'k6', 'in')).some((n) => n.includes('a.txt')));
+      await until(() => !left(k).length);
     } finally { release(); fs.open = open; }
     await k.stop();
   });
 
   await check('while a whole file gets its name its session goes on: none other starts, and it ends no other', async () => {
-    let self = '127.0.0.48';
-    const k = createPeer({ dir: path.join(tmp, 'k7', 'in'), statePath: path.join(tmp, 'k7.json'), alias: 'Weft k7', lan: false, hosts: ['127.0.0.1'],
-      port: await freePort(), trusted: () => true, tailnet: async () => ({ self, peers: [] }), log: () => {} });
-    await k.start();
+    const at = { ip: '127.0.0.48' };
+    const k = await lone('k7', at);
     const prep = await raw(k.port, 'POST', `${API}/prepare-upload`, { info: { alias: 'mobil', fingerprint: 'fp-k7' }, files: { a: { id: 'a', fileName: 'a.txt', size: 1, fileType: 'text/x' } } }, { host: '127.0.0.48' });
     assert.equal(prep.status, 200);
     const other = { info: { alias: 'mobil', fingerprint: 'fp-k7b' }, files: { c: { id: 'c', fileName: 'c.txt', size: 1, fileType: 'text/x' } } };
     // Hold the board while it gives a.txt its name, the way a slow disk would.
     const fsp = require('node:fs/promises');
-    const rename = fsp.rename;
-    let renaming, release;
-    const inside = new Promise((r) => { renaming = r; });
-    const gate = new Promise((r) => { release = r; });
-    fsp.rename = async (from, to) => { if (path.basename(String(to)) === 'a.txt') { renaming(); await gate; } return rename(from, to); };
+    const held = hold(fsp, 'rename', (from, to) => path.basename(String(to)) === 'a.txt');
     try {
       const up = later(raw(k.port, 'POST', `${API}/upload?sessionId=${prep.data.sessionId}&fileId=a&token=${prep.data.files.a}`, Buffer.from('a'), { host: '127.0.0.48' }));
-      await inside;
-      self = '127.0.0.49';
+      await held.inside;
+      at.ip = '127.0.0.49';
       await k.scan(); // the address it came over is gone
       assert.equal((await raw(k.port, 'POST', `${API}/prepare-upload`, other)).status, 409);
-      release();
+      held.release();
       assert.equal((await up).status, 200);
-    } finally { release(); fsp.rename = rename; }
+    } finally { held.restore(); }
     assert.equal(k.state().items.find((x) => x.files?.[0]?.name === 'a.txt')?.status, 'done');
     const next = await raw(k.port, 'POST', `${API}/prepare-upload`, other);
     assert.equal(next.status, 200);
@@ -1165,8 +1153,7 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
     await k.scan(); // Tailscale now at .71
     release();
     await slow;
-    const knock = (host) => new Promise((r) => { const c = require('node:net').connect(k.port, host); c.once('connect', () => { c.destroy(); r(true); }); c.once('error', () => r(false)); });
-    const at = { new: await knock('127.0.0.71'), old: await knock('127.0.0.70') };
+    const at = { new: await knock(k.port, '127.0.0.71'), old: await knock(k.port, '127.0.0.70') };
     await k.stop();
     assert.deepEqual(at, { new: true, old: false });
   });
@@ -1182,8 +1169,7 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
     await k.scan(); // fails
     release();
     await slow;
-    const knock = (host) => new Promise((r) => { const c = require('node:net').connect(k.port, host); c.once('connect', () => { c.destroy(); r(true); }); c.once('error', () => r(false)); });
-    const at = { kept: await knock('127.0.0.73'), stale: await knock('127.0.0.72') };
+    const at = { kept: await knock(k.port, '127.0.0.73'), stale: await knock(k.port, '127.0.0.72') };
     await k.stop();
     assert.deepEqual(at, { kept: true, stale: false });
   });

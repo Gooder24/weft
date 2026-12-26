@@ -596,11 +596,9 @@ export class World {
     return e.event_id;
   }
   /** Someone invited into a group: the bridge adds them there and they join, or the network refuses (their privacy). */
-  invites: string[] = [];
   inviteTo(rid: string, user: string, content: Json) {
     const id = this.setState(rid, 'm.room.member', content, user);
     if (content.membership !== 'invite') return id;
-    this.invites.push(user);
     setTimeout(() => {
       const r = this.rooms.get(rid)!, name = (Object.values(CONTACTS).flat().find((c) => c.mxid === user)?.name ?? Object.values(PEOPLE).find(([u]) => u === user)?.[1] ?? user) as string;
       if (user !== PRIVATE) { r.members.set(user, name); this.setState(rid, 'm.room.member', { membership: 'join', displayname: name }, user, user); }
@@ -610,7 +608,6 @@ export class World {
     return id;
   }
   /** A message deleted: Karchi's own redaction, or (`by`) what the bridge takes out of the room after „delete for me“. */
-  forgotten: string[] = [];
   redact(rid: string, target: string, txn?: string, by = ME) {
     const r = this.rooms.get(rid)!;
     const e = this.event(rid, by, Date.now(), 'm.room.redaction', { redacts: target });
@@ -1110,7 +1107,7 @@ location.replace('/');
     if (path === '/_matrix/client/versions') return json({ versions: ['v1.11', 'v1.12'] });
     if (p === '/login') return m === 'GET' ? json({ flows: [{ type: 'm.login.password' }] }) : json({ access_token: TOKEN, user_id: ME, device_id: 'DEMO' });
     if (req.headers.get('Authorization') !== `Bearer ${TOKEN}`) return json({ errcode: 'M_UNKNOWN_TOKEN', error: 'Sign in through /demo' }, 401);
-    if (p === '/logout' || p === '/logout/all') return json({});
+    if (p === '/logout') return json({});
     if (p === '/account/whoami') return json({ user_id: ME, device_id: 'DEMO' });
     if (p === '/sync') return json(await world.sync(q.get('since'), Number(q.get('timeout') || 0), req.signal));
     if (p === '/pushrules/' || p === '/pushrules') return json({ global: {} });
@@ -1161,10 +1158,8 @@ location.replace('/');
       if (rest.startsWith('state')) return json(rest === 'state' ? r.state : {});
       const send = rest.match(/^send\/([^/]+)\/(.+)$/);
       if (send && m === 'PUT') return json({ event_id: world.send(rid, decodeURIComponent(send[1] ?? ''), await body(), send[2] ?? '', o.answer ?? true) });
-      if (rest.startsWith('receipt/') || rest === 'read_markers') {
-        const b = rest === 'read_markers' ? await body() : {};
-        const eid = String(b['m.read'] ?? b['m.fully_read'] ?? decodeURIComponent(rest.split('/').pop()!));
-        world.receipt(rid, eid);
+      if (rest.startsWith('receipt/')) {
+        world.receipt(rid, decodeURIComponent(rest.split('/').pop()!));
         return json({});
       }
       if (rest.startsWith('context/') || rest.startsWith('event/')) {
@@ -1242,7 +1237,6 @@ location.replace('/');
     if (forget) {
       const [rid, target] = [decodeURIComponent(forget[1]!), decodeURIComponent(forget[2]!)];
       if (!world.rooms.has(rid) || !world.redact(rid, target, undefined, `@whatsappbot:${HS}`)) return json({ errcode: 'M_NOT_FOUND', error: 'No such message on WhatsApp' }, 404);
-      world.forgotten.push(target);
       return json({});
     }
     if (net === 'edupage' && path.endsWith('/weft/attachment')) { // its copy of a file, once Weft shows the message

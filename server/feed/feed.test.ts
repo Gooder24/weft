@@ -379,7 +379,7 @@ describe('feed', () => {
 
   test("Feed's own window holds the messages; the eye lets them into it without a new one", async () => {
     let r = await call('owner', 'GET', 'doc');
-    const before = r.body.window; // the one the policy test opened, still running
+    const before = r.body.window; // the one an earlier test opened, still running
     clock = Math.max(clock, before.end + 60000);
     r = await call('owner', 'POST', 'window', { feedOnly: true });
     const own = r.body.window;
