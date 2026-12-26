@@ -341,7 +341,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   expunge; connecting a new account does not enable cleanup. This runs without x270 and does not import mail into rooms.
 - `server/calendar/` is Weft's calendar (in weft-api, its data in asus `~/matrix-spike/calendar/data/`,
   127.0.0.1:29327 behind Caddy's `/_calendar/`; `core.ts` merge and edits, `index.ts` the file, its lock, the timetable
-  and HTTP): Kalendarix's `calendars.json` layout, kept on asus on its own (Weft needs no Kalendarix; the first change or timetable round starts an empty file). Ongoing two-way sync with x270's Kalendarix is not
+  and HTTP): Kalendarix's `calendars.json` layout, kept on asus on its own (Weft needs no Kalendarix, whose app is archived since 2026-12-26; the first change or timetable round starts an empty file). Ongoing two-way sync with x270's Kalendarix is not
   built (the Python attempt, never installed, is in git until d553aa4; a new one would be TypeScript). The timetable calendar `lifeos-edupage` (uids `…@lifeos`) is not Karchi's to edit: the service mirrors it every 2 minutes from Kalendarix EduPage's backend on dell (`TIMETABLE_URL`, github.com/Gooder24/kalendarix-edupage, the same source x270's Kalendarix reads), substitutions („Suplovanie:“ with the substitute), cancelled („Odpadlo:“, not drawn: Karchi, 2026-11-23) and moved lessons included, and in a merge asus's copy of it wins; an open Weft rechecks `/_calendar/doc?have=<version>` every 2 minutes. Checks: `server/calendar/calendar.test.ts`, `tests/hostia/calendar.ts` (each person's own), `overenie/timetable/ui.cjs`. The shared workspace shows the message list and calendar at startup; an open conversation takes the calendar's place, and Ctrl+D closes it (its draft kept) and focuses the calendar (`app/src/calendar.ts` +
   the calendar section of app.js); checks: `overenie/kalendar/run.sh`. Its editor does what Kalendarix's does: repetition
   (weekdays, nth/last weekday of the month, count or end date), reminder, category and second colour, and changing or
@@ -399,6 +399,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   under the chats: it is no message to answer (Karchi, 2026-12-25). Only the links' addresses and what the bridge said of them go to POST
   `/_things/sort` (`server/things/`, owner only, port 29339), which sorts them in the background and reads a reel's
   caption through `/_links/resolve`, one each 20 s and at most 60 a day. A topic moved by hand is `sk.karchi.things`.
+  „Spoločenstvá“ (`sk.karchi.communities`: a person's id → group names) also takes people of Co-Founder Matching; the
+  group „Founderi“ alone keeps three things of each (`72-founders.ts`, `sk.karchi.founders`: LinkedIn, knows the idea,
+  soured on them and why; Karchi, 2026-12-26, who refused states, next steps and proposals). Check: `features/labs-founderi`.
   Laya, a small classifier Karchi wanted to try for both (2026-12-25), was much worse: 7 of 20 waiting messages against
   20, 17 of 34 captions against 31. Checks: `bun test server/when server/things`, `features/labs-odpovede`, `features/labs-moje-veci`.
 - Merged chats (like Beeper): one person's DMs on Messenger, Instagram, WhatsApp and Discord become one inbox row

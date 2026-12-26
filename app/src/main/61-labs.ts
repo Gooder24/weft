@@ -2,8 +2,9 @@ import { REPLY_DAYS, asksForReply, estimateImportance, needsNoReply, replyWindow
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, Obj, Overlay, Room, RoomModel } from '../types.ts';
+import { founderCard, founderNote, FOUNDERS } from './72-founders.ts';
 import { openThings, thingsNote, thingsSoon, thingsView } from './70-my-things.ts';
-import { LABS, S, appOf, call, cmdInput, contentOf, copyUnsure, dayLabel, dmPartner, drawnList, entries, entryAvatar, entryRooms,
+import { INVITE, LABS, S, appOf, call, cmdInput, connectorProfile, contentOf, copyUnsure, dayLabel, dmPartner, drawnList, entries, entryAvatar, entryRooms,
   h, hiddenApps, isConnector, isNetGroup, isRedacted, jumpTo, lastFailed, messageSummary, mirrorMark, norm, openOverlay,
   pickResults, plainBody, putAccount, refreshNews, render, renderPanel, resultRow, roomModel, select, shownPart, sk, timeLabel } from './all.ts';
 
@@ -101,20 +102,27 @@ const peopleOfEntry = (e: Entry) => {
   const rooms = entryRooms(e);
   return rooms.some((r) => r.archiveOnly || isConnector(r) || isNetGroup(r)) ? [] : rooms.map((r) => dmPartner(r)![0]);
 };
-export const canCategorize = (e: Entry) => labOn('communities') && peopleOfEntry(e).length > 0;
+/** Whom a community can hold, by the id it is kept under. A person of Co-Founder Matching is kept by their chat: a
+ *  connector makes it from mails, its members are the platform's own account with or without the person's. */
+const membersOf = (e: Entry) => {
+  const founders = entryRooms(e).filter((r) => r.app === 'cofounder' && (connectorProfile(r) || r.state.has(`${INVITE}|`)));
+  return founders.length ? founders.map((r) => r.id) : peopleOfEntry(e);
+};
+export const canCategorize = (e: Entry) => labOn('communities') && membersOf(e).length > 0;
 export const editCommunities = (e: Entry) => openLab('communities', { key: e.key });
 const groupsOf = (id: string) => {
   const groups = S.account[GROUPS]?.[id];
   return Array.isArray(groups) ? groups.filter((x): x is string => typeof x === 'string') : [];
 };
+const allGroups = () => [...new Set(Object.keys(S.account[GROUPS] || {}).flatMap(groupsOf))].sort((a, b) => a.localeCompare(b));
 function communities(o: Overlay, chats: Entry[]) {
   const matches = lookFor(o);
   const edit = o.key && chats.find((e) => e.key === o.key);
   if (edit) {
-    const ids = peopleOfEntry(edit);
+    const ids = membersOf(edit);
     if (!ids.length) return unavailable();
     const own = new Set(ids.flatMap(groupsOf));
-    const groups = [...new Set(Object.keys(S.account[GROUPS] || {}).flatMap(groupsOf))].sort((a, b) => a.localeCompare(b));
+    const groups = [FOUNDERS, ...allGroups().filter((g) => g !== FOUNDERS)];
     const name = o.query!.trim().replace(/\s+/g, ' ');
     const exact = groups.find((g) => norm(g) === norm(name));
     const choices = groups.filter((g) => g !== exact && matches(g));
@@ -130,20 +138,29 @@ function communities(o: Overlay, chats: Entry[]) {
       o.query = ''; o.index = 0;
       save(GROUPS, next);
     };
-    return picker(o, edit.title, T('Názov spoločenstva'), choices.map((g) => ({
+    const [head, input, list, foot] = picker(o, edit.title, T('Názov spoločenstva'), choices.map((g) => ({
       title: g, tag: own.has(g) ? T('Odobrať') : T('Pridať'), run: () => toggle(g),
     })), name.length > 48 ? T('Najviac 48 znakov.') : T('Napíš názov a stlač Enter.'), T('Enter pridá alebo odoberie spoločenstvo. Esc zavrie zoznam.'));
+    return [head, input, own.has(FOUNDERS) ? founderCard(o, ids) : null, list, foot];
   }
-  const rows: Row[] = [];
+  const rows: Row[] = [], count = new Map<string, number>();
+  const only = allGroups().find((g) => g === o.community); // the picked one, while anyone is in it
   for (const e of chats) {
-    const ids = peopleOfEntry(e);
+    const ids = membersOf(e);
     if (!ids.length) continue;
-    const tags = [...new Set(ids.flatMap(groupsOf))].join(' · ');
+    const own = [...new Set(ids.flatMap(groupsOf))];
+    for (const g of own) count.set(g, (count.get(g) || 0) + 1);
+    if (only && !own.includes(only)) continue;
+    const tags = [...own, own.includes(FOUNDERS) ? founderNote(ids) : ''].filter(Boolean).join(' · ');
     const net = entryRooms(e).map((r) => appOf(r.app)?.name).filter(Boolean).join(' / ');
     if (matches(e.title + ' ' + tags + ' ' + net)) rows.push({ title: e.title, entry: e, note: tags || T('Bez spoločenstva'), tag: net,
       run: () => { S.overlay = null; select(e.key); }, action: T('Upraviť'), act: () => editCommunities(e) });
   }
-  return picker(o, labels().communities, T('Meno alebo spoločenstvo'), rows, T('Nenašiel sa žiadny človek.'));
+  const [head, input, ...rest] = picker(o, labels().communities, T('Meno alebo spoločenstvo'), rows, T('Nenašiel sa žiadny človek.'));
+  const chip = (g: string | undefined, text: string) => h('button', { type: 'button', class: `chip${only === g ? ' on' : ''}`, 'aria-pressed': String(only === g),
+    'data-key': `community:${g || ''}`, onclick: () => { o.community = g; o.index = 0; o.shown = 0; renderPanel(); } }, text);
+  return [head, input, count.size ? h('div', { class: 'chips' }, chip(undefined, T('Všetci')),
+    allGroups().filter((g) => count.has(g)).map((g) => chip(g, `${g} ${count.get(g)}`))) : null, ...rest];
 }
 
 const levels: Importance[] = ['high', 'normal', 'low'];

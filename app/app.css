@@ -457,6 +457,9 @@ span.cell:hover { outline: 0; }
 .thingpic { flex: none; width: 24px; display: grid; place-items: center; color: var(--muted); }
 .res.on .thingpic { color: var(--accent-text); }
 @media (max-width: 700px) { .labs .chips { flex-wrap: nowrap; overflow-x: auto; } .labs .chip { flex: none; } } /* nine topics in one line, not in five */
+.setpane.founder { flex: none; overflow: visible; padding: 10px 12px 4px; background: none; }
+.founder .fwhy { margin: 0 12px 10px; padding: 8px 10px; border: var(--bw) solid var(--line-strong); border-radius: var(--radius); background: var(--page); color: var(--text); font: inherit; font-size: var(--fs); outline: none; }
+.founder .fwhy:focus { border-color: var(--link); }
 .av { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; display: block; }
 /* Initials sit on a light colour of the chat's own (hsl 45% 64%, app.js): dark letters read on every hue (≥ 5.2 : 1). */
 .initials, .mav.initials { display: flex; align-items: center; justify-content: center; color: var(--media-page); font-size: var(--fs); font-weight: 600; }

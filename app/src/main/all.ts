@@ -68,3 +68,4 @@ export * from './68-microsoft-channels.ts';
 export * from './69-first-chat.ts';
 export * from './70-my-things.ts';
 export * from './71-add-to-group.ts';
+export * from './72-founders.ts';

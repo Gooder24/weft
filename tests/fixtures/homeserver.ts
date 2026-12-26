@@ -68,6 +68,7 @@ const PEOPLE: Record<string, [string, string]> = {
   teacher: [`@edupage_ucitel_1001:${HS}`, 'Mgr. Eva Šimková'],
   teacher2: [`@edupage_ucitel_1002:${HS}`, 'Mgr. Juraj Kollár'],
   nina: [`@cx_cofounder_nina:${HS}`, 'Nina Horváthová'],
+  yc: [`@cx_cofounder:${HS}`, 'Co-Founder Matching'], // the platform's own account, in every chat its connector makes (server/connect/host.ts ghost)
   rado: [`@cx_discordbot_7c1d2e3f4a5b:${HS}`, 'Rado Vývojár'], // writes to Karchi's own Discord bot
   zora_i: [`@instagram_200005:${HS}`, 'Zora Pekárová'],
   zora_s: [`@cx_snapchat_5a7a1b2c3d4e:${HS}`, 'Zora Pekárová'], // her Snapchat as the phone's notifications bring it
@@ -160,7 +161,7 @@ const CHATS: Chat[] = [
   { id: 'rado-bot', net: 'discordbot', people: ['rado'], messages: [
     [3 * DAY / MIN + 200, 'rado', 'ahoj, dá sa export aj do CSV?'], [3 * DAY / MIN + 190, null, 'áno, od verzie 1.4'],
     [3 * DAY / MIN + 100, 'rado', 'po aktualizácii mi appka padne hneď pri štarte', { 'sk.karchi.connect': { connector: 'discordbot', sent: 'https://discord.com/channels/@me/900000000000000071/900000000000000072' } }]] },
-  { id: 'cofounder-nina', net: 'cofounder', people: ['nina'], messages: [
+  { id: 'cofounder-nina', net: 'cofounder', name: 'Nina Horváthová', people: ['yc', 'nina'], messages: [
     [5 * DAY / MIN, 'nina', 'Ahoj, videla som tvoj profil. Máš čas na krátky hovor?'], [5 * DAY / MIN - 90, null, 'Ahoj, jasné, zajtra večer?'],
     [4 * DAY / MIN, 'nina', 'Zajtra o 19:00 mi vyhovuje.']],
     profile: { location: 'Brno, Czechia', about: 'Staviam appky pre školy, hľadám technického spoluzakladateľa.',
@@ -898,10 +899,10 @@ export class World {
   /** Someone of Co-Founder Matching who only invited him: no message box, their invitation's page (GET /_demo/invite). */
   invite() {
     const rid = `!cofounder-oto:${HS}`;
-    const oto: [string, string] = [`@cx_cofounder_oto:${HS}`, 'Oto Kováčik'];
-    const r = this.room(rid, ME, [oto], undefined, { bridgebot: `@connectbot:${HS}`, protocol: { id: 'cofounder', displayname: 'Co-Founder Matching' }, channel: { id: oto[0], displayname: oto[1] } });
+    const yc: [string, string] = [`@cx_cofounder:${HS}`, 'Co-Founder Matching']; // he wrote nothing yet, so he has no account here
+    const r = this.room(rid, ME, [yc], 'Oto Kováčik', { bridgebot: `@connectbot:${HS}`, protocol: { id: 'cofounder', displayname: 'Co-Founder Matching' }, channel: { id: 'person:oto kováčik', displayname: 'Oto Kováčik' } });
     r.state.push(this.event(rid, `@connectbot:${HS}`, Date.now(), 'sk.karchi.connect.invite', { link: 'https://www.startupschool.org/cofounder-matching/inbox?conversation=demo1', accept: 'https://www.startupschool.org/cofounder-matching/update-request/demo1?type=accept' }, ''));
-    r.timeline.push(this.event(rid, oto[0], Date.now(), 'm.room.message', { msgtype: 'm.text', body: 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke.' }));
+    r.timeline.push(this.event(rid, yc[0], Date.now(), 'm.room.message', { msgtype: 'm.text', body: 'Chce sa s tebou spojiť. Prijmeš alebo odmietneš na stránke.' }));
     this.change(rid, 'join', null);
     return rid;
   }
