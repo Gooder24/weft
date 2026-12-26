@@ -397,11 +397,10 @@ export function feedService(opts: FeedOptions): Service {
 
   type FeedDoc = Obj & { items: Item[]; users: Obj[] };
 
-  function publicDocument(ctx: Ctx) {
+  function document(ctx: Ctx) {
     const cfg = settings(ctx);
     const doc = read<FeedDoc>(ctx, 'feed.json', { day: '', items: [], users: [], errors: [], at: 0 });
-    const w = readingWindow(ctx);
-    const access = windowActive(w);
+    const locked = !windowActive(readingWindow(ctx));
     const sources = new Set(iter(cfg.sources).map((s) => at(s, 'id')));
     const now = nowMs();
     const youtube = ytConnected(ctx);
@@ -410,12 +409,21 @@ export function feedService(opts: FeedOptions): Service {
     const hidden = (i: Item) => at(i, 'kind') === 'story' && isHidden(cfg, get(i, 'user'));
     return {
       ...doc,
-      items: access ? available.filter((i) => !hidden(i)) : [],
+      items: locked ? [] : available.filter((i) => !hidden(i)),
       // The authenticated person keeps hidden stories for reversible offline filters.
-      hiddenItems: access ? available.filter(hidden) : [],
-      settings: cfg, busy: lock(ctx).going !== null, today: today(), due: due(ctx, cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
-      policy: policy(ctx), access, canOpen: canOpen(w), locked: !access && !canOpen(w), window: w, now,
-      instagramPaused: igPaused, instagramConnected: !igPaused && isFile(igSession(ctx)), youtubeConnected: youtube,
+      hiddenItems: locked ? [] : available.filter(hidden),
+      settings: cfg, locked, busy: lock(ctx).going !== null, today: today(), due: due(ctx, cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
+    };
+  }
+
+  function publicDocument(ctx: Ctx) {
+    const doc = document(ctx);
+    const w = readingWindow(ctx);
+    const access = windowActive(w);
+    return {
+      ...doc, policy: policy(ctx), items: access ? doc.items : [], hiddenItems: access ? doc.hiddenItems : [], access, canOpen: canOpen(w),
+      locked: !access && !canOpen(w), window: w, now: nowMs(), instagramPaused: igPaused,
+      instagramConnected: !igPaused && isFile(igSession(ctx)), youtubeConnected: ytConnected(ctx),
     };
   }
 

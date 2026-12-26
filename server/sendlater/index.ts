@@ -162,10 +162,9 @@ export async function sendDue(call: Call, token: Token, user: string, now: numbe
         // A part after the reply goes only once its reply went: never alone to the channel.
         const cs = carriers(it, every);
         for (const c of cs) {
-          if (t(sent(c))) continue;
-          const h = await heldReply(call, token, c);
-          if (h) {
-            why = h;
+          // Asked twice: a target that did not answer the first time gets another chance.
+          if (!t(sent(c)) && (await heldReply(call, token, c))) {
+            why = await heldReply(call, token, c);
             break;
           }
         }
