@@ -105,7 +105,7 @@ pub fn start(app: &AppHandle) {
     o.log = Arc::new(|l| log_line(&l));
     match &test {
         Some(t) => {
-            let net = Tailnet { self_ip: t.me.clone(), peers: t.peers.iter().map(|p| TailPeer { ip: Some(p.ip.clone()), online: p.online, name: String::new() }).collect() };
+            let net = Tailnet { self_ip: t.me.clone(), peers: t.peers.iter().map(|p| TailPeer { ip: Some(p.ip.clone()), online: p.online }).collect() };
             o.tailnet = Arc::new(move || {
                 let net = net.clone();
                 Box::pin(async move { Ok(net) })
@@ -401,31 +401,9 @@ pub fn serve(app: &AppHandle, req: &tauri::http::Request<Vec<u8>>) -> tauri::htt
     }
     let r = base()
         .status(if partial { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK })
-        .header(header::CONTENT_TYPE, media_type(&path))
+        .header(header::CONTENT_TYPE, weft_board::file_type(&path.to_string_lossy()))
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_LENGTH, body.len().to_string());
     let r = if partial { r.header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{size}", end = start + body.len() as u64 - 1)) } else { r };
     r.body(if req.method() == tauri::http::Method::HEAD { Vec::new() } else { body }).unwrap()
-}
-
-fn media_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("png") => "image/png",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        Some("avif") => "image/avif",
-        Some("bmp") => "image/bmp",
-        Some("mp4" | "m4v") => "video/mp4",
-        Some("mov") => "video/quicktime",
-        Some("webm") => "video/webm",
-        Some("mkv") => "video/x-matroska",
-        Some("mp3") => "audio/mpeg",
-        Some("m4a") => "audio/mp4",
-        Some("aac") => "audio/aac",
-        Some("ogg" | "oga" | "opus") => "audio/ogg",
-        Some("wav") => "audio/wav",
-        Some("flac") => "audio/flac",
-        _ => "application/octet-stream",
-    }
 }

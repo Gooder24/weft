@@ -125,13 +125,13 @@ pub fn tailnet(me: Option<&str>, peers: Vec<(&str, bool)>) -> weft_board::Tailne
 pub struct Live(pub Arc<Mutex<Tailnet>>);
 impl Live {
     pub fn new(me: Option<&str>, peers: Vec<(&str, bool)>) -> Live {
-        Live(Arc::new(Mutex::new(Tailnet { self_ip: me.map(str::to_string), peers: peers.into_iter().map(|(ip, online)| TailPeer { ip: Some(ip.into()), online, name: String::new() }).collect() })))
+        Live(Arc::new(Mutex::new(Tailnet { self_ip: me.map(str::to_string), peers: peers.into_iter().map(|(ip, online)| TailPeer { ip: Some(ip.into()), online }).collect() })))
     }
     pub fn set_self(&self, me: Option<&str>) {
         self.0.lock().unwrap().self_ip = me.map(str::to_string);
     }
     pub fn set_peers(&self, peers: Vec<(&str, bool)>) {
-        self.0.lock().unwrap().peers = peers.into_iter().map(|(ip, online)| TailPeer { ip: Some(ip.into()), online, name: String::new() }).collect();
+        self.0.lock().unwrap().peers = peers.into_iter().map(|(ip, online)| TailPeer { ip: Some(ip.into()), online }).collect();
     }
     pub fn f(&self) -> weft_board::TailnetFn {
         let me = self.clone();

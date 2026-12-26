@@ -235,9 +235,8 @@ pub async fn stop_loading(win: &WebviewWindow) {
     let _ = call(win, "Page.stopLoading", json!({}), None).await;
 }
 
-/// What a page does that the window must hear of: a committed main-frame load (`navigated`), and an in-page move
-/// of the main frame (`in_page`, history.pushState and the like).
-pub async fn watch_page(win: &WebviewWindow, navigated: Handler, in_page: Handler) {
+/// Watches the main frame for in-page moves (`in_page`, history.pushState and the like).
+pub async fn watch_page(win: &WebviewWindow, in_page: Handler) {
     let main = Arc::new(std::sync::Mutex::new(main_frame(win).await.unwrap_or_default()));
     let m = main.clone();
     on(
@@ -249,8 +248,6 @@ pub async fn watch_page(win: &WebviewWindow, navigated: Handler, in_page: Handle
                 return;
             }
             *m.lock().unwrap() = f["id"].as_str().unwrap_or("").to_string();
-            let url = format!("{}{}", f["url"].as_str().unwrap_or(""), f["urlFragment"].as_str().unwrap_or(""));
-            navigated(json!(url), None);
         }),
     );
     on(

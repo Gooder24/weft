@@ -10,8 +10,8 @@
 //! address inside a network (private, link-local, the tailnet's 100.64.0.0/10 and fd7a:115c:a1e0::/48, unique local)
 //! is refused, so neither a name that points there (localtest.me) nor asus's resolver can lead a page to asus's or the
 //! tailnet's services. Only in a self-test (SPRAVY_SELFTEST) names go on unresolved, to the stand-in tunnel's sites. And it answers `probe.weft.invalid` itself: a window loads that before
-//! the network's page, so the shell knows its proxy is in place (`Route::probe`).
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+//! the network's page, so the shell knows its proxy is in place (`Route::probed`).
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -277,7 +277,7 @@ fn connect_request(to: SocketAddr) -> Vec<u8> {
 }
 
 fn mapped_loopback(ip: IpAddr) -> bool {
-    matches!(ip, IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()) || v6 == Ipv6Addr::UNSPECIFIED)
+    matches!(ip, IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()))
 }
 
 async fn reply(conn: &mut TcpStream, code: u8) -> std::io::Result<()> {

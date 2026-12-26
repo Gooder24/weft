@@ -1377,7 +1377,7 @@ async fn an_older_scan_whose_bind_waited_probes_nothing_once_a_newer_scan_says_t
     let (tf, calls, _) = counted(
         |n| match n {
             1 => at("127.0.0.74"),
-            2 => Ok(Tailnet { self_ip: Some("127.0.0.75".into()), peers: vec![weft_board::TailPeer { ip: Some("127.0.0.9".into()), online: true, name: String::new() }] }),
+            2 => Ok(Tailnet { self_ip: Some("127.0.0.75".into()), peers: vec![weft_board::TailPeer { ip: Some("127.0.0.9".into()), online: true }] }),
             _ => Ok(Tailnet::default()),
         },
         0,
@@ -1493,7 +1493,7 @@ async fn stop_ends_at_once_also_with_a_connection_still_in_tls_and_a_scan_it_cau
             if g {
                 n.notified().await;
             }
-            Ok(Tailnet { self_ip: Some("127.0.0.250".into()), peers: vec![weft_board::TailPeer { ip: Some("127.0.0.5".into()), online: true, name: String::new() }] })
+            Ok(Tailnet { self_ip: Some("127.0.0.250".into()), peers: vec![weft_board::TailPeer { ip: Some("127.0.0.5".into()), online: true }] })
         })
     });
     let k = started(board(&tmp, "s", s)).await;

@@ -40,7 +40,7 @@ app.setName('Správy');
 protocol.registerSchemesAsPrivileged([{ scheme: 'weft-board', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 let main = null;
-let pending = null; // the one login window that may be open: { win, reject }
+let pending = null; // the one login window that may be open
 
 // Login windows go out through asus (an SSH SOCKS tunnel): the bridges run on asus, so Meta sees the login come from
 // where the session is used. SPRAVY_LOGIN_VIA= (empty) turns it off; without the tunnel the window goes direct.
@@ -244,7 +244,7 @@ async function readField(field, ses, win, headers) {
 /** Opens the login page described by a bridge cookie step and resolves with the collected fields. */
 function collect(spec) {
   if (pending) {
-    if (!pending.win.isDestroyed()) pending.win.focus();
+    if (!pending.isDestroyed()) pending.focus();
     return Promise.reject(new Error('Jedno prihlasovacie okno už je otvorené.'));
   }
   // One profile per service that keeps only device IDs between attempts, as a normal browser does:
@@ -296,7 +296,7 @@ function collect(spec) {
   logLogin(`start ${home}`);
 
   return new Promise((resolve, reject) => {
-    pending = { win, reject };
+    pending = win;
     let finished = false;
     let closeTunnel = () => {}; // this window's tunnel, once it is up
     let settled = 0; // consecutive checks with every field set on a page after the login
@@ -1618,7 +1618,7 @@ ipcMain.handle('collect', (event, spec) => {
 });
 ipcMain.handle('cancel-collect', (event) => {
   if (event.senderFrame?.origin !== APP_ORIGIN) throw new Error('Not allowed');
-  if (pending && !pending.win.isDestroyed()) pending.win.close();
+  if (pending && !pending.isDestroyed()) pending.close();
 });
 
 // A Google sign-in (Feed's YouTube) in a real browser of this computer: Google refuses the collect window above.

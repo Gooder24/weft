@@ -238,7 +238,6 @@ struct FollowEntry {
 struct Net {
     route: Route,
     tunnel: Option<Tunnel>,
-    lost: bool,
 }
 
 #[derive(Default)]
@@ -345,10 +344,10 @@ async fn call_tunnel(app: &AppHandle, network: &'static str) -> Result<(Route, b
     let mut nets = shell.calls.nets.lock().await;
     if !nets.contains_key(network) {
         let route = shell.routes.get(&format!("call-{network}")).await?;
-        nets.insert(network, Net { route, tunnel: None, lost: true });
+        nets.insert(network, Net { route, tunnel: None });
     }
     let n = nets.get_mut(network).unwrap();
-    if n.tunnel.is_some() && !n.lost {
+    if n.tunnel.is_some() {
         return Ok((n.route.clone(), true));
     }
     let via = web::via();
@@ -363,7 +362,6 @@ async fn call_tunnel(app: &AppHandle, network: &'static str) -> Result<(Route, b
         .await
     };
     n.route.set_upstream(t.as_ref().map(|t| t.port));
-    n.lost = t.is_none();
     log_login(&format!("call {network} {}", if t.is_some() { "via tunnel" } else if via.is_empty() { "has no tunnel (SPRAVY_LOGIN_VIA is empty)" } else { "tunnel failed" }));
     let up = t.is_some();
     n.tunnel = t;
@@ -377,7 +375,6 @@ async fn call_lost(app: &AppHandle, network: &'static str) {
     {
         let mut nets = shell.calls.nets.lock().await;
         if let Some(n) = nets.get_mut(network) {
-            n.lost = true;
             n.route.set_upstream(None);
             n.tunnel = None;
         }
@@ -427,7 +424,6 @@ fn on_closed(app: &AppHandle, network: &'static str) {
         let shell = app.state::<Shell>();
         let mut nets = shell.calls.nets.lock().await;
         if let Some(n) = nets.get_mut(network) {
-            n.lost = true;
             n.route.set_upstream(None);
             if let Some(t) = n.tunnel.take() {
                 t.close();
@@ -751,7 +747,7 @@ fn build_locked(app: &AppHandle, network: &'static str, net: &'static CallNet, e
 /// Listens to what the page does in itself (moves inside the page, presses by hand).
 async fn arm(win: &WebviewWindow, lock: Arc<Lock>) {
     let (l3, l4) = (lock.clone(), lock.clone());
-    cdp::watch_page(win, Arc::new(|_, _| {}), Arc::new(move |u, _| l3.in_page(u.as_str().unwrap_or("")))).await;
+    cdp::watch_page(win, Arc::new(move |u, _| l3.in_page(u.as_str().unwrap_or("")))).await;
     if !lock.popup {
         cdp::watch_input(win, Arc::new(move |k, _| l4.input(k.as_str().unwrap_or("")))).await;
     }
@@ -771,18 +767,17 @@ async fn gone(app: &AppHandle, label: &str) {
 async fn open_call(app: &AppHandle, network: &'static str, net: &'static CallNet, id: String) -> Result<(), String> {
     let shell = app.state::<Shell>();
     let open = shell.calls.entries.lock().unwrap().get(network).cloned();
-    if let Some(entry) = open.clone() {
-        let win = app.get_webview_window(&format!("call-{network}"));
-        let alive = win.is_some() && !entry.lock().unwrap().dead;
-        if let (true, Some(win)) = (alive, win.clone()) {
-            turn(app, network, net, &entry, &win, id).await;
-            let _ = win.show();
-            let _ = win.set_focus();
-            return Ok(());
-        }
-        if let Some(w) = win {
-            let _ = w.destroy(); // its tunnel failed or fell: built again
-            gone(app, &format!("call-{network}")).await;
+    if let Some(entry) = open {
+        let label = format!("call-{network}");
+        if let Some(win) = app.get_webview_window(&label) {
+            if !entry.lock().unwrap().dead {
+                turn(app, network, net, &entry, &win, id).await;
+                let _ = win.show();
+                let _ = win.set_focus();
+                return Ok(());
+            }
+            let _ = win.destroy(); // its tunnel failed or fell: built again
+            gone(app, &label).await;
         }
     }
     let entry = Arc::new(Mutex::new(Entry {
@@ -1223,30 +1218,28 @@ async fn open_follow(app: &AppHandle, network: &'static str, net: &'static Follo
     let label = format!("follow-{network}");
     let open = shell.calls.follows.lock().unwrap().get(network).cloned();
     if let Some(entry) = open {
-        let win = app.get_webview_window(&label);
-        let dead = entry.lock().unwrap().dead;
-        if let (false, Some(win)) = (dead, win.clone()) {
-            let load = {
-                let mut e = entry.lock().unwrap();
-                if e.who != who {
-                    e.who = who.clone();
-                    e.aliases.clear();
-                    e.touched = false;
-                    e.bounces = 0;
-                    e.ready
-                } else {
-                    false
+        if let Some(win) = app.get_webview_window(&label) {
+            if !entry.lock().unwrap().dead {
+                let load = {
+                    let mut e = entry.lock().unwrap();
+                    if e.who != who {
+                        e.who = who.clone();
+                        e.aliases.clear();
+                        e.touched = false;
+                        e.bounces = 0;
+                        e.ready
+                    } else {
+                        false
+                    }
+                };
+                if load {
+                    let _ = win.navigate(Url::parse(&(net.url)(&who)).unwrap());
                 }
-            };
-            if load {
-                let _ = win.navigate(Url::parse(&(net.url)(&who)).unwrap());
+                let _ = win.show();
+                let _ = win.set_focus();
+                return Ok(());
             }
-            let _ = win.show();
-            let _ = win.set_focus();
-            return Ok(());
-        }
-        if let Some(w) = win {
-            let _ = w.destroy();
+            let _ = win.destroy();
             gone(app, &label).await;
         }
     }
@@ -1278,7 +1271,7 @@ async fn open_follow(app: &AppHandle, network: &'static str, net: &'static Follo
             on_closed(&closed, session);
         }
     });
-    cdp::watch_page(&win, Arc::new(|_, _| {}), Arc::new(move |u, _| l3.in_page(u.as_str().unwrap_or("")))).await;
+    cdp::watch_page(&win, Arc::new(move |u, _| l3.in_page(u.as_str().unwrap_or("")))).await;
     let touched = entry.clone();
     cdp::watch_input(&win, Arc::new(move |_, _| touched.lock().unwrap().touched = true)).await;
     log_login(&format!("follow {network} armed"));

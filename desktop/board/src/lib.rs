@@ -314,7 +314,6 @@ pub struct Tailnet {
 pub struct TailPeer {
     pub ip: Option<String>,
     pub online: bool,
-    pub name: String,
 }
 
 pub type TailnetFn = Arc<dyn Fn() -> BoxFuture<'static, Result<Tailnet, String>> + Send + Sync>;
@@ -2232,7 +2231,7 @@ pub async fn tailscale_status() -> Tailnet {
         self_ip: if s["BackendState"] == "Running" { v4(&s["Self"]["TailscaleIPs"]) } else { None },
         peers: s["Peer"]
             .as_object()
-            .map(|m| m.values().map(|p| TailPeer { ip: v4(&p["TailscaleIPs"]), online: p["Online"].as_bool().unwrap_or(false), name: p["HostName"].as_str().unwrap_or("").to_string() }).collect())
+            .map(|m| m.values().map(|p| TailPeer { ip: v4(&p["TailscaleIPs"]), online: p["Online"].as_bool().unwrap_or(false) }).collect())
             .unwrap_or_default(),
     }
 }
@@ -2248,13 +2247,19 @@ pub fn file_type(name: &str) -> &'static str {
         "png" => "image/png",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
         "heic" => "image/heic",
-        "mp4" => "video/mp4",
+        "mp4" | "m4v" => "video/mp4",
         "mov" => "video/quicktime",
         "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
         "mp3" => "audio/mpeg",
         "m4a" => "audio/mp4",
-        "ogg" => "audio/ogg",
+        "aac" => "audio/aac",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
         "pdf" => "application/pdf",
         "txt" => "text/plain",
         "zip" => "application/zip",
