@@ -314,7 +314,7 @@ pub async fn request(dev: &Dev, method: &str, pathq: &str, mut o: Opts) -> Resul
                 }
             }
             let data = if got.is_empty() { Value::Null } else { serde_json::from_slice(&got).unwrap_or(Value::Null) };
-            Ok::<_, ReqErr>(Resp { status, data, proven: proven.clone() })
+            Ok::<_, ReqErr>(Resp { status, data, proven })
         };
         let r = tokio::select! {
             r = exchange => r,

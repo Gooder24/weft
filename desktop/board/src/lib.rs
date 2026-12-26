@@ -258,28 +258,27 @@ fn num(v: &Value) -> Option<f64> {
 /// The state file as an earlier build (also the Electron shell's localsend.js) wrote it; what cannot be read is left out.
 fn load_state(path: &Path) -> St {
     let v: Value = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
-    let o = v.as_object().cloned().unwrap_or_default();
-    let devices = o
-        .get("devices")
-        .and_then(Value::as_object)
+    let mut extra = match v {
+        Value::Object(o) => o,
+        _ => Map::new(),
+    };
+    let devices = extra
+        .remove("devices")
+        .and_then(|v| match v { Value::Object(m) => Some(m), _ => None })
         .map(|m| m.values().filter_map(|d| serde_json::from_value::<Device>(fix_device(d)).ok()).map(|d| (d.fingerprint.clone(), d)).collect())
         .unwrap_or_default();
-    let items = o
-        .get("items")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|i| serde_json::from_value::<Item>(i.clone()).ok()).collect())
+    let items = extra
+        .remove("items")
+        .and_then(|v| match v { Value::Array(a) => Some(a), _ => None })
+        .map(|a| a.into_iter().filter_map(|i| serde_json::from_value::<Item>(i).ok()).collect())
         .unwrap_or_default();
-    let mut extra = o.clone();
-    for k in ["fingerprint", "lan", "lanChosen", "devices", "items", "tls"] {
-        extra.remove(k);
-    }
     St {
-        fingerprint: o.get("fingerprint").and_then(Value::as_str).map(str::to_string).unwrap_or_else(new_id),
-        lan: o.get("lan").and_then(Value::as_bool).unwrap_or(true),
-        lan_chosen: o.get("lanChosen").and_then(Value::as_bool).unwrap_or(false),
+        fingerprint: extra.remove("fingerprint").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(new_id),
+        lan: extra.remove("lan").and_then(|v| v.as_bool()).unwrap_or(true),
+        lan_chosen: extra.remove("lanChosen").and_then(|v| v.as_bool()).unwrap_or(false),
         devices,
         items,
-        tls: o.get("tls").and_then(|t| serde_json::from_value(t.clone()).ok()),
+        tls: extra.remove("tls").and_then(|t| serde_json::from_value(t).ok()),
         extra,
     }
 }
@@ -545,20 +544,27 @@ impl Board {
         let mut devices: IndexMap<String, Device> = IndexMap::new();
         for d in std::mem::take(&mut st.devices).into_values() {
             let k = fp_key(&d.fingerprint);
-            match devices.get(&k) {
-                Some(had) => {
-                    let better = if (had.protocol == "https") != (d.protocol == "https") {
-                        if had.protocol == "https" { had.clone() } else { d.clone() }
-                    } else if had.seen > d.seen {
-                        had.clone()
+            match devices.entry(k.clone()) {
+                indexmap::map::Entry::Occupied(mut slot) => {
+                    let had = slot.get();
+                    let keep_had = if (had.protocol == "https") != (d.protocol == "https") {
+                        had.protocol == "https"
                     } else {
-                        d.clone()
+                        had.seen > d.seen
                     };
-                    let merged = Device { fingerprint: k.clone(), default: had.default && d.default, chosen: had.chosen || d.chosen || had.default != d.default, ..better };
-                    devices.insert(k, merged);
+                    let default = had.default && d.default;
+                    let chosen = had.chosen || d.chosen || had.default != d.default;
+                    if keep_had {
+                        let had = slot.get_mut();
+                        had.fingerprint = k;
+                        had.default = default;
+                        had.chosen = chosen;
+                    } else {
+                        slot.insert(Device { fingerprint: k, default, chosen, ..d });
+                    }
                 }
-                None => {
-                    devices.insert(k.clone(), Device { fingerprint: k, ..d });
+                indexmap::map::Entry::Vacant(slot) => {
+                    slot.insert(Device { fingerprint: k, ..d });
                 }
             }
         }
@@ -937,7 +943,7 @@ impl Inner {
             let r = net::request(&Dev { ip: ip.clone(), port, https: true }, "POST", &format!("{API}/register"), o).await;
             if let Ok(r) = r {
                 if r.status == 200 && r.data.is_object() {
-                    let mut body = r.data.clone();
+                    let mut body = r.data;
                     body["fingerprint"] = json!(fp);
                     body["port"] = json!(port);
                     body["protocol"] = json!("https");
@@ -1639,12 +1645,12 @@ impl Inner {
     fn retry(self: &Arc<Self>, id: &str) -> bool {
         let targets = {
             let mut c = self.lock();
-            let devices = c.st.devices.clone();
-            let Some(it) = c.st.items.iter_mut().find(|x| x.id == id && x.dir == "out") else { return false };
+            let st = &mut c.st;
+            let Some(it) = st.items.iter_mut().find(|x| x.id == id && x.dir == "out") else { return false };
             if it.status == "sending" {
                 return false;
             }
-            let targets: Vec<Device> = it.targets.iter().flatten().filter(|t| t.status != "done").filter_map(|t| devices.get(&fp_key(&t.fingerprint)).cloned()).collect();
+            let targets: Vec<Device> = it.targets.iter().flatten().filter(|t| t.status != "done").filter_map(|t| st.devices.get(&fp_key(&t.fingerprint)).cloned()).collect();
             if targets.is_empty() {
                 return false;
             }
@@ -1695,7 +1701,7 @@ impl Inner {
                 }
                 if r.status == 200 && r.data.is_object() {
                     // Over HTTPS the device is who its certificate says, whatever its answer claims.
-                    let mut body = r.data.clone();
+                    let mut body = r.data;
                     if let Some(p) = &r.proven {
                         body["fingerprint"] = json!(p);
                     }
@@ -1732,10 +1738,10 @@ impl Inner {
                 }
                 c.latest = n;
                 c.applied = n;
-                c.self_ip = t.self_ip.clone();
+                c.self_ip = t.self_ip;
                 // Without Tailscale running (no own address) its peers' addresses lead into the local network, if anywhere.
                 let peers: Vec<TailPeer> = match &c.self_ip {
-                    Some(me) => t.peers.iter().filter(|p| p.ip.as_ref().is_some_and(|ip| ip != me)).cloned().collect(),
+                    Some(me) => t.peers.into_iter().filter(|p| p.ip.as_ref().is_some_and(|ip| ip != me)).collect(),
                     None => vec![],
                 };
                 c.peer_ips = peers.iter().filter_map(|p| p.ip.clone()).collect();
@@ -1989,7 +1995,7 @@ impl Inner {
                 None => {
                     let mut c = self.lock();
                     c.servers = opened;
-                    c.listening_on = want.clone();
+                    c.listening_on = want;
                     c.port = candidate;
                     c.listen_error = String::new();
                     return;
