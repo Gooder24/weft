@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { Content, EduChip, EduNew, EduRecipient, Overlay, ViewNode } from '../types.ts';
 import { icon } from '../icons.ts';
-import { EDU_FILES, ONLY_ASK, OPTIONS_KEY, RECIPIENTS_KEY, RECIPIENT_KEY, S, TO_KEY, addEdu, avatar, boxNow, closeThread, cmdInput, deleteDraft, doneBoxStash, eduAtts, eduOf, eduBridge, eduOutStart, eduPut, h, highlighted, isEduNew, isMailKey, keepRetry, listScroll, mailFrom, mailLimit, nameScore, newHas, norm, openOverlay, openStashAsk, render, renderSoon, resultRow, retryOf, saveNew, select, setDraft, takeFiles, threads, txnId } from './all.ts';
+import { EDU_FILES, ONLY_ASK, OPTIONS_KEY, RECIPIENTS_KEY, RECIPIENT_KEY, S, TO_KEY, addEdu, avatar, boxNow, closeThread, cmdInput, deleteDraft, doneBoxStash, eduAtts, eduOf, eduBridge, eduOutStart, eduPut, fileInput, h, highlighted, isEduNew, isMailKey, keepRetry, listScroll, mailFrom, mailLimit, nameScore, newHas, norm, openOverlay, openStashAsk, render, renderSoon, resultRow, retryOf, saveNew, select, setDraft, threads, txnId } from './all.ts';
 // ------------------------------------------------------------------ new EduPage message („Komu“)
 
 export const EDU_NEW = 'edu:new'; // a new EduPage message's key starts with it (S.selected, its draft); the stash's room for them
@@ -205,7 +205,7 @@ export function newEduView(key: string) {
       ? T`Pôjde cez EduPage: ${eduToLabel(n.to)}.`
       : T('Pridaj, komu správa pôjde: triedu, skupinu predmetu, spolužiaka alebo učiteľa.'))),
     h('div', { class: 'ccompose' }, eduNote(key), eduAtts(key), h('div', { class: 'crow' },
-      h('input', { type: 'file', multiple: true, hidden: true, onchange: (e: { target: HTMLInputElement }) => { const files = [...e.target.files!]; e.target.value = ''; takeFiles(files); } }),
+      fileInput(),
       h('button', { class: 'attach', title: T('Pridať prílohu (aj Ctrl+V alebo pretiahnutím)'), onclick: (e: MouseEvent) => (e.currentTarget as HTMLElement).parentNode!.querySelector<HTMLInputElement>('input[type=file]')!.click() }, icon('plus')),
       area,
       newHas(key) ? h('button', { class: 'gifbtn stashbtn', title: T('Odložiť koncept na neskôr, aj s pripomienkou; uvidíš ho v každom okne (Ctrl+S)'), onclick: () => openStashAsk({ id: key }) }, icon('clipboard-note'), h('span', {}, T('Odložiť'))) : null,

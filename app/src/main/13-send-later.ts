@@ -1,5 +1,5 @@
 import { T } from '../i18n.ts';
-import { EDU_FILES, LATER, S, colorOf, initials, mix, textOn, eduReplyContent, eduUpload, bcDropPerson, bubbleBody, call, dayInput, dayLabel, deleteDraft, fileContent, h, hmDrafts, hmInput, hmStop, listScroll, offered, openOverlay, pad, q, remindChoices, render, replyNote, replyRel, resultRow, textMessage, timeLabel, txnId } from './all.ts';
+import { EDU_FILES, LATER, S, colorOf, initials, mix, textOn, eduReplyContent, eduUpload, bcDropPerson, bubbleBody, call, dayInput, dayLabel, deleteDraft, fileContent, getAccount, h, hmDrafts, hmInput, hmStop, listScroll, offered, openOverlay, pad, q, remindChoices, render, replyNote, replyRel, resultRow, textMessage, timeLabel, txnId } from './all.ts';
 import type { Content, Overlay, Room, RoomModel } from '../types.ts';
 // ------------------------------------------------------------------ send later
 
@@ -39,7 +39,7 @@ export function sayLaterHello() {
 export function saveLater(change: LaterChange) {
   laterChain = laterChain.then(async () => {
     const seen = S.account[LATER];
-    const now = (await call('GET', `/user/${q(S.userId!)}/account_data/${LATER}`).catch((err) => (err.status === 404 ? {} : Promise.reject(err)))) as { items?: LaterItem[] };
+    const now = await getAccount<{ items?: LaterItem[] }>(LATER);
     const base = now.items || [];
     const next = { items: await change(base) };
     if (next.items === base) {

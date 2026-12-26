@@ -134,6 +134,13 @@ export const DC_DM = 1;
 export const OTHER_COLOR = '#9e9e9e';
 
 export const RETRY_MS = 15 * 60e3; // how long a message that came back into its box keeps its transaction ids (keepRetry)
+/** Reads a JSON value from localStorage, returning `empty` when missing or malformed. */
+export const readJson = <R>(key: string, empty: R): R => { try { return JSON.parse(localStorage.getItem(key) as string) || empty; } catch { return empty; } };
+/** Schedules work when the main thread is idle (with a setTimeout fallback). */
+export const onIdle = (fn: () => void, timeout?: number) => (typeof globalThis.requestIdleCallback === 'function'
+  ? requestIdleCallback(fn, timeout ? { timeout } : undefined)
+  : setTimeout(fn, 0));
+
 const bootUser = localStorage.getItem('ep_user');
 const bootDrafts = storedDrafts(bootUser);
 export const S: State = {
@@ -186,16 +193,12 @@ export const S: State = {
 
 /** Unsent text belongs to this browser and this account; reopening never turns it into a send. */
 export function storedDrafts(user: string | null) {
-  try {
-    const items = JSON.parse(localStorage.getItem(`ep_drafts:${user}`) || '[]');
-    return new Map<string, string>(Array.isArray(items) ? items.filter((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && typeof x[1] === 'string' && x[1].trim()) as [string, string][] : []);
-  } catch { return new Map(); }
+  const items = readJson<unknown>(`ep_drafts:${user}`, []);
+  return new Map<string, string>(Array.isArray(items) ? items.filter((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && typeof x[1] === 'string' && x[1].trim()) as [string, string][] : []);
 }
 /** When each draft was begun (kept beside them): an old chat with a draft stands in the inbox by that, not by its last
  *  message of years ago. */
-export const storedDraftAt = (user: string | null) => {
-  try { return new Map(Object.entries(JSON.parse(localStorage.getItem(`ep_draft_at:${user}`) || '{}') as Record<string, number>).filter(([, at]) => typeof at === 'number')); } catch { return new Map<string, number>(); }
-};
+export const storedDraftAt = (user: string | null) => new Map(Object.entries(readJson<Record<string, number>>(`ep_draft_at:${user}`, {})).filter(([, at]) => typeof at === 'number'));
 /** An EduPage message's „Komu“ and options from what was stored (anything unreadable starts empty). */
 export function eduOf(v: unknown): EduNew {
   const x = v as Partial<EduNew> | null | undefined;
@@ -209,10 +212,9 @@ export function eduOf(v: unknown): EduNew {
 /** The new messages being written (main/60-new-drafts.ts) as this browser kept them; an older window kept one EduPage
  *  message, and no mail. A mail that was going out when Weft closed may have gone: it says so. */
 export function storedNew(user: string | null): { eduNews: Record<string, EduNew>; mails: Map<string, MailDraft> } {
-  const read = (key: string) => { try { return JSON.parse(localStorage.getItem(`${key}:${user}`) || 'null') as unknown; } catch { return null; } };
-  const old = read('ep_edu_new');
-  const eduNews = Object.fromEntries(Object.entries((read('ep_edu_news') || (old ? { 'edu:new': old } : {})) as Record<string, unknown>).map(([key, v]) => [key, eduOf(v)]));
-  const mails = read('ep_mails');
+  const old = readJson<unknown>(`ep_edu_new:${user}`, null);
+  const eduNews = Object.fromEntries(Object.entries((readJson<unknown>(`ep_edu_news:${user}`, null) || (old ? { 'edu:new': old } : {})) as Record<string, unknown>).map(([key, v]) => [key, eduOf(v)]));
+  const mails = readJson<unknown>(`ep_mails:${user}`, null);
   return {
     eduNews,
     mails: new Map((Array.isArray(mails) ? mails : []).filter((x): x is [string, MailDraft] => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1]?.from === 'string')
@@ -262,11 +264,9 @@ export function persistDrafts() {
 }
 /** The picked names of the drafts storedDrafts gives back (persistDrafts keeps them beside the text). */
 export function storedPicks(user: string | null): Map<string, Pick[]> {
-  try {
-    const items = JSON.parse(localStorage.getItem(`ep_picks:${user}`) || "[]");
-    return new Map((Array.isArray(items) ? items : []).filter((x): x is [string, Pick[]] => Array.isArray(x) && typeof x[0] === "string" && Array.isArray(x[1]))
-      .map(([key, list]) => [key, list.filter((x) => Number.isInteger(x?.at) && typeof x.key === "string" && typeof x.id === "string")]));
-  } catch { return new Map(); }
+  const items = readJson<unknown>(`ep_picks:${user}`, []);
+  return new Map((Array.isArray(items) ? items : []).filter((x): x is [string, Pick[]] => Array.isArray(x) && typeof x[0] === "string" && Array.isArray(x[1]))
+    .map(([key, list]) => [key, list.filter((x) => Number.isInteger(x?.at) && typeof x.key === "string" && typeof x.id === "string")]));
 }
 export function loadDrafts(user: string | null) {
   S.drafts = storedDrafts(user);
@@ -283,7 +283,7 @@ export function loadDrafts(user: string | null) {
 export function storedEduTo(user: string | null, drafts: Map<string, string>) {
   const to = new Map<string, string>();
   try {
-    for (const [key, it] of Object.entries(JSON.parse(localStorage.getItem(`ep_retry:${user}`) || '{}') as Record<string, { all?: string; box?: string; at: number }>)) {
+    for (const [key, it] of Object.entries(readJson<Record<string, { all?: string; box?: string; at: number }>>(`ep_retry:${user}`, {}))) {
       const all = 'all' in it ? it.all : JSON.parse(it.box || '{}').all; // `all`: chosen again since (keepEduTo)
       if (Date.now() - it.at < RETRY_MS && all === 'all' && drafts.has(key)) to.set(key, 'all');
     }

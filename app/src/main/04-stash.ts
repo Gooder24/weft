@@ -3,7 +3,7 @@ import type { StashItem, StashOp } from '../stash.ts';
 import { STASH, applyStash, stashOf, stashHas, GONE_MS } from '../stash.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { isBack, INBOX, inboxLate, AGENT_DRAFTS, S, hmDrafts, appOf, autosize, bcRecord, call, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, laterItems, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, render, renderSoon, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, snoozeWhen, openRemind, entryStash, isNew, newCanWait } from './all.ts';
+import { isBack, INBOX, inboxLate, AGENT_DRAFTS, S, hmDrafts, appOf, autosize, bcRecord, call, deleteDraft, entryOf, fileContent, getAccount, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, laterItems, liveChat, mediaPath, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, render, renderSoon, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, snoozeWhen, openRemind, entryStash, isNew, newCanWait } from './all.ts';
 // ------------------------------------------------------------------ stash („Odložené“, app/src/stash.ts)
 // What Karchi stashes, and what agents draft, lives in account data on asus and shows in every window. This window
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy
@@ -75,7 +75,7 @@ export async function flushStash() {
     try {
       const ops = stashOps();
       if (!ops.length) return;
-      const now = (await call('GET', `/user/${q(user)}/account_data/${STASH}`).catch((err) => (err.status === 404 ? {} : Promise.reject(err)))) as Stored;
+      const now = await getAccount<Stored>(STASH, user);
       const todo = ops.filter((op) => !stashHas(now, op));
       if (todo.length) await call('PUT', `/user/${q(user)}/account_data/${STASH}`, applyStash(now, todo));
       // Seen on the server: kept a while longer to be checked against later copies, then forgotten.
@@ -213,8 +213,7 @@ export function doneBoxStash(roomId: string) {
 }
 /** A stashed item's files, downloaded from asus. */
 export const stashedFiles = (it: Item) => Promise.all((it.files || []).map(async (f) => {
-  const [server, id] = f.url.slice(6).split('/') as [string, string];
-  const res = await fetch(`/_matrix/client/v1/media/download/${q(server)}/${q(id)}`, { headers: { Authorization: `Bearer ${S.token}` } });
+  const res = await fetch(mediaPath(f.url), { headers: { Authorization: `Bearer ${S.token}` } });
   if (!res.ok) throw new Error(String(res.status));
   const blob = await res.blob();
   return new File([blob], f.name || 'subor', { type: f.mimetype || blob.type });

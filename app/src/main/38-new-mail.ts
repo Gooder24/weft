@@ -2,7 +2,7 @@ import { canCategorize, editCommunities } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, Child, Entry, LinkApp, Login, MailDraft, Overlay, Room, StashFile } from '../types.ts';
 import { icon } from '../icons.ts';
-import { addPeopleItem, msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, takeFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon, renderMail } from './all.ts';
+import { addPeopleItem, msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileInput, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon, renderMail } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -110,7 +110,7 @@ export function mailView(key: string) {
       m.error ? h('div', { class: 'note' }, m.error) : null,
       eduAtts(key),
       h('div', { class: 'mfoot' },
-        h('input', { type: 'file', multiple: true, hidden: true, onchange: (e: { target: HTMLInputElement }) => { const files = [...e.target.files!]; e.target.value = ''; takeFiles(files); } }),
+        fileInput(),
         h('button', { class: 'ghost attachfile', disabled: !!m.sending, title: T('Pridať prílohu (aj Ctrl+V alebo pretiahnutím)'), onclick: (e: MouseEvent) => ((e.currentTarget as HTMLElement).previousSibling as HTMLInputElement).click() }, icon('plus'), T('Príloha')),
         files.length ? h('small', {}, fileSize(files.reduce((n, f) => n + f.size, 0))) : null,
         newCanWait(key) ? h('button', { class: 'ghost attachfile', title: T('Odložiť koncept na neskôr, aj s pripomienkou; uvidíš ho v každom okne (Ctrl+S)'), onclick: () => openStashAsk({ id: key }) }, icon('clipboard-note'), T('Odložiť')) : null,

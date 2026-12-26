@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, calSugKey, calSuggestion, call, canDelete, canEdit, canForget, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer, renderOwn } from './all.ts';
+import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, calSugKey, calSuggestion, canDelete, canEdit, canForget, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, sendLocal, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -919,25 +919,9 @@ export function quickReacts() {
 export async function toggleReact(r: Room, ev: Ev, key: string) {
   const own = roomModel(r).ownReacts.get(`${ev.event_id}|${key}`);
   if (own && !own.startsWith('$')) return; // still being sent
-  noteHeldReply(r);
-  const txn = `ep${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
-  const local = own
-    ? { event_id: txn, type: 'm.room.redaction', redacts: own, content: { redacts: own }, sender: S.userId!, origin_server_ts: Date.now() }
-    : { event_id: txn, type: 'm.reaction', content: { 'm.relates_to': { rel_type: 'm.annotation', event_id: ev.event_id, key } }, sender: S.userId!, origin_server_ts: Date.now() };
-  r.events.set(txn, local);
-  r.version++;
-  renderOwn();
-  try {
-    const res = (own
-      ? await call('PUT', `/rooms/${q(r.id)}/redact/${q(own)}/${txn}`, {})
-      : await call('PUT', `/rooms/${q(r.id)}/send/m.reaction/${txn}`, local.content)) as { event_id?: string };
-    if (r.events.has(txn) && res.event_id) { r.events.delete(txn); r.events.set(res.event_id, { ...local, event_id: res.event_id }); }
-  } catch {
-    r.events.delete(txn);
-    alert(own ? T('Reakciu sa nepodarilo zobrať späť.') : T('Reakcia sa neodoslala.'));
-  }
-  r.version++;
-  renderOwn();
+  return sendLocal(r, own ? 'm.room.redaction' : 'm.reaction',
+    own ? { redacts: own } : { 'm.relates_to': { rel_type: 'm.annotation', event_id: ev.event_id, key } },
+    own ? T('Reakciu sa nepodarilo zobrať späť.') : T('Reakcia sa neodoslala.'));
 }
 
 

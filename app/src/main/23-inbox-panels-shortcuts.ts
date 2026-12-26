@@ -3,7 +3,7 @@ import type { SideSections } from './53-sidebar.ts';
 import type { Child, Entry, Ev, LinkApp, Login, NewFrom, Obj, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { closeViewer, renderViewer, ref, copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle, newsWaits, refreshNews, recount, msEnsure, msTasksEnsure } from './all.ts';
+import { closeViewer, renderViewer, ref, copyUnsure, toStep, SET_PAGES, connectorTakes, splitSections, sideOrder, sideFoot, deviceSearchStart, messagesOpen, FRIENDS, LINKS, MAIL_APPS, S, hmDrafts, activeCode, copyPlain, eduCopyText, batchPrefs, batchWindow, bcKey, board, cal, calCloseBox, calKeepCalendar, calNewCal, calStopEditing, calendarKey, calendarView, cancelLink, chatKey, chatToNew, chatView, clearOnOpen, clearPeople, closeFeed, closeGallery, codeKey, codeView, detailView, dismissCode, eduFromGhost, eduQuiet, endEdit, lastEditableIn, lastFailed, startEdit, entries, entryDraft, entryStash, feed, firstNew, gal, galDraw, galleryKey, gradesView, GRADE_MODES, groupOf, h, homeView, inDiscordThread, isPriamo, isRedacted, itemRow, keyOfRoom, linkView, loadConnectors, loadContacts, loadDiscordServers, loadPhones, loadRoomHistory, mailView, markRoomRead, markSeen, membersPop, newEduView, nowPlaying, offlineBanner, onIdle, opaque, openGallery, overlayView, panel, patchChildren, peopleView, pm, preview, profileView, lookPanelHeld, readJson, rec, refreshArchiveChats, refreshLinks, remoteDrop, render, ringView, ringing, roomModel, roomTitle, scheduleBatch, searchRedrawSoon, selKey, select, setGradeMode, setNaming, setSearchRest, settingsView, showFeed, shutMembers, signInAgain, signedOut, stashShortcut, stashedRooms, stopRecording, stopRing, threadNote, timeLabel, timelineOf, titleOf, toggleArchive, toggleBoard, toggleCalendar, toggleRead, toggleRecording, updates, viewerKey, voiceShortcut, windowButton, workMailNew, writeIn, leaveSender, enterMail, mailButton, mailHeadNote, mailRows, senderRow, mailThreads, senderPane, mailKey, settleSel, closeUnsub, chatFindable, openChatFind, unsubShown, chatFindOpen, closeChatFind, newEntries, unsentIn, entryFiles, isEduNew, isMailKey, isNew, newTitle, newsWaits, refreshNews, recount, msEnsure, msTasksEnsure } from './all.ts';
 import { loadBot } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ inbox, panels, shortcuts
 /** A screen point: the mouse's, or where an overlay was opened with it. */
@@ -61,7 +61,7 @@ export const APPS = [
   { id: 'hermes', name: 'Hermes', icon: '/hermes.svg' },
   ...CONNECTORS,
 ];
-export const hiddenApps = () => perDraw('hidden', () => new Set<string>(JSON.parse(localStorage.getItem('ep_hidden_apps') || '[]')));
+export const hiddenApps = () => perDraw('hidden', () => new Set<string>(readJson<string[]>('ep_hidden_apps', [])));
 /** The networks a filter can matter for: those with a chat here, and hidden ones (so they can come back). */
 export function appsInUse(hidden: Set<string> = hiddenApps()) {
   const used = new Set<string | null>();
@@ -274,7 +274,7 @@ export function openSearch() {
   root.querySelector<HTMLElement>(':scope > .veil .cmdinput')?.focus({ preventScroll: true });
   // Every chat is gathered while Karchi starts typing, not on his first letter.
   const o = S.overlay;
-  ((globalThis.requestIdleCallback || setTimeout) as typeof requestIdleCallback)(() => { if (S.overlay === o && !o.base?.all) searchRedrawSoon(o); }, { timeout: 400 });
+  onIdle(() => { if (S.overlay === o && !o.base?.all) searchRedrawSoon(o); }, 400);
 }
 /** Ctrl+J opens above whatever is open (the map, grades, an image): Esc goes back to it, and to the message box. */
 export function openTools() {
@@ -514,7 +514,9 @@ export function sideHead() {
 
 /** EduPage's saved login lost its connection (a refused login, the bridge's own outage); importing its history after a
  *  sign-in (BACKFILLING) is connected, as on the other networks. */
-export const eduDown = () => !!S.logins[0]?.state?.state_event && !['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes(S.logins[0]!.state!.state_event as string);
+/** Whether a bridge login is healthy (connected, connecting, or initial backfill). */
+export const isLiveLogin = (l: Login | undefined) => ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l?.state?.state_event as string | undefined) || 'CONNECTED');
+export const eduDown = () => !isLiveLogin(S.logins[0]);
 /** Accounts that lost their connection: { id, name, icon, app, out }. out: the login to sign in again ({} when the
  *  network's login is gone), null while the bridge reconnects by itself. */
 export function downAccounts() {
@@ -525,7 +527,7 @@ export function downAccounts() {
     : [{ app, id: 'matrix', name: app.name, icon: app.icon, logins: S.links.matrix?.filter((l) => !isPriamo(l.id)) },
       { app, id: 'priamo', name: 'Priamo', icon: '/priamo.svg', logins: S.links.matrix?.filter((l) => isPriamo(l.id)) }]));
   for (const { app, id, name: net, icon: pic, logins } of nets) {
-    const broken = logins?.some((l) => l.state?.state_event && !['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes(l.state.state_event as string));
+    const broken = logins?.some((l) => !isLiveLogin(l));
     // A network whose login is gone while its chats stay in the list gets no new messages: say so, as Beeper does.
     const orphaned = logins?.length === 0 && [...S.rooms.values()].some((r) => r.app === id);
     const out: Partial<Login> | null = orphaned ? {} : logins?.find(signedOut) || null;

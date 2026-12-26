@@ -5,7 +5,7 @@ export { kvDo, readSnapshot };
 import type { KeptPage } from '../keep-worker.ts';
 import type { ArchiveChat } from './05-sync.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { pause, renderSoon, roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, olderOnly, historyCame, atKeys, renderPanelSoon, renderOwn } from './all.ts';
+import { pause, renderSoon, roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, onIdle, prefetchSoon, pumpMedia, putAccount, q, readJson, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, olderOnly, historyCame, atKeys, renderPanelSoon, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -195,7 +195,7 @@ export let keepTimer: ReturnType<typeof setTimeout> | null = null;
  *  are taken while Karchi is away. */
 export function keepSoon() {
   if (keepTimer) return;
-  keepTimer = setTimeout(() => { keepTimer = null; (globalThis.requestIdleCallback || setTimeout)(keepNow, { timeout: 5000 }); }, 15000);
+  keepTimer = setTimeout(() => { keepTimer = null; onIdle(keepNow, 5000); }, 15000);
 }
 
 /** What the kept copy holds: the version of each room, and what its account and EduPage pieces were made from. */
@@ -627,7 +627,6 @@ export function hydrate(snap: Snapshot) {
   eduOutShow();
 }
 
-export const readJson = <R>(key: string, empty: R): R => { try { return JSON.parse(localStorage.getItem(key) as string) || empty; } catch { return empty; } };
 export const outbox = (): Queued[] => readJson<Queued[]>('ep_outbox', []);
 export const saveOutbox = (list: Queued[]) => localStorage.setItem('ep_outbox', JSON.stringify(list));
 /** The server's copy of a queued text came: it went, so it never goes (or waits) again. */

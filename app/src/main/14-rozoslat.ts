@@ -2,7 +2,7 @@ import { BROADCAST, NAMES, BC_APPS, guessGreeting, dayCounts, BC_DAY, laterItems
 import type { Content, Entry, Ev, Overlay, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { sk, LATER, S, appOf, avatar, call, closeOverlay, contentOf, dmPartner, entries, fileContent, fileSize, groupOf, groupRooms, h, highlighted, isBot, isDirect, isHeld, isRedacted, laterItems, liveChat, mergeData, mergeKey, norm, offered, openOverlay, plainBody, putAccount, q, render, roomAvatar, roomCut, roomModel, saveLater, select, timeLabel, viaRoom, type LaterItem } from './all.ts';
+import { sk, LATER, S, appOf, avatar, call, closeOverlay, contentOf, dmPartner, entries, fileContent, fileSize, getAccount, groupOf, groupRooms, h, highlighted, isBot, isDirect, isHeld, isRedacted, laterItems, liveChat, mergeData, mergeKey, norm, offered, openOverlay, plainBody, putAccount, q, render, roomAvatar, roomCut, roomModel, saveLater, select, timeLabel, viaRoom, type LaterItem } from './all.ts';
 // ------------------------------------------------------------------ Rozoslať (beta): one message, each in their own chat
 
 // Four steps in one overlay, as docs/navrhy/2026-11-rozoslat/ukazka.html: Komu (people and saved lists), Správa (one
@@ -38,7 +38,7 @@ export let bcSaving = Promise.resolve();
 /** Changes sk.karchi.broadcast as it is on the server now (another device may have changed it meanwhile). */
 export function saveBroadcast(change: (d: BcData) => BcData) {
   bcSaving = bcSaving.then(async () => {
-    const now: BcData = await call<BcData>('GET', `/user/${q(S.userId!)}/account_data/${BROADCAST}`).catch((err) => (err.status === 404 ? {} : Promise.reject(err)));
+    const now = await getAccount<BcData>(BROADCAST);
     const next = change(now);
     if (next !== now) await putAccount(BROADCAST, next);
     render();
@@ -184,7 +184,7 @@ export async function bcSend(o: BcOverlay) {
   try {
     // What the server says now, not this window: the beta may be off on another device, and another window may
     // have confirmed (and stopped) this broadcast already; then nothing is written again.
-    const now: BcData = await call<BcData>('GET', `/user/${q(S.userId!)}/account_data/${BROADCAST}`).catch((err) => (err.status === 404 ? {} : Promise.reject(err)));
+    const now = await getAccount<BcData>(BROADCAST);
     if (!now.beta) { S.overlay = null; bcOpen = null; return; }
     if (now.items?.find((x) => x.id === o.id)?.state !== 'sent') {
       const item = bcItem(o, 'sent');

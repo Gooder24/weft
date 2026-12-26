@@ -2,7 +2,7 @@ import { LANG, T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { MIRROR, MIRROR_STATE, type MirrorItem, type MirrorState, announceText, cleanName, introText, shortNames } from '../mirror-text.ts';
 import type { CallError, Child, Entry, Ev, GroupPerson, MirrorForm, Obj, Overlay, Room } from '../types.ts';
-import { GROUP_NAME_MAX, LINKS, S, appOf, archiveGet, avatar, bareName, call, cmdInput, dmPartner, entries, fileContent, ghostKey, groupFaces, groupInvites, groupNumber, groupPeople, h, hiddenApps, highlighted, isChat, isConnector, isDirect, isNetErr, isNetGroup, joinedPeople, listScroll, loadContacts, mediaFile, nameScore, networkName, norm, openOverlay, putAccount, q, remoteAsk, render, resultRow, roomPic, roomTitle, select, sk, waLogin } from './all.ts';
+import { GROUP_NAME_MAX, LINKS, S, appOf, archiveGet, avatar, bareName, call, cmdInput, dmPartner, entries, fileContent, ghostKey, groupFaces, groupInvites, groupNumber, groupPeople, h, hiddenApps, highlighted, isChat, isConnector, isDirect, isLiveLogin, isNetErr, isNetGroup, joinedPeople, listScroll, loadContacts, mediaFile, nameScore, networkName, norm, openOverlay, putAccount, q, remoteAsk, render, resultRow, roomPic, roomTitle, select, sk, waLogin } from './all.ts';
 // ------------------------------------------------------------------ a group for someone without an account there
 
 /* „Pridať niekoho bez účtu…“ in a group's menu (Karchi, 2026-12-16): someone who has no account on the group's network
@@ -159,7 +159,7 @@ async function pickNumber(o: Overlay, number: string) {
 }
 
 const cut = (name: string) => { let out = name; while (new TextEncoder().encode(out).length > GROUP_NAME_MAX) out = [...out].slice(0, -1).join(''); return out.trim(); };
-const loginFor = (net: string) => (net === 'whatsapp' ? waLogin() : (S.links[net] || []).find((l) => ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l.state?.state_event as string | undefined) || 'CONNECTED')));
+const loginFor = (net: string) => (net === 'whatsapp' ? waLogin() : (S.links[net] || []).find(isLiveLogin));
 /** The network's group with the same name and picture. The Meta bridges take them only once it exists. */
 async function makeGroup(it: MirrorItem, r: Room, picked: GroupPerson[]) {
   const app = LINKS.find((a) => a.id === it.to_net)!;

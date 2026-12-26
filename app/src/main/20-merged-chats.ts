@@ -80,16 +80,17 @@ export function viaRoom(g: MergeGroup, rooms: Room[] = groupRooms(g), down: Set<
 
 /** The people map's person of each room (the first there, with their place in it), kept until the map changes. */
 const peopleByRoom = keptFor<Map<string, [number, Person]>>();
+const peopleMap = () => peopleByRoom([S.account[FRIENDS]], () => {
+  const out = new Map<string, [number, Person]>();
+  ((S.account[FRIENDS]?.people || []) as Person[]).forEach((p, i) => { for (const id of p.rooms || []) if (!out.has(id)) out.set(id, [i, p]); });
+  return out;
+});
 /** The person a merged chat is with: the name Karchi gave it (a nickname), the people map's, or the fullest name among the chats. */
 export function mergedTitle(g: MergeGroup, rooms: Room[]): string {
   if (g.name) return g.name;
   const nick = rooms.map((r) => roomNick(r)).find(Boolean);
   if (nick) return nick;
-  const byRoom = peopleByRoom([S.account[FRIENDS]], () => {
-    const out = new Map<string, [number, Person]>();
-    ((S.account[FRIENDS]?.people || []) as Person[]).forEach((p, i) => { for (const id of p.rooms || []) if (!out.has(id)) out.set(id, [i, p]); });
-    return out;
-  });
+  const byRoom = peopleMap();
   const person = rooms.map((r) => byRoom.get(r.id)).filter((x) => !!x).sort((a, b) => a[0] - b[0])[0]?.[1];
   if (person) return (S.account[FRIEND_EDITS]?.[person.id] as { name?: string } | undefined)?.name || person.name;
   return rooms.map(roomTitle as (r: Room) => string).reduce((a, b) => (b.split(/\s+/).length > a.split(/\s+/).length ? b : a));
@@ -409,13 +410,6 @@ export function writeIn(r: Room) {
 
 /** Other chats that are likely the same person as `r` (its group): from the people map, else a matching name on
  *  another network (`nameIndex`), also a first name alone. Merged only by Karchi's click; „Nie“ is remembered. */
-const keptPeople = keptFor<Map<string, Person>>();
-/** Whose chat each room is, by the people map. */
-const personOf = () => keptPeople([S.account[FRIENDS]], () => {
-  const of = new Map<string, Person>();
-  for (const p of (S.account[FRIENDS]?.people || []) as Person[]) for (const id of p.rooms || []) if (!of.has(id)) of.set(id, p);
-  return of;
-});
 export let hintMemo = { key: '', hints: [] } as HintMemo;
 export function mergeHints(r: Room): Room[] {
   if (!canMerge(r)) return [];
@@ -430,9 +424,9 @@ export function mergeHints(r: Room): Room[] {
   const consider = (x: Room) => {
     if (canMerge(x) && !mine.has(x.id) && !apps.has(x.app) && !groupOf(x.id) && ![...mine].some((id) => dismissed.has(pairKey(id, x.id)))) found.set(x.id, x);
   };
-  const people = personOf(), whose = [...mine].map((id) => people.get(id)).filter(Boolean) as Person[];
+  const people = peopleMap();
   // Chats of several people of the map: the first of them there, as the map lists them.
-  const person = whose.length < 2 ? whose[0] : ((S.account[FRIENDS]?.people || []) as Person[]).find((p) => whose.includes(p));
+  const person = [...mine].map((id) => people.get(id)).filter((x) => !!x).sort((a, b) => a[0] - b[0])[0]?.[1];
   for (const id of person?.rooms || []) consider(S.rooms.get(id) as Room);
   for (const id of mine) for (const x of names.likely?.get(S.rooms.get(id) as Room) || []) consider(x);
   hintMemo = { key: memoKey, names, data: mergeData(), friends: S.account[FRIENDS], hints: [...found.values()] };

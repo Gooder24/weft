@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { addPeopleItem, focusBox, peopleChanged, msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon, renderChatSoon, renderChat, afterEvents } from './all.ts';
+import { addPeopleItem, focusBox, peopleChanged, msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, attachChips, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, emojiNameOf, endEdit, entryOf, fileInput, h, inTime, isChat, isLiveLogin, joinedPeople, loadContacts, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon, renderChatSoon, renderChat, afterEvents } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -278,7 +278,7 @@ export const IG_LEFT_ROOM = 'SK.KARCHI.LEFT_ROOM';
 async function igThreadRoom(r: Room): Promise<string> {
   const app = LINKS.find((a) => a.id === 'instagram')!;
   if (S.links.instagram === undefined) await refreshLinks();
-  const logins = (S.links.instagram || []).filter((l) => ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l.state?.state_event as string | undefined) || 'CONNECTED'));
+  const logins = (S.links.instagram || []).filter(isLiveLogin);
   if (!logins.length) throw new Error(T`${app.name} je odpojený. Pripoj ho v Nastaveniach → Účty.`);
   let missing: CallError | null = null;
   for (const login of logins) {
@@ -303,7 +303,7 @@ async function igThreadRoom(r: Room): Promise<string> {
 async function whatsappRoom(r: Room): Promise<string> {
   const app = LINKS.find((a) => a.id === 'whatsapp')!;
   if (S.links.whatsapp === undefined) await refreshLinks();
-  const login = (S.links.whatsapp || []).find((l) => ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l.state?.state_event as string | undefined) || 'CONNECTED'));
+  const login = (S.links.whatsapp || []).find(isLiveLogin);
   if (!login) throw new Error(T`${app.name} je odpojený. Pripoj ho v Nastaveniach → Účty.`);
   const id = String(r.archiveTo!.id);
   const c = await inTime(app, prov<{ id?: string; dm_room_mxid?: string }>(app, 'GET', `/resolve_identifier/${q(id)}?login_id=${q(login.id)}`));
@@ -680,12 +680,10 @@ export function chatCompose(r: Room, m: RoomModel, t: MergedTimeline | null = nu
       h('button', { class: 'ghost', title: T('Zrušiť (Esc)'), onclick: () => { S.replyTo = null; render(); } }, icon('close'))) : null,
     stashView(r),
     files.length && boxFrom.get(r.id) ? h('div', { class: 'replybar relayfrom' }, h('span', {}, boxFrom.get(r.id))) : null,
-    files.length ? h('div', { class: 'atts' }, files.map((f) => h('div', { class: `att${f.type.startsWith('image/') ? ' pic' : ''}`, title: `${f.name} · ${fileSize(f.size)}` },
-      f.type.startsWith('image/') ? h('img', { src: localUrl(f), alt: f.name }) : [h('b', {}, f.name), h('small', {}, fileSize(f.size))],
-      h('button', { class: 'attx', title: T('Odobrať'), onclick: () => dropAttachment(r, f) }, icon('close'))))) : null,
+    files.length ? h('div', { class: 'atts' }, attachChips(files, r)) : null,
     rec?.room === r.id ? recordingBar() : h('div', { class: `crow${editing ? ' editing' : ''}`, 'data-key': 'row' },
       viaSwitch(r, t),
-      h('input', { type: 'file', multiple: true, hidden: true, onchange: (e: Event & { target: HTMLInputElement }) => { const files = [...e.target.files!]; e.target.value = ''; takeFiles(files); } }),
+      fileInput(),
       h('button', { class: 'attach', title: T('Pridať obrázok alebo súbor (obrázok vložíš aj Ctrl+V)'), onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => e.currentTarget.parentNode!.querySelector<HTMLInputElement>('input[type=file]')!.click() }, icon('plus')),
       h('button', { class: 'gifbtn', title: 'GIF (aj /gif)', onclick: () => openGifs(r) }, 'GIF'),
       h('button', { class: 'attach emojibtn', title: T('Emoji (aj :meno, napríklad :srdce)'), onmousedown: (e: MouseEvent) => e.preventDefault(), onclick: () => openEmoji(r) }, icon('smile')),

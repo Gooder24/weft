@@ -629,18 +629,22 @@ export function composeView(rootId: string, root: Ev | null | undefined) {
     area, h('div', {}, eduAttachButton(), send));
 }
 
+/** Attachment chips above a message box, with thumbnails for images and a remove button on each. */
+export const attachChips = (files: File[], target: { id: string }) => files.map((f) => h('div', { class: `att${f.type.startsWith('image/') ? ' pic' : ''}`, title: `${f.name} · ${fileSize(f.size)}` },
+  f.type.startsWith('image/') ? h('img', { src: localUrl(f), alt: f.name }) : [h('b', {}, f.name), h('small', {}, fileSize(f.size))],
+  h('button', { class: 'attx', title: T('Odobrať'), onclick: () => dropAttachment(target, f) }, icon('close'))));
+/** Hidden multi-file picker shared by every message box; clicked via its adjacent attach button. */
+export const fileInput = () => h('input', { type: 'file', multiple: true, hidden: true, onchange: (e: Event) => { const input = e.target as HTMLInputElement; const files = [...input.files!]; input.value = ''; takeFiles(files); } });
 /** Files waiting to go with an EduPage message, under the key of its thread or new message. */
 export const eduAtts = (key: string) => {
   const files = S.attach.get(key) || [];
   const lost = S.mails.get(key)?.lost || []; // a stashed mail's files on their way from asus, or not got
   return files.length || lost.length ? h('div', { class: 'atts' }, lost.map((f) => h('div', { class: 'att', title: f.name || '' },
     h('b', {}, f.name || ''), h('small', {}, filesComing(key) ? T('sťahuje sa…') : T('nestiahla sa')),
-    h('button', { class: 'attx', title: T('Odobrať'), onclick: () => dropLost(key, f) }, icon('close')))), files.map((f) => h('div', { class: `att${f.type.startsWith('image/') ? ' pic' : ''}`, title: `${f.name} · ${fileSize(f.size)}` },
-    f.type.startsWith('image/') ? h('img', { src: localUrl(f), alt: f.name }) : [h('b', {}, f.name), h('small', {}, fileSize(f.size))],
-    h('button', { class: 'attx', title: T('Odobrať'), onclick: () => dropAttachment({ id: key }, f) }, icon('close'))))) : null;
+    h('button', { class: 'attx', title: T('Odobrať'), onclick: () => dropLost(key, f) }, icon('close')))), attachChips(files, { id: key })) : null;
 };
 export const eduAttachButton = () => [
-  h('input', { type: 'file', multiple: true, hidden: true, onchange: (e: Event) => { const files = [...(e.target as HTMLInputElement).files!]; (e.target as HTMLInputElement).value = ''; takeFiles(files); } }),
+  fileInput(),
   h('button', { class: 'ghost attachfile', title: T('Pridať prílohu (aj Ctrl+V alebo pretiahnutím)'), onclick: (e: MouseEvent) => ((e.currentTarget as HTMLElement).previousSibling as HTMLElement).click() }, icon('plus'), T('Príloha')),
 ];
 /** Uploads the waiting files; the bridge hands them to EduPage with the message. */

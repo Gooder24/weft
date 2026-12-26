@@ -3,7 +3,7 @@ import type { Entry, Overlay } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { FOREVER, MAX_MINUTES, MAX_PRESETS, SNOOZE, SNOOZE_DAYS, minutesLabel, presetTime, type SnoozeDay, type SnoozePreset } from '../snooze.ts';
-import { mirrorMark, mirrorRoom, WORK, dmPartner, talkOf, type WorkEntry, entryStash, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys, isNew, newTitle, stashNew, stashedNew, stashedTitle, takeNew, discardNew, eduOf, EDU_NEW, type NewStash } from './all.ts';
+import { mirrorMark, mirrorRoom, WORK, dmPartner, talkOf, type WorkEntry, entryStash, sk, S, dayLabel, entryAvatar, entryOf, entryRooms, entryWorkPeople, h, hmDrafts, isNetGroup, listScroll, openOverlay, ownTime, putAccount, readJson, remindAt, render, resultRow, roomTitle, select, selKey, setTemp, snoozeNow, stashBox, tempWork, timeLabel, whenKeys, isNew, newTitle, stashNew, stashedNew, stashedTitle, takeNew, discardNew, eduOf, EDU_NEW, type NewStash } from './all.ts';
 // ------------------------------------------------------------------ the side list like T3 Code's sidebar
 // Karchi, 2026-12-13: „stashed funguje ako snoozed a ukazuje v T3 code v tom sidebare a človek to vie rozbaliť“. Under
 // the inbox's rows, at the bottom like T3's Working / Snoozed, stand two sections that open and close: „Na chvíľu“
@@ -147,7 +147,7 @@ const SEC_KEY = 'ep_side_open';
 const SEC_DEFAULT: Record<SecId, boolean> = { chvila: false, odlozene: false };
 let secOpen: Record<SecId, boolean> | null = null;
 export function sectionOpen(id: SecId) {
-  if (!secOpen) { try { secOpen = { ...SEC_DEFAULT, ...JSON.parse(localStorage.getItem(SEC_KEY) || '{}') }; } catch { secOpen = { ...SEC_DEFAULT }; } }
+  if (!secOpen) secOpen = { ...SEC_DEFAULT, ...readJson<Partial<Record<SecId, boolean>>>(SEC_KEY, {}) };
   return secOpen![id];
 }
 export function toggleSection(id: SecId) {

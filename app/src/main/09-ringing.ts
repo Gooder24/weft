@@ -3,7 +3,7 @@ import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
 import { settleTies } from '../page-order.ts';
-import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew, refreshNews, renderChatSoon, renderOwn } from './all.ts';
+import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, readJson, refresh, render, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew, refreshNews, renderChatSoon, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -808,11 +808,9 @@ export function retries(): Map<string, Retry> {
   if (boxRetry && boxRetryUser === S.userId) return boxRetry;
   boxRetry = new Map();
   boxRetryUser = S.userId;
-  try {
-    for (const [key, it] of Object.entries(JSON.parse(localStorage.getItem(`ep_retry:${S.userId}`) || '{}') as Record<string, Retry>)) {
-      if (Date.now() - it.at < RETRY_MS) boxRetry.set(key, { ...it, files: [] });
-    }
-  } catch {}
+  for (const [key, it] of Object.entries(readJson<Record<string, Retry>>(`ep_retry:${S.userId}`, {}))) {
+    if (Date.now() - it.at < RETRY_MS) boxRetry.set(key, { ...it, files: [] });
+  }
   return boxRetry;
 }
 export function saveRetries() {

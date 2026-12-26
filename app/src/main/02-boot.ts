@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, Login } from '../types.ts';
-import { roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readSnapshot, refreshLinks, render, resetRoom, resumeFrom, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd, afterEvents } from './all.ts';
+import { roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readJson, readSnapshot, refreshLinks, render, resetRoom, resumeFrom, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd, afterEvents } from './all.ts';
 // ------------------------------------------------------------------ boot
 
 export let bootRun = 0;
@@ -130,7 +130,7 @@ export async function signOutWeft() {
 
 /** Chats in the order they were last opened, newest first; Ctrl+K lists them so Enter goes back to the previous one. */
 export function opened(): string[] {
-  try { return JSON.parse(localStorage.getItem('ep_opened') as string) || []; } catch { return []; }
+  return readJson<string[]>('ep_opened', []);
 }
 
 export function noteOpened(id: string | null | undefined) {

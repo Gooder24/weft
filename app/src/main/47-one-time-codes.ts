@@ -3,7 +3,7 @@ import type { CallError, ChatSpot, Child, LinkField, LinkStep, Login, Overlay, R
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { chatFrom, chatLines, chatShown, chatTo, warmAvatars, laidOut, chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, calSuggestions, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
+import { chatFrom, chatLines, chatShown, chatTo, warmAvatars, laidOut, chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, calSuggestions, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, onIdle, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -563,7 +563,7 @@ export function render() {
       // Not drawn yet: older messages come in until it is (a merged chat may still be loading its other chats).
       spotWant.tries++;
       chatNew.scrollTop = 0;
-      (globalThis.requestIdleCallback || setTimeout)(() => { if (S.selected === shown!.id && spotWant) chatNearTop(shown!); }, { timeout: 300 });
+      onIdle(() => { if (S.selected === shown!.id && spotWant) chatNearTop(shown!); }, 300);
     } else if (S.scrollNew) {
       setSpotWant(null);
       laidOut(chatNew, undefined, mark || undefined);
@@ -585,7 +585,7 @@ export function render() {
     // Drawn messages too few to scroll up to the older ones: draw more of them.
     const t = shown && timelineOf(shown);
     if (t && t.holder.drawFrom && chatNew.scrollTop < 300 && t.msgs[0]?.event_id !== t.holder.drawFrom) {
-      (globalThis.requestIdleCallback || setTimeout)(() => { if (S.selected === shown!.id) chatNearTop(shown!); }, { timeout: 300 });
+      onIdle(() => { if (S.selected === shown!.id) chatNearTop(shown!); }, 300);
     }
   }
   // An EduPage message opened from search: its underlined words come into view once.

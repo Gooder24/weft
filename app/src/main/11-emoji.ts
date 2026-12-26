@@ -1,5 +1,5 @@
 import { T } from '../i18n.ts';
-import { S, cmdInput, h, norm, openOverlay, pointerMoved, quickReacts, render, renderSoon, roomModel, setDraft, toggleReact, renderChat, renderChatSoon, drawBoxSoon } from './all.ts';
+import { S, cmdInput, h, norm, openOverlay, pointerMoved, quickReacts, readJson, render, renderSoon, roomModel, setDraft, toggleReact, renderChat, renderChatSoon, drawBoxSoon } from './all.ts';
 import type { Overlay, Room } from '../types.ts';
 // ------------------------------------------------------------------ emoji
 
@@ -54,7 +54,7 @@ export function findEmoji(query: string, limit = 90): string[] {
   return hits.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).slice(0, limit).map((x) => x[3]);
 }
 
-export const recentEmoji = (): string[] => { try { return (JSON.parse(localStorage.getItem('ep_emoji_recent')!) as string[] | null) || []; } catch { return []; } };
+export const recentEmoji = (): string[] => readJson<string[]>('ep_emoji_recent', []);
 export function useEmojiRecent(e: string) {
   localStorage.setItem('ep_emoji_recent', JSON.stringify([e, ...recentEmoji().filter((x) => x !== e)].slice(0, 18)));
 }

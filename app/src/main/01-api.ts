@@ -15,6 +15,10 @@ export class ApiError extends Error {
   }
 }
 
+/** Reads an account-data key from the homeserver, treating 404 (not set yet) as `{}`. */
+export const getAccount = <T = Obj>(type: string, user = S.userId!): Promise<T> =>
+  call<T>('GET', `/user/${q(user)}/account_data/${type}`).catch((err) => (err.status === 404 ? ({} as T) : Promise.reject(err)));
+
 /** One request to the homeserver (or another base); the answer's JSON, which the caller says the shape of (`R`). */
 export async function call<R = Obj>(method: string, path: string, body?: unknown, base: string = '/_matrix/client/v3', signal: AbortSignal | undefined = undefined): Promise<R> {
   if (/^\/rooms\/archive(?::|%3a)/i.test(path)) throw new Error(T('Uložená história je iba na čítanie.'));

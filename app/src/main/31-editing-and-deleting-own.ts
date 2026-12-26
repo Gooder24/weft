@@ -2,7 +2,7 @@ import { canRate, editImportance } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
 import { icon } from '../icons.ts';
-import { atKeys, drawOlder, renderChat, LINKS, ROOM_FEATURES, S, appOf, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, prov, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn, renderOwn } from './all.ts';
+import { atKeys, drawOlder, renderChat, LINKS, ROOM_FEATURES, S, appOf, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, onIdle, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, prov, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ editing and deleting own messages
 
 /** How long, and how many times, a network lets a sent message be edited or deleted (seconds), for a room
@@ -285,7 +285,7 @@ export function chatBelow(near = false) {
   belowQueued = true;
   const idle = () => {
     if (atKeys()) return void setTimeout(idle, 500); // he writes in it: a key does not wait for what he does not see
-    (globalThis.requestIdleCallback || setTimeout)(() => { belowQueued = false; more(); }, { timeout: 300 });
+    onIdle(() => { belowQueued = false; more(); }, 300);
   };
   idle();
 }

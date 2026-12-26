@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { BridgeContact, CallError, Child, GroupPerson, Obj, Overlay } from '../types.ts';
 import { icon } from '../icons.ts';
-import { APPS, LINKS, REMOTE_TIMEOUT, S, appLabel, avatar, call, closeOverlay, cmdInput, contactList, discordProfileUrl, dmPartner, eduChipOfGhost, eduDown, eduPick, eduPickView, entries, entryRooms, ghostKey, h, hiddenApps, highlighted, isPriamo, linkArchived, listScroll, mailAccounts, memberName, nameScore, norm, openDiscord, openMail, openNewChat, openRemote, prov, q, remoteAsk, remoteDrop, remoteSearch, remoteView, render, resultRow, select, togglePanel, txnId } from './all.ts';
+import { APPS, LINKS, REMOTE_TIMEOUT, S, appLabel, avatar, call, closeOverlay, cmdInput, contactList, discordProfileUrl, dmPartner, eduChipOfGhost, eduDown, eduPick, eduPickView, entries, entryRooms, ghostKey, h, hiddenApps, highlighted, isLiveLogin, isPriamo, linkArchived, listScroll, mailAccounts, memberName, nameScore, norm, openDiscord, openMail, openNewChat, openRemote, prov, q, remoteAsk, remoteDrop, remoteSearch, remoteView, render, resultRow, select, togglePanel, txnId } from './all.ts';
 // ------------------------------------------------------------------ new WhatsApp group
 /** A participant WhatsApp did not add: the bridge's invitation to the group, when it has one. */
 type FailedInvite = { user_mxid?: string; dm_room_mxid?: string; invite_content?: Obj; invite_event_type?: string };
@@ -20,7 +20,7 @@ export type ChatStart = { key?: string; app?: string | null; login?: string | nu
  * invitation in their own chat only when Karchi says so. */
 export const GROUP_NAME_MAX = 100;
 export const waApp = () => LINKS.find((a) => a.id === 'whatsapp')!;
-export const waLogin = () => (S.links.whatsapp || []).find((l) => ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l.state?.state_event as string | undefined) || 'CONNECTED'));
+export const waLogin = () => (S.links.whatsapp || []).find(isLiveLogin);
 
 export function openGroup(o: Overlay) {
   remoteDrop(o);

@@ -2,7 +2,7 @@ import { BEACON_INFO } from '../location.ts';
 import { sameData } from '../keep.ts';
 import type { CallError, Ev, Inbox, InboxEntry, Obj, Room } from '../types.ts';
 import { nameOfSender, normAddr } from '../mail-senders.ts';
-import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews, keepArchive, recheckCalendar, groupOf } from './all.ts';
+import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, onIdle, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews, keepArchive, recheckCalendar, groupOf } from './all.ts';
 // ------------------------------------------------------------------ sync
 
 export const FILTER = JSON.stringify({
@@ -200,11 +200,11 @@ export async function readArchiveChats() {
  *  for the current ones. Without a copy (the first start) asus is asked at once, beside the first sync. */
 export function keptArchive(run: number) {
   const token = S.token;
-  (globalThis.requestIdleCallback || setTimeout)(async () => {
+  onIdle(async () => {
     if (run !== bootRun || S.token !== token || !S.userId) return;
     const { ok, count } = await keepArchive(S.userId);
     if (ok && !count && run === bootRun && S.token === token) void refreshArchiveChats(true);
-  }, { timeout: 1000 });
+  }, 1000);
 }
 /** Makes a room of each old chat only the archive has. A preview already here stays (the kept copy's is cut short:
  *  its chat loads the whole message when opened), so asus's answer changes only what is new. `more`: the next lot of
