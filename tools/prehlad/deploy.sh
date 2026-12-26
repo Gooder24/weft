@@ -8,12 +8,77 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 bun build.ts
+BIN=$(mktemp)
+trap 'rm -f "$BIN"' EXIT
+rustc --edition 2021 -O -C target-cpu=x86-64 -C strip=symbols -C lto=yes -C codegen-units=1 -C panic=abort server.rs -o "$BIN"
 HP_IP=$(ssh hp 'tailscale ip -4 | head -1')
 
-ssh hp 'mkdir -p ~/weft-prehlad/data ~/.config/systemd/user'
-rsync -a --delete dist/ hp:weft-prehlad/dist/
-rsync -a server.ts hp:weft-prehlad/server.ts
-ssh hp "cat > ~/.config/systemd/user/weft-prehlad.service" <<EOF
+ssh hp 'set -eu; mkdir -p ~/weft-prehlad/data ~/.config/systemd/user'
+rsync -a --delete dist/ hp:weft-prehlad/dist.new/
+rsync -a server.ts server.rs hp:weft-prehlad/
+rsync -a "$BIN" hp:weft-prehlad/weft-prehlad-server.new
+ssh hp "HP_IP='$HP_IP' bash -s" <<'REMOTE'
+set -euE
+UNIT="$HOME/.config/systemd/user/weft-prehlad.service"
+UNIT_BAK="$HOME/.config/systemd/user/weft-prehlad.service.bak"
+DIR="$HOME/weft-prehlad"
+HAD_BIN=0
+if [ -f "$DIR/weft-prehlad-server" ]; then
+  cp -a "$DIR/weft-prehlad-server" "$DIR/weft-prehlad-server.prev.tmp"
+  mv -f "$DIR/weft-prehlad-server.prev.tmp" "$DIR/weft-prehlad-server.prev"
+  HAD_BIN=1
+fi
+HAD_DIST=0
+if [ -d "$DIR/dist" ]; then
+  rm -rf "$DIR/dist.prev"
+  cp -a "$DIR/dist" "$DIR/dist.prev"
+  HAD_DIST=1
+fi
+HAD_UNIT=0
+if [ -f "$UNIT" ]; then
+  cp -a "$UNIT" "$UNIT_BAK"
+  HAD_UNIT=1
+fi
+TMP=$(mktemp)
+cleanup() { rm -f "$TMP"; }
+trap cleanup EXIT
+
+rollback() {
+  trap - ERR
+  echo "weft-prehlad: nasadenie alebo overenie zlyhalo, vraciam predošlú verziu" >&2
+  if [ "$HAD_BIN" = 1 ]; then
+    if [ -f "$DIR/weft-prehlad-server.prev" ]; then
+      cp -a "$DIR/weft-prehlad-server.prev" "$DIR/weft-prehlad-server.restore"
+      mv -f "$DIR/weft-prehlad-server.restore" "$DIR/weft-prehlad-server"
+    fi
+  else
+    rm -f "$DIR/weft-prehlad-server"
+  fi
+  if [ "$HAD_DIST" = 1 ] && [ -d "$DIR/dist.prev" ]; then
+    rm -rf "$DIR/dist.failed"
+    [ -d "$DIR/dist" ] && mv "$DIR/dist" "$DIR/dist.failed"
+    mv "$DIR/dist.prev" "$DIR/dist"
+    rm -rf "$DIR/dist.failed"
+  fi
+  if [ "$HAD_UNIT" = 1 ] && [ -f "$UNIT_BAK" ]; then
+    cp -a "$UNIT_BAK" "$UNIT"
+  fi
+  systemctl --user daemon-reload || true
+  systemctl --user restart weft-prehlad || true
+  systemctl --user is-active --quiet weft-prehlad || echo "weft-prehlad: varovanie, obnovená služba nebeží" >&2
+  exit 1
+}
+trap rollback ERR
+
+chmod 755 "$DIR/weft-prehlad-server.new"
+mv -f "$DIR/weft-prehlad-server.new" "$DIR/weft-prehlad-server"
+if [ -d "$DIR/dist" ]; then
+  rm -rf "$DIR/dist.old"
+  mv "$DIR/dist" "$DIR/dist.old"
+fi
+mv "$DIR/dist.new" "$DIR/dist"
+rm -rf "$DIR/dist.old"
+cat > "$UNIT" <<EOF
 [Unit]
 Description=weft.dvoriste.xyz: prehľad sietí Weftu (zdroj tools/prehlad v repe weft, dáta posiela asus)
 After=network-online.target
@@ -22,15 +87,43 @@ After=network-online.target
 WorkingDirectory=%h/weft-prehlad
 Environment=PORT=8100
 Environment=HOSTS=127.0.0.1,$HP_IP
-ExecStart=%h/.local/bin/node server.ts
+ExecStart=%h/weft-prehlad/weft-prehlad-server
 Restart=always
 RestartSec=5
-MemoryMax=80M
+MemoryMax=32M
 
 [Install]
 WantedBy=default.target
 EOF
-ssh hp 'systemctl --user daemon-reload && systemctl --user enable weft-prehlad >/dev/null 2>&1; systemctl --user restart weft-prehlad'
+
+systemctl --user daemon-reload
+systemctl --user enable weft-prehlad >/dev/null 2>&1 || true
+systemctl --user restart weft-prehlad
+
+check_http() {
+  local url="$1" kind="$2" code
+  code=$(curl -sS --max-time 5 -o "$TMP" -w '%{http_code}' "$url" || echo 000)
+  [ "$code" = "200" ] || return 1
+  if [ "$kind" = "html" ]; then
+    grep -qi '</html>' "$TMP"
+  else
+    "$HOME/.local/bin/node" -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"))' "$TMP"
+  fi
+}
+
+ok=0
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  if systemctl --user is-active --quiet weft-prehlad \
+    && check_http "http://127.0.0.1:8100/" html \
+    && check_http "http://$HP_IP:8100/" html \
+    && check_http "http://127.0.0.1:8100/stav.json" json; then
+    ok=1; break
+  fi
+  sleep 0.5
+done
+[ "$ok" = 1 ] || rollback
+trap - ERR
+REMOTE
 
 DEST=~/.local/share/weft-prehlad
 mkdir -p "$DEST" ~/.config/systemd/user
