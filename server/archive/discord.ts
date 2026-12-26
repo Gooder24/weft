@@ -20,10 +20,9 @@ export function bridgeDb(path: string) {
   return b;
 }
 
-/** Karchi's Discord id and his management room with the bridge, from the bridge's own user row. */
-export function me(b: Database, owner: string): [string, string] {
-  const row = b.query('SELECT dcid, management_room FROM user WHERE mxid = ?').values(owner)[0];
-  return row ? [String(row[0] || ''), String(row[1] || '')] : ['', ''];
+/** Karchi's Discord id, from the bridge's own user row. */
+export function me(b: Database, owner: string): string {
+  return String(b.query('SELECT dcid FROM user WHERE mxid = ?').values(owner)[0]?.[0] || '');
 }
 
 type Title = { chat: string; title: string; ts: number };
@@ -31,7 +30,7 @@ type Title = { chat: string; title: string; ts: number };
 /** Karchi's DMs (portal type 1, his own as receiver) and groups (type 3, his through user_portal), newest first by the
  *  archive's last message where it has one. Only these may be opened or linked. */
 export function dms(b: Database, owner: string, titles: Map<string, Title> = new Map()) {
-  const [mine] = me(b, owner);
+  const mine = me(b, owner);
   if (!mine) return [];
   const rows = b.query(`SELECT p.dcid, p.type, p.other_user_id, COALESCE(p.mxid, ''), p.name, p.plain_name,
         COALESCE(pu.name, ''), COALESCE(pu.global_name, ''), COALESCE(pu.username, ''), COALESCE(pu.is_bot, 0)
@@ -83,7 +82,7 @@ export function linkAllowed(c: Database, b: Database | null, owner: string, chat
   // The archive's own copy of the room says Discord too (mirror reads its m.bridge), also without bridge.db.
   const mirrored = c.query('SELECT network FROM chats WHERE id = ?').values(room)[0]?.[0] ?? null;
   if (!portal && !discordRoom && mirrored !== 'discord' && !nets.includes('discord')) return true;
-  const [mine] = b ? me(b, owner) : [''];
+  const mine = b ? me(b, owner) : '';
   if (!mine || !portal || !b) return false;
   const [channel, kind, receiver] = portal;
   if (kind === DM && receiver !== mine) return false;
@@ -96,7 +95,7 @@ export function linkAllowed(c: Database, b: Database | null, owner: string, chat
 
 /** Each bridged room of Karchi's servers and DMs: {room: {type, guild, channel}}. */
 export function channels(b: Database, owner: string) {
-  const [mine] = me(b, owner);
+  const mine = me(b, owner);
   const out: Record<string, { type: unknown; guild: unknown; channel: unknown }> = {};
   for (const [room, kind, guild, channel] of b.query(
     "SELECT mxid, type, dc_guild_id, dcid FROM portal WHERE mxid IS NOT NULL AND mxid != '' AND (receiver = '' OR receiver = ?)").values(mine)) {
@@ -110,8 +109,8 @@ const fold = (s: string | null) => (s || '').normalize('NFD').toLowerCase().repl
 
 /** Who wrote on server `guild` in the collected history, by a name starting with `text` (any word of it). Each
  *  {user, name, username}; Karchi himself is left out. */
-export function people(c: Database, b: Database, owner: string, guild: string, text: string, limit = 10) {
-  const [mine] = me(b, owner);
+export function people(c: Database, b: Database, owner: string, guild: string, text: string) {
+  const mine = me(b, owner);
   const chans = b.query('SELECT dcid FROM portal WHERE dc_guild_id = ?').values(guild).map((r) => r[0] as string);
   if (!chans.length || !hasHistory(c)) return [];
   const found = new Map<string, { user: string; name: string; username: string; ts: number }>();
@@ -127,5 +126,5 @@ export function people(c: Database, b: Database, owner: string, guild: string, t
   const want = fold(text);
   const hits = [...found.values()].filter((p) => !want || pySplit(fold(`${p.name} ${p.username}`)).some((w) => w.startsWith(want)));
   hits.sort((x, y) => y.ts - x.ts);
-  return hits.slice(0, limit).map(({ user, name, username }) => ({ user, name, username }));
+  return hits.slice(0, 10).map(({ user, name, username }) => ({ user, name, username }));
 }

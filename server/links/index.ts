@@ -70,7 +70,7 @@ function checkUrl(url: string) {
   if (u.username || u.password) throw new Refused('odkaz s menom a heslom');
   const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
   if (port !== 80 && port !== 443) throw new Refused('iba štandardné webové porty');
-  return { u, port };
+  return u;
 }
 
 /** The address as a browser writes it (WHATWG URL.href, as Weft's app sends it). */
@@ -177,7 +177,7 @@ export async function fetchPage(url: string, cap = PAGE_CAP, accept = 'text/html
   const end = Date.now() + DEADLINE;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     url = asciiUrl(url);
-    const { u } = checkUrl(url);
+    const u = checkUrl(url);
     const left = end - Date.now();
     if (left <= 0) throw new Timeout('timed out');
     const address = await publicAddress(hostOf(u), left);
@@ -440,7 +440,7 @@ async function xPost(url: string, fetcher: Fetcher) {
 }
 
 /** The normalized result for one link; never throws. */
-export async function resolve(url: string, fetcher: Fetcher = (u, cap, accept) => fetchPage(u, cap, accept)): Promise<Card> {
+export async function resolve(url: string, fetcher: Fetcher = fetchPage): Promise<Card> {
   try {
     checkUrl(url);
     const [platform, kind] = classify(url);
@@ -468,7 +468,7 @@ export class Reader {
   private starts: { at: number; host: string; person: string }[] = [];
   private images = new Map<string, number>(); // only images a result named may be proxied
 
-  constructor(readonly fetcher: Fetcher = (u, cap, accept) => fetchPage(u, cap, accept), readonly clock = () => Date.now() / 1000) {}
+  constructor(readonly fetcher: Fetcher = fetchPage, readonly clock = () => Date.now() / 1000) {}
 
   allowed(host: string, person = '') {
     const now = this.clock();
@@ -537,7 +537,7 @@ const send = (status: number, body: unknown) =>
 
 export function linksService(opts: { hs: string; owner: string; port: number; reader?: Reader; image?: Fetcher }): Service & { reader: Reader } {
   const reader = opts.reader ?? new Reader();
-  const image = opts.image ?? ((u, cap, accept) => fetchPage(u, cap, accept));
+  const image = opts.image ?? fetchPage;
   const users = new Users({ hs: opts.hs, owner: opts.owner, ttl: 300 });
   return {
     name: 'links',

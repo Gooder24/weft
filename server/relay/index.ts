@@ -325,12 +325,6 @@ async function browserSlot(lock: string) {
 }
 
 // Errors named as Python's relay.py named them: the name is what a failed item says in Weft („obrázok sa nepodaril: …“).
-class ChromiumFailed extends Error {
-  override name = 'CalledProcessError';
-}
-class ChromiumTimeout extends Error {
-  override name = 'TimeoutExpired';
-}
 const named = (name: string, message: string) => Object.assign(new Error(message), { name });
 
 async function chromium(draw: Draw, args: string[]) {
@@ -355,8 +349,8 @@ async function chromium(draw: Draw, args: string[]) {
   }, 120_000);
   const code = await proc.exited;
   clearTimeout(timer);
-  if (late) throw new ChromiumTimeout('chromium timed out after 120 s');
-  if (code !== 0) throw new ChromiumFailed(`chromium exited ${code}`);
+  if (late) throw named('TimeoutExpired', 'chromium timed out after 120 s');
+  if (code !== 0) throw named('CalledProcessError', `chromium exited ${code}`);
 }
 
 /** PNG bytes of the snap, 420 CSS px wide, cut at snap.html's end bar; and its size in pixels. A long answer is drawn

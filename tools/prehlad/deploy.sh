@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts weft.dvoriste.xyz/prehlad/ live (Caddy on asus passes it to hp; the name's `/` is server/landing): builds the page from siete.ts, copies it with server.ts to hp (unit weft-prehlad,
+# Puts weft.dvoriste.xyz/prehlad/ live (Caddy on asus passes it to hp; the name's `/` is server/landing): builds the page from siete.ts, copies it with the server (server.rs) to hp (unit weft-prehlad,
 # 127.0.0.1 and Tailscale :8100) and installs the collector on asus (weft-prehlad-zber.timer, every 10 minutes),
 # which also fills in the single page (prehlad.html) and copies it to x270's „~/osobné/Weft prehľad/Prehľad sietí.html“.
 # Run on asus from the repo root: tools/prehlad/deploy.sh. Way back: `systemctl --user disable --now weft-prehlad`
@@ -15,7 +15,7 @@ HP_IP=$(ssh hp 'tailscale ip -4 | head -1')
 
 ssh hp 'set -eu; mkdir -p ~/weft-prehlad/data ~/.config/systemd/user'
 rsync -a --delete dist/ hp:weft-prehlad/dist.new/
-rsync -a server.ts server.rs hp:weft-prehlad/
+rsync -a server.rs hp:weft-prehlad/
 rsync -a "$BIN" hp:weft-prehlad/weft-prehlad-server.new
 ssh hp "HP_IP='$HP_IP' bash -s" <<'REMOTE'
 set -euE

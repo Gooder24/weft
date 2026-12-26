@@ -190,7 +190,7 @@ export class Mirror {
     // and nobody else is there. Anybody else is never signed as them.
     const only = it.people.length === 1 ? it.people[0]! : null;
     if (only && !(await member(only.id)).membership) {
-      const there = Object.keys(obj(obj(await this.api('GET', `/rooms/${q(it.to_room)}/joined_members`)).joined)).filter((id) => this.person(id));
+      const there = await this.inCopy(it);
       if (there.length === 1 && there[0] === user) return names.get(`guest:${only.id}`)!;
     }
     return 'Niekto';
@@ -832,8 +832,7 @@ export class Mirror {
     if (now && now !== str((await read(it.to_room))[key])) await this.api('PUT', `/rooms/${q(it.to_room)}/state/${q(type)}`, { [key]: now });
   }
   private async whoIsThere(it: MirrorItem) {
-    const joined = Object.keys(obj(obj(await this.api('GET', `/rooms/${q(it.to_room)}/joined_members`)).joined));
-    if (!joined.some((id) => this.person(id))) return this.setMeta(`left:${it.id}`, '1');
+    if (!(await this.inCopy(it)).length) return this.setMeta(`left:${it.id}`, '1');
     this.run('DELETE FROM meta WHERE key = ?', `left:${it.id}`);
     if (this.run('DELETE FROM meta WHERE key = ?', `intro-due:${it.id}`).changes) this.begin(it);
   }

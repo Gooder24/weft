@@ -349,10 +349,6 @@ export class Rooms {
     })());
   }
 
-  private names() {
-    return this.loadNames();
-  }
-
   private room(rid: string) {
     if (!this.rooms.has(rid)) this.rooms.set(rid, { id: rid, name: '', net: '', bridge: '', members: new Map(), last: null });
     return this.rooms.get(rid)!;
@@ -362,7 +358,7 @@ export class Rooms {
   async one(rid: string) {
     let state: unknown;
     try {
-      [state] = await Promise.all([this.mx.call('GET', `/rooms/${q(rid)}/state`), this.names()]);
+      [state] = await Promise.all([this.mx.call('GET', `/rooms/${q(rid)}/state`), this.loadNames()]);
     } catch (e) {
       if (e instanceof HttpError && [400, 403, 404].includes(e.status)) throw new Fail(`chat ${rid} vo Wefte nie je (id vypíše weft chats MENO)`);
       throw e;
@@ -376,7 +372,7 @@ export class Rooms {
   async loadSome(rids: Iterable<string>) {
     const want = [...new Set(rids)].filter((rid) => rid.startsWith('!') && !this.rooms.has(rid));
     if (!want.length) return this;
-    await this.names();
+    await this.loadNames();
     await mapLimit(want, 6, async (rid) => {
       try {
         const state = await this.mx.call('GET', `/rooms/${q(rid)}/state`);
@@ -396,7 +392,7 @@ export class Rooms {
   }
 
   private async sync() {
-    const [res] = await Promise.all([this.mx.call('GET', `/sync?timeout=0&filter=${q(FILTER)}`, undefined, 300), this.names(), this.muted()]);
+    const [res] = await Promise.all([this.mx.call('GET', `/sync?timeout=0&filter=${q(FILTER)}`, undefined, 300), this.loadNames(), this.muted()]);
     const r = obj(res);
     for (const [rid, room] of Object.entries(obj(get(get(r, 'rooms') ?? {}, 'join') ?? {}))) {
       const it = this.room(rid);
@@ -1601,8 +1597,7 @@ async function mailAccounts(mx: Matrix): Promise<Login[]> {
         if (isRecord(l.state) && l.state.state_event === 'BAD_CREDENTIALS') continue;
         accounts.push({ ...l, app } as Login);
       }
-    } catch (e) {
-      if (e instanceof Fail) throw e;
+    } catch {
       down.push(MAIL_APPS[app]![0]); // down, or an answer that is not a bridge's
     }
   }

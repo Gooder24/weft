@@ -457,8 +457,6 @@ export function importHistory(source: string, target: string, dryRun = false) {
         CREATE TABLE IF NOT EXISTS history_data (
             message TEXT PRIMARY KEY, network TEXT NOT NULL, account TEXT NOT NULL,
             chat TEXT NOT NULL, remote_id TEXT NOT NULL, raw TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS history_native (
-            message TEXT NOT NULL, native_id TEXT NOT NULL, PRIMARY KEY(message,native_id));
         CREATE INDEX IF NOT EXISTS history_native_message ON history_native(message);
         ${HISTORY_WHATSAPP};`);
       write(c, () => {

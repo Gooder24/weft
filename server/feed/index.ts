@@ -677,9 +677,9 @@ export function feedService(opts: FeedOptions): Service {
   const ytSession = (ctx: Ctx) => join(ctx.folder, 'youtube-session.json');
   const ytConnected = (ctx: Ctx) => isFile(ytSession(ctx));
 
+  const YT_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
   /** Asks www.youtube.com as the signed-in account: never a redirect followed (it would carry the cookies on), any
    *  failure a YouTubeError in Karchi's words. */
-  const YT_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
   async function ytRequest(cookies: Obj, path: string, body?: Obj) {
     const origin = 'https://www.youtube.com';
     const jar: Obj = { SOCS: 'CAI', ...cookies }; // without SOCS YouTube sends the EU to its consent page

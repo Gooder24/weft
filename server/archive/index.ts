@@ -556,7 +556,7 @@ export class Archive {
         if (!/^\p{Nd}{1,25}$/u.test(guild)) return fail(400, 'guild is needed');
         return json({ people: discord.people(this.c, b, this.owner!, guild, pySlice(args.get('q') ?? '', 40)) });
       }
-      const [account] = discord.me(b, this.owner!);
+      const account = discord.me(b, this.owner!);
       return json({ me: account, dms: discord.dms(b, this.owner!, discord.archiveTitles(this.c, account)) });
     } catch (e) {
       log('archive: discord', what, errText(e));
