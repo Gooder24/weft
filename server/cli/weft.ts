@@ -2232,7 +2232,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
     return out(items, lines.length ? lines : ['(nič nečaká)']);
   }
   if (cmd === 'drafts') {
-    let stash = await mx.account(STASH); // also before --clear: a stash that cannot be read leaves every draft
+    let stash = await mx.account(STASH); // also before --clear: a server that does not answer stops it here, with every draft left
     const clear = s('clear');
     if (clear) {
       let rooms: Rooms, rid: string;

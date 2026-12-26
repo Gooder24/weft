@@ -416,7 +416,7 @@ function pocetBanovSiete(id: string): number {
   return kur + nove;
 }
 
-/** Each network's words, made once per catalog: all of them are searched at every letter typed. */
+/** Each network's words, made once per catalog: they are searched at every letter typed. */
 let textyKat: Katalog | null = null;
 let texty = new Map<string, string>();
 function sediSiet(s: Siet, slova: string[]): boolean {
