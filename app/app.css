@@ -1123,6 +1123,7 @@ button.boxname { cursor: pointer; }
 .form .bline input { width: 62px; padding: 4px 6px; border-radius: var(--radius-s); text-align: center; }
 .form .bcheck { flex-direction: row; align-items: flex-start; gap: 8px; padding: 8px 0 4px; color: var(--text); font-size: var(--fs); }
 .bcheck input { width: 16px; height: 16px; margin: 0; }
+.form .bcheck input { margin-top: 0; }
 .bcheck small { display: block; color: var(--muted); font-size: var(--fs); }
 
 /* EduPage's own action, beside its announcement and in the existing button style. */

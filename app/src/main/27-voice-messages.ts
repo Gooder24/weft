@@ -1,7 +1,7 @@
 import type { Content, Ev, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { S, contentOf, download, h, isChat, isRedacted, jumpTo, keyOfRoom, mediaFile, memberName, morphInto, num, pad, readJson, render, roomModel, roomTitle, select, timelineOf } from './all.ts';
+import { S, contentOf, download, h, isChat, isRedacted, jumpTo, keyOfRoom, mediaFile, memberName, morphInto, num, pad, render, roomModel, roomTitle, select, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ voice messages
 
 export const RATES = [1, 1.5, 2];
@@ -20,8 +20,7 @@ export const mmss = (sec: number) => (Number.isFinite(sec) && sec >= 0 ? `${Math
 // Telegram) and Ctrl+Shift+Space starts there. Messages from before this was kept count as heard.
 export const HEARD_KEY = 'ep_voice_heard';
 export const heard = (() => {
-  const x = readJson<{ since?: number; ids?: string[] } | null>(HEARD_KEY, null);
-  if (Number.isFinite(x?.since)) return { since: x!.since!, ids: new Set<string>(x!.ids) };
+  try { const x = JSON.parse(localStorage.getItem(HEARD_KEY)!) as { since?: number; ids?: string[] } | null; if (Number.isFinite(x?.since)) return { since: x!.since!, ids: new Set<string>(x!.ids) }; } catch { /* first run */ }
   const fresh = { since: Date.now(), ids: [] as string[] };
   localStorage.setItem(HEARD_KEY, JSON.stringify(fresh));
   return { since: fresh.since, ids: new Set<string>() };

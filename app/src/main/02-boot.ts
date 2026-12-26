@@ -6,6 +6,12 @@ import { roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsRe
 
 export let bootRun = 0;
 export async function boot() {
+  if (!S.token) {
+    // The old client on this origin was already logged in; take over its session once.
+    const token = localStorage.getItem('cinny_access_token');
+    const user = localStorage.getItem('cinny_user_id');
+    if (token && user) saveSession(token, user);
+  }
   // Not signed in: the welcome with the language first, unless this device already chose one and has no new server to set up.
   // A device that chose „Mám už účet“ before opens on the login form; a language picked on the welcome screen keeps it.
   if (!S.token) return show(localStorage.getItem('ep_lang') && !localStorage.getItem(SETUP_KEY) && !sessionStorage.getItem('ep_welcome') ? 'login' : 'welcome');
@@ -107,6 +113,7 @@ export function clearSession() {
   S.token = null;
   localStorage.removeItem('ep_token');
   localStorage.removeItem('ep_user');
+  localStorage.removeItem('cinny_access_token');
   localStorage.removeItem('ep_opened');
   localStorage.removeItem('ep_outbox');
   localStorage.removeItem('ep_account_out');

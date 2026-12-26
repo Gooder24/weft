@@ -680,15 +680,17 @@ const onCallButton = (labels, x, y) => `(() => {
  *  the chat clicked) stands for. A newer click, another chat, signing in, a closed window or the time running out
  *  end it without pressing anything. */
 async function autoCall(network, entry, token) {
-  try {
-    const net = CALL_NETS[network];
-    if (!net.autoCall || !token || entry.callWanted !== token || entry.win.isDestroyed()) return;
-    const contents = entry.win.webContents;
-    const atChat = () => {
-      if (entry.win.isDestroyed() || entry.dead || entry.id !== token.id) return false;
-      let at = null;
-      try { at = net.chatId(new URL(contents.getURL())); } catch {}
-      return at === token.id; // only the chat clicked, never another id the page went on to
+  try { await pressCall(network, entry, token); } catch (err) { logLogin(`call ${network} could not press call: ${err.message}`); }
+}
+async function pressCall(network, entry, token) {
+  const net = CALL_NETS[network];
+  if (!net.autoCall || !token || entry.callWanted !== token || entry.win.isDestroyed()) return;
+  const contents = entry.win.webContents;
+  const atChat = () => {
+    if (entry.win.isDestroyed() || entry.dead || entry.id !== token.id) return false;
+    let at = null;
+    try { at = net.chatId(new URL(contents.getURL())); } catch {}
+    return at === token.id; // only the chat clicked, never another id the page went on to
   };
   // Counted from the click: a slow tunnel or page never makes a call long after it.
   const until = token.at + net.autoCall.wait;
@@ -726,7 +728,6 @@ async function autoCall(network, entry, token) {
     if (!current()) { logLogin(`call ${network} left before the call button`); return; }
   }
   if (entry.callWanted === token) { entry.callWanted = null; logLogin(`call ${network} found no call button`); }
-  } catch (err) { logLogin(`call ${network} could not press call: ${err.message}`); }
 }
 
 function showCallError(contents, text) {
@@ -1717,11 +1718,10 @@ const tailnet = () => new Promise((resolve) => {
     } catch { resolve({ self: null, peers: [] }); }
   });
 });
-const FILE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', heic: 'image/heic',
-  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
-  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac',
+const BOARD_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic',
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg',
   pdf: 'application/pdf', txt: 'text/plain', zip: 'application/zip', apk: 'application/vnd.android.package-archive' };
-const fileType = (name) => FILE_TYPES[path.extname(name).slice(1).toLowerCase()] || 'application/octet-stream';
+const boardType = (name) => BOARD_TYPES[path.extname(name).slice(1).toLowerCase()] || 'application/octet-stream';
 const boardOut = () => path.join(app.getPath('userData'), 'board-out');
 function startBoard(test = {}) {
   if (board) return;
@@ -1756,7 +1756,7 @@ async function boardFiles(list) {
       const st = await fs.promises.stat(f.path);
       if (!st.isFile()) throw new Error('Not a file');
       const name = path.basename(f.path);
-      out.push({ path: f.path, name, size: st.size, type: fileType(name) });
+      out.push({ path: f.path, name, size: st.size, type: boardType(name) });
     } else if (f?.bytes instanceof Uint8Array || f?.bytes instanceof ArrayBuffer) {
       const bytes = Buffer.from(f.bytes);
       const name = path.basename(String(f.name || 'obrazok.png')).replace(/[\u0000-\u001f]/g, '').slice(0, 180) || 'subor';
@@ -1764,7 +1764,7 @@ async function boardFiles(list) {
       await fs.promises.mkdir(dir, { recursive: true });
       const file = path.join(dir, name);
       await fs.promises.writeFile(file, bytes);
-      out.push({ path: file, name, size: bytes.length, type: String(f.type || fileType(name)).slice(0, 100) });
+      out.push({ path: file, name, size: bytes.length, type: String(f.type || boardType(name)).slice(0, 100) });
     }
   }
   return out;
@@ -1785,7 +1785,7 @@ async function boardFile(req) {
   const file = m && board?.fileOf(decodeURIComponent(m[1]), Number(m[2]));
   const st = file && await fs.promises.stat(file).catch(() => null);
   if (!st?.isFile()) return new Response(null, { status: 404 });
-  const headers = { 'Content-Type': fileType(file), 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': APP_ORIGIN || '*', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length' };
+  const headers = { 'Content-Type': mediaType(file), 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': APP_ORIGIN || '*', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length' };
   const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
   let start = 0, end = st.size - 1, status = 200;
   if (r && (r[1] || r[2])) {
@@ -1799,6 +1799,10 @@ async function boardFile(req) {
   if (req.method === 'HEAD' || !st.size) return new Response(null, { status, headers });
   return new Response(Readable.toWeb(fs.createReadStream(file, { start, end })), { status, headers });
 }
+const MEDIA_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac' };
+const mediaType = (file) => MEDIA_TYPES[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream';
 
 ipcMain.handle('board', async (event, op, ...args) => {
   if (!fromApp(event)) throw new Error('Not allowed');

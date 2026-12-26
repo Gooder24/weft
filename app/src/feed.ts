@@ -77,7 +77,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
   const minutes = () => readingWindow()?.minutes || 10;
   // Made once: toLocaleTimeString makes a new one for every tile.
   const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' }), day = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'numeric' });
-  const pending = () => parse(localStorage.getItem(key()));
+  const pending = () => { try { return JSON.parse(localStorage.getItem(key()) || 'null'); } catch { return null; } };
   const cfg = (): Settings => ({ sources: [], hiddenStories: {}, instagram: false, ...state.doc?.settings, ...pending() });
   let windowMoved = false;
   /** Draws what an answer brought: Feed alone, unless the reading window changed. */
