@@ -5,7 +5,7 @@ export { kvDo, readSnapshot };
 import type { KeptPage } from '../keep-worker.ts';
 import type { ArchiveChat } from './05-sync.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
-import { pause, renderSoon, roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, timelineOf, olderOnly, historyCame, atKeys, renderPanelSoon, renderOwn } from './all.ts';
+import { pause, renderSoon, roomModel, inboxLate, saveSeen, INBOX, SEEN, accountPending, accountSending, preview, S, accountOut, call, deviceSearchForget, deviceSearchRoom, deviceSearchStart, eduOutShow, failLocal, feed, flushEdu, filesForget, flushCal, forgetAvatars, h, heldReply, historyPage, keepAllFiles, loadCalendar, mediaCache, newStashId, prefetchSoon, pumpMedia, putAccount, q, refresh, refreshNews, resumeFrom, roomState, syncedTo, takeArchiveChats, refreshLinks, refreshLogins, render, roomCut, roomOf, seenLabel, sendAgain, sendReceipt, stashDo, talkOf, olderOnly, historyCame, atKeys, renderPanelSoon, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ offline
 // Weft works without the server. sw.js keeps the app's own files and the photos already seen; the last state
 // of the inbox is kept here in IndexedDB, so the window opens and reads offline. Messages written meanwhile
@@ -177,7 +177,6 @@ export function reconnected() {
   refreshLinks().then(renderSoon);
 }
 
-const SNAP_ROOMS = () => IDBKeyRange.bound('snap:', 'snap:\uffff');
 export function forgetSnapshot() {
   globalThis.caches?.delete('weft-media-v1');
   keepWorkerEnd();
@@ -257,7 +256,7 @@ async function keepPieces() {
   await write('snapshot', { user: null, at });
   sinceKept(at);
   // rooms left since: their pieces go
-  const gone = ((await kvDo('readonly', (st) => st.getAllKeys(SNAP_ROOMS()))) as string[]).filter((key) => !S.rooms.has(key.slice(5)));
+  const gone = ((await kvDo('readonly', (st) => st.getAllKeys(IDBKeyRange.bound('snap:', 'snap:\uffff')))) as string[]).filter((key) => !S.rooms.has(key.slice(5)));
   if (gone.length && life === keptLife) await kvDo('readwrite', (st) => { for (const key of gone) st.delete(key); return st.count(); });
 }
 /** A room's newest messages for the copy: whole sync answers from the newest back, at least 80 messages when it has

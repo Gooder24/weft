@@ -6,7 +6,7 @@ import { renderPanelSoon, S, copyPlain, h, notOffered, phoneTarget, render, sk }
 /* The bot (server/connect/discord.ts) is a connector whose chats take messages: they go out as the bot, to the chat of
  * the message they answer (the newest one, when none is picked). A message he sent here from Discord's menu came from a
  * chat the bot may not write to; its link (`sent`) is where he answers. */
-type Bot = { connected: boolean; live: boolean; error: string; name: string; invite: string; command: string };
+type Bot = { connected: boolean; live: boolean; error: string; name: string; invite: string };
 /** The token typed and not saved yet; never kept anywhere else. */
 let typed = '';
 let busy = false;

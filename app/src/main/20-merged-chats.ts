@@ -642,12 +642,11 @@ export function clearOnOpen(e: Entry) {
 /** An old chat or mail only the archive has: never unread nor archived, except a work address's new mail. */
 export const archiveFixed = (e: Entry | null | undefined) => !!e?.room?.archiveOnly && !workMailNew(e.room);
 /** Archived up to: now for a chat; a mail's own date for mail, as the archive may bring an older-dated mail later. */
-export const archivedAt = (e: Entry) => (e.room?.archiveOnly ? e.last : Math.max(Date.now(), e.last));
 export function toggleArchive(e: Entry | null | undefined) {
   if (!e || archiveFixed(e)) return;
   const archived = e.archived;
   if (!archived && selKey() === e.key) selectAfter(e);
-  setEntryState(e, archived ? { done: null, remind: null } : { done: archivedAt(e), remind: null, held: null });
+  setEntryState(e, archived ? { done: null, remind: null } : { done: e.room?.archiveOnly ? e.last : Math.max(Date.now(), e.last), remind: null, held: null });
 }
 
 export function toggleRead(e: Entry | null | undefined) {

@@ -3,7 +3,7 @@ import { T, LOCALE } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import { classify } from '../links.ts';
 import { settleTies } from '../page-order.ts';
-import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, renderSoon, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew, refreshNews, renderChatSoon, renderOwn } from './all.ts';
+import { strangerYes, carryMore, sk, shipmentOf, shipmentsInFeed, ApiError, DISCORD_POLL, EDU_MAX_FILE, POLL_START, RESEND_OF, RETRY_MS, S, TIMELINE_TYPES, appOf, board, boxFrom, call, callButtonTarget, callLabel, callOf, contentOf, deleteDraft, doneBoxStash, eduChoice, eduNew, entryOf, findIn, goOffline, h, hiddenApps, isChat, isHeld, isNetErr, isRedacted, jumpTo, keyOfRoom, linkCards, linkified, mailLimit, measured, mediaCache, mmss, noteHeldReply, openCall, outbox, pollIn, putAccount, q, queueOut, refresh, render, roomCut, roomEvent, roomModel, roomTitle, saveOutbox, select, sendLocal, setDraft, settleChat, textMessage, threads, timeLabel, timelineOf, keptReaches, readKept, readKeptHistory, isEduNew, isMailKey, saveNew, refreshNews, renderChatSoon, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ ringing
 // A call its bridge announces while it rings (today only mautrix-whatsapp's „Incoming call…“; Messenger and Instagram
 // only after a bridge update, Discord's start carries no mark) rings in Weft: a window in the corner „Volá ti X“, a
@@ -159,7 +159,6 @@ export async function saveRing(ring: RingMode) {
   await putAccount(CALLS, S.account[CALLS]).catch(() => alert(T('Nastavenie sa neuložilo.')));
 }
 
-/** One-line summary of a message for the inbox and the reply quote. */
 /** What a shared post's caption says besides its address (the bridge puts the address into the body). */
 export const sharedWords = (body: string | undefined) => String(body || '').replace(/\[[^\]]*\]\([^)]*\)/g, '').replace(/<?https?:\/\/\S+/g, '').replace(/^> ?/gm, '').trim();
 /** The address of a post, reel or story shared from Instagram or Facebook, as one would send it on: Instagram's
@@ -570,12 +569,11 @@ export const unreadNote = () => T('Správa, na ktorú odpovedá, sa nedá preč�
  *  or its deletion came after it while its content stays in this window). */
 export const readable = (r: Room | undefined, ev: Ev | undefined) => Object.keys(ev?.content || {}).length > 0 && !ev!.unsigned?.redacted_because
   && !(r?.events && roomModel(r).redacted.has(ev!.event_id));
-export const discordTargetSeen = (r: Room, id: string) => readable(r, r.events.get(id) || r.pending.get(id));
 /** The reply part of a message to `r` going out now: null without one, false when it may not go (see above). */
 export function replyRel(r: Room) {
   if (r?.app === 'phone' && S.replyTo?.room !== r.id) return false; // typing picks the answer's person (phoneNote)
   if (S.replyTo?.room !== r.id) return null;
-  if (inDiscordThread(r, S.replyTo.event) || (r.app === 'discord' && !discordTargetSeen(r, S.replyTo.event))) return false;
+  if (inDiscordThread(r, S.replyTo.event) || (r.app === 'discord' && !readable(r, r.events.get(S.replyTo.event) || r.pending.get(S.replyTo.event)))) return false;
   return { 'm.in_reply_to': { event_id: S.replyTo.event } };
 }
 /** Why the reply being written in `r` may not go (replyRel gave false). */
@@ -765,7 +763,7 @@ export async function sendChat(r: Room, given: Given | null = null): Promise<boo
           if (!now.trim()) keepRetry(r.id, { sig, box, files, txns: parts.map((p) => p.txn!) });
         }
         if (!(err as Failure)?.held && isNetErr(err)) { goOffline(); alert(T('Teraz to nejde, skús to znova, keď bude sieť.')); }
-        else if (!(err as Failure)?.held) alert(T`Odpoveď neodišla (${(err as Failure)?.data?.error || (err as Failure)?.message || T('server ju odmietol')}). Ostala v poli aj so súbormi.`);
+        else if (!(err as Failure)?.held) alert(T`Odpoveď neodišla (${(err as Failure)?.message || T('server ju odmietol')}). Ostala v poli aj so súbormi.`);
         render();
         return false;
       }
@@ -872,12 +870,12 @@ export async function checkReply(r: Room, content: Content) {
 }
 
 /** What a failed request throws: `held` when the reply may not go, the server's answer when there was one. */
-export type Failure = { held?: boolean; data?: { error?: string }; message?: string } | undefined;
+export type Failure = { held?: boolean; message?: string } | undefined;
 /** A message that did not leave this window stays in the chat as „neodoslané“; `retry` sends it again. */
 export function failLocal(r: Room, txn: string, err: unknown, retry: () => void) {
   const p = r.pending.get(txn);
   if (!p) return;
-  const reason = isNetErr(err) ? T('nie je spojenie so serverom') : (err as Failure)?.data?.error || (err as Failure)?.message || T('server ju odmietol');
+  const reason = isNetErr(err) ? T('nie je spojenie so serverom') : (err as Failure)?.message || T('server ju odmietol');
   Object.assign(p, { failed: reason, waiting: false, retry });
   r.version++;
   render();

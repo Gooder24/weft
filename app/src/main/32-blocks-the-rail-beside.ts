@@ -1,7 +1,7 @@
 import { icon } from '../icons.ts';
 import { T } from '../i18n.ts';
 import type { ArchiveTo, CallError, Child, ChatTimeline, Entry, Ev, Holder, LinkApp, MergedTimeline, Room, RoomModel } from '../types.ts';
-import { laidOut, chatTo, msPresence, msChannelLook, mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, lineKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, inviteNote, contentOf, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, renderSoon, roomAvatar, roomPic, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar, chatScrolled, renderChatSoon, renderChat } from './all.ts';
+import { laidOut, chatTo, msPresence, msChannelLook, mirrorHint, fitActs, keysTakeBar, mailReason, APPS, CHAT_FIRST, LINKS, MAIL_APPS, S, appOf, avatar, copyMessage, bubbleKept, lineKept, calSuggestions, callButtonTarget, callWhere, canEdit, chatAwayCheck, chatCompose, chatFrom, chatIntro, chatNearTop, typingPend, chatTint, chatToNew, closeThread, connectorProfile, connectorTakes, inviteNote, contentOf, dayTitle, discordCompose, dismissHint, dmGhosts, dmPartner, entryOf, firstName, forwardBar, forwardContent, forwardMessage, fullDate, ghostKey, h, reachHandle, heldBar, directCompose, directOf, inDiscordThread, isAnnouncements, isChat, isConnector, isRedacted, joinedPeople, laterBubbles, loadRoomHistory, mailAccounts, memberCount, memberName, membersHover, mergeChats, mergeHints, messageSummary, messagesWord, norm, oldestTs, openCall, openMenu, openProfile, personChat, phoneChat, phoneTarget, prov, pruneGifs, q, readMarks, receiptLogFor, ref, refreshLinks, relayBar, render, roomAvatar, roomPic, roomModel, roomTitle, selKey, setSpotWant, shareLink, shipmentCard, shutMembers, startEdit, stashView, threadNote, timeLabel, timelineOf, togglePanel, writeArchived, writeIn, writeOther, writeTo, chatFindBar, chatScrolled, renderChatSoon, renderChat } from './all.ts';
 import { botNote } from './63-discord-bot.ts';
 // ------------------------------------------------------------------ blocks, the rail beside a chat, the keyboard's message
 
@@ -26,8 +26,6 @@ export function blocksOf(msgs: Ev[]): [number, boolean][] {
   blocksMemo.set(msgs, (out = { n: msgs.length, list }));
   return list;
 }
-export const startsBlock = (msgs: Ev[], i: number): boolean => i === 0 || dayOf(msgs[i]!.origin_server_ts) !== dayOf(msgs[i - 1]!.origin_server_ts)
-  || msgs[i]!.origin_server_ts - msgs[i - 1]!.origin_server_ts >= BLOCK_GAP;
 
 /** The rail: T3 Code's minimap (TimelineMinimap in pingdotgg/t3code), mirrored to the chat's right edge. One strip
  *  per block of the loaded chat, evenly spaced; a rail too short for every block puts neighbours on one strip, and the
@@ -54,10 +52,6 @@ const RAIL_MIN_SPACING = 5; // strips 2 px tall closer than this merge into one 
 export const railMarks = (n: number, height: number) => (height <= 0 ? n : Math.min(n, Math.max(2, Math.floor(height / RAIL_MIN_SPACING) + 1)));
 /** The strip nearest block `k`'s own place on the rail. */
 export const railMarkOf = (k: number, n: number, marks: number) => (marks >= n || n < 2 ? k : Math.round((k / (n - 1)) * (marks - 1)));
-/** A strip's resting length (a share of its full 24 px) by how many messages its blocks hold, against the chat's
- *  busiest: a few messages about T3's resting third, the busiest 85 %, on a square root so one long talk does not
- *  flatten the rest. */
-export const railRest0 = (count: number, most: number) => 0.15 + 0.7 * Math.sqrt(Math.min(1, count / Math.max(4, most)));
 export function chatRail(t: ChatTimeline): Child {
   const list = blocksOf(t.msgs);
   const more = t.parts.some((x) => !x.historyDone);
@@ -82,10 +76,10 @@ export function chatRail(t: ChatTimeline): Child {
     onclick: railStep, onpointerenter: railNavCard, onpointermove: railNavCard, onpointerleave: railLeave, onmousedown: (e: MouseEvent) => e.preventDefault() }, icon(dir === 'prev' ? 'chevron-up' : 'chevron-down'));
   const el = h('div', { class: 'crail', 'aria-hidden': 'true', onwheel: railWheel },
     chevron('prev'),
-    n ? h('div', { class: 'rstrip', style: { height: `${Math.max(1, (n - 1) * RAIL_SPACING)}px` }, onpointerdown: railDown, onpointermove: railMove, onpointerup: railUp, onpointercancel: railLeave, onpointerleave: railLeave, onlostpointercapture: railLost },
+    n ? h('div', { class: 'rstrip', style: { height: `${Math.max(1, (n - 1) * RAIL_SPACING)}px` }, onpointerdown: railDown, onpointermove: railMove, onpointerup: railUp, onpointercancel: railLeave, onpointerleave: railLeave, onlostpointercapture: (e: { currentTarget: HTMLElement }) => { if (railDrag === e.currentTarget) railFree(); } },
       sums.map((m, j) => {
         const tick = h('span', { class: 'rtick', 'data-key': railItems[m.a]?.id, 'data-a': m.a, 'data-b': m.b, style: { top: `${marks > 1 ? (j / (marks - 1)) * 100 : 0}%` } });
-        tick.style.setProperty('--w', railRest0(m.n, most).toFixed(3));
+        tick.style.setProperty('--w', (0.15 + 0.7 * Math.sqrt(Math.min(1, m.n / Math.max(4, most)))).toFixed(3));
         return tick;
       })) : null,
     chevron('next'),
@@ -157,10 +151,6 @@ export function railLeave(e: PointerEvent & { currentTarget: HTMLElement }) {
   railAt = -1;
   railPtr = null;
   if (e.type === 'pointercancel') railFree();
-}
-/** The browser took the drag away without a pointerup or pointercancel: it is over all the same. */
-export function railLost(e: { currentTarget: HTMLElement }) {
-  if (railDrag === e.currentTarget) railFree();
 }
 /** A drag ended: the rail catches up with the blocks and the chevron that came meanwhile. */
 export function railFree() {
@@ -370,7 +360,7 @@ export function pickedIn() {
 }
 /** Picks message `i` of the open chat, drawing older messages first when it is above the drawn ones. `where`: 'top'
  *  brings it under the header, otherwise only as far as it takes to see it. */
-export function pickAt(r: Room, t: ChatTimeline, i: number, where: 'top' | 'near' = 'near') {
+export function pickAt(t: ChatTimeline, i: number, where: 'top' | 'near' = 'near') {
   const ev = t.msgs[i];
   if (!ev) return;
   S.pick = { chat: selKey(), event: ev.event_id };
@@ -431,22 +421,22 @@ export function chatKey(e: KeyboardEvent, key: string, typing: boolean) {
       const j = low ? t.msgs.findIndex((x) => x.event_id === low.dataset.event) : -1;
       if (j >= 0 && j < last && pickable(t.msgs[j]!)) last = j;
     }
-    if (ctrl) pickAt(r, t, blocksOf(t.msgs).findLast(([b]) => b <= last)![0], 'top');
-    else pickAt(r, t, last);
+    if (ctrl) pickAt(t, blocksOf(t.msgs).findLast(([b]) => b <= last)![0], 'top');
+    else pickAt(t, last);
     return true;
   }
   if (typing) return false;
   const { t, i, ev, er } = p;
   const m = roomModel(er);
   const older = () => { if (t.parts.some((x) => !x.historyDone)) chatNearTop(r); }; // nothing above yet: load more
-  const go = (j: number, where?: 'top' | 'near') => { if (j >= 0) pickAt(r, t, j, where); else older(); };
+  const go = (j: number, where?: 'top' | 'near') => { if (j >= 0) pickAt(t, j, where); else older(); };
   const before = (test: (x: Ev) => boolean): number => { for (let j = i - 1; j >= 0; j--) if (test(t.msgs[j]!)) return j; return -1; };
   if (key === 'arrowup' && !e.shiftKey) {
     if (ctrl) go(blocksOf(t.msgs).findLast(([b]) => b < i)?.[0] ?? -1, 'top');
     else go(before(pickable));
   } else if (key === 'arrowdown' && !e.shiftKey) {
     const j = ctrl ? blocksOf(t.msgs).find(([b]) => b > i)?.[0] ?? -1 : t.msgs.findIndex((x, k) => k > i && pickable(x));
-    if (j >= 0 && pickable(t.msgs[j]!)) pickAt(r, t, j, ctrl ? 'top' : 'near');
+    if (j >= 0 && pickable(t.msgs[j]!)) pickAt(t, j, ctrl ? 'top' : 'near');
     else unpick(true);
   } else if (key === 'arrowright' && !ctrl && !e.shiftKey) go(before((x) => x.sender === S.userId && pickable(x)));
   else if (key === 'arrowleft' && !ctrl && !e.shiftKey) go(before((x) => x.sender !== S.userId && pickable(x)));
@@ -530,7 +520,7 @@ export function chatLines(r: Room, t: ChatTimeline, from: number, to: number): C
     }
     const label = titleOf(ev.origin_server_ts);
     // A block (blocksOf) starts under its separator: the day, or after an hour of silence its time. railMark finds them.
-    const block = startsBlock(msgs, i) ? ev.event_id : null;
+    const block = (i === 0 || dayOf(ev.origin_server_ts) !== dayOf(msgs[i - 1]!.origin_server_ts) || ev.origin_server_ts - msgs[i - 1]!.origin_server_ts >= BLOCK_GAP) ? ev.event_id : null;
     if (label !== day) put(() => lineKept(ev.event_id, block, label));
     else if (block && i > 0 && dayOf(msgs[i - 1]!.origin_server_ts) === dayOf(ev.origin_server_ts)) put(() => lineKept(ev.event_id, block, timeLabel(ev.origin_server_ts)));
     else if (block && dayLine && !drawn) dayLine.setAttribute('data-block', block); // a note's day line heads this day's block

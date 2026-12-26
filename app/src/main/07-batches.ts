@@ -194,7 +194,6 @@ export function setTemp(keys: [string, string][], until: number | null, reply = 
   putAccount(WORK, next).catch(() => alert(T('Nastavenie sa neuložilo.')));
   render();
 }
-export const isWork = (id: string) => workTimes().get(id) === Infinity;
 /** Marked as work: what menus and settings toggle. */
 export const isMarked = (id: string) => { const w = (S.account[WORK] as Record<string, WorkEntry | undefined> | undefined)?.[id]; return !!w && !w.until; };
 /** Marked as work: listed in Settings → Správy. */
@@ -214,12 +213,10 @@ export function workMailKeyed(r: Room) {
   const w = workMailAccount(r);
   return !!w && r.archiveLast! > (w.since || 0);
 }
-/** Mail comes into the inbox like a message, only in a reading window (Karchi, 2026-12-14: „nech sa mail zobrazuje iba
- *  vtedy keď mám zobrazenie a budem ho otvoriť môcť ctrl+é“); Ctrl+é's „Všetky maily“ lists every mail meanwhile. */
-export const mailNow = (r: Room) => (r.archiveLast || 0) <= batchWindow().cut;
 /** In the inbox like a chat: a work address's new mail, or new mail from a sender Karchi wants (Maily, Chcem), when
- *  mail shows now; never a one-time code's mail unless Settings → Labs lets it in (the corner window shows the code). */
-export const workMailNew = (r: Room) => (workMailKeyed(r) || wantMailNew(r)) && (!r.mailCode || codesInInbox()) && mailNow(r);
+ *  mail shows now (only in a reading window, Karchi 2026-12-14); never a one-time code's mail unless Settings → Labs
+ *  lets it in (the corner window shows the code). */
+export const workMailNew = (r: Room) => (workMailKeyed(r) || wantMailNew(r)) && (!r.mailCode || codesInInbox()) && (r.archiveLast || 0) <= batchWindow().cut;
 export const workMailUnread = (r: Room) => workMailNew(r) && !r.archiveLastMine && !mailOpened(r);
 /** The mail thread's newest mail was opened in Weft, on any device (markRoomRead). */
 export const mailOpened = (r: Room) => (r.archiveLast || 0) <= (inboxState()[r.id]?.seen || 0);
@@ -240,7 +237,7 @@ export const isNetGroup = (r: Room) => !dmPartner(r) || !isDirect(r)
 export const entryWorkPeople = (e: Entry) => { const rooms = entryRooms(e); return rooms.length === 1 && isNetGroup(rooms[0]!) ? [] : entryPeople(e); };
 /** Shows „práca“: its person is marked, or every room of it shows at once (a merged chat whose one network is a
  *  whole-work account still waits on the others). */
-export const entryWork = (e: Entry) => entryWorkPeople(e).some(([id]) => isWork(id)) || (entryRooms(e).length > 0 && entryRooms(e).every((r) => roomWork(r) === Infinity));
+export const entryWork = (e: Entry) => entryWorkPeople(e).some(([id]) => workTimes().get(id) === Infinity) || (entryRooms(e).length > 0 && entryRooms(e).every((r) => roomWork(r) === Infinity));
 /** Marks or unmarks people (`[[user id, member?]]`), groups or accounts (`[[key, name]]`) as work; their waiting
  *  messages show at once. */
 export function setWork(people: [string, (string | Member)?][], on: boolean) {

@@ -9,7 +9,7 @@ import { AGENTS, NETWORKS, POLL_TYPES, S, SEND_STATUS, call, h, isBot, isNetErr,
 /** A room nothing is known of yet. */
 export const blankRoom = (id: string): Room => ({
   id,
-  app: null, // messenger | instagram | discord; null for rooms that are not chats (bridge bots, spaces)
+  app: null, // null for rooms that are not chats (bridge bots, spaces)
   space: false,
   created: 0, // m.room.create time
   state: new Map<string, Content>(), // `${type}|${state_key}` -> content

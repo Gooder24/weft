@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { addPeopleItem, focusBox, peopleChanged, msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, renderSoon, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon, renderChatSoon, renderChat, afterEvents } from './all.ts';
+import { addPeopleItem, focusBox, peopleChanged, msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, dropAttachment, emojiNameOf, endEdit, entryOf, fileSize, h, inTime, isChat, joinedPeople, loadContacts, localUrl, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, takeFiles, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon, renderChatSoon, renderChat, afterEvents } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -48,8 +48,6 @@ export function loadDiscord(force = false) {
 }
 /** A Discord announcement channel; also a room that came after the last load (it is drawn new, so it reads this). */
 export const isAnnouncements = (r: Room | null | undefined) => !!r && (r.dcType ?? dc.channels?.[r.id]?.type) === DC_ANNOUNCEMENTS;
-/** The Discord channel an old chat of the archive is, when it is one of Karchi's DMs or groups. */
-export const dmOfArchive = (r: Room) => dc.dms?.find((x) => x.chat && `archive:${x.chat}` === r.id) || null;
 export const discordProfileUrl = (user: string) => `https://discord.com/users/${encodeURIComponent(user)}`;
 export const discordChannel = (channel: string) => `https://discord.com/channels/@me/${encodeURIComponent(channel)}`;
 
@@ -59,7 +57,7 @@ export function discordCompose(r: Room) {
     loadDiscord();
     return h('div', { class: 'cnote' }, dc.failed ? T('Starý chat z Discordu · iba na čítanie. Archív teraz nevie povedať, či sa dá otvoriť.') : T('Zisťujem, či sa dá chat otvoriť…'));
   }
-  const x = dmOfArchive(r);
+  const x = dc.dms?.find((d) => d.chat && `archive:${d.chat}` === r.id) || null;
   if (!x) return h('div', { class: 'cnote' }, T('Starý chat z Discordu · iba na čítanie. Most tento kanál nepozná.'));
   const busy = dc.opening.has(x.channel);
   return h('div', { class: 'reach' },
@@ -118,15 +116,13 @@ export function loadStrangers(force = false) {
     .finally(() => { strangers.at = Date.now(); strangers.loading = null; if (S.panel === 'settings') render(); });
   return strangers.loading;
 }
-/** The Discord account of a ghost of the bridge (@discord_<id>:server), else ''. */
-export const discordUser = (mxid: string) => /^@discordg?_(\d{1,20}):/.exec(mxid)?.[1] || '';
 
 /** Before a message goes into a Discord DM: false when it must not go now (Karchi said no, or the person is blocked);
  *  the text then stays where it is. Asks only about a non-friend nobody allowed yet, once a person. */
 export async function strangerYes(r: Room | null | undefined) {
   if (r?.app !== 'discord') return true;
   const other = dmPartner(r);
-  const uid = other ? discordUser(other[0]) : '';
+  const uid = (other && /^@discordg?_(\d{1,20}):/.exec(other[0])?.[1]) || '';
   if (!uid) return true;
   await loadStrangers();
   const rel = strangers.rel?.get(uid);
@@ -494,7 +490,7 @@ export function openMembers(r: Room, anchor: HTMLElement, hovered?: boolean, foc
   },
     h('div', { class: 'mphead' }, memberCount(people.length + 1)),
     h('div', { class: 'mplist' },
-      people.map((p) => (canOpenMember(r, p.id)
+      people.map((p) => (memberDm(r, p.id) || memberStart(r, p.id)
         ? h('button', { class: 'mprow', title: T`Otvoriť chat s: ${p.name}`, onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => openMember(r, p.id, e.currentTarget) }, avatar(p.avatar!, p.name, 28), h('span', {}, p.name))
         : h('div', { class: 'mprow off', title: T`Chat s ${p.name} sa z Weftu založiť nedá` }, avatar(p.avatar!, p.name, 28), h('span', {}, p.name)))),
       h('div', { class: 'mprow me' }, avatar(r.members.get(S.userId!)?.avatar!, T('Ty'), 28), h('span', {}, T('Ty')))),
@@ -524,8 +520,6 @@ export function memberStart(r: Room, id: string): MemberStart | null {
   const app = m && ({ facebook: 'messenger', instagram: 'instagram', whatsapp: 'whatsapp', teams: 'teams' } as Record<string, string>)[m[1]!];
   return app === r.app && S.links[app!]?.length ? { app: app!, id: m![2]! } : null;
 }
-/** Whether clicking a member can lead to a chat with them; a row that cannot is not offered as a button. */
-export const canOpenMember = (r: Room, id: string) => !!(memberDm(r, id) || memberStart(r, id));
 
 export let memberAsk = 0; // the latest member click waiting for its bridge; an older answer is dropped
 /** A member clicked in a group: the one-to-one chat with them, started on the bridge when there is none yet. */
@@ -554,7 +548,6 @@ export async function openMember(r: Room, id: string, row?: HTMLElement) {
 }
 
 /** The network a merged chat writes through, beside the message box; a click goes to the next one. */
-/** A merged chat's parts and its group, as chatCompose's network switch reads them. */
 export function viaSwitch(r: Room, t: MergedTimeline | null) {
   if (!t || t.parts.length < 2) return null;
   const i = t.parts.indexOf(r);

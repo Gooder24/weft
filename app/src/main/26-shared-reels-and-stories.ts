@@ -1,7 +1,7 @@
 import type { Ev, Obj, Room, RoomModel } from '../types.ts';
 import type { pollOf } from './all.ts';
 import { T } from '../i18n.ts';
-import { DISCORD_POLL, LINKS, MAIL_APPS, S, archiveMedia, call, contentOf, fileGet, h, linkReader, linkSight, linkVer, mediaCache, mediaHold, memberName, num, openViewer, q, render, renderSoon, sendLocal, setLinkSight } from './all.ts';
+import { DISCORD_POLL, LINKS, MAIL_APPS, S, archiveMedia, call, contentOf, fileGet, h, linkReader, linkVer, mediaCache, mediaHold, memberName, num, openViewer, q, render, renderSoon, sendLocal } from './all.ts';
 // ------------------------------------------------------------------ shared reels and stories
 
 /* Instagram brings a reel or story shared in a chat as its picture until a client asks for the video, as Beeper
@@ -51,18 +51,19 @@ export function watchReels(root: Element) {
   for (const el of pics) reelSight.observe(el);
 }
 
+let linkSight: IntersectionObserver | null = null;
 /** After a render: cards whose link was not asked for yet are asked for once they come into sight. */
 export function watchLinks(root: Element) {
   const cards = root.querySelectorAll('.lcard[data-link]');
   if (!cards.length) return;
-  (linkSight || setLinkSight(new IntersectionObserver((seen) => {
+  linkSight ||= new IntersectionObserver((seen) => {
     for (const e of seen) {
       if (!e.isIntersecting) continue;
       linkSight!.unobserve(e.target);
       linkReader.want((e.target as HTMLElement).dataset.link!);
     }
-  }, { rootMargin: '200px 0px' })));
-  for (const el of cards) linkSight!.observe(el);
+  }, { rootMargin: '200px 0px' });
+  for (const el of cards) linkSight.observe(el);
 }
 
 /** Karchi's vote: a tap picks the answer (or adds it, up to the limit), a tap on a picked one takes it back. */
@@ -145,15 +146,6 @@ export function pollView(r: Room, m: RoomModel, ev: Ev, poll: Poll) {
 export const ARCHIVE_KINDS = { image: 'Fotka', video: 'Video', audio: T('Zvuková správa'), file: T('Súbor') };
 export const sizeNote = (n: number | undefined) => (n ? ` · ${n > 1e6 ? `${num((n / 1e6).toFixed(1))} MB` : `${Math.ceil(n / 1e3)} kB`}` : '');
 
-/** An old message's attachment from the archive; a Discord one may take a moment the first time. */
-export async function archiveDownload(f: { id: string; name?: string }) {
-  const res = await fileGet(`/_archive/media/${f.id}`).catch(() => null);
-  if (!res?.ok) return alert(T('Súbor sa nepodarilo stiahnuť.'));
-  const a = h('a', { href: URL.createObjectURL(await res.blob()), download: f.name || 'subor' }) as HTMLAnchorElement;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
-}
-
 /** An old message's text without the lines that name its files, which show as files: "[Súbor] name" from Discord, a
  *  bare "[Fotka]" from an export, "[Príloha: name]" from a mail. */
 export const withoutFileLines = (text: string, files: Obj[]) => {
@@ -174,7 +166,7 @@ export async function openArchiveFile(r: Room, ev: Ev, n: number) {
   if (!f) return;
   const viewable = { ...ev, archiveFiles: ev.archiveFiles!.map((x, i) => (i === n ? { ...x, here: true } : x)) };
   const picture = archiveMedia(viewable).find((x) => x.event_id === `${ev.event_id}#a${n}`);
-  if (!picture || (f.here !== true && !MAIL_APPS.includes(r.app as string))) return archiveDownload(f);
+  if (!picture || (f.here !== true && !MAIL_APPS.includes(r.app as string))) return download(`archive:${f.id}`, f.name);
   if (f.here !== true) {
     if (opening.has(f.id)) return;
     opening.add(f.id);

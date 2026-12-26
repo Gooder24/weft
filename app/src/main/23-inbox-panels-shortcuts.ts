@@ -11,7 +11,6 @@ type Point = { x: number; y: number };
 /** A connected account that lost its connection (downAccounts): `out` is the login to sign in again, if any. */
 type Down = { id: string; name: string; icon: string; app?: LinkApp; out: Partial<Login> | null };
 
-/** Apps that can feed the inbox; each chat belongs to one. */
 /** Connectors (server/connect): chats made from the mails a platform sends (read-only) or from Karchi's phone (`phone`;
  *  beta: what he writes there goes out from the phone, see phoneChat). The host on asus has the rules; here are
  *  their name, icon, page and what Settings → Účty says about them. */
@@ -40,9 +39,7 @@ export const isConnector = (r: Room | null | undefined) => !!r && CONNECTORS.som
 /** Beta: a connector's chats that take messages. An SMS chat's go out as SMS; in an app's chat (many conversations in
  *  one) each answers one message, through its notification on the phone (server/connect/outbox.ts); the Discord bot's
  *  go out as the bot (server/connect/discord.ts). */
-export const phoneChat = (r: Room | null | undefined) => !!r && (r.app === 'sms' || r.app === 'phone' || r.app === 'discordbot' || isSocial(r));
-/** A person's or group's chat on a network the phone brings (Snapchat…): one conversation, so an answer needs no pick. */
-export const isSocial = (r: Room | null | undefined) => !!r && SOCIAL_NETS.some((c) => c.id === r.app);
+export const phoneChat = (r: Room | null | undefined) => !!r && (r.app === 'sms' || r.app === 'phone' || r.app === 'discordbot' || SOCIAL_NETS.some((c) => c.id === r.app));
 /** What a message in an app's chat answers when none was picked: the newest that came from someone. */
 export function phoneTarget(r: Room) {
   const t = timelineOf(r);

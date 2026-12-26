@@ -6,12 +6,12 @@ import { S, contentOf, download, h, isChat, isRedacted, jumpTo, keyOfRoom, media
 
 export const RATES = [1, 1.5, 2];
 export const voiceRate = () => { const x = Number(localStorage.getItem('ep_voice_rate')); return RATES.includes(x) ? x : 1; };
-/** One player for every voice message. It lives outside the page, which is rebuilt on every render, so playback goes
- *  on while messages arrive and in other chats (the bar above the inbox pauses it there). `event` is the message it
- *  holds, playing or paused; `ev` and `c` are that message and its content. */
 /** The player's one message: the chat and the message it holds, its content, and a seek waiting for the metadata. */
 type Voice = { el: HTMLAudioElement; room: string | null; event: string | null; ev: Ev | null; c: Content | null; seekTo: number | null };
 type Timeline = { msgs: Ev[]; roomOf: (ev: Ev) => Room };
+/** One player for every voice message. It lives outside the page, which is rebuilt on every render, so playback goes
+ *  on while messages arrive and in other chats (the bar above the inbox pauses it there). `event` is the message it
+ *  holds, playing or paused; `ev` and `c` are that message and its content. */
 export const voice: Voice = { el: new Audio(), room: null, event: null, ev: null, c: null, seekTo: null };
 voice.el.defaultPlaybackRate = voiceRate(); // a new src starts at this rate
 export const mmss = (sec: number) => (Number.isFinite(sec) && sec >= 0 ? `${Math.floor(sec / 60)}:${pad(Math.floor(sec % 60))}` : '');

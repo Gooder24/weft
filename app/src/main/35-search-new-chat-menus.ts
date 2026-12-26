@@ -68,7 +68,6 @@ export let searchTimer: ReturnType<typeof setTimeout> | undefined;
 export const oldStems = (query: string): string[] => query.split(/\s+/).map(stemOf).flatMap((t) => t.split(/[^\p{L}\p{N}]+/u)).filter(Boolean);
 /** The id of the message this event is an edit of. */
 const editedId = (ev: Ev) => (ev.content?.['m.relates_to']?.rel_type === 'm.replace' ? ev.content['m.relates_to'].event_id : undefined);
-/** The device's answer to the open question (again when a copy was written meanwhile). */
 /** Answers of the device, asus and its archive come one after another: they are listed together. */
 let answersTimer: ReturnType<typeof setTimeout> | 0 = 0;
 const answered = (o: Overlay) => { answersTimer ||= setTimeout(() => { answersTimer = 0; if (S.overlay === o) overlayRedraw(o); }, 40); };
@@ -594,7 +593,7 @@ export function cmdInput(o: Overlay, placeholder: string) {
     value: o.query,
     'data-root': '__overlay',
     // Typing in Ctrl+N only filters what Weft has; the network mode asks its network on Enter alone.
-    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.typed = performance.now(); o.index = 0; o.navigated = false; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') serverSearch(o); if (o.kind === 'gif') searchGifs(o); if (o.kind === 'search') searchTyped(o); else renderPanel(); },
+    oninput: (e: Event) => { o.query = (e.target as HTMLInputElement).value; o.typed = performance.now(); o.index = 0; o.navigated = false; o.shown = 0; o.touched = false; (e.target as Element).closest('.cmd')?.querySelectorAll('[data-scroll]').forEach((el) => { (el as HTMLElement).scrollTop = 0; }); if (o.kind === 'search') { serverSearch(o); searchTyped(o); } else { if (o.kind === 'gif') searchGifs(o); renderPanel(); } },
     onkeydown: (e: KeyboardEvent) => {
       const opt = o.kind === 'relay' && e.altKey && !e.ctrlKey && relayOpts.find(([, keys]) => e.code === `Key${keys.at(-1)}`);
       if (opt) { e.preventDefault(); return relayToggle(o, opt[0]); }
@@ -710,7 +709,6 @@ export function searchView(o: Overlay, sections = searchResults(o)) {
   return [cmdInput(o, T('Hľadať chaty, ľudí a správy')), box];
 }
 
-/** People Karchi can write to: everyone he has a one-to-one chat with, plus the bridges' contacts. */
 /** A bridge ghost's network id as `messenger:123`, the way a bridge's search result is `${app}:${id}`. */
 export function ghostKey(id: string) {
   const m = id.match(/^@(facebook|instagram|whatsapp|teams|discord)_([a-z0-9-]+):/);
@@ -740,8 +738,11 @@ function gatherContacts(o: Overlay): ContactRow[] {
   for (const e of entries(true, true)) {
     if (e.kind !== 'room') continue;
     const p = dmPartner(e.room);
-    if (p) out.push({ name: memberName(e.room, p[0]), app: e.app, avatar: p[1].avatar, key: e.key, sortTs: e.sortTs });
-    if (p && ghostKey(p[0])) ghosts.push(ghostKey(p[0]));
+    if (p) {
+      out.push({ name: memberName(e.room, p[0]), app: e.app, avatar: p[1].avatar, key: e.key, sortTs: e.sortTs });
+      const gk = ghostKey(p[0]);
+      if (gk) ghosts.push(gk);
+    }
   }
   // EduPage: everyone who has written to Karchi there; the bridge sends only to people it knows.
   const lastBy = new Map<string, number>();

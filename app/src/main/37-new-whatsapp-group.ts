@@ -346,10 +346,13 @@ export function newChatView(o: Overlay) {
     h('div', { class: 'results', ...listScroll(o) },
       top.map(startRow),
       nets.length ? h('div', { class: 'netchips', role: 'group', 'aria-label': T('Začať nový chat') }, nets.map((t, i) => chip(t, i + top.length))) : null,
-      people.length ? [h('div', { class: 'rsec' }, onlyApp ? onlyApp.name : query ? T('Ľudia') : T('Nedávni')), people.map(({ x }, i) => resultRow(o, x, i + shift, [
-        h('div', { class: 'avwrap' }, avatar(x.avatar!, x.name, 40), APPS.find((a) => a.id === x.app) ? h('img', { class: 'badge', src: APPS.find((a) => a.id === x.app)!.icon, alt: '' }) : null),
-        h('div', { class: 'rmeta' }, h('b', {}, highlighted(x.name, o.query!)), h('small', {}, [APPS.find((a) => a.id === x.app)?.name || '', x.note].filter(Boolean).join(' · '))),
-      ]))] : h('div', { class: 'empty' }, T('Nikoho takého nepoznám.')),
+      people.length ? [h('div', { class: 'rsec' }, onlyApp ? onlyApp.name : query ? T('Ľudia') : T('Nedávni')), people.map(({ x }, i) => {
+        const app = APPS.find((a) => a.id === x.app);
+        return resultRow(o, x, i + shift, [
+          h('div', { class: 'avwrap' }, avatar(x.avatar!, x.name, 40), app ? h('img', { class: 'badge', src: app.icon, alt: '' }) : null),
+          h('div', { class: 'rmeta' }, h('b', {}, highlighted(x.name, o.query!)), h('small', {}, [app?.name || '', x.note].filter(Boolean).join(' · '))),
+        ]);
+      })] : h('div', { class: 'empty' }, T('Nikoho takého nepoznám.')),
       o.only ? h('div', { class: 'rnote dim' }, T('Esc sa vráti ku všetkým sieťam.')) : resultRow(o, null, o.flat.length - 1, [
         h('div', { class: 'avwrap' }, h('div', { class: 'icon outside' }, icon('search'))),
         h('div', { class: 'rmeta' }, h('b', {}, o.query!.trim() ? T`Hľadať „${o.query!.trim()}“ mimo kontaktov` : T('Hľadať mimo kontaktov')),

@@ -238,8 +238,8 @@ export function pumpMedia() {
     const quiet = mediaQueue[0]![3];
     if (quiet && (quietActive >= 2 || S.offline)) break; // prefetches leave room for what comes into sight
     const [key, mxc, size] = mediaQueue.shift()!;
-    if (quiet) quietQueued.delete(key);
     if (quiet) {
+      quietQueued.delete(key);
       if (mediaCache.has(key) || avatarKept(key)) continue; // a view asked for it meanwhile, or it was kept
       mediaCache.set(key, '');
       mediaLoading.add(key);
@@ -270,13 +270,13 @@ export function pumpMedia() {
         if (gen !== avatarGen) return stale();
         if (!blob) return mediaArrived(key, null);
         // A prefetched picture nobody waits for is only kept: its blob url is made when it is drawn.
-        if (quiet && gen === avatarGen && !mediaSpots.has(key) && !mediaRedraw.has(key)) {
+        if (quiet && !mediaSpots.has(key) && !mediaRedraw.has(key)) {
           avatarKeep(key, blob, false);
           mediaCache.delete(key);
           return void mediaLoading.delete(key);
         }
         mediaArrived(key, mediaHold(key, blob));
-        if (gen === avatarGen) avatarKeep(key, blob);
+        avatarKeep(key, blob);
       })
       .catch(() => {
         if (gen !== avatarGen) return stale();

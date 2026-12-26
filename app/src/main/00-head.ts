@@ -134,10 +134,12 @@ export const DC_DM = 1;
 export const OTHER_COLOR = '#9e9e9e';
 
 export const RETRY_MS = 15 * 60e3; // how long a message that came back into its box keeps its transaction ids (keepRetry)
+const bootUser = localStorage.getItem('ep_user');
+const bootDrafts = storedDrafts(bootUser);
 export const S: State = {
   token: localStorage.getItem('ep_token'),
-  userId: localStorage.getItem('ep_user'),
-  view: 'loading', // loading | login | connect | main
+  userId: bootUser,
+  view: 'loading',
   archiveGen: 0, // counts changes of the archive's chats that bump no room's version (search's signature)
   error: '',
   busy: false,
@@ -151,16 +153,16 @@ export const S: State = {
   account: {}, // account data type -> content
   selected: selectedFromHash(), // explicit chat links still work
   surface: feedFromLocation() ? 'feed' : 'calendar',
-  drafts: storedDrafts(localStorage.getItem('ep_user')), // room or thread root id -> unsent text
+  drafts: bootDrafts, // room or thread root id -> unsent text
   attach: new Map(), // room id -> [File] picked with "+", pasted or dropped; sent with the next message
-  eduTo: storedEduTo(localStorage.getItem('ep_user'), storedDrafts(localStorage.getItem('ep_user'))), // thread root id -> 'all' when Karchi chose to answer everyone; its author alone otherwise
+  eduTo: storedEduTo(bootUser, bootDrafts), // thread root id -> 'all' when Karchi chose to answer everyone; its author alone otherwise
   eduNote: null, // EduPage thread or new message where a file could not be taken: it gets a short note
   eduPeople: new Map(), // teachers from the EduPage bridge, mxid -> name, for new messages
   eduSchool: { role: '', recipients: [] }, // whom a new EduPage message can go to (bridge GET /contacts)
-  ...storedNew(localStorage.getItem('ep_user')), // eduNews, mails: the new messages being written, kept per device
+  ...storedNew(bootUser), // eduNews, mails: the new messages being written, kept per device
   historyDone: false,
   showAll: localStorage.getItem('ep_show_all') === '1', // false: only unread threads, like Beeper's Unread inbox
-  panel: null, // floating panel over the inbox: 'grades' | 'settings' | 'people'
+  panel: null,
   menu: false, // the app filter menu is open
   gradeMode: (['recent', 'try'] as const).find((m) => m === localStorage.getItem('ep_grade_mode')) || 'table',
   gradeOpen: null, // grade id whose details show in the table
@@ -173,7 +175,7 @@ export const S: State = {
   setTab: 'messages', // the section Settings shows
   rooms: new Map(), // room id -> bridged chat (see roomOf); the EduPage room is not in here
   box: 'inbox', // which chats the list shows, like Beeper's views: inbox | archive | reminders | low
-  overlay: null, // { kind: 'search' | 'new' | 'remind' | 'menu' | 'help' | 'tools' | 'image', ... } over everything
+  overlay: null,
   replyTo: null, // { room, event } the composer answers
   editing: null, // { room, event, draft } own message being edited in the composer; `draft` comes back after
   focusEvent: null, // event id to scroll to and highlight in the open chat
@@ -204,7 +206,6 @@ export function eduOf(v: unknown): EduNew {
     at: typeof x?.at === 'number' ? x.at : Date.now(),
   };
 }
-export function filesLost(names: string[]) { return T`Prílohy sa po zatvorení Weftu nezachovali, pridaj ich znova: ${names.join(', ')}`; }
 /** The new messages being written (main/60-new-drafts.ts) as this browser kept them; an older window kept one EduPage
  *  message, and no mail. A mail that was going out when Weft closed may have gone: it says so. */
 export function storedNew(user: string | null): { eduNews: Record<string, EduNew>; mails: Map<string, MailDraft> } {
@@ -219,7 +220,8 @@ export function storedNew(user: string | null): { eduNews: Record<string, EduNew
         const names = (v: unknown) => (Array.isArray(v) ? v.filter((f): f is string => typeof f === 'string') : []);
         // Files from a stashed draft (`lost`) are still on asus: bringFiles gets them again. Others went with the window.
         const there = (Array.isArray(lost) ? lost : []).filter((f) => typeof f?.url === 'string');
-        const gone = names(files).length ? filesLost(names(files)) : '';
+        const lostNames = names(files);
+        const gone = lostNames.length ? T`Prílohy sa po zatvorení Weftu nezachovali, pridaj ich znova: ${lostNames.join(', ')}` : '';
         const error = [m.sending ? T('Spojenie sa prerušilo, kým mail odchádzal, takže mohol odísť. Pozri Odoslanú poštu, než ho pošleš znova.') : m.error, gone].filter(Boolean).join(' ');
         return [key, { ...m, ...(m.sending ? { sending: false, failed: true } : {}), ...(error ? { error } : {}), ...(there.length ? { lost: there } : {}) }];
       })),

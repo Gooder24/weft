@@ -7,7 +7,7 @@ import { sk, LATER, S, appOf, avatar, call, closeOverlay, contentOf, dmPartner, 
 
 // Four steps in one overlay, as docs/navrhy/2026-11-rozoslat/ukazka.html: Komu (people and saved lists), Správa (one
 // template, files uploaded once), Náhľad (every message whole, greetings, a network, an extra sentence) and Rozoslané
-// (what went, who answered and how). Confirming hands every message to the send-later service (broadcast.js), which
+// (what went, who answered and how). Confirming hands every message to the send-later service (broadcast.ts), which
 // paces them; Settings → Správy switches the beta on for every device, and until then Rozoslať shows nowhere.
 /** A person of Rozoslať's list: their chats (several for a merged chat) and when they last wrote. */
 export type BcPerson = { key: string; name: string; rooms: Room[]; last?: number; gone?: boolean };
@@ -64,7 +64,6 @@ export function bcPeople() {
   }
   return out.sort((a, b) => b.last! - a.last!);
 }
-export const bcRoomOf = (p: BcPerson): Room => (p.rooms.length > 1 ? viaRoom(groupOf(p.rooms[0]!.id)!, p.rooms) || p.rooms[0]! : p.rooms[0]!);
 /** The key of an inbox entry's person, when Rozoslať can write to them. */
 export function bcKeyOf(e: Pick<Entry, 'kind' | 'key' | 'merged' | 'room' | 'rooms'> | null | undefined) {
   if (e?.kind !== 'room') return null;
@@ -135,7 +134,6 @@ export function bcSaveList(o: BcOverlay) {
   const people = o.picked.map((k) => ({ key: k, name: o.names[k] || o.people?.find((p) => p.key === k)?.name || k }));
   saveBroadcast((d) => ({ ...d, lists: [...(d.lists || []).filter((l) => l.name !== name), { id: Date.now().toString(36), name, people }] }));
 }
-export const bcDropList = (id: string) => saveBroadcast((d) => ({ ...d, lists: (d.lists || []).filter((l) => l.id !== id) }));
 
 /** Moves to step `n`. The preview first uploads new files (once, for everyone) and keeps the draft in account data,
  *  so another device can finish it; confirming sends. */
@@ -164,7 +162,7 @@ export function bcBuild(o: BcOverlay) {
   const names = bcNames();
   o.to = bcReach(o).map((p) => {
     if (keep.has(p.key)) return keep.get(p.key)!;
-    const r = bcRoomOf(p);
+    const r = p.rooms.length > 1 ? viaRoom(groupOf(p.rooms[0]!.id)!, p.rooms) || p.rooms[0]! : p.rooms[0]!;
     return { key: p.key, name: p.name, room: r.id, net: r.app!, greeting: names[p.key] || guessGreeting(p.name), guessed: !names[p.key] };
   });
   o.psel = Math.max(0, Math.min(o.psel, o.to.length - 1));
@@ -376,7 +374,6 @@ export function bcBubble(o: BcOverlay, t: BcTo) {
   const at = g ? text.indexOf(g) : -1;
   return h('div', { class: 'bubble' }, at < 0 ? text : [text.slice(0, at), h('mark', {}, g), text.slice(at + g.length)]);
 }
-export const bcPlural = (n: number) => (n === 1 ? T('správa') : n < 5 ? T('správy') : T('správ'));
 export function bcPreviewView(o: BcOverlay) {
   const t = o.to[o.psel]!;
   const p = t && bcReach(o).find((x) => x.key === t.key);
@@ -407,7 +404,7 @@ export function bcPreviewView(o: BcOverlay) {
           h('textarea', { value: t.extra || '', 'data-root': '__overlay-extra', placeholder: T('napr. Ty by si mohol robiť foto?'), oninput: (e: Event) => { t.extra = (e.target as HTMLTextAreaElement).value; render(); } }))])),
     h('div', { class: 'foot' },
       h('span', { class: 'keys' }, bcKey2('↑↓', T('ďalší')), bcKey2('E', T('oslovenie')), bcKey2('←→', T('sieť')), bcKey2('Delete', T('vyhodiť'))),
-      why ? h('span', { class: 'refuse' }, why) : h('span', {}, n ? [T('Odíde'), ' ', h('b', {}, String(n)), ` ${bcPlural(n)}, `, T('posledná o ~'), h('b', {}, `${Math.max(1, Math.round((n * 47) / 60))} min`)] : T('Nikto nezostal')),
+      why ? h('span', { class: 'refuse' }, why) : h('span', {}, n ? [T('Odíde'), ' ', h('b', {}, String(n)), ` ${n === 1 ? T('správa') : n < 5 ? T('správy') : T('správ')}, `, T('posledná o ~'), h('b', {}, `${Math.max(1, Math.round((n * 47) / 60))} min`)] : T('Nikto nezostal')),
       o.busy ? h('span', {}, o.busy) : null,
       h('button', { class: 'go', disabled: !n || !!why || !!o.busy, onclick: () => bcSend(o) }, T('Rozoslať'), ` ${n} `, bcKbd('Ctrl+Enter'))));
 }
@@ -506,5 +503,5 @@ export function bcSettings() {
     sk.toggle({ label: T('Rozoslať viacerým (beta)'), on: bcBeta(), input: { 'data-focus': 'bcbeta' }, change: (on) => saveBroadcast((d) => ({ ...d, beta: on || undefined })),
       note: T('Jedna správa viacerým, každému do jeho chatu: Ctrl+J → Rozoslať…') }),
     bcBeta() ? lists.map((l) => sk.row({ key: l.id, label: l.name, note: T`${l.people.length} ľudí`,
-      control: h('button', { class: 'ghost danger', 'data-focus': `bclist:${l.id}`, onclick: () => bcDropList(l.id) }, T('Zmazať zoznam')) })) : null);
+      control: h('button', { class: 'ghost danger', 'data-focus': `bclist:${l.id}`, onclick: () => saveBroadcast((d) => ({ ...d, lists: (d.lists || []).filter((x) => x.id !== l.id) })) }, T('Zmazať zoznam')) })) : null);
 }

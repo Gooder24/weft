@@ -105,7 +105,6 @@ export function roomLink(id: string, label: string, find = ''): Child {
     onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); select(id); } }, shown);
 }
 
-/** Text with http(s) links made clickable; never parsed as HTML. */
 /** Links made clickable; `find` lights up its words, for the message a search result opened. A link to a chat on
  *  Weft's server (mautrix-discord's „#name (https://matrix.to/#/!room)“) becomes that chat's name (roomLink). */
 export function linkified(text: string, find: string = ''): Child[] {

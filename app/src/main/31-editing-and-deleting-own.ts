@@ -1,7 +1,6 @@
 import { canRate, editImportance } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, ChatSpot, ChatTimeline, Child, Content, Ev, Holder, MergeView, MsgRules, Overlay, Room, RoomModel, State } from '../types.ts';
-export type { ChatSpot, ChatTimeline, Holder, MergeView, MsgRules };
 import { icon } from '../icons.ts';
 import { atKeys, drawOlder, renderChat, LINKS, ROOM_FEATURES, S, appOf, call, callOf, contentOf, isConnector, copyKind, copyLink, copyMessage, copyPlain, deleteDraft, dmPartner, downloadVoice, forwardContent, forwardMessage, groupOf, groupRooms, h, isBot, isRedacted, keepPicks, loadRoomHistory, memberName, mergeKey, networkName, noteHeldReply, openForward, openNickFor, openRelay, persistDrafts, phoneChat, picked, pollIn, prov, q, render, roomModel, setDraft, shareLink, textMessage, txnId, writeIn, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ editing and deleting own messages

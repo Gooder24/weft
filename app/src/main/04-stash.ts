@@ -1,10 +1,10 @@
-import type { Content, Obj, Pick, Room } from '../types.ts';
+import type { CallError, Content, Obj, Pick, Room } from '../types.ts';
 import type { StashItem, StashOp } from '../stash.ts';
 import { STASH, applyStash, stashOf, stashHas, GONE_MS } from '../stash.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { isBack, INBOX, inboxLate, AGENT_DRAFTS, S, hmDrafts, appOf, autosize, bcRecord, call, deleteDraft, entryOf, fileContent, goOffline, groupOf, h, imageSize, isMailDraft, isNetErr, laterItems, liveChat, noteHeldReply, offered, openOverlay, persistDrafts, picked, preview, q, readJson, rec, render, renderSoon, saveLater, selKey, selectAfter, setChatState, setDraft, takeMailDraft, textMessage, snoozeWhen, openRemind, entryStash, isNew, newCanWait } from './all.ts';
-// ------------------------------------------------------------------ stash („Odložené“, app/stash.js)
+// ------------------------------------------------------------------ stash („Odložené“, app/src/stash.ts)
 // What Karchi stashes, and what agents draft, lives in account data on asus and shows in every window. This window
 // writes it only through operations kept in localStorage (ep_stash_ops): they are applied to the server's latest copy
 // until a sync shows them there, and checked again for a while after, in case a slower window wrote an older copy.
@@ -19,8 +19,6 @@ type DelOp = Extract<Op, { op: 'del' }>;
 type AgentDraft = { id?: string; room?: string; body?: string; files?: StashFile[]; at?: number; by?: string; relay?: { title?: string }; mail?: unknown };
 /** A draft handed over to the send-later service (ep_stash_send): what it sends and when, `old` its failure then. */
 type StashSend = { id: string; room: string; content: Content; at: number; old?: number };
-/** What a failed request brings: asus's status, its message and its JSON error. */
-type ApiError = { status?: number; message?: string; data?: { error?: string } };
 /** Account data as stash.ts reads it, and the stash as this window shows it. */
 type Stored = Parameters<typeof applyStash>[0];
 type View = { items: Item[]; gone: Record<string, number> };
@@ -86,7 +84,7 @@ export async function flushStash() {
     } catch (err) {
       if (isNetErr(err)) goOffline();
       // Refused (too big, a bad answer): said in the chat, and tried again a minute later, not on every sync.
-      else { S.stashError = { at: Date.now(), text: (err as ApiError)?.data?.error || (err as ApiError)?.message || String((err as ApiError)?.status) }; render(); }
+      else { S.stashError = { at: Date.now(), text: (err as CallError)?.message || String((err as CallError)?.status) }; render(); }
     } finally {
       stashBusy = null;
       if (stashAgain) { stashAgain = false; flushStash(); }
@@ -178,8 +176,6 @@ export async function stashBox(r: Room, remind = 0) {
 
 export const boxFrom = new Map<string, string>(); // room id -> „Odpoveď z chatu …“: the box holds a relayed answer taken from the stash
 export const boxStash = new Map<string, string[]>(); // room id -> ids of items with files in its box: they leave the stash once it is sent or emptied
-/** The item goes into the chat's message box after what is typed there and leaves the stash. One with files stays
- *  there (hidden in this window) until the box is sent or emptied: files in a box do not survive a reload. */
 /** A draft stashed with its chat's snooze is what keeps the chat away: once the last such draft is taken, sent or
  *  deleted, the chat is back in the inbox. */
 export function wakeWith(it: Item) {
@@ -219,7 +215,7 @@ export function doneBoxStash(roomId: string) {
 export const stashedFiles = (it: Item) => Promise.all((it.files || []).map(async (f) => {
   const [server, id] = f.url.slice(6).split('/') as [string, string];
   const res = await fetch(`/_matrix/client/v1/media/download/${q(server)}/${q(id)}`, { headers: { Authorization: `Bearer ${S.token}` } });
-  if (!res.ok) throw new Error(res.status as unknown as string);
+  if (!res.ok) throw new Error(String(res.status));
   const blob = await res.blob();
   return new File([blob], f.name || 'subor', { type: f.mimetype || blob.type });
 }));
@@ -249,7 +245,8 @@ export async function takeStashFiles(r: Room, it: Item) {
  *  made again after every sync that lacks it, and the draft leaves the stash only once the service says it is sent. */
 export function sendStashed(r: Room, it: Item) {
   if (isMailDraft(it)) return takeMailDraft(it); // a mail goes from the mail form, where Karchi sees whom it goes to
-  const to: Room = S.rooms.get(it.room) && liveChat(S.rooms.get(it.room)) ? S.rooms.get(it.room) as Room : r;
+  const target = S.rooms.get(it.room);
+  const to: Room = target && liveChat(target) ? target : r;
   // Files come down first: they go out from the box; so does everything where the send-later service is not offered.
   if (it.files?.length || !offered.later()) return takeStashed(r, it);
   const sends = stashSends();

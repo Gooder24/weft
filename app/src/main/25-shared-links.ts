@@ -17,7 +17,6 @@ export const linkVer = new Map<string, number>(); // event id -> how often its c
 export const linkOpen = new Set<string>(); // `${event}|${url}` whose description is shown whole
 export const linkPics = new Map<string, string>(); // preview image url -> blob url, '' while loading or when it failed
 const picEvents = new Map<string, Set<string>>(); // preview image url -> event ids whose bubble shows it
-export let linkSight: IntersectionObserver | null = null;
 
 function cardsChanged(events: Iterable<string> = []) {
   for (const id of events) linkVer.set(id, (linkVer.get(id) || 0) + 1);
@@ -64,6 +63,3 @@ export function linkCards(r: Room, ev: Ev, c: Content, text: string) {
         state || ask ? h('small', { class: open ? 'lstate open' : 'lstate' }, state, ask && ' ', ask) : null));
   });
 }
-
-
-export const setLinkSight = (v: typeof linkSight) => (linkSight = v);

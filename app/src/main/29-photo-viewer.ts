@@ -167,7 +167,7 @@ export function viewerView(o: Overlay) {
   const ev = list[i];
   if (!ev) return h('div', { class: 'veil dark', onclick: close }, h('div', { class: 'empty' }, T('Obrázok už v chate nie je.')));
   // Older pictures come in as the first loaded one is reached.
-  if (i < 3 && !src.done) setTimeout(src.more!); // the archive has no pictures
+  if (i < 3 && !src.done) setTimeout(src.more!);
   const c = src.content(ev);
   const who = src.who(ev);
   const video = c.msgtype === 'm.video';

@@ -86,12 +86,12 @@ export function forwardState(it: FwdNote): FwdState {
 export const forwardDrop = (it: FwdNote) => { clearTimeout(it.gone); S.forwards = (S.forwards || []).filter((x) => x !== it); };
 /** Over the message box, in sight wherever the chat is scrolled: where a forwarded message went, or that it did not. */
 export function forwardBar(rooms: Room[]) {
-  for (const it of (S.forwards || []) as FwdNote[]) forwardState(it); // every note follows its copy, also while its chat is not open
+  const states = new Map(((S.forwards || []) as FwdNote[]).map((it) => [it, forwardState(it)] as const)); // every note follows its copy, also while its chat is not open
   const ids = new Set(rooms.map((x) => x.id));
   const notes = ((S.forwards || []) as FwdNote[]).filter((it) => ids.has(it.from)).map((it) => {
     const to = S.rooms.get(it.to);
     const name = to ? roomTitle(to) : 'chat';
-    const state = forwardState(it);
+    const state = states.get(it)!;
     // „Preposlané“ goes after a while, however late the copy went (the outbox sends it once the network is back).
     if (state === 'sent' && !it.gone) it.gone = setTimeout(() => { S.forwards = (S.forwards || []).filter((x) => x !== it); render(); }, 8000);
     const label = state === 'sending' ? T`Preposiela sa do chatu ${name}…` : state === 'sent' ? T`Preposlané do chatu ${name}`

@@ -30,7 +30,10 @@ export const newCanWait = (key: Key) => {
   return m ? !m.sending && !m.sent && (!!m.stash || newHas(key)) : newHas(key);
 };
 /** Whom it goes to, as its row and the „Odložiť“ list name it. */
-export const newTitle = (key: string): string => (key.startsWith('stash:') ? (stashedBy(key) ? stashedTitle(stashedBy(key)!) : '') : isEduNew(key) ? eduToLabel(eduNew(key).to) || T('Nová správa') : S.mails.get(key)?.to?.trim() || T('Nový mail'));
+export const newTitle = (key: string): string => {
+  if (key.startsWith('stash:')) { const st = stashedBy(key); return st ? stashedTitle(st) : ''; }
+  return isEduNew(key) ? eduToLabel(eduNew(key).to) || T('Nová správa') : S.mails.get(key)?.to?.trim() || T('Nový mail');
+};
 const dueStash = () => [...stashFor([MAIL]), ...stashFor([EDU_NEW])].filter((it) => it.remind && it.remind <= Date.now()) as NewStash[];
 /** The stashed new messages „Odložené“ shows: not the ones whose time came, nor one being changed in the mail form. */
 export const stashedNew = () => [...stashFor([MAIL]), ...stashFor([EDU_NEW])].filter((it) => !(it.remind && it.remind <= Date.now()) && !mailHolds(it.id)) as NewStash[];
@@ -60,7 +63,8 @@ export function newPreview(key: string) {
 }
 /** Its picture: the person it goes to, several as a group, a mail without a name as a mail. */
 export function newAvatar(key: string, title: string) {
-  const edu = isEduNew(key) ? S.eduNews[key] : stashedBy(key)?.room === EDU_NEW ? eduOf(stashedBy(key)!.edu) : null;
+  const st = isEduNew(key) ? null : stashedBy(key);
+  const edu = isEduNew(key) ? S.eduNews[key] : st?.room === EDU_NEW ? eduOf(st.edu) : null;
   if (edu ? edu.to.length === 1 && !EDU_GROUPS.has(edu.to[0]!.kind) : title.includes('@')) return avatar('', title, 40);
   return h('div', { class: `icon ${edu ? 'grpicon' : 'mailicon'}` }, icon(edu ? 'users' : 'mail'));
 }

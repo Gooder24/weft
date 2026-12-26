@@ -383,7 +383,8 @@ export function mirrorSettings(): Child {
 export const mirrorMenu = (e: Entry | null | undefined): { label: string; run: () => void }[] => {
   const r = e?.kind === 'room' ? e.room : null;
   if (!r || !mirrorOffered()) return [];
-  const here = [...mirrorsOf(r), ...(mirrorCopyOf(r) ? [mirrorCopyOf(r)!] : [])];
+  const copy = mirrorCopyOf(r);
+  const here = [...mirrorsOf(r), ...(copy ? [copy] : [])];
   return [...(canMirror(r) ? [{ label: T('Pridať niekoho bez účtu…'), run: () => openMirror(r) }] : []), ...here.map((it) => ({ label: T`Kópia pre: ${names(it)}`, run: () => openMirrorItem(it.id) }))];
 };
 /** The line under a chat's name: who else reads the group, or whose copy this is. */

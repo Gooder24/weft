@@ -42,7 +42,7 @@ export function mailThreads(): Thread[] {
   const list: Thread[] = [];
   for (const r of S.rooms.values()) {
     // A one-time code's mail is no sender to decide on: the corner window showed it (Settings → Labs brings it back).
-    if (!r.archiveOnly || !MAIL_APPS.includes(r.app as string) || !senderOf(r) || workMailAccount(r) || (r.mailCode && !codesInInbox())) continue;
+    if (!r.archiveOnly || !MAIL_APPS.includes(r.app as string) || !senderOf(r) || workMailAccount(r) || (r.mailCode && !codes)) continue;
     const title = r.bridgeName || '';
     const sep = title.indexOf(' · ');
     list.push({ id: r.id, addr: senderOf(r), name: r.mailName || '', app: r.app!, account: r.mailAddress || '',
@@ -232,11 +232,11 @@ export function senderPane() {
       h('div', { class: 'reason' }, icon('eye'), h('span', {}, hintOf(s)))),
     h('div', { class: 'mails', 'data-scroll': `mail:${s.addr}` },
       list.slice(0, more).map((t) => {
-        const last = newestOf(t.id);
+        const last = newestOf(t.id), date = listDate(t.ts);
         return h('div', { class: 'mailitem', 'data-key': t.id }, h('button', {
           class: `mailrow${fresh.includes(t) ? '' : ' old'}`, title: T('Otvoriť mail'),
           onclick: () => { dropUnsub(); select(t.id); },
-        }, h('time', {}, `${dayLabel(t.ts)} ${listDate(t.ts).includes(':') ? listDate(t.ts) : ''}`.trim()), h('b', {}, t.subject || T('(bez predmetu)')), h('p', {}, last.text)), last.files);
+        }, h('time', {}, `${dayLabel(t.ts)} ${date.includes(':') ? date : ''}`.trim()), h('b', {}, t.subject || T('(bez predmetu)')), h('p', {}, last.text)), last.files);
       }),
       list.length > more ? h('button', { class: 'ghost mmore', onclick: () => { S.mailMore = s.addr; renderMaily(); } }, T`Ďalšie: ${list.length - more}`) : null),
     flash,
@@ -338,7 +338,8 @@ async function unsubGo() {
     const r = await connect('unsubscribe', { addr: d.addr });
     if (r.sent === true) return unsubDone(d, d.how);
     d.error = said(str(r.error), T('Žiadosť neodišla.')) || T('Žiadosť neodišla.');
-    if (str(r.url)) { d.how = 'web'; d.url = str(r.url); }
+    const url = str(r.url);
+    if (url) { d.how = 'web'; d.url = url; }
   } catch {
     d.error = T('Služba teraz neodpovedá, skús to o chvíľu.');
   }
@@ -433,7 +434,7 @@ function setPick(addr: string) {
 function setDecide(s: Pick<Sender, 'addr'>, kind: Kind, extra: Partial<Rule> = {}) {
   const was = mailRules()[s.addr];
   if (was?.kind === kind || (kind === 'hide' && unwanted(was))) return;
-  if (kind !== 'unsub') dropUnsub(); // Chcem or Nechcem by mouse under an open window: the window goes
+  dropUnsub(); // Chcem or Nechcem by mouse under an open window: the window goes
   decideSender(s.addr, kind, false, extra);
   optoutAt = 0; // the next draw asks the host what it noted for it
   const st = setState();

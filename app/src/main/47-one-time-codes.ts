@@ -1,6 +1,5 @@
 import { endDraw, startDraw } from '../keep.ts';
-import type { CallError, Child, LinkField, LinkStep, Login, Overlay, Room, ViewNode } from '../types.ts';
-import type { ChatSpot } from './all.ts';
+import type { CallError, ChatSpot, Child, LinkField, LinkStep, Login, Overlay, Room, ViewNode } from '../types.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
@@ -584,10 +583,9 @@ export function render() {
     railMark(chatNew);
     if (chatNew.hasAttribute('data-cut')) chatBelow();
     // Drawn messages too few to scroll up to the older ones: draw more of them.
-    const open = S.rooms.get(S.selected!);
-    const t = open && timelineOf(open);
+    const t = shown && timelineOf(shown);
     if (t && t.holder.drawFrom && chatNew.scrollTop < 300 && t.msgs[0]?.event_id !== t.holder.drawFrom) {
-      (globalThis.requestIdleCallback || setTimeout)(() => { if (S.selected === open!.id) chatNearTop(open!); }, { timeout: 300 });
+      (globalThis.requestIdleCallback || setTimeout)(() => { if (S.selected === shown!.id) chatNearTop(shown!); }, { timeout: 300 });
     }
   }
   // An EduPage message opened from search: its underlined words come into view once.

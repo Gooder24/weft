@@ -34,7 +34,7 @@ export const eduSame = (a: EduChip, b: EduChip) => (a.id ? a.id === b.id : a.gho
 /** Someone who wrote to Karchi on EduPage: their entry in the school's list, else that ghost alone. */
 export function eduChipOfGhost(mxid: string): EduChip {
   const r = S.eduSchool.recipients.find((x) => x.ghost === mxid);
-  return r ? eduChip(r) : { ghost: mxid, name: eduName(mxid), kind: 'person' };
+  return r ? eduChip(r) : { ghost: mxid, name: S.names.get(mxid) || S.eduPeople.get(mxid) || mxid, kind: 'person' };
 }
 /** Whom the message goes to, in words: „III. A a rodičia, Jana Nová“. */
 export const eduToLabel = (to: EduChip[]) => to.map((c) => (c.withParents && c.parents ? T`${c.name} a rodičia` : c.name)).join(', ');
@@ -212,12 +212,9 @@ export function newEduView(key: string) {
       h('button', { class: 'send', title: T('Odoslať (Enter)'), disabled: !n.to.length, onclick: () => sendEdu(key) }, icon('arrow-up')))));
 }
 
-/** EduPage carries text only: a picture offered to it is turned down here, not lost on the way. */
+/** File-size note when an attachment exceeds the EduPage or mail limit. */
 export const eduNote = (key: string): HTMLElement | null => (S.eduNote === `big:${key}`
   ? h('div', { class: 'note' }, isMailKey(key) ? T`Prílohy spolu nad ${mailLimit(S.mails.get(key)).mb} MB ${mailFrom(S.mails.get(key))?.app.name || 'Gmail'} neprenesie.` : T('Súbor väčší ako 25 MB EduPage neprenesie.')) : null);
-
-/** A person's name for a new EduPage message: from their messages, else from the school's teacher list. */
-export const eduName = (mxid: string) => S.names.get(mxid) || S.eduPeople.get(mxid) || mxid;
 
 /** Whom a new EduPage message goes to and how, as Karchi chose it (kept across a reload, unlike the school's data). */
 export const eduChoice = (n: EduNew) => ({ to: n.to.map((c) => [c.id || null, c.ghost || null, !!(c.withParents && c.parents)]), important: n.important, replies: n.replies });

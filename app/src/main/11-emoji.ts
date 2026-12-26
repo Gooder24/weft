@@ -125,7 +125,7 @@ export function emojiGrid(o: EmojiOverlay) {
   const grid = h('div', {
     class: 'emojis', 'data-scroll': `emoji:${o.query}`,
     onmousemove: (ev: MouseEvent) => { const i = (ev.target as Element).closest<HTMLElement>('.ecell')?.dataset.i; if (i != null && pointerMoved(o, ev)) markEmoji(o, Number(i), false); },
-    onclick: (ev: MouseEvent) => { const i = (ev.target as Element).closest<HTMLElement>('.ecell')?.dataset.i; if (i != null) pickEmoji(o, o.items[i as unknown as number]!, ev.shiftKey); },
+    onclick: (ev: MouseEvent) => { const i = (ev.target as Element).closest<HTMLElement>('.ecell')?.dataset.i; if (i != null) pickEmoji(o, o.items[Number(i)]!, ev.shiftKey); },
   }, o.cells.length ? body : h('div', { class: 'empty' }, T('Nič sa nenašlo.')));
   Object.assign(o, { grid, gridFor: o.query, index: Math.min(o.index, Math.max(0, o.cells.length - 1)) });
   markEmoji(o, o.index, false);

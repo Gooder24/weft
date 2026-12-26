@@ -5,7 +5,7 @@ import { GRADES, S, h, pad, render, subjectColor } from './all.ts';
 // ------------------------------------------------------------------ grades
 
 /** A subject of the grade book: EduPage's id, its name and its teacher. */
-export type GradeSubject = { id: string; name: string; teacher?: string; short?: string };
+export type GradeSubject = { id: string; name: string; teacher?: string };
 /** One step of a points event's scale, as EduPage sets it: up to `upTo` percent (inclusive) gives `mark`. */
 export type ScaleStep = { upTo: number; mark: string };
 /** One grade: its subject's id, the event it was given for, its value (points, or a mark with `max`), and its weight.
@@ -132,7 +132,7 @@ export function gradesRecent(book: GradeBook) {
     const label = longDate(g.date);
     if (label !== day) out.push(h('div', { class: 'gday' }, label));
     day = label;
-    const subject = names.get(g.subject) || { name: g.subject, short: '?' };
+    const subject = names.get(g.subject) || { name: g.subject };
     out.push(h('div', { class: 'gitem' },
       h('div', { class: 'gdot', style: gradePaint(g.subject) }, (subject.name || '?')[0]!.toUpperCase()),
       h('div', {},

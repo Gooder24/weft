@@ -259,7 +259,7 @@ export function lookPicker(user: string, title: string) {
   const mine = (lookData().people?.[key] || {}) as LookPerson;
   const now = lookOf(key);
   lookSheet();
-  const live = (patch: LookPerson) => (v: number | string, final: boolean) => setLookLive(key, patch.bg ? { bg: { kind: 'color', value: String(v) } } : { color: v }, final);
+  const liveBg = (v: number | string, final: boolean) => setLookLive(key, { bg: { kind: 'color', value: String(v) } }, final);
   const shape = mine.shape ?? null;
   const radius = mine.radius ?? (shape === OCTAGON ? 8 : 14);
   const bg = mine.bg || null;
@@ -291,7 +291,7 @@ export function lookPicker(user: string, title: string) {
       else if (v === 'pattern') setLook(key, { bg: { kind: 'pattern', value: bg?.kind === 'pattern' ? bg.value : 'p1' } });
       else if (bg?.kind !== 'photo') (document.querySelector('.lookphoto input') as HTMLInputElement | null)?.click();
     }, 'bg'),
-    bg?.kind === 'color' ? colorPicker('bg', bg.value, false, live({ bg })) : null,
+    bg?.kind === 'color' ? colorPicker('bg', bg.value, false, liveBg) : null,
     bg?.kind === 'pattern' ? h('div', { class: 'lookpatterns', 'data-key': 'patterns' }, PATTERNS.map(([id, name]) => h('button', {
       type: 'button', class: `lookpat${bg.value === id ? ' on' : ''}`, 'aria-pressed': String(bg.value === id), 'data-key': id, onclick: () => setLook(key, { bg: { kind: 'pattern', value: id } }),
     }, h('span', { class: `lookpatbox${theirs.tint} lookbg lookbg-${id}` }), name))) : null,

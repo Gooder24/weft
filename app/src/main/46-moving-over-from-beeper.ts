@@ -3,7 +3,7 @@ import { LOCALE, T, LANG, setLang } from '../i18n.ts';
 import type { Child, LinkApp, Login, Overlay, Room } from '../types.ts';
 import type { LookPerson } from './all.ts';
 import { icon } from '../icons.ts';
-import { peopleSeq, msPresenceRows, msChannelRows, discordStrangers, mirrorSettings, locationSettings, isMarked, sk, ringRow, timeFormatRow, snoozeSettings, BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, refresh, lookSheet, bgClass, lookClassesOf, hexClass, lookShapeClass, mailSending, renderPanelSoon } from './all.ts';
+import { peopleSeq, msPresenceRows, msChannelRows, discordStrangers, mirrorSettings, locationSettings, isMarked, sk, ringRow, timeFormatRow, snoozeSettings, BATCH_MODES, INBOX_EXTRAS, deviceHoldsAll, LINKS, MAIL_APPS, S, TYPING, appOf, autoMergeSoon, batchPrefs, batchTarget, bcSettings, canMerge, codeModeSelect, dc, discordServers, dismissHint, dmPartner, entryOf, feed, files, filesCount, filesOn, fileSize, groupOf, h, inboxExtras, isChat, mailWorkKey, mergeChats, mergeData, mergeHints, mergeIndex, mergeKey, mergedTitle, netKey, nickOf, offered, openOverlay, openableAcct, parseTime, persistDrafts, prov, putAccount, readingWindow, rec, refreshArchiveChats, render, resultRow, roomTitle, saveBatches, setFilesOn, saveMerges, setWork, signInAgain, signedOut, startLink, typingOn, typingStop, unlink, windowMinutes, windowsLeft, windowsWord, workMails, workNets, workPeople, workRooms, feedOpensMessages, kept, keptCount, lookSheet, bgClass, lookClassesOf, hexClass, lookShapeClass, mailSending, renderPanelSoon } from './all.ts';
 // ------------------------------------------------------------------ moving over from Beeper Desktop
 // Beeper: the pieces sent (a File's slice or the desktop copy's bytes), the archive's answers and the page's state.
 type BeeperPiece = Blob | ArrayBuffer | Uint8Array | string;
@@ -596,11 +596,15 @@ export function appAccounts(app: LinkApp, logins: Login[]) {
   return [
     openableAcct(app.id, app.icon, appLabel(app), sub),
     open ? h('div', { class: 'set-sub acctopts', 'data-key': `sub:${app.id}` },
-      logins.map((l) => [sk.row({ key: `${app.id}:${l.id}`, cls: 'subacct', label: l.name, note: linkStatus(l) ? linkStatus(l).slice(3) : null,
-        control: [signedOut(l) ? h('button', { class: 'primary', type: 'button', onclick: () => signInAgain(app, l) }, T('Znova prihlásiť')) : null,
-          h('button', { class: 'ghost danger', type: 'button', onclick: () => unlink(app, l, l.name) }, T('Odhlásiť'))] }),
-        app.id === 'gmail' || app.id === 'outlook' ? codeModeRow(l, app.id) : null,
-        MAIL_APPS.includes(app.id) ? workMailToggle(l) : null]),
+      logins.map((l) => {
+        const status = linkStatus(l);
+        const codeSelect = app.id === 'gmail' || app.id === 'outlook' ? codeModeSelect(l, app.id) : null;
+        return [sk.row({ key: `${app.id}:${l.id}`, cls: 'subacct', label: l.name, note: status ? status.slice(3) : null,
+          control: [signedOut(l) ? h('button', { class: 'primary', type: 'button', onclick: () => signInAgain(app, l) }, T('Znova prihlásiť')) : null,
+            h('button', { class: 'ghost danger', type: 'button', onclick: () => unlink(app, l, l.name) }, T('Odhlásiť'))] }),
+          codeSelect ? sk.row({ label: T('Overovacie kódy'), note: T('Keď príde kód alebo prihlasovací odkaz.'), control: codeSelect }) : null,
+          MAIL_APPS.includes(app.id) ? workMailToggle(l) : null];
+      }),
       logins.length ? workAccountToggle(app) : null,
       app.id === 'discord' ? discordServers() : null,
       app.id === 'discord' && logins.length ? discordStrangers() : null,
@@ -611,12 +615,6 @@ export function appAccounts(app: LinkApp, logins: Login[]) {
         : sk.row({ label: T`${app.name} vo Wefte vie zatiaľ len jeden účet.` })) : null,
   ];
 }
-/** Gmail and Outlook: what one-time codes and sign-in links from this address do. */
-const codeModeRow = (l: Login, app: string) => {
-  const select = codeModeSelect(l, app);
-  return select ? sk.row({ label: T('Overovacie kódy'), note: T('Keď príde kód alebo prihlasovací odkaz.'), control: select }) : null;
-};
-
 /** Settings → Účty → a chat network: „Práca“ for the whole account, so every chat of it shows at once, also outside
  *  the reading window. Gmail and Outlook mark each address instead (workMailToggle). */
 export function workAccountToggle(app: LinkApp) {

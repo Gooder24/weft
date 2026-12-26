@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, cal, calSugKey, calSuggestion, call, canDelete, canEdit, canForget, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer, renderOwn } from './all.ts';
+import { mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, calSugKey, calSuggestion, call, canDelete, canEdit, canForget, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, noteHeldReply, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer, renderOwn } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -41,7 +41,6 @@ export let galQueue: [GalItem, number][] = [];
 export let galActive = 0;
 
 export const galKey = (it: GalItem) => (it.id != null ? `a${it.id}` : `l${it.msg}`);
-export const galMonth = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 export const galLabel = (mon: string) => `${GAL_MONTHS[Number(mon.slice(5)) - 1]} ${mon.slice(0, 4)}`;
 /** Where an item's file is: the archive's, or (a picture newer than its hourly copy) the homeserver's. */
 export function galUrl(it: GalItem, thumb?: boolean) {
@@ -126,7 +125,7 @@ export function galAddLocal(g: Gal, r: Room) {
   g.items = [...extra, ...g.items].sort((a, b) => b.ts - a.ts || (b.id ?? 2 ** 62) - (a.id ?? 2 ** 62));
   g.total += extra.length;
   const counts = new Map(g.months);
-  for (const it of extra) counts.set(galMonth(it.ts), (counts.get(galMonth(it.ts)) || 0) + 1);
+  for (const it of extra) { const d = new Date(it.ts), mon = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; counts.set(mon, (counts.get(mon) || 0) + 1); }
   g.months = [...counts].sort((a, b) => (a[0] < b[0] ? 1 : -1));
 }
 

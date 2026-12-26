@@ -300,7 +300,7 @@ export async function unlink(app: LinkApp, login: Login, label = app.name) {
   refreshLinks();
 }
 
-/** One login step of a bridge: a form (user_input, cookies) or something to show and wait on. */
+/** One login step of a bridge: a form (user_input) or something to show and wait on. */
 export function linkView(): HTMLElement {
   const l = S.link!;
   const step = l?.step;
@@ -331,11 +331,9 @@ export function linkView(): HTMLElement {
       d.data ? (d.type === 'qr' ? qrImage(d.data) : h('div', { class: 'code' }, d.data)) : null,
       h('div', { class: 'row' }, cancel, other));
   }
-  const fields = step.type === 'cookies'
-    ? (step.cookies?.fields || []).map((f): LinkField => ({ id: f.id, name: f.id, type: 'text', optional: !f.required, description: T`Cookie ${f.id} z ${step.cookies?.url || T('prehliadača')}` }))
-    : (step.user_input?.fields || []).map((f): LinkField => (f.type === 'phone_number'
-      ? { ...f, name: T('Telefónne číslo'), description: T('V medzinárodnom tvare, napríklad +421 905 123 456.') }
-      : { ...f, ...l.app.fields?.[f.id], default_value: f.default_value || l.app.defaults?.[l.flow]?.[f.id] }));
+  const fields = (step.user_input?.fields || []).map((f): LinkField => (f.type === 'phone_number'
+    ? { ...f, name: T('Telefónne číslo'), description: T('V medzinárodnom tvare, napríklad +421 905 123 456.') }
+    : { ...f, ...l.app.fields?.[f.id], default_value: f.default_value || l.app.defaults?.[l.flow]?.[f.id] }));
   const inputs = fields.map((f): [LinkField, HTMLInputElement] => [f, (f.type === 'select'
     ? h('select', { name: f.id }, (f.options || []).map((o) => h('option', { value: o }, o)))
     : h('input', {
@@ -510,7 +508,6 @@ export function eduSettings() {
   ];
 }
 
-/** Účty: every account in one list; a disconnected one says so in its row. */
 /** Discord servers Karchi switched off in Settings → Účty: their channels are in no list, search or count, in Weft
  *  and in `weft`. The bridge keeps them, so switching one back on is instant. { off: { [guild id]: name } } */
 export const DISCORD_SERVERS = 'sk.karchi.discord.servers';
