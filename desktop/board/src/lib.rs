@@ -331,7 +331,6 @@ pub struct Options {
     /// The board's JSON.
     pub state_path: PathBuf,
     pub alias: String,
-    pub device_model: String,
     pub tailnet: TailnetFn,
     pub on_event: Arc<dyn Fn(Value) + Send + Sync>,
     pub log: Arc<dyn Fn(String) + Send + Sync>,
@@ -352,7 +351,6 @@ impl Options {
             dir,
             state_path,
             alias,
-            device_model: "Weft".into(),
             tailnet: Arc::new(|| Box::pin(async { Ok(Tailnet::default()) })),
             on_event: Arc::new(|_| {}),
             log: Arc::new(|_| {}),
@@ -661,15 +659,6 @@ impl Board {
         }
         i.emit("state", Map::new());
     }
-    pub fn forget(&self, fp: &str) {
-        let i = &self.0;
-        {
-            let mut c = i.lock();
-            c.st.devices.shift_remove(&fp_key(fp));
-            i.save(&mut c);
-        }
-        i.emit("state", Map::new());
-    }
     /// Deletes an item from the board; one still going out (or waiting for the device's answer) is stopped with it.
     pub fn remove(&self, id: &str) -> Option<Item> {
         let i = &self.0;
@@ -750,7 +739,7 @@ impl Inner {
         (self.o.log)(s)
     }
     fn info(&self, c: &Core) -> Value {
-        json!({ "alias": self.o.alias, "version": VERSION, "deviceModel": self.o.device_model, "deviceType": "desktop",
+        json!({ "alias": self.o.alias, "version": VERSION, "deviceModel": "Weft", "deviceType": "desktop",
             "fingerprint": c.st.fingerprint, "port": c.port, "protocol": "https", "download": false })
     }
     /// Where the board listens: in the local network on every interface, else on its Tailscale address (and hosts).

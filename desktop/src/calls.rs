@@ -332,7 +332,7 @@ fn windows_of(app: &AppHandle, network: &str) -> Vec<WebviewWindow> {
 fn show_error(win: &WebviewWindow, text: &str) {
     let esc = text.replace('&', "&amp;").replace('<', "&lt;");
     let page = format!(r#"<!doctype html><meta charset="utf-8"><title>Okno hovoru</title><body style="font:14px sans-serif;padding:24px;background:#000a07;color:#f0f0eb">{esc}</body>"#);
-    let enc: String = page.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~ ".contains(&b) { (b as char).to_string().replace(' ', "%20") } else { format!("%{b:02X}") }).collect();
+    let enc: String = page.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     if let Ok(u) = Url::parse(&format!("data:text/html;charset=utf-8,{enc}")) {
         let _ = win.navigate(u);
     }
@@ -577,7 +577,7 @@ impl Lock {
         }
         // the window's address before the lock: reading it waits for the window's thread, which may be waiting for it
         let here = self.here();
-        let back = {
+        {
             let mut e = self.entry.lock().unwrap();
             // A link refused before it left keeps the page as it was (a draft, a call in the page).
             if !in_page && (self.ours(&e, &here) || test(&here, self.net.popup)) {
@@ -591,11 +591,10 @@ impl Lock {
                 show_error(&win, &format!("{} stále odchádza z chatu. Zavri okno hovoru a skús znova.", self.net.name));
                 return;
             }
-            in_page
-        };
+        }
         // A move inside the page (another chat clicked in its list) goes back without a reload, which would end a call
         // running in the page.
-        if back {
+        if in_page {
             if let Some((entry_id, prev)) = cdp::previous_entry(&win).await {
                 let home = { let e = self.entry.lock().unwrap(); self.ours(&e, &prev) } || test(&prev, self.net.popup);
                 if home {

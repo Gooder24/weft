@@ -268,8 +268,9 @@ export function* nameSteps(): Generator<void, NameIndex> {
 export const hash36 = (text: string): string => { let x = 2166136261; for (const c of text) x = Math.imul(x ^ c.codePointAt(0)!, 16777619) >>> 0; return x.toString(36); };
 
 type MergePlan = { id: string; rooms: string[]; add: string[]; auto: Clue | null }[];
-/** The merges automatic merging would make from `data`, in order: [{ id, rooms, add, auto }]. Pure: writes nothing. */
-function* autoMergePlan({ exact, near }: NameIndex, data: MergeData = mergeData()): Generator<void, MergePlan> {
+/** The merges automatic merging would make now, in order: [{ id, rooms, add, auto }]. Pure: writes nothing. */
+function* autoMergePlan({ exact, near }: NameIndex): Generator<void, MergePlan> {
+  const data = mergeData();
   const live = [...S.rooms.values()].filter(canMerge);
   const sets: { why: Clue; rooms: Room[] }[] = [];
   const oneEach = (list: Room[]) => list.length > 1 && new Set(list.map((r) => r.app)).size === list.length;
@@ -495,7 +496,7 @@ export function saveNick(ids: string[], name: string) {
  *  (thousands of them) unless `all` (search, new chat) or one of them is open. A merged person's chats are one
  *  entry, unless `flat` (search lists each chat with its network). */
 export function entries(all = false, flat = false): Entry[] {
-  const list = chatEntries(all);
+  const list = finished(chatEntrySteps(all, null));
   return withState(flat ? list : mergeParts(list, mergeIndex()));
 }
 /** `entries(all)` in steps, for a redraw that can let the keys go first. */
@@ -521,7 +522,6 @@ export function finished<T>(work: Generator<void, T, void>): T { for (;;) { cons
 // The thousands of old chats only the archive has change only when their history loads: their entries are kept.
 export const archiveEntries = new WeakMap<RoomModel, ArchiveMemo>(); // room model -> { nicks, name, e }
 /** `extra`: old chats only the archive has that are wanted anyway (Ctrl+K's recent ones). */
-const chatEntries = (all: boolean, extra: Set<string> | null = null) => finished(chatEntrySteps(all, extra));
 function* chatEntrySteps(all: boolean, extra: Set<string> | null): Generator<void, Entry[], void> {
   const nicks = S.account[NICKS];
   const list: Entry[] = threads().map((t): Entry => ({ key: t.id, kind: 'thread', app: 'edupage', thread: t, title: titleOf(t), last: t.last, count: isUnread(t) ? 1 : 0 }));

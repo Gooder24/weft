@@ -206,10 +206,6 @@ pub async fn board_call(app: AppHandle, window: WebviewWindow, shell: tauri::Sta
             b.set_lan(yes(0)).await;
             Value::Null
         }
-        "forget" => {
-            b.forget(&s(0));
-            Value::Null
-        }
         "respond" => {
             b.respond(&s(0), yes(1));
             Value::Null

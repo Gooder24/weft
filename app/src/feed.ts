@@ -34,7 +34,7 @@ type Tile = HTMLElement & ViewNode & { _watched?: boolean };
 type Deps = {
   h: H; kv: Kv; refresh: () => void;
   /** Draws in the next frame, once for all that came before it: for answers nobody waits for in sight. */
-  soon?: () => void;
+  soon: () => void;
   /** Draws Feed alone, not the window around it. */
   redraw: () => void;
   /** Stands for an element that is on the screen already and stays as it is. */
@@ -42,7 +42,7 @@ type Deps = {
   /** Draws the open Settings alone. */
   redrawSettings: () => void;
   offline: () => boolean; user: () => string; settingsPanel: () => void;
-  schedule: (item: FeedItem) => void; close: () => void; isOpen?: () => boolean; readingWindow: () => ReadingWindow | null;
+  schedule: (item: FeedItem) => void; close: () => void; isOpen: () => boolean; readingWindow: () => ReadingWindow | null;
   /** Whether the reading window changed, which the messages show too. */
   onWindow: (w: ReadingWindow) => boolean; windowsLeft: () => number;
   /** Feed opens a window for itself only; the waiting messages stay for the eye. */
@@ -56,7 +56,7 @@ const PAGE = 120;
 const STEP = 16;
 /** What the feed service answers a refused setting with. */
 type SettingsError = CallError & { status: number; details?: { field?: string; invalidIndices?: number[] } };
-export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, redrawSettings, offline, user, settingsPanel, schedule, close, isOpen = () => false, readingWindow, onWindow, windowsLeft, feedOnly }: Deps) {
+export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSettings, offline, user, settingsPanel, schedule, close, isOpen, readingWindow, onWindow, windowsLeft, feedOnly }: Deps) {
   const sk = setKit(h, () => redrawSettings());
   const state: {
     doc: FeedDoc | null; busy: boolean; error: string; addUrl: string; addName: string; addCat: string;

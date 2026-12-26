@@ -230,9 +230,8 @@ let drawnChat: string | null = null;
 // Where Karchi was in each chat (by inbox key): the message at the top, how far below the top it was and where the
 // chat was drawn from. Kept when he leaves the chat or it is merged, so coming back shows the same place; a chat left
 // at its end opens at its end again (or on its „Nové správy“ line).
-/** Where Karchi was in a chat: the message at its top (`id`), how far below the top it was, where its drawing began. */
 export const chatSpots = new Map<string, ChatSpot>();
-export let spotWant: (ChatSpot & { key: string; tries: number }) | null = null; // { key, id, offset, drawFrom, tries }: the place the open chat still has to come back to
+export let spotWant: (ChatSpot & { key: string; tries: number }) | null = null; // the place the open chat still has to come back to
 const placesOf = new WeakMap<Ev[], Map<string, number>>(); // of a list of messages -> where those asked for stand in it
 /** Where a message stands in a chat's list (-1: nowhere in it): looked for once, however long the chat is. */
 function placeIn(msgs: Ev[], id: string | null | undefined | false): number {

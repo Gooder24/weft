@@ -122,9 +122,9 @@ export function* chunkSteps(room: string, events: KeptEv[]): Generator<void, Chu
 }
 
 /** A found message of a big chat as its copy holds it, as far as Ctrl+K reads it, with the text it lists. */
-export function slimHit(c: Chunk, k: number): { ev: KeptEv; text: string; by?: string; at?: number } {
+export function slimHit(c: Chunk, k: number): { ev: KeptEv; text: string; by?: string } {
   const s = c.slim!, text = new TextDecoder().decode(s.text.subarray(s.tat[k]!, s.tat[k + 1]!)), by = c.by?.get(k);
-  return { text, ...(by ? { by: by[0], at: by[1] } : {}), ev: { event_id: s.ids[k]!, room_id: c.room, type: 'm.room.message', sender: s.senders[s.who[k]!]!, origin_server_ts: c.ts[k]!,
+  return { text, ...(by ? { by: by[0] } : {}), ev: { event_id: s.ids[k]!, room_id: c.room, type: 'm.room.message', sender: s.senders[s.who[k]!]!, origin_server_ts: c.ts[k]!,
     content: { msgtype: 'm.text', body: text }, ...(s.old[k] ? { archived: true } : {}) } };
 }
 

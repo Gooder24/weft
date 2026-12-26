@@ -195,7 +195,7 @@ function request(dev, method, pathq, { json, stream, length, timeout = 10_000, c
  * trusted(ip, local) (default: see below), probePort, boardPorts (where scans look for another board), lan.
  */
 function createPeer(opts) {
-  const { dir, statePath, alias, deviceModel = 'Weft', onEvent = () => {}, log = () => {} } = opts;
+  const { dir, statePath, alias, onEvent = () => {}, log = () => {} } = opts;
   const tailnet = opts.tailnet || (async () => ({ self: null, peers: [] }));
   // A device of the tailnet is one tailnet() lists, and what it sends comes in over this machine's Tailscale address
   // (local; undefined when the board itself dialled it): in a local network a device may hold an address of
@@ -277,7 +277,7 @@ function createPeer(opts) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flush, 300);
   };
-  const info = () => ({ alias, version: VERSION, deviceModel, deviceType: 'desktop', fingerprint: st.fingerprint, port, protocol: 'https', download: false });
+  const info = () => ({ alias, version: VERSION, deviceModel: 'Weft', deviceType: 'desktop', fingerprint: st.fingerprint, port, protocol: 'https', download: false });
   // A device known by a certificate's fingerprint (64 hex digits, as LocalSend's) must show that certificate again.
   const call = (dev, method, pathq, o = {}) => request(dev, method, pathq, { ...o, tls: st.tls, expect: CERT_FP.test(dev.fingerprint || '') ? dev.fingerprint : null });
   const snapshot = () => ({
@@ -839,12 +839,6 @@ function createPeer(opts) {
     emit('state');
   }
 
-  function forget(fp) {
-    delete st.devices[fpKey(fp)];
-    save();
-    emit('state');
-  }
-
   /** Deletes an item from the board; one still going out (or waiting for the device's answer) is stopped with it. */
   function remove(id) {
     const at = st.items.findIndex((x) => x.id === id);
@@ -892,7 +886,7 @@ function createPeer(opts) {
     servers = [];
   }
 
-  return { start, stop, scan, send, retry, setLan, setDefault, forget, remove, respond, fileOf, state: snapshot, info, onMulticast, get port() { return port; } };
+  return { start, stop, scan, send, retry, setLan, setDefault, remove, respond, fileOf, state: snapshot, info, onMulticast, get port() { return port; } };
 }
 
 module.exports = { createPeer, safeParts, derInt, STOP_MS };

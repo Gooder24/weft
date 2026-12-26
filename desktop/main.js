@@ -1814,7 +1814,6 @@ ipcMain.handle('board', async (event, op, ...args) => {
     case 'retry': return board.retry(String(a));
     case 'default': return board.setDefault(String(a), !!b);
     case 'lan': return board.setLan(!!a);
-    case 'forget': return board.forget(String(a));
     case 'respond': return board.respond(String(a), !!b);
     case 'remove': {
       const gone = board.remove(String(a));

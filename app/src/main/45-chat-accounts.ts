@@ -58,13 +58,13 @@ export const LINKS: LinkApp[] = [
   // Any number of Gmail addresses, each its own login (multi): the bridge has no people to search.
   {
     id: 'gmail', name: 'Gmail', icon: '/gmail.ico', base: '/_bridges/gmail/_matrix/provision/v3', flow: 'google',
-    beta: true, anywhere: true, multi: true, noContactList: true, noSearch: true,
+    beta: true, anywhere: true, multi: true, noContactList: true,
     otherFlow: { google: ['password', T('Pripojiť heslom aplikácie')], password: ['google', T('Pripojiť cez Google')] },
   },
   // Outlook mail and Teams chats: any number of Microsoft accounts each, signed in separately (one bridge, two APIs).
   {
     id: 'outlook', name: 'Outlook', icon: '/outlook.png', base: '/_bridges/outlook/_matrix/provision/v3', flow: 'microsoft',
-    anywhere: true, multi: true, noContactList: true, noSearch: true,
+    anywhere: true, multi: true, noContactList: true,
   },
   {
     id: 'teams', name: 'Teams', icon: '/teams.png', base: '/_bridges/teams/_matrix/provision/v3', flow: 'microsoft',
@@ -74,7 +74,7 @@ export const LINKS: LinkApp[] = [
   // a chat starts by @name:server or a room by #alias:server in Ctrl+N (github.com/Gooder24/matrix-matrix).
   {
     id: 'matrix', name: 'Matrix', icon: '/matrix.svg', base: '/_bridges/matrix/_matrix/provision/v3', flow: 'password',
-    beta: true, anywhere: true, noContactList: true, noSearch: true,
+    beta: true, anywhere: true, noContactList: true,
     otherFlow: { password: ['token', T('Pripojiť prístupovým tokenom')], token: ['password', T('Pripojiť heslom')] },
     // The bridge (github.com/Gooder24/matrix-matrix) names its fields in English: Weft shows them in its own language,
     // and a token sign-in starts at Beeper's server.
@@ -91,7 +91,7 @@ export const LINKS: LinkApp[] = [
   // login window, out through asus as x270 blocks x.com. No contact list or search; a chat starts by @username.
   {
     id: 'x', name: 'X', icon: '/x.svg', base: '/_bridges/twitter/_matrix/provision/v3', flow: 'cookies',
-    beta: true, noContactList: true, noSearch: true,
+    beta: true, noContactList: true,
   },
   {
     id: 'discord', name: 'Discord', icon: '/discord.png', legacy: '/_bridges/discord/_matrix/provision/v1',

@@ -100,11 +100,11 @@ type Stranger = { id: string; name?: string; username?: string; since?: number; 
 export const strangers: { list: Stranger[] | null | undefined; rel: Map<string, string> | null; at: number; loading: Promise<void> | null; asking: boolean } =
   { list: undefined, rel: null, at: 0, loading: null, asking: false };
 const legacyBase = () => LINKS.find((a) => a.id === 'discord')!.legacy;
-/** Whom Karchi allowed and every friendship the bridge knows, at most once a minute (`force`: now). */
-export function loadStrangers(force = false) {
+/** Whom Karchi allowed and every friendship the bridge knows, at most once a minute. */
+export function loadStrangers() {
   if (!S.links.discord?.length) return Promise.resolve();
   if (strangers.loading) return strangers.loading;
-  if (!force && strangers.list !== undefined && Date.now() - strangers.at < 60e3) return Promise.resolve();
+  if (strangers.list !== undefined && Date.now() - strangers.at < 60e3) return Promise.resolve();
   const signal = AbortSignal.timeout(8000);
   strangers.loading = Promise.all([
     call<{ strangers?: Stranger[] }>('GET', '/strangers', undefined, legacyBase(), signal),

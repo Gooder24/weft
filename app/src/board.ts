@@ -29,11 +29,11 @@ type Board = {
   askShown?: { id: string; at: number };
 };
 type Deps = {
-  h: H; render: () => void; isOpen: () => boolean; open: () => void; contacts?: () => Contact[];
+  h: H; render: () => void; isOpen: () => boolean; open: () => void; contacts: () => Contact[];
   /** Text or files into a contact's Priamo chat as Karchi's messages. */
-  toChat?: ((room: string, what: { text: string | null; files: File[] }) => Promise<unknown>) | null;
+  toChat: (room: string, what: { text: string | null; files: File[] }) => Promise<unknown>;
   /** The localStorage key of what went to contacts ('' while no one is signed in). */
-  keep?: () => string;
+  keep: () => string;
 };
 
 const BUSY = new Set(['sending', 'receiving']);
@@ -88,7 +88,7 @@ export function statusText(it: Pick<BoardItem, 'total' | 'got' | 'targets' | 'st
   return one(targets[0]?.status || it.status);
 }
 
-export function createBoard({ h, render, isOpen, open, contacts = () => [], toChat = null, keep = () => '' }: Deps) {
+export function createBoard({ h, render, isOpen, open, contacts, toChat, keep }: Deps) {
   const api = window.desktop?.board;
   const b: Board = { st: null, sel: null, text: '', pop: null, copied: null, note: '', notes: new Map(), people: new Set(), out: null };
   // What went to contacts: kept in this window's storage per account (newest 200), next to the shell's own items.
@@ -186,7 +186,7 @@ export function createBoard({ h, render, isOpen, open, contacts = () => [], toCh
     saveSent(list);
     render();
     await Promise.all(go.map(async (t) => {
-      try { await toChat!(t.room!, { text: text ?? null, files: files ? [...files] : [] }); t.status = 'done'; } catch (err) { t.status = 'failed'; t.error = (err as Error).message; }
+      try { await toChat(t.room!, { text: text ?? null, files: files ? [...files] : [] }); t.status = 'done'; } catch (err) { t.status = 'failed'; t.error = (err as Error).message; }
     }));
     it.status = it.targets.every((t) => t.status === 'done') ? 'done' : 'failed';
     saveSent(sent());
@@ -386,7 +386,7 @@ export function createBoard({ h, render, isOpen, open, contacts = () => [], toCh
   function view() {
     if (!api) return h('div', { class: 'board' }, h('h2', {}, T('Nástenka')), h('p', {}, T('Nástenka posiela cez LocalSend, a to vie len desktopová appka Weft.')));
     const shown = devices().filter((d) => d.default || d.online);
-    const mates = toChat ? contacts() : [];
+    const mates = contacts();
     const problem = trouble();
     const list = items();
     return h('div', { class: 'board', ondragover: (e: DragEvent) => e.preventDefault(), ondrop: dropped },

@@ -17,14 +17,13 @@ export type Obj = Record<string, unknown>;
 
 /** A relation of a Matrix event (reply, edit, reaction, thread). */
 export type Relation = {
-  rel_type?: string; event_id?: string; key?: string; is_falling_back?: boolean;
+  rel_type?: string; event_id?: string; key?: string;
   'm.in_reply_to'?: { event_id?: string };
 };
 /** A file's info in a Matrix message. */
 export type MediaInfo = {
   [k: string]: unknown;
   mimetype?: string; size?: number; w?: number; h?: number; duration?: number; thumbnail_url?: string;
-  thumbnail_info?: { mimetype?: string; w?: number; h?: number; size?: number };
 };
 /** A Matrix event's content: the fields Weft reads by name; the bridges' own keys are unknown until checked. */
 export interface Content {
@@ -43,7 +42,7 @@ export interface BridgeNet { id?: string; displayname?: string; avatar_url?: str
 export interface Ev {
   event_id: string; type: string; sender: string; origin_server_ts: number; content: Content;
   state_key?: string; room_id?: string; redacts?: string;
-  unsigned?: { [k: string]: unknown; transaction_id?: string; age?: number; redacted_because?: Ev; 'm.relations'?: Obj };
+  unsigned?: { [k: string]: unknown; transaction_id?: string; redacted_because?: Ev; 'm.relations'?: Obj };
   /** Karchi's message not yet echoed by the server (its transaction id). */
   pending?: boolean | string;
   /** From the archive (old history), not the homeserver. */
@@ -228,7 +227,7 @@ export type Logins = Login[] | null | undefined;
 /** A chat app's account link (main/45-chat-accounts.ts LINKS): its bridge's provisioning API at `base`, or the legacy one at `legacy`. */
 export type LinkApp = {
   id: string; name: string; icon: string; base?: string; legacy?: string; flow?: string;
-  anywhere?: boolean; beta?: boolean; multi?: boolean; noContactList?: boolean; noSearch?: boolean; guardsRelogin?: boolean;
+  anywhere?: boolean; beta?: boolean; multi?: boolean; noContactList?: boolean; guardsRelogin?: boolean;
   otherFlow?: Record<string, [string, string]>; hints?: Record<string, string>; instructions?: string;
   fields?: Record<string, { name: string; description?: string }>; defaults?: Record<string, Record<string, string>>;
   login?: { url: string; wait_for_url_pattern: string; fields: { id: string; required: boolean; sources: { type: string; name: string; request_url_regex: string }[] }[] };
