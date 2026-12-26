@@ -91,7 +91,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   2026-12-14). EduPage and Maily are pages of their own inside Účty (`SET_PAGES`: not in the menu, their row in Účty opens
   them, „‹ Účty“ back; Karchi, 2026-12-14). Check: `features/nastavenia-jeden-tvar`; ui-check refuses rows of their own.
 - Invited people use Karchi's server through Weft.exe (`desktop/`, Tauri, never Electron for a new build (Karchi, 2026-12-22); built by `.github/workflows/windows-tauri.yml` into the
-  release `windows`; the repository variable `WEFT_SERVER` is the address it opens, `/app` of the public name). They make an account with the
+  release `windows`; the repository variable `WEFT_SERVER` is the address it opens, `/app` of the public name) or, on macOS 14 and newer, Weft.dmg (`mac-tauri.yml`, release `mac`, ad hoc signed; no call or follow windows, as WebKit has no DevTools protocol; its login windows keep a WebKit store each, `store_id`). They make an account with the
   invitation code, the homeserver's registration token (`registration_token_file` in asus `tuwunel.toml`). They reach
   asus through the Cloudflare tunnel `dell-spevnik`, whose connector runs on hp and which sends the public name to Caddy's site `http://:3482` on asus. That
   site lets only hp and dell connect and passes only an allowlist (the calendar's booking pages are 404 there until Karchi's yes): the app, Matrix's client API and the WhatsApp, Messenger,
@@ -112,7 +112,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `overenie/hostia/` (guest view, isolation).
 - `server/landing/` (in weft-api, 127.0.0.1:29338) is the public page of the public name (Karchi, 2026-12-22): what Weft
   is, for people who should not need GitHub, in Slovak or English, hosted on our server first, with the Windows
-  download and a waiting list (Mac, Android). Two editions, split as `kanal` in `tools/prehlad/tos.ts` (Karchi, 2026-12-20), named as bridges so the name says why they differ (Karchi, 2026-12-22: „anglicky a jedno slovo“), the same in the overview: Stonebridge (`stable`:
+  and Mac downloads and a waiting list (Android). Two editions, split as `kanal` in `tools/prehlad/tos.ts` (Karchi, 2026-12-20), named as bridges so the name says why they differ (Karchi, 2026-12-22: „anglicky a jedno slovo“), the same in the overview: Stonebridge (`stable`:
   only ways the networks offer themselves; none runs for guests yet, so the page says „Pripravujeme“) and Ropebridge (`fringe`, also the bridges
   they do not offer: today's four guest bridges, with the risk of a blocked account said on the page). Caddy's site `:3482` sends it `/` of a browser
   without the cookie `weft` and `/landing*`; `/app` sets that cookie and opens Weft at `/`, so the app's own addresses

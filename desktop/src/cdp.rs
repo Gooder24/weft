@@ -97,6 +97,25 @@ mod imp {
     pub fn on(_: &WebviewWindow, _: &str, _: Handler) {}
 }
 
+/// Safari's own user agent on macOS: the webview there is Safari's WebKit but leaves „Safari“ out of its agent, and a
+/// WebKit that says Chrome looks like a bot to the sites (no client hints, another engine).
+#[cfg(target_os = "macos")]
+pub fn safari_ua() -> String {
+    static UA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    UA.get_or_init(|| {
+        let version = std::process::Command::new("/usr/bin/defaults")
+            .args(["read", "/Applications/Safari.app/Contents/Info", "CFBundleShortVersionString"])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|v| v.trim().to_string())
+            .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+            .unwrap_or_else(|| "26.0".into());
+        format!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{version} Safari/605.1.15")
+    })
+    .clone()
+}
+
 /// A Chrome user agent of the webview's own Chromium (WebView2 says Edg/ in it; sites get plain Chrome).
 pub async fn chrome_ua(win: &WebviewWindow) -> String {
     let full = call(win, "Browser.getVersion", json!({}), None)

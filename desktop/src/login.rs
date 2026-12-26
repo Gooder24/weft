@@ -212,6 +212,8 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
             move |url, features| {
                 log_login(&format!("popup {}", where_(&url)));
                 let b = WebviewWindowBuilder::new(&app, format!("login-popup-{}", crate::rand_hex()), WebviewUrl::External(url)).window_features(features).title("Prihlásenie");
+                #[cfg(target_os = "macos")]
+                let b = b.user_agent(&cdp::safari_ua());
                 match b.build() {
                     Ok(w) => {
                         popups.lock().unwrap().push(w.clone());
@@ -233,8 +235,14 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
     if !script.is_empty() {
         b = b.initialization_script(&script);
     }
+    #[cfg(not(target_os = "macos"))]
     if let Some(ua) = &spec.user_agent {
         b = b.user_agent(ua);
+    }
+    // The bridge's agent is a Chrome's; on macOS the window says what it is (cdp.rs) and keeps a store of its own.
+    #[cfg(target_os = "macos")]
+    {
+        b = b.user_agent(&cdp::safari_ua()).profile_identifier(web::store_id(&profile));
     }
     #[cfg(windows)]
     {
@@ -406,6 +414,14 @@ async fn finish(win: &WebviewWindow, popups: &Popups, route: Option<&crate::rout
     }
     let keep: Vec<_> = win.cookies().unwrap_or_default().into_iter().filter(|c| DEVICE_COOKIES.contains(&c.name())).collect();
     let _ = win.clear_all_browsing_data();
+    // WebKit on macOS clears in the background: what is put back before it is done would go too
+    #[cfg(target_os = "macos")]
+    for _ in 0..40 {
+        if win.cookies().is_ok_and(|c| c.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     for c in keep {
         let _ = win.set_cookie(c);
     }

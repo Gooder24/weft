@@ -1,5 +1,6 @@
 // Weft's desktop shell: the Weft server's page in one window, with what a browser tab cannot do (login, call and
 // follow windows, the board, moving over from Beeper) behind `window.desktop`, which only that page may call.
+// Windows (WebView2) and macOS 14 or newer (WebKit; no call and follow windows there, calls.rs networks) are released.
 // What it must keep from the Electron shell (main.js, preload.js) is listed in docs/navrhy/2026-12-prepis (R4).
 //
 //   SPRAVY_URL=https://… weft          the server; else ~/.config/weft/url's first line, else the one built in
@@ -82,7 +83,7 @@ fn desktop_api(origin: &str) -> String {
     collect: (spec) => invoke('collect', {{ spec }}),
     cancelCollect: () => invoke('cancel_collect'),
     // Call and follow windows (calls.rs): one chat or profile each; forgetCalls signs them all out.
-    callNetworks: {call_nets}, call: (spec) => invoke('call', {{ spec }}), forgetCalls: () => invoke('forget_calls'),
+    callNetworks: {call_nets}, call: (spec) => invoke('call', {{ spec }}), forgetCalls: {forget_calls},
     followNetworks: {follow_nets}, follow: (spec) => invoke('follow', {{ spec }}),
     // „Prejsť z Beeperu“ (beeper/): a copy of Beeper Desktop's index.db and the cached files asked for, read in
     // pieces; beeperDone deletes the copy.
@@ -114,7 +115,7 @@ fn desktop_api(origin: &str) -> String {
     if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === 'q') {{ e.preventDefault(); invoke('quit_app'); }}
   }}, true);
   // A link to another site opens in the normal browser (on_new_window), also where the window cannot tell a link
-  // from a frame loading (WebKitGTK asks on_navigation for frames too).
+  // from a frame loading (WebKit asks on_navigation for frames too).
   addEventListener('click', (e) => {{
     const a = e.target instanceof Element && e.target.closest('a[href]');
     if (!a || e.defaultPrevented || e.button !== 0) return;
@@ -127,6 +128,8 @@ fn desktop_api(origin: &str) -> String {
         origin = serde_json::to_string(origin).unwrap(),
         call_nets = calls::networks()["call"],
         follow_nets = calls::networks()["follow"],
+        // without call windows there is nothing to sign out of (Settings → Účty leaves its row out)
+        forget_calls = if cfg!(target_os = "macos") { "undefined" } else { "() => invoke('forget_calls')" },
     )
 }
 
@@ -250,13 +253,13 @@ fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
         // Files dropped on the page reach it (the board, a chat's attachments, an .ics on the calendar), not the shell.
         .disable_drag_drop_handler()
         // Links in messages open in the normal browser; the window only ever shows the app. WebView2 asks here for
-        // the top frame alone; WebKitGTK (Linux, a developer's build) asks for every frame too, so there frames of
-        // other sites load and the page's click handler (desktop_api) sends links out instead.
+        // the top frame alone; WebKit (macOS, and Linux in a developer's build) asks for every frame too, so there frames
+        // of other sites load and the page's click handler (desktop_api) sends links out instead.
         .on_navigation(move |to| {
             if to.origin().ascii_serialization() == own {
                 return true;
             }
-            if cfg!(target_os = "linux") {
+            if cfg!(any(target_os = "linux", target_os = "macos")) {
                 return matches!(to.scheme(), "http" | "https" | "about" | "blob" | "data");
             }
             if matches!(to.scheme(), "http" | "https") {
@@ -284,6 +287,18 @@ fn open_main(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
         }
     });
     Ok(win)
+}
+
+/// The menu bar of macOS, which also gives the page Cmd+C, Cmd+V and the rest. Quit goes through `exit`, as Ctrl+Q does,
+/// so the board writes its state first (the system's own Quit ends the process at once).
+#[cfg(target_os = "macos")]
+fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    let quit = MenuItemBuilder::with_id("quit", "Quit Weft").accelerator("Cmd+Q").build(app)?;
+    let weft = SubmenuBuilder::new(app, "Weft").about(None).separator().hide().hide_others().show_all().separator().item(&quit).build()?;
+    let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
+    let window = SubmenuBuilder::new(app, "Window").minimize().maximize().fullscreen().separator().close_window().build()?;
+    MenuBuilder::new(app).items(&[&weft, &edit, &window]).build()
 }
 
 fn log_line(_line: &str) {
@@ -314,6 +329,14 @@ fn main() {
                 let _ = w.set_focus();
             }
         }));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.menu(mac_menu).on_menu_event(|app, e| {
+            if e.id() == "quit" {
+                app.exit(0);
+            }
+        });
     }
     builder
         .plugin(tauri_plugin_opener::init())

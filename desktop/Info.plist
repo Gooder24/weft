@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What Weft.app adds to the Info.plist Tauri makes: why macOS asks for the microphone, the camera and the local
+     network, and http to a Weft server on this computer. -->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Weft records voice messages you send.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Weft uses the camera when a page you open in it asks for it.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Weft sends files to your devices with LocalSend and receives them.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

@@ -4,6 +4,7 @@ import { cloth } from './cloth.ts';
 import { WORDS, type Lang } from './words.ts';
 
 export const WINDOWS = 'https://github.com/Gooder24/weft/releases/download/windows/Weft-Setup.exe';
+export const MAC = 'https://github.com/Gooder24/weft/releases/download/mac/Weft.dmg';
 const CODE = 'https://github.com/Gooder24/weft';
 type Net = { name: string; icon: string; color: string };
 // Each thread wears its network's own colour /* brand */
@@ -60,7 +61,7 @@ export function page(lang: Lang) {
     <div class="say">
       <h1>${w.h1}</h1>
       <p class="lead">${w.lead}</p>
-      <p class="does"><a class="btn main" href="#beta">${w.join}</a><a class="btn" href="${WINDOWS}">${w.get}</a></p>
+      <p class="does"><a class="btn main" href="#beta">${w.join}</a><a class="btn" href="${WINDOWS}" data-mac="${MAC}" data-get="${w.getMac}">${w.get}</a></p>
       <p class="small">${w.invite}</p>
     </div>
     <div class="loom">
@@ -101,7 +102,7 @@ export function page(lang: Lang) {
     <ul class="devices">
       <li><h3>Windows</h3><p>${w.windows}</p><a class="btn" href="${WINDOWS}">${w.download}</a></li>
       <li><h3>${w.browser}</h3><p>${w.browserText}</p><a class="btn" href="/app">${w.free}</a></li>
-      <li><h3>Mac</h3><p>${w.mac}</p><a class="btn" href="#beta" data-want="mac">${w.tell}</a></li>
+      <li><h3>Mac</h3><p>${w.mac}</p><a class="btn" href="${MAC}">${w.download}</a></li>
       <li><h3>Android</h3><p>${w.android}</p><a class="btn" href="#beta" data-want="android">${w.tell}</a></li>
     </ul>
   </section>
