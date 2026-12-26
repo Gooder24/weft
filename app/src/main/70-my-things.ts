@@ -168,4 +168,3 @@ export function thingsView(o: Overlay) {
 }
 const titleOf = (t: Item) => (t.own || sorted.get(t.url)?.title || t.text || whence(t) || T('Súbor')).slice(0, 200);
 export const openThings = () => { askNext = Date.now() + 6e5; pace = 4000; void ask(true); };
-export const thingsNote = () => T('Videá, odkazy a poznámky z chatu so sebou a z nástenky zoradí podľa témy. Otvoríš ich pod kalendárom alebo cez Ctrl+J.');

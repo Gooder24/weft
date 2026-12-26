@@ -814,7 +814,7 @@ export function receiptLogFor(r: Room, oldest: number) {
   setTimeout(async () => {
     try {
       const res = await fetch(`/_archive/rooms/${q(r.id)}/receipts?since=${oldest}`, { headers: { Authorization: `Bearer ${S.token}` } });
-      if (!res.ok) throw new Error(res.status as unknown as string);
+      if (!res.ok) throw new Error(String(res.status));
       r.receiptLog = ((await res.json()) as { receipts: Obj[] }).receipts;
       r.receiptSince = oldest;
       receiptSeq++;

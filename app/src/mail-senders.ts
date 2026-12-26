@@ -7,7 +7,7 @@
 //   sk.karchi.mail          { show: 'new' | 'all', from }: Maily shows only new mail or all of it; `from` is when Maily
 //     first counted, and only mail of the 7 days before it was new then (else he would start with a month of mail);
 //     tokens: false leaves mails with a sign-in code in the mailbox (server/connect/token-mail.ts).
-// The functions here take plain data, so `bun test app/src/mail-senders.test.ts` checks them without a browser.
+// The functions here take plain data, so `bun test tests/mail/mail-senders.test.ts` checks them without a browser.
 
 export const SENDERS = 'sk.karchi.mail.senders';
 export const SEEN_MAIL = 'sk.karchi.mail.seen';

@@ -77,7 +77,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
   const minutes = () => readingWindow()?.minutes || 10;
   // Made once: toLocaleTimeString makes a new one for every tile.
   const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' }), day = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'numeric' });
-  const pending = () => { try { return JSON.parse(localStorage.getItem(key()) || 'null'); } catch { return null; } };
+  const pending = () => parse(localStorage.getItem(key()));
   const cfg = (): Settings => ({ sources: [], hiddenStories: {}, instagram: false, ...state.doc?.settings, ...pending() });
   let windowMoved = false;
   /** Draws what an answer brought: Feed alone, unless the reading window changed. */
@@ -417,7 +417,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
     return (state.doc?.items || []).filter((i) => (i.source === 'instagram' ? c.instagram : i.source === 'youtube' ? !!state.doc?.youtubeConnected : c.sources.some((s) => s.id === i.source)) && !(i.kind === 'story' && (c.hiddenStories[i.user!] || (i.expires || (i.at || 0) + 86400000) <= now)));
   }
   const filterKey = () => `ep_feed_filter:${user()}`;
-  const filter = () => (cats().includes(localStorage.getItem(filterKey())!) ? localStorage.getItem(filterKey())! : 'all');
+  const filter = () => { const saved = localStorage.getItem(filterKey()); return saved && cats().includes(saved) ? saved : 'all'; };
   /** Whether an item belongs in tab `f`: everything, its network, or its source's topic. */
   function inCat(i: FeedItem, f: string, topicOf: Map<string, string | undefined>) { return f === 'all' || cat(i) === f || (topicOf.get(i.source!) && `topic:${topicOf.get(i.source!)}` === f); }
   // A new tab starts at its first tile (or its button when empty), so 1–9 and the arrows go on without a click.

@@ -103,7 +103,7 @@ export function railRest(strip: HTMLElement, k: number, touch: boolean) {
   const markOf = (j: number) => railMarkOf(j, n, ticks.length);
   if (railAt >= 0) for (let d = -2; d <= 2; d++) ticks[markOf(railAt) + d]?.removeAttribute('data-near');
   railAt = k;
-  for (let d = -2; d <= 2; d++) ticks[markOf(k) + d]?.setAttribute('data-near', Math.abs(d) as unknown as string);
+  for (let d = -2; d <= 2; d++) ticks[markOf(k) + d]?.setAttribute('data-near', String(Math.abs(d)));
   // A buzz for each block the finger passed (a day's longer), however fast it went: one pulse, or a pattern of them.
   if (touch) {
     const passed: number[] = [];

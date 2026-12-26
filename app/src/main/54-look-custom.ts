@@ -17,7 +17,6 @@ export type LookBg = { kind: 'color' | 'pattern' | 'photo'; value: string };
 export type LookPerson = { color?: number | string | null; shape?: number | null; radius?: number | null; bg?: LookBg | null };
 
 export const OCTAGON = 3; // a shape only picked, never given automatically (LOOK_SHAPES are the automatic ones)
-export const SHAPE_NAMES = () => [...LOOK_SHAPES, T('Osemuholník')];
 export const PATTERNS: [string, string][] = [['p1', T('Bodky')], ['p2', T('Prúžky')], ['p3', T('Mriežka')], ['p4', T('Šachovnica')], ['p5', T('Cikcak')], ['p6', T('Oblúky')]];
 /** The palette's other colours (the four of the theme come first, by their numbers). */
 export const PALETTE = ['#f28fad', '#c39bf0', '#8fa8f5', '#6fc3f0', '#5fd1b8', '#b7d96a', '#e6d35a', '#f0a35e', '#d9a679', '#e86464', '#4fa3e0', '#a3a3a3'];
@@ -275,7 +274,7 @@ export function lookPicker(user: string, title: string) {
     segs(T('Tvar správ'), shape == null ? 'auto' : 'own', [['auto', T('Automaticky')], ['own', T('Vlastný')]],
       (v) => setLook(key, v === 'auto' ? { shape: null, radius: null } : { shape: now.shape ?? 0 }), 'shape'),
     shape != null ? [
-      segs(T('Tvar'), String(shape), SHAPE_NAMES().map((name, i): [string, Child] => [String(i), [h('i', { class: `swatch shape ${i === OCTAGON ? 'look-s3' : `look-s${i}`}` }), name]]),
+      segs(T('Tvar'), String(shape), [...LOOK_SHAPES, T('Osemuholník')].map((name, i): [string, Child] => [String(i), [h('i', { class: `swatch shape ${i === OCTAGON ? 'look-s3' : `look-s${i}`}` }), name]]),
         (v) => setLook(key, { shape: Number(v) }), 'shapes'),
       shape !== 2 ? h('label', { class: 'lookslider', 'data-key': 'radius' }, h('span', {}, T('Rohy')),
         h('input', { type: 'range', min: 0, max: 20, value: String(radius), 'aria-label': T('Rohy'),

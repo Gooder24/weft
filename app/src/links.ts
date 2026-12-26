@@ -171,7 +171,7 @@ export function createLinkReader({ request, changed }: { request: (url: string) 
   const retry = (res: LinkRead | null | undefined) => res && ['error', 'timeout', 'limited'].includes(res.status) && Date.now() - (res.at || 0) > 60e3;
   return {
     /** undefined: never asked; null: being asked; else the reader's answer. */
-    get: (url: string) => (known.has(url) ? known.get(url) : undefined),
+    get: (url: string) => known.get(url),
     /** Asks for a link once; one that failed for a passing reason is asked again a minute later. */
     want(url: string) {
       if (known.has(url) && !retry(known.get(url))) return;

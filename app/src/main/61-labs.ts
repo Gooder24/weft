@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, Obj, Overlay, Room, RoomModel } from '../types.ts';
 import { founderCard, founderNote, FOUNDERS } from './72-founders.ts';
-import { openThings, thingsNote, thingsSoon, thingsView } from './70-my-things.ts';
+import { openThings, thingsSoon, thingsView } from './70-my-things.ts';
 import { INVITE, LABS, S, appOf, call, cmdInput, connectorProfile, contentOf, copyUnsure, dayLabel, dmPartner, drawnList, entries, entryAvatar, entryRooms,
   h, hiddenApps, isConnector, isNetGroup, isRedacted, jumpTo, lastFailed, messageSummary, mirrorMark, norm, openOverlay,
   pickResults, plainBody, putAccount, refreshNews, render, renderPanel, resultRow, roomModel, select, shownPart, sk, timeLabel } from './all.ts';
@@ -59,7 +59,7 @@ export function attentionSettings() {
     communities: T('Zaraď ľudí do vlastných spoločenstiev. Nájdeš ich pod zoznamom chatov alebo cez Ctrl+J.'),
     importance: T('Weft odhadne dôležitosť správy. Pravým klikom na správu ju zmeníš. Dôležité správy nájdeš pod chatmi.'),
     replies: T('Keď otázka alebo prosba v osobnom chate ostane po prečítaní dlho bez odpovede, navrhne, komu odpísať alebo sa pripomenúť. Nič neodošle.'),
-    things: thingsNote(),
+    things: T('Videá, odkazy a poznámky z chatu so sebou a z nástenky zoradí podľa témy. Otvoríš ich pod kalendárom alebo cez Ctrl+J.'),
   };
   return sk.section(T('Ľudia a správy'), ...labs.flatMap((id) => [sk.toggle({
     label: labels()[id], note: notes[id], on: labOn(id), input: { 'data-root': 'labs:' + id },

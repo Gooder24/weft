@@ -111,7 +111,7 @@ export function linkified(text: string, find: string = ''): Child[] {
   const plain = (part: string): Child => (find ? highlighted(part, find, 'found') : part);
   const out: Child[] = [];
   let at = 0;
-  // The sentence's closing punctuation after a link stays text (links.js: trimLink).
+  // The sentence's closing punctuation after a link stays text (links.ts: trimLink).
   for (const m of String(text).matchAll(LINK_RE)) {
     const url = trimLink(m[0]);
     const room = roomOfLink(url);

@@ -1,4 +1,4 @@
-// Weft's English, keyed by the Slovak text in the code (see i18n.js). `{}` stands for each ${…} in order.
+// Weft's English, keyed by the Slovak text in the code (see i18n.ts). `{}` stands for each ${…} in order.
 export default {
   "Dôležitosť správy": "Message importance",
   "Spoločenstvá": "Communities",
@@ -1671,7 +1671,7 @@ export default {
   "zatiaľ neodpísal(a)": "no answer yet",
   "Zmazať zoznam": "Delete the list",
   "odpísal(a), ukáže sa v okne na čítanie": "answered, shows in the reading window",
-  // The board (board.js)
+  // The board (app/src/board.ts)
   "a ďalších {}": "and {} more",
   "Aj v miestnej sieti": "Also on the local network",
   "doručené": "delivered",

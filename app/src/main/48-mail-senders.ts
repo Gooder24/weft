@@ -72,7 +72,6 @@ export function settleSel() {
   const first = mailRows()[0];
   if (first) { S.mailSel = first.addr; S.mailKeep = first.addr; }
 }
-export const newMailCount = () => rawCount(mailSenders(), mailRules());
 
 /** Maily counts from its first opening: older mail than the week before it starts as seen. */
 function countFrom() {
@@ -154,7 +153,7 @@ export function mailButton() {
   // Outside a reading window mail says nothing of itself, not even this row (Karchi, 2026-12-14: „nech to tam ani nie
   // je ukázané keď to nie je v okne“); Ctrl+é and Ctrl+J still open the mail.
   if (S.box !== 'inbox' || !offered.mail() || !mailThreads().length || batchWindow().cut !== Infinity) return null;
-  const n = newMailCount();
+  const n = rawCount(mailSenders(), mailRules());
   if (!n && mailPrefs().show !== 'all') return null; // all seen: nothing of it in the inbox (Karchi, 2026-12-22)
   return h('button', { class: `mailbtn${n ? ' has' : ''}`, 'data-key': '__maily', title: T('Maily od odosielateľov, o ktorých si ešte nerozhodol (aj Ctrl+J → Zobraziť: Maily). Ctrl+é otvorí všetky maily.'), onclick: () => setBox('mail') },
     icon('mail'), h('span', {}, T('Maily')),
