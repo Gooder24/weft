@@ -36,6 +36,8 @@ const EPILOG = `    weft waiting [--net NETWORK] [--days 14] [-n 20] [--all]
                                                             sends as Karchi; without --yes only says where it would go
     weft send EduPage TEXT --to TEACHER|--reply ID [--file PATH]... [--yes]
                                                             EduPage: a new message to one teacher, or an answer
+    weft send wa:+420608123456 TEXT [--yes]                 WhatsApp to a number that is not in Weft yet; --yes opens the chat
+                                                            and sends, without it only says whether the number is there
     weft mail TO [TEXT] [--subject S] [--cc CC] [--from ACCOUNT] [--file PATH]... [--yes]
                                                             a new mail from Gmail or Outlook (kept in its Sent)
     weft draft CHAT [TEXT] [--file PATH]...                 a draft (text, files) that Weft puts on top of that chat's stash;
@@ -722,6 +724,26 @@ async function openChat(mx: Matrix, text: string, reading = false): Promise<[Roo
   if (known) return [known.startsWith('!') ? await rooms.one(known) : rooms, known];
   await rooms.load();
   return [rooms, await findChat(rooms, text, reading)];
+}
+
+/** The number of `wa:+420 608 123 456` in digits, null for any other chat. As in the app (remoteAsk), 0905… is Slovak. */
+export function waNumber(chat: string) {
+  if (!/^wa:/i.test(chat)) return null;
+  const n = chat.slice(3).replace(/[\s\-().\/]/g, '');
+  const m = /^(?:\+|00)([1-9]\d{7,14})$/.exec(n) ?? /^0([1-9]\d{8})$/.exec(n);
+  if (!m) throw new Fail(`„${chat}“ nie je celé číslo: wa:+421905123456 alebo wa:0905123456 (české vždy s +420)`);
+  return n.startsWith('0') && !n.startsWith('00') ? `421${m[1]!}` : m[1]!;
+}
+
+/** Who has that number on WhatsApp, and the chat with them if there is one. Writes nothing and opens no chat. */
+async function waPerson(mx: Matrix, number: string) {
+  try {
+    const p = obj(await mx.bridge('whatsapp', 'GET', `/resolve_identifier/${q(number)}`));
+    return { id: str(p.id), name: str(or(p.name, '')), room: str(or(p.dm_room_mxid, '')) };
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) throw new Fail(`+${number} nie je na WhatsAppe`);
+    throw e;
+  }
 }
 
 /** A room id, or the one chat whose name contains `text` (an exact name wins over a partial one). Only for `reading`
@@ -2067,7 +2089,27 @@ export async function main(argv: string[], print: (text: string) => void = (text
     return out(hits, lines.length ? lines : ['(nič)']);
   }
   if (cmd === 'send') {
-    const [rooms, rid] = await openChat(mx, s('chat')!);
+    let chat = s('chat')!;
+    const number = waNumber(chat);
+    if (number) {
+      const p = await waPerson(mx, number);
+      if (!p.room) {
+        const text = (a.text as string[]).length ? await textArg(a.text as string[]) : '';
+        const files = filesArg(a.file as string[] | null);
+        if (!text && !files.length) throw new Fail('prázdny text');
+        if (s('reply') || s('to')) throw new Fail('v novom chate niet na čo odpovedať: bez --reply a --to');
+        if (!a.yes) {
+          return out({ room: null, sent: false }, [`NEODOSLANÉ. Odišlo by do nového chatu: ${p.name || 'bez mena'} (whatsapp, +${number})`, `Text: ${text}`,
+            ...files.map((f) => `Súbor: ${f.name} (${sizeOf(f.size)})`), 'Pridaj --yes, ak to Karchi chce poslať.']);
+        }
+        p.room = str(or(get(await mx.bridge('whatsapp', 'POST', `/create_dm/${q(p.id)}`), 'dm_room_mxid'), ''));
+        if (!p.room) throw new Fail(`chat s +${number} sa nepodarilo otvoriť, nič neodišlo`);
+        await mx.call('POST', `/rooms/${q(p.room)}/join`, {});
+        a.text = [text]; // stdin („-“) is read only once
+      }
+      chat = p.room;
+    }
+    const [rooms, rid] = await openChat(mx, chat);
     await rooms.written(rid, 'správu');
     const text = (a.text as string[]).length ? await textArg(a.text as string[]) : '';
     const files = filesArg(a.file as string[] | null);

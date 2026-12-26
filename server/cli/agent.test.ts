@@ -73,6 +73,12 @@ beforeAll(() => {
       const results = (rooms ?? Object.keys(ROOMS)).flatMap((k) => eventsOf(k).filter((e) => String((e.content as Json).body).includes('Prídem')).map((e) => ({ result: { ...e, room_id: k } })));
       return json({ search_categories: { room_events: { results } } });
     }
+    // The WhatsApp bridge: Jana has a chat, 420608123456 is there without one, nobody else is.
+    if (p === '/whatsapp/_matrix/provision/v3/resolve_identifier/421905111222') return json({ id: '421905111222', name: 'Jana Nová', dm_room_mxid: Object.keys(ROOMS)[0] });
+    if (p === '/whatsapp/_matrix/provision/v3/resolve_identifier/420608123456') return json({ id: '420608123456', name: 'Predajca' });
+    if (p === '/whatsapp/_matrix/provision/v3/create_dm/420608123456') return json({ dm_room_mxid: Object.keys(ROOMS)[0] });
+    if (req.method === 'POST' && p.endsWith('/join')) return json({});
+    if (req.method === 'PUT' && p.includes('/send/m.room.message/')) return (put = await req.json()), json({ event_id: '$new' });
     if (p === '/_matrix/client/v1/media/download/x/foto') return new Response('PNG');
     const m = /^\/rooms\/([^/]+)\/(state|messages|event)(?:\/(.+))?$/.exec(p);
     if (m && ROOMS[m[1]!]) {
@@ -102,6 +108,28 @@ async function weft(args: string[], input?: string) {
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return { out, err, code };
 }
+
+describe('weft send wa:NUMBER', () => {
+  const T = ['Dobrý deň'];
+  test('without --yes it opens no chat and sends nothing; an unknown number and half a number say so', async () => {
+    const [dry, nobody, half] = await Promise.all([weft(['send', 'wa:+420 608 123 456', ...T]), weft(['send', 'wa:0905999999', ...T]), weft(['send', 'wa:608123456', ...T])]);
+    expect(dry.out).toContain('NEODOSLANÉ. Odišlo by do nového chatu: Predajca (whatsapp, +420608123456)');
+    expect(nobody.err).toContain('+421905999999 nie je na WhatsAppe');
+    expect(half.err).toContain('nie je celé číslo');
+    expect(asked.filter((x) => x.includes('create_dm') || x.includes('/send/') || x.endsWith('/join'))).toEqual([]);
+    expect(put).toBeNull();
+  });
+  test('--yes opens the chat and sends once; a known number uses its chat', async () => {
+    const { out, code } = await weft(['send', 'wa:+420608123456', '--yes', '-'], 'Dobrý deň');
+    expect([code, out]).toEqual([0, expect.stringContaining('odoslané do')]);
+    expect(put).toMatchObject({ body: 'Dobrý deň' });
+    expect(asked.filter((x) => x.includes('create_dm') || x.includes('/send/')).length).toBe(2);
+    asked = [];
+    await weft(['send', 'wa:0905 111 222', ...T, '--yes']);
+    expect(asked.some((x) => x.includes('create_dm'))).toBe(false);
+    expect(asked.filter((x) => x.includes('/send/')).length).toBe(1);
+  });
+});
 
 describe('weft waiting', () => {
   test('lists who had the last word or mentioned him, those who asked first; thanks, bots and low chats apart', async () => {

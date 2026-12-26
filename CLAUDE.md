@@ -701,7 +701,7 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   default to automatic subject accents unless explicitly disabled. Checks: `overenie/shared-workspace/run.sh`.
 - `server/cli/weft.ts` is `weft`, Weft for agents (TypeScript on Bun since 2026-12-01; `args.ts` reads the command
   line as argparse did, `zoned.ts` keeps Europe/Bratislava times): chats, read, search, draft, send (with files;
-  EduPage `--to` a teacher or `--reply`), Gmail mail, calendar. `tools/deploy-api` copies it with weft-api and writes
+  EduPage `--to` a teacher or `--reply`; `wa:+420…` a WhatsApp number without a chat), Gmail mail, calendar. `tools/deploy-api` copies it with weft-api and writes
   asus `~/matrix-spike/cli/weft`, the launcher every machine runs through karchi-skills `weft/` (over `ssh asus`); its
   own device „Weft: agenti“, token in `~/matrix-spike/cli/token`. Drafts go to account data `sk.karchi.drafts`; Weft puts
   each on top of the chat's stash once (only `weft` prunes that list), with the agent's
