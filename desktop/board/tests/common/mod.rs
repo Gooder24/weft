@@ -24,8 +24,15 @@ pub fn tmpdir(name: &str) -> PathBuf {
     d
 }
 
+/// Never one a scan asks by itself (LocalSend's and the four a board may hold): Windows gives those out too, and a
+/// board there would be found by the tests running beside it.
 pub async fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port()
+    loop {
+        let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+        if !(weft_board::PORT..=weft_board::PORT + 4).contains(&port) {
+            return port;
+        }
+    }
 }
 
 pub async fn until<T>(ms: u64, mut f: impl FnMut() -> Option<T>) -> T {
