@@ -893,8 +893,7 @@ aside; there is no `build.json` then, so `--check` says so. Checks:
 - `~/matrix-spike` has one owner thread at a time. Back up before every write there.
 - Listen only on the Tailscale IP or localhost. Kill only PIDs you started. Keep the bridges' MemoryMax.
 - Don't disturb the x270 desktop. Screenshots of his chats stay on his machines and get deleted.
-- Decisions that need Karchi go to his inbox (asus `~/inbox/inbox.md`, skill `priority`), not as blocking
-  questions.
+- Decisions that need Karchi go at the end of the reply and wait in the thread, not as blocking questions.
 
 ## Testing
 
