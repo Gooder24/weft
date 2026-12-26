@@ -202,7 +202,7 @@ export class Parser {
 
   private parseInto(argv: string[], out: Parsed, extras: string[]) {
     for (const o of this.opts) if (o.dest !== 'help') out[o.dest] = o.default;
-    for (const p of this.pos) out[p.dest] = p.nargs === '?' ? null : null;
+    for (const p of this.pos) out[p.dest] = null;
     const seen = new Set<string>();
     const pending = [...this.pos];
     let commandSeen = false;
@@ -214,7 +214,7 @@ export class Parser {
       else if (arg === '--') kinds.push('-'), (dashes = true);
       else kinds.push(this.optionOf(arg) ? 'O' : 'A');
     }
-    const value = (dest: string, type: Convert, s: string, flag: string) => {
+    const value = (type: Convert, s: string, flag: string) => {
       if (!type) return s;
       try {
         return convert(type, s);
@@ -245,8 +245,8 @@ export class Parser {
       for (const [p, vals] of plan) {
         pending.shift();
         seen.add(p.dest);
-        if (p.nargs === null || p.nargs === '?') out[p.dest] = vals.length ? value(p.dest, p.type, vals[0]!, p.dest) : null;
-        else out[p.dest] = vals.map((v) => String(value(p.dest, p.type, v, p.dest)));
+        if (p.nargs === null || p.nargs === '?') out[p.dest] = vals.length ? value(p.type, vals[0]!, p.dest) : null;
+        else out[p.dest] = vals.map((v) => String(value(p.type, v, p.dest)));
       }
       return i;
     };
@@ -303,7 +303,7 @@ export class Parser {
         raw = argv[k + 1]!;
         k += 2;
       }
-      const v = value(o.dest, o.type, raw, flag);
+      const v = value(o.type, raw, flag);
       if (o.kind === 'append') out[o.dest] = [...((out[o.dest] as string[] | null) ?? []), String(v)];
       else out[o.dest] = v as Value;
     }

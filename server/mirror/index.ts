@@ -33,7 +33,7 @@ import { env, envInt, expandHome } from '../lib/config.ts';
 import { type Call, HttpError, homeserver, homeserverRaw, MINT, q, tokenLogin } from '../lib/hs.ts';
 import { arr, obj, str } from '../lib/py.ts';
 import { openDb } from '../lib/sqlite.ts';
-import { EYE_SCHEMA, Eye, type Read } from './eye.ts';
+import { EYE_SCHEMA, Eye, refused, type Read } from './eye.ts';
 import { PAST_SCHEMA, PastSender, type PastSource, Stopped } from './past.ts';
 import { READERS_SCHEMA, RESPONSES, Readers, commandOf, voteOf } from './readers.ts';
 
@@ -416,7 +416,7 @@ export class Mirror {
     if (ev.type === 'm.room.redaction') return ev.sender === this.me.user ? undefined : this.removed(it, ev.redacts || str(c.redacts), ev);
     const rel = relOf(c);
     // Whoever writes or reacts there has read it, also when their network sends no receipts.
-    if (ev.sender !== this.me.user && ev.type !== 'com.beeper.message_send_status') this.readThere(it, ev.type === 'm.reaction' ? { who: ev.sender, event: str(rel.event_id) } : { who: ev.sender, ts: ev.origin_server_ts });
+    if (ev.sender !== this.me.user) this.readThere(it, ev.type === 'm.reaction' ? { who: ev.sender, event: str(rel.event_id) } : { who: ev.sender, ts: ev.origin_server_ts });
     if (ev.type === 'm.reaction' && ev.sender === this.me.user) this.readers.own(it, str(rel.event_id));
     if (ev.type === 'm.reaction') {
       if (!str(rel.key).startsWith('👍')) return;
@@ -596,7 +596,7 @@ export class Mirror {
     } catch (e) {
       if (e instanceof Stopped) return ids;
       // The homeserver said no for good (a room he left, a message it does not take): this one is given up and shown.
-      if (e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 401) {
+      if (refused(e)) {
         log.error(`${job.kind} refused`, e.status, str(e.body.errcode));
         const out = job.kind === 'out' || job.kind === 'announce';
         if (['copy', 'out', 'announce', 'intro'].includes(job.kind)) this.failed(it, job.src, out ? it.room : it.to_room, str(e.body.error) || String(e.status), out);

@@ -67,17 +67,14 @@ function offerWay(uris: string[], post: string): Offer {
   if (https && /(^|[\s,;])List-Unsubscribe=One-Click([\s,;]|$)/i.test(post)) return { how: 'click', url: https };
   const mailto = uris.find((u) => /^mailto:/i.test(u));
   if (mailto) {
-    let url: URL | null = null;
-    try {
-      url = new URL(mailto);
-    } catch {}
+    const url = new URL(mailto);
     let to = '';
     try {
-      to = url ? decodeURIComponent(url.pathname) : '';
+      to = decodeURIComponent(url.pathname);
     } catch {} // broken %-escapes: no address
     if (/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(to)) {
-      const subject = url?.searchParams.get('subject')?.trim() || 'unsubscribe';
-      const text = url?.searchParams.get('body')?.trim() || 'unsubscribe';
+      const subject = url.searchParams.get('subject')?.trim() || 'unsubscribe';
+      const text = url.searchParams.get('body')?.trim() || 'unsubscribe';
       return { how: 'mail', to, subject, text };
     }
   }

@@ -13,7 +13,7 @@ import { guessType } from '../lib/mimetypes.ts';
 import { byCodePoint, isRecord } from '../lib/py.ts';
 import { Zip, type ZipEntry } from '../lib/zip.ts';
 import { open, write } from './db.ts';
-import { backupBeside, bump, digest, norm, packed, pathSuffix, storeFile, type Counter } from './importing.ts';
+import { backupBeside, bump, digest, norm, overlap, packed, pathSuffix, storeFile, type Counter } from './importing.ts';
 
 /** What import_messenger.py raised for a refused export (its traceback's last line names it). */
 export class ValueError extends Error {
@@ -106,11 +106,6 @@ export function portals(path: string | null): Room[] {
   }
 }
 
-const overlap = <T>(a: Set<T>, b: Set<T>) => {
-  let n = 0;
-  for (const x of a) if (b.has(x)) n++;
-  return n;
-};
 /** sorted(pairs, key=score, reverse=True): stable, ties keep their order. */
 const rank = <T>(xs: T[], score: (x: T) => number) => xs.map((x) => [score(x), x] as const).sort((a, b) => b[0] - a[0]);
 

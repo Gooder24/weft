@@ -11,7 +11,7 @@ import { basename, dirname, join } from 'node:path';
 import { domainToASCII } from 'node:url';
 import { isoMs, isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pyRepr, pySlice, pyStr, pyStrip, truthy, unquote, urlsplit, urlunsplit } from '../lib/py.ts';
 import { decodeHTML } from 'entities';
-import { DISCORD_CDN, mediaName } from '../archive/core.ts';
+import { DISCORD_CDN, HISTORY_VISIBLE, NATIVE_DUPLICATE, mediaName } from '../archive/core.ts';
 import { guessType } from '../lib/mimetypes.ts';
 import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
 import { MINT, mintCommand } from '../lib/hs.ts';
@@ -1183,14 +1183,6 @@ async function matrixRaw(mx: Matrix, rid: string, limit: number) {
   return list(r.chunk ?? []).map(obj).reverse().filter((ev) => get(or(get(or(ev.content, {}), 'm.relates_to'), {}), 'rel_type') !== 'm.replace');
 }
 
-// The archive's own conditions (server/archive/core.ts), so an export row the homeserver also has shows once.
-const NATIVE_DUPLICATE = `EXISTS (SELECT 1 FROM messages n JOIN chats nc ON nc.id=n.chat
-    WHERE nc.room=c.room AND nc.source IN ('matrix','bridge')
-      AND n.ts >= (m.ts/1000)*1000 AND n.ts < (m.ts/1000)*1000+1000
-      AND (n.ts=m.ts OR n.body=m.body))`;
-const HISTORY_VISIBLE = `(c.source!='history' OR c.room LIKE 'archive:%' OR NOT EXISTS (
-    SELECT 1 FROM history_native hn JOIN messages n ON n.id=hn.native_id WHERE hn.message=m.id))`;
-
 type FileRow = { id: number; name: string; kind: string; mime: string; size: number; here: boolean; w?: number; h?: number; dur?: number };
 
 /** {message id: [{id, name, kind, mime, size}]} of the attachments Weft can download (/_archive/media/{id}). */
@@ -1593,7 +1585,7 @@ function filesArg(paths: string[] | null, limit = MAX_FILE): Upload[] {
     }
     if (!isFile) throw new Fail(`súbor ${path} neexistuje`);
     const size = statSync(path).size;
-    const name = basename(path.endsWith('/') ? `${path}x` : path) === 'x' && path.endsWith('/') ? '' : path.slice(path.lastIndexOf('/') + 1);
+    const name = basename(path);
     if (size > limit) throw new Fail(`${name} má ${sizeOf(size)}, viac ako ${Math.floor(limit / 2 ** 20)} MB`);
     out.push({ name, mimetype: guessType(name) ?? 'application/octet-stream', size, data: new Uint8Array(readFileSync(path)) });
   }
@@ -2249,7 +2241,6 @@ export async function main(argv: string[], print: (text: string) => void = (text
     return out(items, lines.length ? lines : ['(nič nečaká)']);
   }
   if (cmd === 'drafts') {
-    let stash = await mx.account(STASH);
     const clear = s('clear');
     if (clear) {
       let rooms: Rooms, rid: string;
@@ -2268,7 +2259,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
       await mx.putAccount(DRAFTS, { items: items.filter((x) => x.room !== rid) });
       // The agents' items in the stash get a tombstone, as Weft's own removal does; Karchi's stay. Read again right
       // before writing: a window's change made meanwhile is kept (and windows re-apply theirs anyway).
-      stash = await mx.account(STASH);
+      const stash = await mx.account(STASH);
       const at = Date.now();
       const gone: Json = Object.fromEntries(Object.entries(obj(or(stash.gone, {}))).filter(([, v]) => typeof v === 'number' && at - v < STASH_GONE_MS));
       const stashItems = list(or(stash.items, [])).map(obj);
@@ -2277,6 +2268,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
       await mx.putAccount(STASH, { items: stashItems.filter((it) => !(typeof it.id === 'string' && Object.hasOwn(gone, it.id))), gone });
       return out({ cleared: rid }, [`koncepty agentov v ${await rooms.name(rid)} zmazané`]);
     }
+    const stash = await mx.account(STASH);
     const order = (x: Json) => Number(or(or(x.pos, x.at), 0));
     const items = list(or(stash.items, [])).map(obj).sort((x, y) => order(y) - order(x));
     const waiting = list((await mx.account(DRAFTS)).items ?? []).map(obj).filter((x) => !adopted(stash, x));

@@ -1,9 +1,8 @@
 // The archive's files: what a stored photo or video is (probe), its thumbnails (ffmpeg instead of Pillow: the same
 // crop, size limits and EXIF turn), the homeserver's photos copied to ./media/matrix, and a collected Discord file
 // fetched once when Weft asks for it.
-import type { Database } from 'bun:sqlite';
+import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
-import { Database as Sqlite } from 'bun:sqlite';
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { guessExtension, guessType, splitext } from '../lib/mimetypes.ts';
@@ -319,7 +318,7 @@ export async function fixSizes(c: Database, paths: Paths, log = console.log) {
 const discordLocks = new Locks();
 
 function discordToken(bridgeDb: string) {
-  const b = new Sqlite(bridgeDb, { readonly: true });
+  const b = new Database(bridgeDb, { readonly: true });
   try {
     const row = b.query("SELECT discord_token FROM user WHERE discord_token IS NOT NULL AND discord_token != ''").values()[0];
     if (!row) throw new Error('the Discord bridge is not logged in');

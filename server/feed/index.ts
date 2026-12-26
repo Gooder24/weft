@@ -397,10 +397,11 @@ export function feedService(opts: FeedOptions): Service {
 
   type FeedDoc = Obj & { items: Item[]; users: Obj[] };
 
-  function document(ctx: Ctx) {
+  function publicDocument(ctx: Ctx) {
     const cfg = settings(ctx);
     const doc = read<FeedDoc>(ctx, 'feed.json', { day: '', items: [], users: [], errors: [], at: 0 });
-    const locked = !windowActive(readingWindow(ctx));
+    const w = readingWindow(ctx);
+    const access = windowActive(w);
     const sources = new Set(iter(cfg.sources).map((s) => at(s, 'id')));
     const now = nowMs();
     const youtube = ytConnected(ctx);
@@ -409,21 +410,12 @@ export function feedService(opts: FeedOptions): Service {
     const hidden = (i: Item) => at(i, 'kind') === 'story' && isHidden(cfg, get(i, 'user'));
     return {
       ...doc,
-      items: locked ? [] : available.filter((i) => !hidden(i)),
+      items: access ? available.filter((i) => !hidden(i)) : [],
       // The authenticated person keeps hidden stories for reversible offline filters.
-      hiddenItems: locked ? [] : available.filter(hidden),
-      settings: cfg, locked, busy: lock(ctx).going !== null, today: today(), due: due(ctx, cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
-    };
-  }
-
-  function publicDocument(ctx: Ctx) {
-    const doc = document(ctx);
-    const w = readingWindow(ctx);
-    const access = windowActive(w);
-    return {
-      ...doc, policy: policy(ctx), items: access ? doc.items : [], hiddenItems: access ? doc.hiddenItems : [], access, canOpen: canOpen(w),
-      locked: !access && !canOpen(w), window: w, now: nowMs(), instagramPaused: igPaused,
-      instagramConnected: !igPaused && isFile(igSession(ctx)), youtubeConnected: ytConnected(ctx),
+      hiddenItems: access ? available.filter(hidden) : [],
+      settings: cfg, busy: lock(ctx).going !== null, today: today(), due: due(ctx, cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
+      policy: policy(ctx), access, canOpen: canOpen(w), locked: !access && !canOpen(w), window: w, now,
+      instagramPaused: igPaused, instagramConnected: !igPaused && isFile(igSession(ctx)), youtubeConnected: youtube,
     };
   }
 
@@ -490,8 +482,8 @@ export function feedService(opts: FeedOptions): Service {
   /** A pasted address as a stored source, checked that it answers: an X profile, a YouTube channel's feed, or an
    *  RSS/Atom address as it is. */
   async function resolveSource(url: string, name: string): Promise<Obj> {
-    if (['x.com', 'twitter.com'].includes(xHost(url)) && !xHandle(url)) throw new PyValueError('not an X profile');
     let handle = xHandle(url);
+    if (['x.com', 'twitter.com'].includes(xHost(url)) && !handle) throw new PyValueError('not an X profile');
     if (handle) {
       const posts = await xPosts(handle);
       const wanted = handle.toLowerCase();
@@ -514,8 +506,12 @@ export function feedService(opts: FeedOptions): Service {
   }
 
   async function sourceItems(source: Obj, follows: Set<string>) {
-    if (get(source, 'kind') === 'x') lower(at(source, 'handle')); // what x_items asks first, before the network
-    return get(source, 'kind') === 'x' ? xItems(await xPosts(at(source, 'handle') as string), source, follows) : parseFeed(await publicBytes(at(source, 'url') as string), source);
+    if (get(source, 'kind') === 'x') {
+      const handle = at(source, 'handle');
+      lower(handle); // what x_items asks first, before the network
+      return xItems(await xPosts(handle as string), source, follows);
+    }
+    return parseFeed(await publicBytes(at(source, 'url') as string), source);
   }
 
   // -------------------------------------------------------------- Instagram

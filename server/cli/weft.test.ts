@@ -1,7 +1,4 @@
-// weft's own rules: what the old weft.py printed for the same input (taken from it before it went, 2026-12), the
-// repeat flags as overenie/calendar-repeat/cli_rules.py checked them, and the calendar read as Weft reads it
-// (app/src/calendar.ts), as overenie/calendar-repeat/parity.py did. The whole CLI against weft.py:
-// overenie/prepis-faza2/diff.ts.
+// weft's own rules: CLI parsing, repeat flags, and calendar parity with app/src/calendar.ts.
 process.env.TZ = 'Europe/Bratislava';
 import { describe, expect, test } from 'bun:test';
 import { Parser } from '../lib/args.ts';

@@ -8,7 +8,6 @@ import { find, findall, findtext, parseXml } from './xml.ts';
 
 export type Obj = Record<string, unknown>;
 export type Item = Obj & { id: string };
-export type Source = Obj & { id: string; url: string };
 
 /** Python's AttributeError and KeyError: data of the wrong shape (a failed source, or a 500 where feed.py had one). */
 export class PyAttributeError extends Error {

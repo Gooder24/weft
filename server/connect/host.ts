@@ -404,8 +404,8 @@ export class Host {
    *  automaticky tie predošlé emaily čo som ich unsubscribe“): once for each word, and never of someone who writes
    *  through a discussion list, as nobody was unsubscribed there. */
   private pastDue(addr: string, since: number) {
-    const state = this.optout(addr)?.state;
-    return !!state && state !== 'group' && !this.optout(addr)?.group && this.kv(`past:${addr}`) !== String(since);
+    const o = this.optout(addr);
+    return !!o?.state && o.state !== 'group' && !o.group && this.kv(`past:${addr}`) !== String(since);
   }
 
   /** The sender's old mail waits for Trash too, except what may be worth keeping: a file, an order, an invoice. */
@@ -445,8 +445,8 @@ export class Host {
       this.db.query("DELETE FROM trash WHERE connector = 'codes' AND done = 0").run();
       return 0;
     }
-    const rows = this.archive.query<{ rowid: number; id: string; ts: number; body: string; network: string; me: number; files: number }, [number]>(`SELECT m.rowid AS rowid, m.id AS id, m.ts AS ts,
-      substr(m.body, 1, 8000) AS body, c.network AS network, m.me AS me, EXISTS (SELECT 1 FROM message_media x WHERE x.message = m.id) AS files
+    const rows = this.archive.query<{ rowid: number; id: string; ts: number; body: string; me: number; files: number }, [number]>(`SELECT m.rowid AS rowid, m.id AS id, m.ts AS ts,
+      substr(m.body, 1, 8000) AS body, m.me AS me, EXISTS (SELECT 1 FROM message_media x WHERE x.message = m.id) AS files
       FROM messages m JOIN chats c ON c.id = m.chat WHERE m.rowid > ? AND c.network IN ('gmail', 'outlook') ${this.notGone()} ORDER BY m.rowid LIMIT 2000`);
     const add = this.db.query("INSERT OR IGNORE INTO trash (mail, connector, ts) VALUES (?, 'codes', ?)");
     let added = 0;
@@ -532,10 +532,10 @@ export class Host {
   }
 
   private async ownerToken(fresh: boolean) {
-    const kept = this.db.query<{ value: string }, []>("SELECT value FROM kv WHERE key = 'owner_token'").get()?.value;
+    const kept = this.kv('owner_token');
     if (kept && !fresh) return kept;
     const token = await this.opts.matrix.login('WEFT_CONNECT', 'Weft: konektory');
-    this.db.query("INSERT INTO kv VALUES ('owner_token', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(token);
+    this.setKv('owner_token', token);
     return token;
   }
 
@@ -618,18 +618,18 @@ export class Host {
 
   /** Once per TRACKS: the tracking connectors forget their shipments and read their BACK again. */
   private retrack() {
-    if (this.db.query<{ value: string }, []>("SELECT value FROM kv WHERE key = 'tracks'").get()?.value === TRACKS) return;
+    if (this.kv('tracks') === TRACKS) return;
     this.db.transaction(() => {
       this.db.exec('DELETE FROM tracks; DELETE FROM links;');
       for (const c of this.opts.connectors) if (c.tracks) this.db.query('DELETE FROM cursors WHERE connector = ?').run(c.id);
-      this.db.query("INSERT INTO kv VALUES ('tracks', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(TRACKS);
+      this.setKv('tracks', TRACKS);
     })();
   }
 
   /** A connector with a new `rev` reads its `back` again (what it reads then is `revising` until it reached the end). */
   private revise(c: Connector) {
     if (!c.rev || this.revising.has(c.id)) return;
-    if (this.db.query<{ value: string }, [string]>('SELECT value FROM kv WHERE key = ?').get(`rev:${c.id}`)?.value === c.rev) return;
+    if (this.kv(`rev:${c.id}`) === c.rev) return;
     this.db.query('DELETE FROM cursors WHERE connector = ?').run(c.id);
     this.revising.add(c.id);
   }
@@ -668,10 +668,10 @@ export class Host {
   private async putInvite(c: Connector, item: Item) {
     const key = `invite:${c.id}:${item.thread}`;
     const json = JSON.stringify(item.invite);
-    if (this.db.query<{ value: string }, [string]>('SELECT value FROM kv WHERE key = ?').get(key)?.value === json) return;
+    if (this.kv(key) === json) return;
     const room = await this.room(c, item);
     await this.opts.matrix.call('PUT', `/rooms/${q(room)}/state/${INVITE}/`, item.invite);
-    this.db.query('INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, json);
+    this.setKv(key, json);
   }
 
   /** A chat that takes Karchi's messages says so in its room (REPLY) once its first mail that takes replies came. */
@@ -758,7 +758,7 @@ export class Host {
     const last = rows.at(-1);
     if (last) this.db.query('INSERT INTO cursors VALUES (?, ?) ON CONFLICT (connector) DO UPDATE SET rowid = excluded.rowid').run(c.id, last.rowid);
     if (rows.length < 2000 && this.revising.delete(c.id)) {
-      this.db.query('INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(`rev:${c.id}`, c.rev!);
+      this.setKv(`rev:${c.id}`, c.rev!);
     }
     return posted;
   }

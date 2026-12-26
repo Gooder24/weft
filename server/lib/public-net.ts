@@ -90,9 +90,6 @@ export async function publicGet(
   let current = new URL(url);
   for (let hop = 0; ; hop++) {
     if (current.protocol !== 'http:' && current.protocol !== 'https:') throw new Error(`not http: ${current.protocol}`);
-    // A literal IP is never looked up: judge it here.
-    const literal = current.hostname.replace(/^\[|\]$/g, '');
-    if (isIP(literal) && !isGlobal(literal)) throw new Error('that address is not on the internet');
     const res = await publicOnce(current, headers, timeoutMs, maxBytes);
     const location = res.headers.location;
     if (res.status >= 300 && res.status < 400 && location) {

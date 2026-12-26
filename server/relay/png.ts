@@ -1,21 +1,10 @@
 // The few PNG operations the relay needs on Chromium's screenshots: read the pixels (8-bit RGB or RGBA, not
 // interlaced, as Chromium writes them), cut off the bottom, count colours and write it back as RGB.
-import { deflateSync, inflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 
 export type Image = { width: number; height: number; rgb: Uint8Array };
 
 const SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
-
-const CRC = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-function crc32(bytes: Uint8Array) {
-  let c = 0xffffffff;
-  for (const b of bytes) c = CRC[(c ^ b) & 255]! ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
 
 export function decode(png: Uint8Array): Image {
   if (png.length < 8 || SIGNATURE.some((b, i) => png[i] !== b)) throw new Error('not a PNG');

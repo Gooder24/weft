@@ -1,4 +1,5 @@
 // Small pieces every Weft service on Bun.serve shares: the caller's token, JSON answers and one error shape.
+import { isRecord } from './py.ts';
 
 /** The Matrix token of a request: `Authorization: Bearer …`, else the `access_token` query like Matrix allows. */
 export function bearer(req: Request) {
@@ -17,7 +18,7 @@ export const fail = (status: number, error: string) => json({ error }, status);
 export async function body(req: Request): Promise<Record<string, unknown> | null> {
   try {
     const data: unknown = await req.json();
-    return typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+    return isRecord(data) ? data : null;
   } catch {
     return null;
   }

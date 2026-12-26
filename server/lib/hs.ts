@@ -6,6 +6,7 @@
 //   await call('GET', `/_matrix/client/v3/user/${q(me.user)}/account_data/${KEY}`, undefined, me.token);
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isRecord } from './py.ts';
 
 /** The minter beside this copy (server/homeserver/mint-login-token.ts). */
 export const MINT = join(import.meta.dir, '..', 'homeserver', 'mint-login-token.ts');
@@ -14,7 +15,6 @@ export const MINT = join(import.meta.dir, '..', 'homeserver', 'mint-login-token.
 export const mintCommand = (path: string) => (path.endsWith('.py') ? ['python3', path] : [process.execPath, path]);
 
 type Json = Record<string, unknown>;
-const isRecord = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Python's urllib.parse.quote(s, safe=""): also ! ' ( ) * are escaped, so ids and paths come out the same. */
 export const q = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);

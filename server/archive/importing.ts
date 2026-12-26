@@ -89,3 +89,8 @@ export const isFile = (path: string) => {
     return false;
   }
 };
+export const overlap = <T>(a: Set<T>, b: Set<T>) => {
+  let n = 0;
+  for (const x of a) if (b.has(x)) n++;
+  return n;
+};

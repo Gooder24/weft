@@ -11,7 +11,7 @@ import { isRecord, PY_SPACE } from '../lib/py.ts';
 import { Zip, type ZipEntry } from '../lib/zip.ts';
 import { ADD_MEDIA } from './core.ts';
 import { backupTo, write, type Row } from './db.ts';
-import { storeFile, splitextSuffix } from './importing.ts';
+import { overlap, storeFile, splitextSuffix } from './importing.ts';
 import { strftime } from './local.ts';
 import { probe } from './media.ts';
 
@@ -71,16 +71,10 @@ function bridgeRooms(spike: string, bridge: string): Portal[] {
   }
 }
 
-const shared = (a: Set<number>, b: Set<number>) => {
-  let n = 0;
-  for (const x of a) if (b.has(x)) n++;
-  return n;
-};
-
 /** The portal that shares the most send times with the thread; by name only when no message overlaps (a chat that
  *  started after the export): the group's title, or the other person of a one-to-one chat. */
 function matchRoom(portals: Portal[], title: string, people: Set<string>, secs: Set<number>) {
-  const ranked = portals.map((p) => [shared(p.secs, secs), p] as const).sort((a, b) => b[0] - a[0]);
+  const ranked = portals.map((p) => [overlap(p.secs, secs), p] as const).sort((a, b) => b[0] - a[0]);
   const best = ranked[0]?.[0] ?? 0, runner = ranked[1]?.[0] ?? 0;
   // A few shared seconds can be chance: the winner needs them and twice as many as any other room.
   if (best && best >= Math.min(3, ranked[0]![1].secs.size) && best >= 2 * runner) return ranked[0]![1].room;

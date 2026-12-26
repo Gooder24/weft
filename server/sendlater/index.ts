@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { Service } from '../api/service.ts';
 import { logger } from '../api/service.ts';
 import { env, envInt, expandHome } from '../lib/config.ts';
@@ -38,16 +39,6 @@ const isNum = (v: unknown) => v === undefined || v === null || typeof v === 'num
 /** An item Weft could have written: its content an object, `at` a number, `gap` and `seq` numbers when given. Any
  *  other is never sent (Python's service stopped at it). */
 const wellFormed = (it: Item) => isRecord(it.content) && typeof it.at === 'number' && isNum(it.gap) && isNum(it.seq);
-/** Python's == on JSON values (key order does not matter). */
-const same = (a: unknown, b: unknown): boolean => {
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]));
-  if (isRecord(a) || isRecord(b)) {
-    if (!isRecord(a) || !isRecord(b)) return false;
-    const ka = Object.keys(a);
-    return ka.length === Object.keys(b).length && ka.every((k) => k in b && same(a[k], b[k]));
-  }
-  return a === b;
-};
 
 export async function items(call: Call, token: Token, user: string): Promise<Item[]> {
   try {
@@ -180,7 +171,7 @@ export async function sendDue(call: Call, token: Token, user: string, now: numbe
         if (!why && cs.some((c) => t(failed(c)) && !t(sent(c)))) why = 'the reply it was scheduled with did not go';
         if (!why && cs.some((c) => !t(sent(c)))) {
           // Its reply goes later (or later in this round): this part waits for it.
-          if (!waited.has(it.id) && cs.some((c) => queue.some((x) => same(x, c)))) {
+          if (!waited.has(it.id) && cs.some((c) => queue.some((x) => isDeepStrictEqual(x, c)))) {
             waited.add(it.id);
             queue.push(it);
           }

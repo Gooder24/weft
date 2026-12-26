@@ -82,7 +82,7 @@ export class Eye {
     let row = r.event ? this.m.get<{ id: number }>('SELECT max(id) id FROM sent WHERE item = ? AND dst = ?', it.id, r.event)?.id ?? 0 : 0;
     if (!row) {
       // What they wrote themselves, Karchi's words to them or an edit: everything copied before it is read.
-      const ts = r.ts ?? Number(obj(await this.m.api('GET', `/rooms/${q(it.to_room)}/event/${q(r.event!)}`).catch((e) => { if (e instanceof HttpError && e.status < 500 && e.status !== 429 && e.status !== 401) return {}; throw e; })).origin_server_ts) ?? 0;
+      const ts = r.ts ?? Number(obj(await this.m.api('GET', `/rooms/${q(it.to_room)}/event/${q(r.event!)}`).catch((e) => { if (e instanceof HttpError && e.status < 500 && e.status !== 429 && e.status !== 401) return {}; throw e; })).origin_server_ts);
       row = this.m.get<{ id: number }>('SELECT max(id) id FROM sent WHERE item = ? AND at <= ?', it.id, ts || 0)?.id ?? 0;
     }
     if (!row || row <= (this.m.get<{ row: number }>('SELECT row FROM eye_read WHERE item = ? AND who = ?', it.id, r.who)?.row ?? 0)) return;
@@ -250,4 +250,4 @@ export class Eye {
     this.m.setMeta(`eye-told:${it.room}`, JSON.stringify({ list, event, at, n }));
   }
 }
-export const refused = (e: unknown) => e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 401;
+export const refused = (e: unknown): e is HttpError => e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 401;

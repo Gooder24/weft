@@ -1,5 +1,4 @@
-// What Feed makes of sources, against answers feed.py (Python 3.13) gave for the same input; the wide comparison is
-// overenie/prepis-faza1/feed-diff (generated documents and items) and feed-svc (the whole service, step by step).
+// What Feed makes of sources (RSS/Atom, X, Instagram, YouTube).
 process.env.TZ = 'Europe/Bratislava';
 import { describe, expect, test } from 'bun:test';
 import { channelKey, clean, parseFeed, timestamp, xHandle, youtubeAddress, youtubeNotices } from './core.ts';

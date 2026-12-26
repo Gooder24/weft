@@ -184,7 +184,7 @@ export async function fetchPage(url: string, cap = PAGE_CAP, accept = 'text/html
     const address = await publicAddress(hostOf(u), left);
     const res = connect ? await connect(url, address.address) : await once(u, address, cap, accept, end);
     if (res.status >= 300 && res.status < 400 && res.headers.location) {
-      const next = parse(url) && URL.parse(res.headers.location, url);
+      const next = URL.parse(res.headers.location, url);
       if (!next) throw new Refused('neplatná adresa');
       url = next.href;
       continue;
