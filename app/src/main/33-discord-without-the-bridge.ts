@@ -96,7 +96,7 @@ export async function discordContacts() {
  * PUT /v1/strangers/<id>; Settings → Účty → Discord lists them and takes it back (DELETE). A new DM, a friend request
  * or a captcha stay in the Discord app (Karchi, 2026-12-18). A bridge without the patch (404) or one still connecting
  * asks nothing here; the bridge decides and its refusal shows under the message. */
-type Stranger = { id: string; name?: string; username?: string; since?: number; relationship?: string; dm_room_mxid?: string };
+type Stranger = { id: string; name?: string; username?: string; since?: number };
 export const strangers: { list: Stranger[] | null | undefined; rel: Map<string, string> | null; at: number; loading: Promise<void> | null; asking: boolean } =
   { list: undefined, rel: null, at: 0, loading: null, asking: false };
 const legacyBase = () => LINKS.find((a) => a.id === 'discord')!.legacy;
@@ -136,7 +136,7 @@ export async function strangerYes(r: Room | null | undefined) {
   try {
     if (!confirm(T`${name} nie je tvoj priateľ na Discorde. Poslať aj tak?\n\nDiscord správu doručí, len ak to ${name} dovoľuje (inak ju odmietne alebo skončí v jeho žiadostiach o správu). Písanie ľuďom mimo priateľov Discord sleduje prísnejšie. Ďalšie správy ${name} už pôjdu bez otázky; vziať späť sa to dá v Nastaveniach → Účty → Discord.`)) return false;
     await call('PUT', `/strangers/${q(uid)}`, {}, legacyBase(), AbortSignal.timeout(15e3));
-    strangers.list = [...strangers.list.filter((x) => x.id !== uid), { id: uid, name, since: Date.now(), relationship: rel, dm_room_mxid: r.id }];
+    strangers.list = [...strangers.list.filter((x) => x.id !== uid), { id: uid, name, since: Date.now() }];
     return true;
   } catch (err) {
     alert(T`Povolenie sa neuložilo, správa ostala v poli: ${(err as CallError).status === 404 ? T('s týmto človekom nemáš na Discorde chat') : (err as Error).message}`);
@@ -178,8 +178,7 @@ export async function openDiscord(x: Dm, archived: string | null = null) {
   const from = S.selected; // the chat open now: if Karchi stays there, the opened one replaces it
   render();
   try {
-    const legacy = LINKS.find((a) => a.id === 'discord')!.legacy;
-    const res = await call<{ state: string; room_id: string }>('POST', `/channels/${q(x.channel)}/open`, {}, legacy, AbortSignal.timeout(60e3)).catch((err: CallError) => {
+    const res = await call<{ state: string; room_id: string }>('POST', `/channels/${q(x.channel)}/open`, {}, legacyBase(), AbortSignal.timeout(60e3)).catch((err: CallError) => {
       throw new Error(err.name === 'TimeoutError' ? T('most neodpovedá')
         : err.status === 404 && err.errcode === 'M_NOT_FOUND' ? T('tento chat nie je medzi tvojimi chatmi na Discorde')
         : err.status === 404 || err.status === 405 ? T('most je starší a chat otvoriť nevie')

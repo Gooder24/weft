@@ -233,13 +233,12 @@ function saveSnooze(patch: Partial<ReturnType<typeof snoozeNow>>) {
 export function snoozeSettings() {
   const p = snoozeNow();
   const set = (i: number, preset: SnoozePreset | null) => saveSnooze({ presets: preset ? p.presets.map((x, j) => (j === i ? preset : x)) : p.presets.filter((_, j) => j !== i) });
-  const minutes = (x: SnoozePreset) => (x.kind === 'after' ? x.minutes : 60);
   const row = (x: SnoozePreset, i: number) => h('div', { class: 'snzrow', 'data-key': `snz:${i}` },
     h('kbd', { class: 'num' }, String(i + 1)),
     h('select', { 'aria-label': T('Druh'), onchange: (e: Event) => set(i, (e.target as HTMLSelectElement).value === 'after' ? { kind: 'after', minutes: 60 } : { kind: 'at', day: 'tomorrow', time: '09:00' }) },
       h('option', { value: 'after', selected: x.kind === 'after' }, T('O')), h('option', { value: 'at', selected: x.kind === 'at' }, T('Deň a čas'))),
     x.kind === 'after'
-      ? h('span', { class: 'snzin' }, h('input', { type: 'number', min: 1, max: MAX_MINUTES, value: minutes(x), 'aria-label': T('Minút'),
+      ? h('span', { class: 'snzin' }, h('input', { type: 'number', min: 1, max: MAX_MINUTES, value: x.minutes, 'aria-label': T('Minút'),
           onchange: (e: Event) => { const v = Math.round(Number((e.target as HTMLInputElement).value)); if (v >= 1 && v <= MAX_MINUTES) set(i, { kind: 'after', minutes: v }); else render(); } }), T('min'))
       : h('span', { class: 'snzin' },
         h('select', { 'aria-label': T('Deň'), onchange: (e: Event) => set(i, { ...x, day: (e.target as HTMLSelectElement).value as SnoozeDay }) },

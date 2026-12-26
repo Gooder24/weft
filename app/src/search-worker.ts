@@ -6,7 +6,7 @@
 // of the copy beside it.
 // A question never waits for a copy: what was written again is indexed while nobody asks, and a question that comes
 // meanwhile is answered in between.
-//   in:  { op: 'load' }                      read every copy                    out: { op: 'ready', rooms, messages, upTo }
+//   in:  { op: 'load' }                      read every copy                    out: { op: 'ready', upTo }
 //        { op: 'room', id }                  hist:<id> was written again        out: { op: 'ready', … } once indexed (`upTo`: how many `room`s are in, -1 while some wait)
 //        { op: 'soon' }                      Ctrl+K opened: a question is near
 //        { op: 'find', n, stems, limit }     the newest messages with the stems out: { op: 'found', n, hits: [{ ev, text, by? }] }
@@ -27,9 +27,7 @@ const chunks = new Map<string, Chunk>();
 const HELD = 20000;
 const held = new Map<string, { events: KeptEv[]; edits: Map<string, KeptEv>; gone: Set<string> }>();
 
-let messages = 0;
 function put(id: string, c: Chunk | null) {
-  messages += (c?.at.length || 0) - (chunks.get(id)?.at.length || 0);
   if (c) chunks.set(id, c); else chunks.delete(id);
 }
 const index = (id: string, events: KeptEv[]) => put(id, events.length ? chunkOf(id, events) : null);
@@ -137,7 +135,7 @@ const questions: Question[] = [];
 const behind = new Set<string>();
 let quietAt = 0, heard = 0, told = 0, working = false, wake = () => {}, resting: ReturnType<typeof setTimeout> | undefined;
 const wait = (ms: number) => new Promise<void>((done) => { wake = done; setTimeout(done, ms); });
-const tell = () => { told = performance.now(); say({ op: 'ready', rooms: chunks.size, messages, upTo: behind.size ? -1 : heard }); };
+const tell = () => { told = performance.now(); say({ op: 'ready', upTo: behind.size ? -1 : heard }); };
 
 async function answer() {
   for (let m; (m = questions.shift());) {

@@ -16,12 +16,12 @@ export async function saveRelay(change: (list: RelayItem[]) => RelayItem[]) {
   render();
 }
 /** Chats to pick for something to go to, the latest first, filtered by the words typed. */
-export function chatPicks(query: string, skip: string[] = [], most: number = 40) {
+export function chatPicks(query: string, skip: string[] = []) {
   const words: string[] = norm(query).split(/\s+/).filter(Boolean);
   const off = serversOff();
   return [...S.rooms.values()].filter((x) => isChat(x) && !x.archiveOnly && !skip.includes(x.id) && roomTitle(x) && !serverOff(x, off))
     .sort((a, b) => (roomModel(b).messages.at(-1)?.origin_server_ts || 0) - (roomModel(a).messages.at(-1)?.origin_server_ts || 0))
-    .filter((x) => words.every((w) => norm(`${roomTitle(x)} ${appOf(x.app)?.name || ''}`).includes(w))).slice(0, most);
+    .filter((x) => words.every((w) => norm(`${roomTitle(x)} ${appOf(x.app)?.name || ''}`).includes(w)));
 }
 export const chatPickRow = (o: Overlay, x: Room, i: number, extra: string = '') => resultRow(o, null, i, [roomPic(x, roomTitle(x), 28),
   h('div', { class: 'rmeta' }, h('b', {}, highlighted(roomTitle(x), o.query)), h('small', {}, appOf(x.app)?.name || 'Matrix')),
@@ -32,7 +32,7 @@ export const chatPickRow = (o: Overlay, x: Room, i: number, extra: string = '') 
 export const openForward = (link: string) => openOverlay('forward', { link });
 export function forwardPickView(o: Overlay) {
   if (!o.link) return forwardCopyView(o);
-  const list: Room[] = shownPart(o, chatPicks(o.query!, [], Infinity), 40);
+  const list: Room[] = shownPart(o, chatPicks(o.query!), 40);
   o.flat = list.map((x) => () => forwardTo(o.link!, x.id));
   if (o.index! >= o.flat!.length) o.index = 0;
   return [

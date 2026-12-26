@@ -46,7 +46,7 @@ export function forwardCopyView(o: Overlay) {
   const content = ev && forwardContent(roomModel(from as Room), ev);
   const words: string[] = norm(o.query).split(/\s+/).filter(Boolean);
   // The list is taken once: a message arriving or a chat leaving meanwhile must not move another chat under the highlight.
-  o.pool ||= chatPicks('', [o.room as string], Infinity);
+  o.pool ||= chatPicks('', [o.room as string]);
   const list = shownPart(o, o.pool!.filter((x) => words.every((w) => norm(`${roomTitle(x)} ${appOf(x.app)?.name || ''}`).includes(w))), 40);
   // A chat that left while the picker was open stays in its place, but cannot be picked.
   o.flat = content ? list.map((x: Room) => () => { if (S.rooms.get(x.id) !== x) return; S.overlay = null; forwardCopy(from as Room, x, content); }) : [];
@@ -199,7 +199,7 @@ export function openRelay(r: Room, ev: Ev | null = null) {
 }
 export function relayPickView(o: Overlay) {
   const from = S.rooms.get(o.room as string);
-  const list = shownPart(o, chatPicks(o.query as string, o.rooms as string[], Infinity), 40);
+  const list = shownPart(o, chatPicks(o.query as string, o.rooms as string[]), 40);
   o.flat = list.map((x: Room) => () => { S.overlay = null; startRelay(o, x.id); });
   if ((o.index as number) >= o.flat!.length) o.index = 0;
   const name = from ? roomTitle(from) : 'chat';

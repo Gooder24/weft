@@ -848,7 +848,6 @@ a.rnote.rlink { color: var(--link); text-decoration: none; }
 .res.mini .rmeta b.hit { font-weight: 400; }
 .res.mini .rmeta b.hit mark { font-weight: 600; }
 .res.mini .av, .res.mini .icon { width: 28px; height: 28px; min-width: 28px; font-size: var(--fs); }
-.res.mini .rnet { flex: none; width: 16px; height: 16px; border-radius: var(--radius-s); }
 .menu.ctx { position: fixed; top: auto; right: auto; min-width: min(240px, calc(100vw - 16px)); max-width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 4px; }
 /* Right-click menus as KarchiOS's PixelMenu: a 24 px pixel icon in the label's colour, the label, a muted note on the
    right; groups split by a divider; the action that cannot be undone last and in the error colour. */
@@ -939,10 +938,8 @@ a.rnote.rlink { color: var(--link); text-decoration: none; }
 .note { padding: 6px 10px; border-radius: var(--radius-s); background: var(--warn); font-size: var(--fs); }
 .ccompose .note { margin-bottom: 6px; }
 .full { max-width: 94vw; max-height: 90vh; object-fit: contain; }
-.cmd .pclose { display: none; }
 
 @media (max-width: 700px) {
-  .shell:not(.has-sel) .detail.chat { display: none; }
   .mrow { max-width: 88%; }
   .chead, .msgs, .ccompose { padding-left: 10px; padding-right: 10px; }
   .cmd { max-width: none; max-height: none; height: 100%; border-radius: 0; }
@@ -963,8 +960,7 @@ button.boxname { cursor: pointer; }
 .banner button { border: 0; background: none; color: var(--muted); cursor: pointer; }
 .banner button.again { color: var(--link); white-space: nowrap; }
 
-/* GIFs: a looping GIF plays in place; the picker is a grid of Giphy results over the chat. */
-.mimg.gifv { cursor: zoom-in; }
+/* GIFs: a looping GIF plays in place; the picker is a grid of KLIPY results over the chat. */
 .mimg.gifv video, .mimg.video video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ccompose .gifbtn { flex: none; align-self: flex-end; height: 36px; padding: 0 8px; border: 0; border-radius: var(--radius-l); background: none; color: var(--muted); font-size: var(--fs); font-weight: 700; cursor: pointer; }
 .ccompose .gifbtn:hover { background: var(--hover); color: var(--text); }
@@ -1033,11 +1029,10 @@ button.boxname { cursor: pointer; }
 .ccompose .crow.editing .attach:not(.emojibtn), .ccompose .crow.editing .gifbtn { display: none; }
 .macts .qmenu { color: var(--muted); }
 
-/* Messages held for the next batch (Settings → Správy 3× denne). */
+/* Messages held for the next batch (Settings → Správy). */
 .held { align-self: center; display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 6px 8px 6px 14px; border-radius: var(--radius-l); background: var(--tint); font-size: var(--fs); color: var(--muted); }
 .held .ghost { font: inherit; font-weight: 600; color: var(--text); padding: 2px 6px; border-radius: var(--radius); }
 .held .ghost:hover { background: var(--line); }
-/* Nové správy in Settings: a three-way switch, then one line about the chosen way (with the times in it). */
 /* As the tabs of a window group on the desktop: the chosen one is the accent as a fill. */
 .seg { display: flex; gap: 2px; margin-top: 8px; padding: 2px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--soft); }
 .seg button { flex: 1; padding: 7px 6px; border: 0; border-radius: var(--radius-s); background: none; color: var(--text); font: inherit; font-size: var(--fs); cursor: pointer; }
@@ -1156,7 +1151,6 @@ button.boxname { cursor: pointer; }
 .sstate.soon { background: var(--bar); }
 .compose .attachfile { display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: var(--radius-s); }
 .compose .attachfile:hover { background: var(--hover); color: var(--text); }
-.compose .atts { display: flex; }
 .banner.offline { cursor: default; }
 
 /* Calendar (Ctrl+D): Kalendarix's calendars in Weft's colours; event colours are the calendars' own. */
@@ -1503,7 +1497,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .home .calev.managed, .home .calchip.managed { opacity: 1; }
 .daily-feed { padding-top: 0; margin: 0 auto; }
 @media (max-width: 700px) {
-  .shell,   .home { padding: 0; }
   .home-calendar { height: auto; overflow-x: auto; }
   .home .calhead .caltitle { order: 0; min-width: 0; margin: 0; }
   .home .calev small { display: block; }
@@ -1558,7 +1551,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 @media (max-width: 700px) {
   /* A phone shows one page at a time (phoneTabs): the chats, or the calendar with the foot's sections under it. */
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .shell > .side { display: flex; }
   .shell:not(.has-sel) > .side:not(.oncalendar) > .sidefoot, .shell:not(.has-sel):has(> .side:not(.oncalendar)) > .workarea { display: none; }
   .shell:not(.has-sel):has(> .side.oncalendar) { grid-template-rows: minmax(0, 1fr) auto; }
   .shell > .side.oncalendar { grid-row: 2; }
@@ -1569,7 +1561,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
   .phonetabs button.on { color: var(--text); background: var(--hover); }
   .feed-launch { flex-wrap: wrap; row-gap: 0; }
   .feed-launch kbd { display: none; }
-  .shell.has-sel > .side { display: none; }
   /* Maily keeps its senders, and with them the way back, over the mails of the one chosen. */
   .shell.has-sel:has(> .workarea > .workspace-message > .mailpane) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   .shell.has-sel:has(> .workarea > .workspace-message > .mailpane) > .side { display: flex; border-bottom: 1px solid var(--line-strong); }
@@ -1601,7 +1592,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 @media (max-width: 700px) {
   .shell.has-sel .mobile-workspace-options { display: inline-flex; align-items: center; margin-left: auto; }
   .shell.has-sel .feed-launch { gap: 3px; padding-inline: 4px; flex-wrap: wrap; }
-  .shell.has-sel .feed-launch kbd { display: none; }
   .mobile-workspace-options .ghost { padding: 4px; }
 }
 
@@ -1634,8 +1624,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .set-label { color: var(--text); overflow-wrap: anywhere; }
 .set-note { color: var(--muted); font-size: var(--fs); line-height: var(--lh); overflow-wrap: anywhere; }
 .setpane .set-row > .set-lead { flex: none; display: flex; align-items: center; gap: 6px; }
-.setpane .set-row > .set-text { flex: 1; }
-.set-lead .appicon { width: 22px; height: 22px; }
 .set-ctl { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 62%; }
 .setpane .set-row.wide { flex-wrap: wrap; }
 .setpane .set-row.wide .set-ctl { flex-basis: 100%; max-width: none; justify-content: flex-start; }
@@ -1904,7 +1892,6 @@ button.prof-status:hover { background: var(--hover); }
 .cmd.broadcast .pane { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 8px; outline: none; }
 .cmd.broadcast .cmdinput { padding: 12px 18px; }
 .cmd.broadcast .chips { padding: 10px 12px 4px; }
-.cmd.broadcast .chip { font-weight: 600; }
 .cmd.broadcast .chip:hover { border-color: var(--line-strong); }
 .cmd.broadcast .chip small { font-weight: 400; color: var(--muted); }
 .cmd.broadcast .res { padding: 7px 10px; }
@@ -1996,7 +1983,6 @@ button.prof-status:hover { background: var(--hover); }
 .board-to small { color: var(--muted); font-size: var(--fs); line-height: var(--lh); }
 .board-dev { display: inline-flex; align-items: center; gap: 4px; font-weight: 400; }
 .board-dev svg { width: 16px; height: 16px; }
-.board-dev small { color: var(--muted); }
 .board-to .ghost, .board-row .ghost { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs); }
 .board-to .ghost svg, .board-row .ghost svg { width: 16px; height: 16px; }
 .board-lan { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--muted); font-size: var(--fs); cursor: pointer; }
@@ -2046,7 +2032,6 @@ button.prof-status:hover { background: var(--hover); }
 .board-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: var(--fs); }
 .board-keys kbd { margin: 0 0 0 6px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); color: var(--text); }
 .board-keys kbd:first-child { margin-left: 0; }
-.boardpop .board-row { justify-content: flex-end; }
 .boardpop-text { max-height: calc(var(--lh) * 5); }
 .boardpop-pics { display: flex; gap: 6px; min-width: 0; }
 .boardpop-pics img { flex: 0 1 auto; min-width: 0; height: 72px; max-width: 128px; object-fit: cover; border-radius: var(--radius-s); }
@@ -2076,8 +2061,6 @@ button.prof-status:hover { background: var(--hover); }
 .item.mailsender .seenmark { flex: none; margin-left: 6px; font-style: normal; color: var(--muted); }
 .item.mailsender.seen .who span { color: var(--muted); }
 .item.mailsender.sel .seenmark, .item.mailsender.sel.seen .who span { color: var(--accent-text); }
-.item.mailsender .prev { display: flex; align-items: center; }
-.item.mailsender .prev > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mailpane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .mailpane .empty h2 { margin: 0 0 8px; font-size: var(--fs-2); line-height: 28px; font-weight: normal; color: var(--text); }
 .mailpane .empty p { margin: 6px auto; max-width: 420px; }
@@ -2116,7 +2099,6 @@ button.prof-status:hover { background: var(--hover); }
 .mailset .srow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius); background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
 .mailset .srow:hover, .mailset .srow:focus-visible { background: var(--hover); outline: none; }
 .mailset .rmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.mailset .rmeta b, .mailset .rmeta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mailset .rmeta small, .mailset .scount { color: var(--muted); }
 /* What became of a Nechcem sender wraps: its Trash count at the end must stay in sight. */
 .mailset .rmeta small.strash { white-space: normal; overflow: visible; }
@@ -2191,7 +2173,6 @@ button.prof-status:hover { background: var(--hover); }
 .mloc-open { color: var(--link); }
 .cmd.poloha .res .av { flex: none; width: 32px; height: 32px; }
 .cmd.poloha .res { display: flex; align-items: center; gap: 8px; }
-.cmd.poloha .rmeta { flex: 1; min-width: 0; }
 .loc-net { flex: none; width: 16px; height: 16px; }
 .loc-live { margin-left: 6px; padding: 0 4px; border-radius: var(--radius-s); background: var(--accent); color: var(--accent-text); }
 .cmd.poloha .loc-foot { flex: none; margin: 0; padding: 8px 12px 12px; }

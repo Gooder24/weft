@@ -2212,7 +2212,6 @@ export default {
   "Vlastná": "Custom",
   "Vlastný": "Custom",
   "Výber farby systému": "The system's colour picker",
-  "Vybrať fotku": "Choose a photo",
   "Vzor": "Pattern",
   "Poloha ľudí": "People's locations",
   "7 dní": "7 days",

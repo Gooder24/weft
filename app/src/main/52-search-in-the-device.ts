@@ -10,8 +10,8 @@ import { S, deviceAsk, keepable, kept, roomModel, serverSearch, renderPanelSoon 
 
 /** A message found in a copy, with the text it is listed by and the id of the edit that text is from. */
 export interface DeviceHit { ev: Ev; text: string; by?: string }
-/** `ready`: every copy is read; `messages`: how many messages the index holds. */
-export const deviceSearch = { ready: false, messages: 0 };
+/** `ready`: every copy is read. */
+export const deviceSearch = { ready: false };
 
 let worker: Worker | null = null, seq = 0;
 /** How many times a copy was written again, and how many of those the index holds. */
@@ -36,13 +36,13 @@ export function deviceSearchStart() {
   let w: Worker;
   try { w = new Worker('/search-worker.js'); } catch { return; }
   worker = w;
-  w.onmessage = (e: MessageEvent<{ op: 'ready'; rooms: number; messages: number; upTo: number } | { op: 'found'; n: number; hits: DeviceHit[] | null } | { op: 'said'; n: number; said: (DeviceSaid | null)[] | null } | { op: 'failed' }>) => {
+  w.onmessage = (e: MessageEvent<{ op: 'ready'; upTo: number } | { op: 'found'; n: number; hits: DeviceHit[] | null } | { op: 'said'; n: number; said: (DeviceSaid | null)[] | null } | { op: 'failed' }>) => {
     if (w !== worker) return;
     const m = e.data;
     if (m.op === 'failed') return deviceSearchForget(); // the copies cannot be read: asus is asked as before
     if (m.op === 'ready') {
       const first = !deviceSearch.ready, was = indexed === written;
-      Object.assign(deviceSearch, { ready: true, messages: m.messages });
+      deviceSearch.ready = true;
       indexed = m.upTo;
       // typed while the copies were read; later, a copy was written again: its words may answer the open question
       if (S.overlay?.kind === 'search') (first ? serverSearch : deviceAsk)(S.overlay);
@@ -65,7 +65,7 @@ export function deviceSearchForget() {
   worker?.terminate();
   worker = null;
   written = indexed = 0;
-  Object.assign(deviceSearch, { ready: false, messages: 0 });
+  deviceSearch.ready = false;
   asked?.done(null);
   waits?.done(null);
   asked = waits = null;

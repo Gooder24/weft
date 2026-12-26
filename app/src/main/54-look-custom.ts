@@ -295,7 +295,7 @@ export function lookPicker(user: string, title: string) {
       type: 'button', class: `lookpat${bg.value === id ? ' on' : ''}`, 'aria-pressed': String(bg.value === id), 'data-key': id, onclick: () => setLook(key, { bg: { kind: 'pattern', value: id } }),
     }, h('span', { class: `lookpatbox${theirs.tint} lookbg lookbg-${id}` }), name))) : null,
     h('label', { class: 'ghost lookphoto', hidden: !(bg?.kind === 'photo' || uploading === key), 'data-key': 'photo' },
-      icon('images'), uploading === key ? T('Nahrávam…') : bg?.kind === 'photo' ? T('Iná fotka') : T('Vybrať fotku'),
+      icon('images'), uploading === key ? T('Nahrávam…') : T('Iná fotka'),
       h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: (e: Event) => { pickPhoto(key, (e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; } })),
     // How their message and Karchi's look in that chat.
     h('div', { class: `lookdemo lookprev${theirs.tint}${bgClass(bg)}`, 'aria-hidden': 'true', 'data-key': 'preview' },

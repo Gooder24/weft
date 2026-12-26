@@ -151,7 +151,7 @@ export function lastEditableIn(r: Room) {
   return ev ? [t.roomOf(ev), ev] : [r, null];
 }
 
-/** The "⋯" of Karchi's own message: edit, delete. */
+/** The "⋯" of a message, also by a right click: what can be done with it. */
 export function openMsgMenu(e: MouseEvent, r: Room, ev: Ev) {
   const at = (e.currentTarget as HTMLElement).getBoundingClientRect?.();
   const sel = getSelection();
@@ -290,7 +290,7 @@ export function chatBelow(near = false) {
 }
 
 /** A merged chat's view: its chats' models and messages in time order, with where it is drawn from. */
-export const mergeViews = new Map<string, MergeView>(); // merge key -> what its chat shows (see timelineOf), with where it is drawn from
+export const mergeViews = new Map<string, MergeView>(); // by merge key
 export const oldestTs = (r: Room) => roomModel(r).messages[0]?.origin_server_ts ?? Infinity;
 /** What a chat shows: its room's messages, or a merged chat's from all its chats in time order. A chat's messages
  *  older than what another one has loaded so far wait, so the history never seems to skip a network. `holder` keeps

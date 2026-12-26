@@ -3,9 +3,6 @@
 // name is from the group, one without a name is Karchi's own, for them alone. So every copy carries its author's name,
 // also five in a row from the same person.
 //
-//   textOf(content)            the words of a message, with its formatting as safe HTML
-//   header(name, rich, style)  „*Peter:* ideme?“ as the Matrix content the target's bridge takes
-//
 // Nothing here reads Weft or a server. Sentences about the group use no past tense and no declined names: the networks
 // do not say anybody's gender.
 

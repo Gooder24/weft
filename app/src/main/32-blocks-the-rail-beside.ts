@@ -639,7 +639,7 @@ export const inTime = <R>(app: LinkApp, promise: Promise<R>): Promise<Awaited<R>
 
 /** The people an old chat's "Napísať" can reach, each { name, avatar, handle, room?, id? } (room: a chat exists). */
 export async function reachArchived(r: Room) {
-  const to = r.archiveTo as ArchiveTo & { query: string; id?: string };
+  const to = r.archiveTo as ArchiveTo & { query: string };
   const app = LINKS.find((a) => a.id === to.app)!;
   const got = (x: Omit<Reach, 'at'>) => { reachOf.set(r.id, { ...x, at: Date.now() }); render(); };
   reachOf.set(r.id, { state: 'loading', at: Date.now() } as Reach);
@@ -651,11 +651,6 @@ export async function reachArchived(r: Room) {
     const ask = <R = ReachContact>(method: string, path: string, body?: unknown) => inTime(app, prov<R>(app, method, `${path}${path.includes('?') ? '&' : '?'}login_id=${q(login.id)}`, body));
     const dms = dmGhosts();
     const hit = (c: ReachContact) => ({ id: c.id, name: c.name || to.query, avatar: c.avatar_url || '', handle: reachHandle(c.identifiers), room: c.dm_room_mxid || dms.get(`${app.id}:${c.id}`) || '' });
-    if (to.id) {
-      // WhatsApp keeps the person's number: exactly one, no choice to make.
-      const c = await ask('GET', `/resolve_identifier/${q(to.id)}`);
-      return got({ state: 'done', login: login.id, hits: [hit({ ...c, id: c.id || to.id })] });
-    }
     const same = (name: string | undefined) => norm(name || '').trim() === norm(r.bridgeName || to.query).trim();
     // Live chats Karchi already has under that name, then whoever else the network finds under it.
     const named = [...S.rooms.values()].filter((x) => x.app === app.id && !x.archiveOnly && isChat(x) && dmPartner(x) && same(memberName(x, dmPartner(x)![0])))

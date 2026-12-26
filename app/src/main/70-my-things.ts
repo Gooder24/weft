@@ -21,7 +21,6 @@ const NAMES: Record<Shelf, string> = {
   ai: 'AI', app: T('Appky a technika'), firma: T('Firma a startup'), predaj: 'Marketing', rast: T('Učenie'), ine: T('Iné'), none: T('Nezaradené'),
   notes: T('Poznámky'), files: T('Fotky a súbory'),
 };
-const shelfName = (id: Shelf) => NAMES[id];
 
 /** A bridge's chat with oneself: its id on the network is the account's own. */
 export const isOwnChat = (r: Room) => {
@@ -132,7 +131,7 @@ export function thingsView(o: Overlay) {
     const back = () => { o.thing = undefined; o.query = ''; o.index = 0; };
     const guess = sorted.get(t.url)?.group;
     const rows: Row[] = TOPICS.map((id) => ({
-      title: shelfName(id), note: id === guess ? T('Odhad') : '', tag: id === topicOf(t) ? T('Vybrané') : '',
+      title: NAMES[id], note: id === guess ? T('Odhad') : '', tag: id === topicOf(t) ? T('Vybrané') : '',
       run: () => {
         const next: Obj = { ...S.account[PLACED] };
         if (id === guess) delete next[t.key]; else next[t.key] = id;
@@ -153,7 +152,7 @@ export function thingsView(o: Overlay) {
   }, `${name} ${n}`);
   const noteOf = (t: Item) => {
     const beside = t.own && t.kind !== 'note' ? sorted.get(t.url)?.title || t.text : '';
-    return [dayLabel(t.at), t.kind === 'link' ? shelfName(topicOf(t)) : '', whence(t), beside.slice(0, 110)].filter(Boolean).join(' · ');
+    return [dayLabel(t.at), t.kind === 'link' ? NAMES[topicOf(t)] : '', whence(t), beside.slice(0, 110)].filter(Boolean).join(' · ');
   };
   const asked = !!o.query?.trim();
   const rows = all.filter((t) => (!shelf || shelves(t).includes(shelf)) && (!asked || matches([titleOf(t), noteOf(t), t.url, t.text].join(' ')))).map((t) => (): Row => ({
@@ -164,7 +163,7 @@ export function thingsView(o: Overlay) {
   const foot = absent ? T('Posledných 30 dní.') : waiting ? T`Ešte sa zaraďuje: ${waiting}. Môžeš to zavrieť, pokračuje to samo.` : T('Posledných 30 dní. Tému odhadol model na tvojom serveri; Presunúť ju zmení.');
   const [head, input, ...rest] = picker(o, T('Moje veci'), T('Hľadať v mojich veciach'), rows, all.length ? T('Žiadna zhoda.') : T('Zatiaľ nič. Ukáže sa tu, čo si pošleš do chatu so sebou alebo na nástenku.'), foot);
   return [head, input, h('div', { class: 'chips' }, chip(undefined, T('Všetko'), all.length),
-    ...([...TOPICS, 'notes', 'files'] as Shelf[]).filter((id) => count.has(id) || shelf === id).map((id) => chip(id, shelfName(id), count.get(id) || 0))), ...rest];
+    ...([...TOPICS, 'notes', 'files'] as Shelf[]).filter((id) => count.has(id) || shelf === id).map((id) => chip(id, NAMES[id], count.get(id) || 0))), ...rest];
 }
 const titleOf = (t: Item) => (t.own || sorted.get(t.url)?.title || t.text || whence(t) || T('Súbor')).slice(0, 200);
 export const openThings = () => { askNext = Date.now() + 6e5; pace = 4000; void ask(true); };
