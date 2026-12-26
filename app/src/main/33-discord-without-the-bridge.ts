@@ -258,7 +258,7 @@ export async function openDirect(r: Room) {
     const room = igThreadOf(r) ? await igThreadRoom(r) : await whatsappRoom(r);
     // Switching before the sync brought the live chat would draw „Otváram chat…“ in place of the box Karchi may be
     // typing in, and his next letters would go nowhere: the old chat stays until the live one is here.
-    for (const end = Date.now() + 30e3; Date.now() < end && !(S.rooms.has(room) && isChat(S.rooms.get(room)!));) await new Promise((ok) => setTimeout(ok, 200));
+    for (const end = Date.now() + 30e3; Date.now() < end;) { const live = S.rooms.get(room); if (live && isChat(live)) break; await new Promise((ok) => setTimeout(ok, 200)); }
     const linked = await linkArchived(r.id, room);
     r.sending = null;
     await sendChat(roomOf(linked), { text });

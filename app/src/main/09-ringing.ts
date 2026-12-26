@@ -51,7 +51,7 @@ export function ringCalls(r: Room | undefined, events: Ev[] | undefined) {
 }
 
 /** What rings now and would not ring under the current choice stops. */
-export const ringRecheck = () => stopRing((x: RingItem) => !S.rooms.has(x.room) || !mayRing(S.rooms.get(x.room)!, { sender: x.sender, origin_server_ts: x.at } as Ev));
+export const ringRecheck = () => stopRing((x: RingItem) => { const r = S.rooms.get(x.room); return !r || !mayRing(r, { sender: x.sender, origin_server_ts: x.at } as Ev); });
 
 /** Ends the ringing of the calls `which` picks (all of them by default). */
 export function stopRing(which: (x: RingItem) => boolean = () => true) {

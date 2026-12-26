@@ -215,7 +215,8 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
       if (run !== generation) return;
       accept(doc);
       // Do not let an older queued setting disable the newly connected Instagram.
-      if (pending()) localStorage.setItem(key(), JSON.stringify({ ...pending(), instagram: true }));
+      const p = pending();
+      if (p) localStorage.setItem(key(), JSON.stringify({ ...p, instagram: true }));
     } catch (err) { if (run === generation) state.error = T`Instagram sa nepripojil: ${(err as Error).message}`; }
     finally { if (run === generation) { state.busy = false; refresh(); } }
   }
@@ -229,7 +230,8 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
       await clearInstagramCache();
       if (run !== generation) return;
       accept(doc); state.error = '';
-      if (pending()) localStorage.setItem(key(), JSON.stringify({ ...pending(), instagram: false }));
+      const p = pending();
+      if (p) localStorage.setItem(key(), JSON.stringify({ ...p, instagram: false }));
     } catch (err) { if (run === generation) state.error = T`Instagram sa neodpojil: ${(err as Error).message}`; }
     finally { if (run === generation) { state.busy = false; refresh(); } }
   }

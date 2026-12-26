@@ -296,7 +296,7 @@ export function readUpTo(events: Ev[], cut: number) {
   return last;
 }
 /** The cut for any room id, for search results. */
-export const cutOf = (roomId: string) => (roomId === S.roomId ? eduCut() : S.rooms.has(roomId) ? roomCut(S.rooms.get(roomId)!) : Infinity);
+export const cutOf = (roomId: string) => { if (roomId === S.roomId) return eduCut(); const r = S.rooms.get(roomId); return r ? roomCut(r) : Infinity; };
 
 /** Karchi writes into a chat whose new messages wait: they would come in already read (his own message resets the
  *  server's count and stands after them), so the chat is marked to come back unread with their batch. */

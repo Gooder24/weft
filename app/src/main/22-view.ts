@@ -18,10 +18,10 @@ export function h(tag: string, props: Record<string, unknown> = {}, ...children:
   el._h = true;
   for (const [k, v] of Object.entries(props)) {
     if (v == null || v === false) continue;
-    if (k.startsWith('on')) { ((el as HTMLElement & ViewNode)._on ||= {})[k.slice(2)] = v as (this: Node, e: Event) => unknown; el.addEventListener(k.slice(2), dispatch); }
+    if (k.startsWith('on')) { (el._on ||= {})[k.slice(2)] = v as (this: Node, e: Event) => unknown; el.addEventListener(k.slice(2), dispatch); }
     else if (k === 'style') Object.assign(el.style, v);
     else if (k === 'class') el.className = v as string;
-    else if (k in el && k !== 'list') { (el as unknown as Record<string, unknown>)[k] = v; ((el as HTMLElement & ViewNode)._props ||= {})[k] = v; }
+    else if (k in el && k !== 'list') { (el as unknown as Record<string, unknown>)[k] = v; (el._props ||= {})[k] = v; }
     else el.setAttribute(k, v as string);
   }
   for (const c of (children as unknown[]).flat(Infinity)) if (c != null && c !== false) el.append(c as Node | string);
@@ -31,7 +31,7 @@ export function h(tag: string, props: Record<string, unknown> = {}, ...children:
 /** Marks a tree render() replaces whole instead of patching: views that keep elements in variables or wire them
  *  by hand (panels, overlays, connection forms). */
 export const opaque = <T extends Node | null | undefined>(el: T): T => { if (el && typeof el === 'object') (el as unknown as ViewNode)._opaque = true; return el; };
-export const keyOf = (n: Node) => (n as Node & ViewNode)._key ?? (n.nodeType === 1 ? (n as Element).getAttribute('data-key') ?? (n as Element).getAttribute('data-event') : null);
+export const keyOf = (n: Node) => (n.nodeType === 1 ? (n as Element).getAttribute('data-key') ?? (n as Element).getAttribute('data-event') : null);
 export const sameKeys = (a: Record<string, unknown> | null | undefined, b: Record<string, unknown> | null | undefined) => {
   if (!a || !b) return !a === !b;
   const ka = Object.keys(a);

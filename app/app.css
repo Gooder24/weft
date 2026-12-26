@@ -1392,7 +1392,6 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .feed-source span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .feed-source .feed-source-cat { flex: 0 1 170px; min-width: 0; }
 .feed-add { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
-.feed-add input[type=url] { flex: 2 1 220px; min-width: 0; }
 .feed-add input:not([type]) { flex: 1 1 140px; min-width: 0; }
 .feed-add button { flex: none; }
 .feed-finish { margin-top: 16px; }

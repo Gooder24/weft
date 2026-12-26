@@ -143,6 +143,7 @@ export const onIdle = (fn: () => void, timeout?: number) => (typeof globalThis.r
 
 const bootUser = localStorage.getItem('ep_user');
 const bootDrafts = storedDrafts(bootUser);
+const bootGradeMode = localStorage.getItem('ep_grade_mode');
 export const S: State = {
   token: localStorage.getItem('ep_token'),
   userId: bootUser,
@@ -171,7 +172,7 @@ export const S: State = {
   showAll: localStorage.getItem('ep_show_all') === '1', // false: only unread threads, like Beeper's Unread inbox
   panel: null,
   menu: false, // the app filter menu is open
-  gradeMode: (['recent', 'try'] as const).find((m) => m === localStorage.getItem('ep_grade_mode')) || 'table',
+  gradeMode: bootGradeMode === 'recent' || bootGradeMode === 'try' ? bootGradeMode : 'table',
   gradeOpen: null, // grade id whose details show in the table
   profileOf: null, // whose profile the panel shows: { key } a chat's person, { room, user } one member of a group
   links: {}, // chat app id -> its logins (null: the bridge does not answer)
@@ -290,7 +291,7 @@ export function storedEduTo(user: string | null, drafts: Map<string, string>) {
   } catch {}
   return to;
 }
-export let draftAt = storedDraftAt(localStorage.getItem('ep_user'));
+export let draftAt = storedDraftAt(bootUser);
 export function setDraft(key: string, text: string) { if (!S.drafts.get(key)?.trim()) draftAt.set(key, Date.now()); shiftPicks(key, S.drafts.get(key) || '', text); S.drafts.set(key, text); persistDrafts(); }
 export function deleteDraft(key: string) { picked.delete(key); S.drafts.delete(key); persistDrafts(); }
 
@@ -298,7 +299,7 @@ export function deleteDraft(key: string) { picked.delete(key); S.drafts.delete(k
  *  draft; there it is that person (mentionsIn), also beside a longer name or one two people share. Kept with the draft
  *  in this browser, so a reload keeps who they were. */
 export const picked = new Map<string, Pick[]>();
-for (const [key, list] of storedPicks(localStorage.getItem("ep_user"))) if (list.length && S.drafts.has(key)) picked.set(key, list);
+for (const [key, list] of storedPicks(bootUser)) if (list.length && S.drafts.has(key)) picked.set(key, list);
 /** The draft changed from `before` to `after`: picks after the change move with it, picks inside it are gone. */
 export function shiftPicks(key: string, before: string, after: string) {
   const list = picked.get(key);

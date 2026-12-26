@@ -513,6 +513,7 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   const reacts = m.reactions.get(ev.event_id);
   const member = r.members.get(ev.sender);
   const acts = !(gone || ev.pending);
+  const mm = mirrorMark(ev);
   const fail = mine && !gone ? (ev.pending ? (ev.failed ? { reason: ev.failed as string, sure: true } : null) : m.failed?.get(ev.event_id)) : null;
   return h('div', {
     class: `msg${mine ? ' mine' : lookClass(r, ev.sender)}${mirrorMark(ev) ? ' mirrored' : ''}${grouped ? ' grouped' : ''}${ev.pending && !fail ? ' pending' : ''}${fail ? ' failed' : ''}${S.focusEvent === ev.event_id ? ' focus' : ''}${S.actsFor === ev.event_id ? ' acts' : ''}${S.pick?.event === ev.event_id ? ' picked' : ''}`,
@@ -551,7 +552,7 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
         quoted ? [h('b', {}, memberName(r, quoted.sender)), h('span', {}, messageSummary(m, quoted))] : h('span', {}, T('Odpoveď na správu'))) : null,
       bubbleBody(r, m, ev),
       importanceMark(r, m, ev),
-      mirrorMark(ev)?.kind === 'out' && mirrorMark(ev)!.from ? h('small', { class: 'mthread' }, T`${mirrorMark(ev)!.from!} cez teba`) : null,
+      mm?.kind === 'out' && mm.from ? h('small', { class: 'mthread' }, T`${mm.from} cez teba`) : null,
       inDiscordThread(r, ev.event_id) ? h('small', { class: 'mthread' }, T('vo vlákne · odpovedať sa dá len v appke Discord')) : null,
       // His own message keeps its mark's place left of the time even while empty, so no mark ever resizes a bubble.
       h('span', { class: `mtime${mine && group ? ' wide' : ''}` }, mine ? (fail ? h('span', { class: 'mstate' }) : sendMark(r, ev, read)) : null, h('span', { class: 'mwhen' }, m.edits.has(ev.event_id) && !m.edits.get(ev.event_id)!.content?.['com.beeper.dont_render_edited'] && !gone && !POLL_START.includes(ev.type) && !pollIn(ev, ev.content) ? T('upravené · ') : '', fail ? (fail.sure ? T('neodoslané') : T('možno neodoslané')) : ev.waiting ? T('čaká na sieť') : ev.pending ? 'odosielam' : timeLabel(ev.origin_server_ts)))),
@@ -593,7 +594,8 @@ function bubbleReads(r: Room, m: RoomModel, ev: Ev, group: boolean): string {
 export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, group: boolean, sug: Suggestion | null = null, read: Reads | null = null, more = false) {
   if (bubbleMemoRoom !== S.selected) { bubbleMemo.clear(); bubbleMemoRoom = S.selected as string; }
   const id = ev.event_id;
-  const sig = `${bubbleReads(r, m, ev, group)}|${importanceKey(id)}|${snoozeNow().timeFormat}|${lookClass(r, ev.sender)}|${grouped}|${more}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${actsPlace.has(id) ? `${actsPlace.get(id)!.tight ?? ''}${actsPlace.get(id)!.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
+  const ap = actsPlace.get(id);
+  const sig = `${bubbleReads(r, m, ev, group)}|${importanceKey(id)}|${snoozeNow().timeFormat}|${lookClass(r, ev.sender)}|${grouped}|${more}|${group}|${S.focusEvent === id}|${S.actsFor === id}|${S.pick?.event === id}|${hoverMsg === id}|${ap ? `${ap.tight ?? ''}${ap.top ?? ''}` : ''}|${hoverMsg === id || S.actsFor === id || S.pick?.event === id ? receiptSeq : ''}|${S.focusEvent === id ? S.findQuery || '' : ''}|${!!ev.pending}|${!!ev.waiting}|${linkVer.get(id) || 0}|${sug ? calSugKey(sug) : ''}|${ev.sender === S.userId ? markSig(r, ev, read) : ''}`;
   const hit = bubbleMemo.get(id);
   if (hit?.sig === sig && hit.el.isConnected) return ref(hit.el);
   setMediaAwaited(false);

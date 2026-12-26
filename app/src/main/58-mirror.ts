@@ -132,7 +132,7 @@ function mirrorPeople(o: Overlay, r: Room): GroupPerson[] {
 
 const kindFor = (picked: GroupPerson[]): MirrorItem['kind'] => (picked.length >= (GROUP_FROM[netOfPick(picked[0]!)] ?? Infinity) ? 'group' : 'dm');
 /** How a person signs into the group: their own name on their network, not the nickname Karchi gave them. */
-const publicName = (x: GroupPerson) => cleanName((x.room && S.rooms.has(x.room) && networkName(S.rooms.get(x.room)!, x.id)) || x.name);
+const publicName = (x: GroupPerson) => { const r = x.room ? S.rooms.get(x.room) : undefined; return cleanName((r && networkName(r, x.id)) || x.name); };
 function draftItem(o: Overlay, r: Room): MirrorItem {
   const f = o.mirror!, picked = o.group!.picked;
   return {

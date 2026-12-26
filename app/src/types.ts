@@ -8,7 +8,7 @@ export type { StashItem };
 export type Child = Node | string | number | null | undefined | false | Child[];
 /** main/22-view.ts h(): an element with properties, attributes, `on<event>` handlers and children. */
 export type H = (tag: string, props?: Record<string, unknown>, ...children: Child[]) => HTMLElement;
-/** kept-copy.ts kvDo(): one request on the offline key-value store, its result once the transaction is done. */
+/** offline-db.ts kvDo(): one request on the offline key-value store, its result once the transaction is done. */
 export type Kv = <T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>) => Promise<T>;
 /** An error of call(): the server's HTTP status and what it said. */
 export type CallError = Error & { status?: number; errcode?: string; details?: Record<string, unknown> };
@@ -100,7 +100,7 @@ export interface Room {
   /** online, all of the device's copy was read into the room (readKept): asus is asked only for what is older */
   keptAll?: boolean;
   orderOf?: { version: number; map: Map<string, number> };
-  /** main/18-model.ts roomModel(): what the inbox and the chat show of it, kept per version. */
+  /** main/07-batches.ts roomModel(): what the inbox and the chat show of it, kept per version. */
   model?: RoomModel | null;
   /** What sync brought from the version `from` to `to`, when that was only other people's new messages (updateRoom). */
   added?: { from: number; to: number; evs: Ev[] };
@@ -163,7 +163,7 @@ export interface Overlay {
   group?: NewGroup | null;
   /** A group's copy for someone without an account there (main/58-mirror.ts): the form of a new one, or the id of one managed. */
   mirror?: MirrorForm; item?: string;
-  /** Ctrl+N's bridge contacts and search results (main/35-search-new-chat-menus.ts contactList), and the network its list is narrowed to (main/35 ONLY_ASK). */
+  /** Ctrl+N's bridge contacts and search results (main/35-search-new-chat-menus.ts contactList), and the network its list is narrowed to (main/37-new-whatsapp-group.ts ONLY_ASK). */
   contacts?: BridgeContact[]; found?: BridgeContact[]; only?: string | null;
   /** contactList()'s answer, kept while nothing it is made of changes. */
   known?: { sig: unknown[]; rows: import('./main/35-search-new-chat-menus.ts').ContactRow[] };
@@ -201,7 +201,7 @@ export type RemoteState = {
 /** Ctrl+K's search over a chat's messages (main/35-search-new-chat-menus.ts searchRows): the message, its words in one
  *  text, a space before each (a list of them takes four times the memory), and its content. */
 export type SearchHit = { ev: Ev; text: string; words: string; content?: Content };
-/** One chat as Ctrl+K's search reads it (main/35 searchItems): its names, its members' names and its message rows. */
+/** One chat as Ctrl+K's search reads it (main/35 searchBase): its names, its members' names and its message rows. */
 export type SearchItem = { e: Entry; partner: [string, Member] | false | null | undefined; name: string; partnerName: string; groupName: string | undefined; members: string[]; rows: () => Generator<void, SearchHit[], void> };
 /** What search gathered of every chat while Weft's data stayed the same (main/35 searchBase). */
 export type SearchBase = { sig: unknown[]; user: string | null | undefined; all: boolean; list: Entry[]; merged: Map<string, Entry>; items: SearchItem[] };
@@ -272,7 +272,7 @@ export type StashFile = { url: string; name?: string; mimetype?: string; size?: 
 /** Weft's whole state in this window (main/00-head.ts S). */
 export interface State {
   token: string | null; userId: string | null;
-  view: 'loading' | 'login' | 'connect' | 'main';
+  view: 'loading' | 'welcome' | 'register' | 'login' | 'connect' | 'main';
   archiveGen: number; error: string; busy: boolean;
   /** EduPage login in progress. */
   connect: { id: string; step: Obj } | null;
@@ -357,7 +357,7 @@ export type Inbox = Record<string, InboxEntry>;
 /** The marks main/22-view.ts keeps on the nodes it builds (h(), ref(), opaque(), the inbox rows); each is set only where used. */
 export interface ViewNode {
   _h?: boolean; _on?: Record<string, (this: Node, e: Event) => unknown>; _props?: Record<string, unknown>;
-  _key?: string | null; _id?: string; _opaque?: boolean; _ref?: Node; _live?: (live: HTMLElement) => void; _sized?: string; _e?: Entry;
+  _id?: string; _opaque?: boolean; _ref?: Node; _live?: (live: HTMLElement) => void; _sized?: string; _e?: Entry;
   /** The card beside a picture or the overlay veil: the overlay it drew and the signature it drew it with (main/40-the-card-beside-a.ts). */
   _o?: Overlay; _sig?: string;
 }

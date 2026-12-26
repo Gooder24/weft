@@ -345,7 +345,8 @@ export function searchResults(o: Overlay): Section[] {
   for (const { ev, text, by } of o.device || []) {
     const e = byKey.get(ev.room_id!), r = e?.kind === 'room' ? e.room! : null;
     // A loaded message is searched above as it is now (edited, removed, held): the copy speaks for the others.
-    if (!r || (r.events.has(ev.event_id) && !r.events.get(ev.event_id)!.archivePreview)) continue;
+    const cur = r?.events.get(ev.event_id);
+    if (!r || (cur && !cur.archivePreview)) continue;
     if (!ev.archived && isHeld(ev, cutOf(r.id))) continue;
     const says = saysNow(r, ev, text, by);
     if (says === null) continue;

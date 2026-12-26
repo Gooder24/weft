@@ -1,5 +1,5 @@
 import { endDraw, startDraw } from '../keep.ts';
-import type { CallError, ChatSpot, Child, LinkField, LinkStep, Login, Overlay, Room, ViewNode } from '../types.ts';
+import type { CallError, ChatSpot, Child, LinkField, LinkStep, Login, Overlay, Room, State, ViewNode } from '../types.ts';
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
@@ -320,8 +320,9 @@ export function loginView() {
       e.preventDefault();
       if (S.busy) return;
       const form = e.currentTarget;
-      const username = (form.elements as unknown as Fields).user.value.trim();
-      const password = (form.elements as unknown as Fields).password.value;
+      const f = form.elements as unknown as Fields;
+      const username = f.user.value.trim();
+      const password = f.password.value;
       S.busy = true; S.error = ''; render();
       try {
         await matrixLogin(username, password);
@@ -331,7 +332,7 @@ export function loginView() {
         S.busy = false;
         S.error = (err as CallError).status === 403 ? T('Meno alebo heslo nesedí.') : (err as CallError).message;
         render();
-        if (form.isConnected) (form.elements as unknown as Fields).password.focus();
+        if (form.isConnected) f.password.focus();
       }
     },
   },
@@ -386,8 +387,8 @@ export function connectView() {
   h('button', { class: 'primary', type: 'submit', disabled: S.busy || !step }, S.busy ? T('Prihlasujem…') : T('Pokračovať')));
 }
 
-export function show(view: string) {
-  S.view = view as typeof S.view;
+export function show(view: State['view']) {
+  S.view = view;
   S.error = view === 'login' ? S.error : '';
   if (view === 'connect' && !S.connect) connectStep().then(render, (err) => { S.error = eduError(err as CallError) as string; render(); });
   render();
@@ -505,15 +506,15 @@ export function render() {
   // A search hit not shown yet wins; one Karchi already saw does not hold the chat there any more.
   const hit = !!S.focusEvent && S.focusScrolled !== S.focusEvent;
   if (!same) drawAnew();
-  if (!same && key) setSpotWant(!hit && chatSpots.has(key) ? { ...chatSpots.get(key)!, key, tries: 0 } : null);
+  if (!same && key) { const saved = !hit ? chatSpots.get(key) : undefined; setSpotWant(saved ? { ...saved, key, tries: 0 } : null); }
   else if (same && S.shownKey !== key && spot) setSpotWant({ ...spot, key: key!, tries: 0 });
   S.shownThread = S.selected;
   S.shownKey = key as string;
   if (S.overlay?.kind !== 'image') setViewerVideo(null);
   let content: Child;
   if (S.view !== 'main') document.title = 'Weft'; // mainView names it, and a chat or the calendar drawn alone keeps the name
-  if ((S.view as string) === 'welcome') content = welcomeView();
-  else if ((S.view as string) === 'register') content = registerView();
+  if (S.view === 'welcome') content = welcomeView();
+  else if (S.view === 'register') content = registerView();
   else if (S.view === 'login') content = loginView();
   else if (S.view === 'connect') content = connectView();
   else if (S.view === 'main') { startDraw(); try { content = mainView(); } finally { endDraw(); } }
@@ -521,7 +522,7 @@ export function render() {
     h('button', { class: 'ghost', onclick: () => { setBootRun(bootRun + 1); S.waiting = null; clearSession(); show('login'); } }, T('Prihlásiť sa znova')));
   else content = h('div', { class: 'empty' }, T('Načítavam…'));
   const kids = [content].flat().filter(Boolean) as Node[];
-  if (S.view !== 'main' && S.view !== 'login' && (S.view as string) !== 'register') kids.forEach(opaque);
+  if (S.view !== 'main' && S.view !== 'login' && S.view !== 'register') kids.forEach(opaque);
   // A field taken away blurs and may fire its change inside this: hmInput keeps that half-typed text as it is.
   patching = true;
   try { patchChildren(root, kids); } finally { patching = false; }

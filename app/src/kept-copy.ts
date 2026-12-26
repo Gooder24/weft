@@ -4,7 +4,6 @@ import type { Ev } from './types.ts';
 import type { SnapRoom, Snapshot } from './main/03-offline.ts';
 
 import { kvDo } from './offline-db.ts';
-export { kvDo };
 
 // The copy lies in the store in pieces, so what did not change is not written again: `snap-head` (who, when, how far
 // sync was; written last), `snap-account`, `snap-edu` and a `snap:<id>` for each room. `snapshot` was the whole copy in
@@ -32,8 +31,8 @@ async function readPieces(): Promise<Snapshot | null | undefined> {
       return a;
     });
     if (!head) return old?.user ? old : undefined;
-    const ids = new Set((head as SnapHead).rooms);
-    return { ...(head as SnapHead), account: account || {}, edu: edu?.edu || [], names: edu?.names || new Map(), rooms: rooms.filter((r) => ids.has(r.id)) };
+    const ids = new Set(head.rooms);
+    return { ...head, account: account || {}, edu: edu?.edu || [], names: edu?.names || new Map(), rooms: rooms.filter((r) => ids.has(r.id)) };
   } catch { return null; }
 }
 let early = (() => { try { return localStorage.getItem('ep_token') ? readPieces() : null; } catch { return null; } })();

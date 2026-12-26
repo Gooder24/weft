@@ -307,8 +307,8 @@ export function bcRemind(it: BcItem) {
 
 export const bcKbd = (k: string) => h('kbd', {}, k);
 export const bcKey2 = (k: string, label: string) => h('span', {}, bcKbd(k), ' ', label);
-export const bcNet = (app: string | null) => (appOf(app) ? h('img', { class: 'net', src: appOf(app)!.icon, alt: appOf(app)!.name }) : null);
-export const bcAv = (t: BcTo) => avatar(S.rooms.has(t.room) ? roomAvatar(S.rooms.get(t.room)!) : '', t.name, 32);
+export const bcNet = (app: string | null) => { const a = appOf(app); return a ? h('img', { class: 'net', src: a.icon, alt: a.name }) : null; };
+export const bcAv = (t: BcTo) => { const r = S.rooms.get(t.room); return avatar(r ? roomAvatar(r) : '', t.name, 32); };
 /** The overlay: steps on top, the step's own body under them. */
 export function bcView(o: BcOverlay) {
   const steps: [number, string][] = [[1, T('Komu')], [2, T('Správa')], [3, T('Náhľad')], [4, T('Rozoslané')]];

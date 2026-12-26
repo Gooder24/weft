@@ -43,9 +43,11 @@ export const eduToLabel = (to: EduChip[]) => to.map((c) => (c.withParents && c.p
 export function eduFromGhost(mxid: string) {
   const old = `edu:${mxid}`;
   const key = addEdu({ to: [eduChipOfGhost(mxid)] });
-  if (S.drafts.get(old)) setDraft(key, S.drafts.get(old)!);
-  if (S.drafts.has(old)) deleteDraft(old);
-  if (S.attach.has(old)) { S.attach.set(key, S.attach.get(old)!); S.attach.delete(old); }
+  const draft = S.drafts.get(old);
+  if (draft) setDraft(key, draft);
+  if (draft !== undefined) deleteDraft(old);
+  const files = S.attach.get(old);
+  if (files) { S.attach.set(key, files); S.attach.delete(old); }
   S.selected = key;
 }
 

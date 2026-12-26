@@ -1,6 +1,7 @@
 import { T } from '../i18n.ts';
 import { BEACON_INFO } from '../location.ts';
-import { kvDo, readSnapshot, type SnapHead } from '../kept-copy.ts';
+import { kvDo } from '../offline-db.ts';
+import { readSnapshot, type SnapHead } from '../kept-copy.ts';
 export { kvDo, readSnapshot };
 import type { KeptPage } from '../keep-worker.ts';
 import type { ArchiveChat } from './05-sync.ts';
@@ -567,7 +568,8 @@ async function keptPage(r: Room, need?: string): Promise<KeptPage | null> {
   for (const x of page.take) {
     const ev = typeof x === 'string' ? r.events.get(x) : x as unknown as Ev;
     if (!ev) continue;
-    if (r.events.has(ev.event_id) && !(typeof x !== 'string' && r.events.get(ev.event_id)!.archivePreview)) r.events.delete(ev.event_id);
+    const cur = r.events.get(ev.event_id);
+    if (cur && !(typeof x !== 'string' && cur.archivePreview)) r.events.delete(ev.event_id);
     r.events.set(ev.event_id, ev);
   }
   for (const [id, word] of page.sent as [string, Sent][]) if (!r.sent.has(id)) r.sent.set(id, word);
