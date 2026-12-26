@@ -33,6 +33,13 @@ tokio = { version = "1", features = ["time", "net", "io-util", "process", "macro
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# the same as wry's: a sign-in window's store on macOS, cleared but for its cookies (login.rs)
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDate", "NSEnumerator", "NSSet", "NSString"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataRecord", "WKWebsiteDataStore"] }
+
 [profile.release]
 codegen-units = 1
 lto = true

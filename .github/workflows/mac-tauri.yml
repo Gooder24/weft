@@ -1,0 +1,112 @@
+name: mac-tauri
+
+# Weft.app for macOS 14 and newer, one app for Apple's and Intel's processors: the Rust shell in desktop/ on Safari's
+# WebKit, checked on the runner as a person gets it (from the disk image into /Applications). Once every check passed on
+# main it replaces Weft.dmg in the release "mac", the link of the public page (server/landing):
+# https://github.com/Gooder24/weft/releases/download/mac/Weft.dmg
+# It is signed ad hoc, not by Apple, so macOS asks once in Settings → Privacy & Security before it opens.
+on:
+  pull_request:
+    paths: [desktop/**, .github/workflows/mac-tauri.yml]
+  push:
+    branches: [main]
+    paths: [desktop/**, .github/workflows/mac-tauri.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Icons and the Intel target
+        working-directory: desktop
+        run: |
+          bunx @tauri-apps/cli@2 icon build/icon.png -o icons
+          rustup target add x86_64-apple-darwin
+
+      - name: Build (the server it opens is the repository variable WEFT_SERVER)
+        working-directory: desktop
+        env:
+          WEFT_SERVER: ${{ vars.WEFT_SERVER }}
+        run: |
+          bunx @tauri-apps/cli@2 build --ci --target universal-apple-darwin --bundles app,dmg
+          cp target/universal-apple-darwin/release/bundle/dmg/*.dmg ../Weft.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weft-mac
+          if-no-files-found: error
+          path: Weft.dmg
+
+      - name: Out of the disk image into Applications, whole and signed, for both processors
+        run: |
+          hdiutil attach Weft.dmg -nobrowse -mountpoint /tmp/weft-dmg
+          cp -R /tmp/weft-dmg/Weft.app /Applications/
+          hdiutil detach /tmp/weft-dmg
+          codesign --verify --deep --strict --verbose=2 /Applications/Weft.app
+          lipo /Applications/Weft.app/Contents/MacOS/weft -verify_arch arm64 x86_64
+          plutil -p /Applications/Weft.app/Contents/Info.plist | grep -E 'Microphone|LSMinimumSystemVersion|LocalNetwork'
+
+      - name: The page drives the shell, a sign-in window gives its fields (tests/shell.ts)
+        timeout-minutes: 3
+        run: |
+          sudo ifconfig lo0 alias 127.0.0.2
+          bun desktop/tests/shell.ts /Applications/Weft.app/Contents/MacOS/weft
+
+      - name: How it looks with made-up people (tools/demo)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          bun install --frozen-lockfile
+          tools/demo --port 8790 > demo.log & demo=$!
+          for i in $(seq 60); do grep -q http demo.log && break; sleep 1; done
+          SPRAVY_URL=http://127.0.0.1:8790/demo /Applications/Weft.app/Contents/MacOS/weft & app=$!
+          sleep 20
+          screencapture -x demo.png
+          kill -0 $app
+          kill $app $demo
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: weft-mac-look
+          path: demo.png
+          if-no-files-found: ignore
+
+      - name: The shell's own rules
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: cargo test -p weft -p weft-beeper
+
+  # Only here is contents: write. A red check above keeps the release as it was.
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.WEFT_SERVER != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: weft-mac
+
+      - name: Replace Weft.dmg in the release "mac"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view mac > /dev/null 2>&1 || gh release create mac --title 'Weft for Mac' --latest=false --notes 'macOS 14 or newer, Apple and Intel processors. Open Weft.dmg and drag Weft into Applications. It is not signed by Apple yet: after the first try to open it, allow it in System Settings → Privacy & Security → Open Anyway.'
+          gh release upload mac Weft.dmg --clobber

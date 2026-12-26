@@ -1308,8 +1308,12 @@ async fn open_follow(app: &AppHandle, network: &'static str, net: &'static Follo
     Ok(())
 }
 
-/// The networks the page offers a call or follow button for (read once, as soon as the page loads).
+/// The networks the page offers a call or follow button for (read once, as soon as the page loads). None on macOS: these
+/// windows are led through the DevTools protocol, which WebKit has not, so there the page opens the browser instead.
 pub fn networks() -> Value {
+    if cfg!(target_os = "macos") {
+        return json!({ "call": [], "follow": [] });
+    }
     json!({ "call": CALL_NETS.iter().map(|(k, _)| *k).collect::<Vec<_>>(), "follow": FOLLOW_NETS.iter().map(|(k, _)| *k).collect::<Vec<_>>() })
 }
 

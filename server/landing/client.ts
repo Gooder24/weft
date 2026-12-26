@@ -10,6 +10,12 @@ const boxes = () => [...form.querySelectorAll<HTMLInputElement>('input[name=wher
 const want = (what: string) => { const box = boxes().find((b) => b.value === what); if (box) box.checked = true; };
 /** The device in hand is ticked ahead. */
 want(/Android/i.test(navigator.userAgent) ? 'android' : /Mac OS X/i.test(navigator.userAgent) ? 'mac' : /Windows/i.test(navigator.userAgent) ? 'windows' : 'web');
+// On a Mac the button on top downloads the Mac app (an iPad says it is a Mac too, but has a touch screen).
+if (/Mac OS X/i.test(navigator.userAgent) && !/iPhone|iPad/i.test(navigator.userAgent) && navigator.maxTouchPoints < 2) {
+  const top = document.querySelector<HTMLAnchorElement>('a[data-mac]')!;
+  top.href = top.dataset.mac!;
+  top.textContent = top.dataset.get!;
+}
 for (const a of document.querySelectorAll<HTMLElement>('[data-want]')) {
   // by hand: following #beta would take the keys away from the field again
   a.addEventListener('click', (e) => {

@@ -45,6 +45,21 @@ pub fn profile_dir(app: &AppHandle, name: &str) -> PathBuf {
     app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("weft")).join("profiles").join(safe)
 }
 
+/// The same profile on macOS, where WebKit keeps stores by an id, not in a folder (macOS 14 and newer). Without one of
+/// its own a login window would share the main window's store, and its end would wipe Weft's own data.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn store_id(name: &str) -> [u8; 16] {
+    // FNV-1a, twice over: the id must be the same in every version of the shell, which std's hasher does not promise
+    let half = |seed: u64| name.bytes().fold(0xcbf2_9ce4_8422_2325 ^ seed, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    let mut id = [0u8; 16];
+    id[..8].copy_from_slice(&half(0).to_be_bytes());
+    id[8..].copy_from_slice(&half(0x9e37_79b9_7f4a_7c15).to_be_bytes());
+    // the marks of a UUID (version 8, made up by its owner)
+    id[6] = (id[6] & 0x0f) | 0x80;
+    id[8] = (id[8] & 0x3f) | 0x80;
+    id
+}
+
 /// The browser's arguments for a profile (WebView2 takes them when the profile's process starts): wry's own, and
 /// the route as its proxy, loopback included (Chromium would send 127.0.0.1 and localhost past it otherwise).
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -104,4 +119,18 @@ pub async fn eval(win: &WebviewWindow, js: &str) -> Option<Value> {
     .ok()?;
     let raw = tokio::time::timeout(Duration::from_secs(3), rx).await.ok()?.ok()?;
     serde_json::from_str(&raw).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::store_id;
+
+    #[test]
+    fn each_profile_has_a_store_of_its_own_on_macos() {
+        let id = store_id("login-www.instagram.com");
+        assert_eq!(id, store_id("login-www.instagram.com"));
+        assert_ne!(id, store_id("login-www.messenger.com"));
+        assert_ne!(id[..6], id[10..]);
+        assert_eq!((id[6] >> 4, id[8] >> 6), (8, 2));
+    }
 }

@@ -13,19 +13,19 @@ Words used below:
 
 ## The desktop app (`desktop/`)
 
-Built only for Windows (`Weft-Setup.exe`, Tauri, from `.github/workflows/windows-tauri.yml`) and run from source on Linux.
-There is no macOS build: `desktop/package.json` has no `mac` target.
+Built for Windows (`Weft-Setup.exe`, `.github/workflows/windows-tauri.yml`) and macOS 14 or newer (`Weft.dmg`,
+`.github/workflows/mac-tauri.yml`), both Tauri, and run from source on Linux. The Mac app is signed ad hoc, not by Apple.
 
 | Feature | Linux | Windows (Weft.exe) | macOS |
 |---|---|---|---|
-| The app starts and opens the server | used | CI (a hidden self-test against example.com) | no build |
-| Sign-in windows for Messenger, Instagram and Discord | used, through an `ssh -D` tunnel to the server | untried; the installed app goes direct, without a tunnel | no build |
-| Call windows (Messenger, Instagram, Discord) | self-test under Xvfb | untried (camera and microphone prompts) | no build |
-| Follow window (Instagram, Facebook) | self-test under Xvfb | untried | no build |
-| „Prejsť z Beeperu“ (Beeper Desktop's folder) | CI with a made-up Beeper folder | CI with a made-up Beeper folder | CI with a made-up Beeper folder, but no build to run it in |
-| Nástenka (LocalSend) | `tests/localsend/` (with the official LocalSend CLI) and the self-test | untried: needs `tailscale` on the PATH, and Windows Firewall asks on the first listen | no build (Tailscale's app keeps its CLI outside the PATH) |
-| System notifications (calls, calendar reminders) | checked in Chromium (`overenie/pripomienky/`) | untried in Weft.exe (Tauri): Windows may need an app id to show them | no build |
-| Shortcuts | used (Ctrl, Super+W) | untried (Alt+F4 instead of Super+W) | no build (the app takes Cmd as Ctrl) |
+| The app starts and opens the server | used | CI (a hidden self-test against example.com) | CI (installed from the disk image) |
+| Sign-in windows for Messenger, Instagram and Discord | used, through an `ssh -D` tunnel to the server | untried; the installed app goes direct, without a tunnel | CI with a stand-in site; untried on the real ones |
+| Call windows (Messenger, Instagram, Discord) | self-test under Xvfb | untried (camera and microphone prompts) | no: WebKit has no DevTools protocol, calls open the browser |
+| Follow window (Instagram, Facebook) | self-test under Xvfb | untried | no: opens the browser |
+| „Prejsť z Beeperu“ (Beeper Desktop's folder) | CI with a made-up Beeper folder | CI with a made-up Beeper folder | CI with a made-up Beeper folder |
+| Nástenka (LocalSend) | `tests/localsend/` (with the official LocalSend CLI) and the self-test | untried: needs `tailscale` on the PATH, and Windows Firewall asks on the first listen | CI against a fake phone; devices of the tailnet are not found, as Tailscale's app keeps its CLI outside the PATH |
+| System notifications (calls, calendar reminders) | checked in Chromium (`overenie/pripomienky/`) | untried in Weft.exe (Tauri): Windows may need an app id to show them | no: WebKit gives an app's page none |
+| Shortcuts | used (Ctrl, Super+W) | untried (Alt+F4 instead of Super+W) | untried (Cmd works as Ctrl) |
 
 ## The web client (`app/`)
 
@@ -77,8 +77,7 @@ above.
 
 **Ubuntu (`install.sh`):** the current LTS in a VM: install, first account, the daily update, `--remove`.
 
-**macOS:** first a build (an electron-builder `mac` target, signed or with the steps to open an unsigned app),
-then steps 1–5 of Windows, with Beeper in `~/Library/Application Support/BeeperTexts` and the Tailscale CLI found
+**macOS (Weft.app):** the first start after Open Anyway, then steps 1–5 of Windows, with Beeper in `~/Library/Application Support/BeeperTexts` and the Tailscale CLI found
 where the Mac app keeps it.
 
 **Phones:**

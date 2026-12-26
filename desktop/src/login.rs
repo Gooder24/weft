@@ -212,6 +212,8 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
             move |url, features| {
                 log_login(&format!("popup {}", where_(&url)));
                 let b = WebviewWindowBuilder::new(&app, format!("login-popup-{}", crate::rand_hex()), WebviewUrl::External(url)).window_features(features).title("Prihlásenie");
+                #[cfg(target_os = "macos")]
+                let b = b.user_agent(&cdp::safari_ua());
                 match b.build() {
                     Ok(w) => {
                         popups.lock().unwrap().push(w.clone());
@@ -233,8 +235,14 @@ async fn run(app: &AppHandle, shell: &Shell, spec: &Spec, start: &Url, home: &st
     if !script.is_empty() {
         b = b.initialization_script(&script);
     }
+    #[cfg(not(target_os = "macos"))]
     if let Some(ua) = &spec.user_agent {
         b = b.user_agent(ua);
+    }
+    // The bridge's agent is a Chrome's; on macOS the window says what it is (cdp.rs) and keeps a store of its own.
+    #[cfg(target_os = "macos")]
+    {
+        b = b.user_agent(&cdp::safari_ua()).profile_identifier(web::store_id(&profile));
     }
     #[cfg(windows)]
     {
@@ -404,10 +412,24 @@ async fn finish(win: &WebviewWindow, popups: &Popups, route: Option<&crate::rout
     for p in popups.lock().unwrap().drain(..) {
         let _ = p.destroy();
     }
-    let keep: Vec<_> = win.cookies().unwrap_or_default().into_iter().filter(|c| DEVICE_COOKIES.contains(&c.name())).collect();
-    let _ = win.clear_all_browsing_data();
-    for c in keep {
-        let _ = win.set_cookie(c);
+    let (keep, rest): (Vec<_>, Vec<_>) = win.cookies().unwrap_or_default().into_iter().partition(|c| DEVICE_COOKIES.contains(&c.name()));
+    #[cfg(not(target_os = "macos"))]
+    {
+        drop(rest);
+        let _ = win.clear_all_browsing_data();
+        for c in keep {
+            let _ = win.set_cookie(c);
+        }
+    }
+    // WebKit on macOS clears in the background and takes along what was put back meanwhile: the ids stay where they are.
+    #[cfg(target_os = "macos")]
+    {
+        for c in rest {
+            let _ = win.delete_cookie(c);
+        }
+        clear_but_cookies(win).await;
+        let left = win.cookies().unwrap_or_default();
+        log_login(&format!("window forgotten: {} of {} device ids stay, {} cookies in all", left.iter().filter(|c| DEVICE_COOKIES.contains(&c.name())).count(), keep.len(), left.len()));
     }
     let _ = win.destroy();
     if let Some(r) = route {
@@ -416,6 +438,31 @@ async fn finish(win: &WebviewWindow, popups: &Popups, route: Option<&crate::rout
     if let Some(t) = tunnel {
         t.close();
     }
+}
+
+/// Everything the window's store holds except cookies, waited for (3 s at most).
+#[cfg(target_os = "macos")]
+async fn clear_but_cookies(win: &WebviewWindow) {
+    use objc2::MainThreadMarker;
+    use objc2_foundation::{NSDate, NSSet};
+    use objc2_web_kit::{WKWebView, WKWebsiteDataStore, WKWebsiteDataTypeCookies};
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let _ = win.with_webview(move |w| {
+        let Some(main) = MainThreadMarker::new() else { return };
+        let tx = std::cell::Cell::new(Some(tx));
+        let done = block2::RcBlock::new(move || {
+            if let Some(tx) = tx.take() {
+                let _ = tx.send(());
+            }
+        });
+        // SAFETY: with_webview runs on the main thread and hands over its living WKWebView.
+        unsafe {
+            let view: &WKWebView = &*w.inner().cast();
+            let types: Vec<_> = WKWebsiteDataStore::allWebsiteDataTypes(main).to_vec().into_iter().filter(|t| **t != *WKWebsiteDataTypeCookies).collect();
+            view.configuration().websiteDataStore().removeDataOfTypes_modifiedSince_completionHandler(&NSSet::from_retained_slice(&types), &NSDate::dateWithTimeIntervalSince1970(0.0), &done);
+        }
+    });
+    let _ = tokio::time::timeout(Duration::from_secs(3), rx).await;
 }
 
 type Popups = Arc<Mutex<Vec<WebviewWindow>>>;

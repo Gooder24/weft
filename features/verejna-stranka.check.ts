@@ -25,6 +25,7 @@ export default async function ({ page: weft }: Weft) {
     if (/prehľad sietí/i.test(text) || await page.$('a[href*=prehlad]')) fail('stránka prezrádza prehľad sietí, má byť len za tajnou niťou');
     if (!/zablokovať|block your account/.test(text)) fail('pri Ropebridge chýba, že sieť môže účet zablokovať');
     if (!await page.$('.devices a[href="/app"]')) fail('človek s pozvánkou nemá ako otvoriť Weft');
+    if (!await page.$('.devices a[href$="/Weft-Setup.exe"]') || !await page.$('.devices a[href$="/Weft.dmg"]')) fail('appka pre Windows alebo Mac sa nedá stiahnuť');
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail('stránka sa posúva do strany');
     await shot('01-hore');
 
@@ -39,6 +40,16 @@ export default async function ({ page: weft }: Weft) {
     await shot('02-zapis');
     await page.click('#say button');
     await until(page, () => !document.querySelector('#say button'), 'zápis sa nedá zrušiť');
+
+    // On a Mac the button on top offers the Mac app.
+    const windows = await page.evaluate(() => navigator.userAgent);
+    await page.setUserAgent({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15' });
+    await page.goto(`${base}/`, { waitUntil: 'networkidle0' });
+    await until(page, () => document.querySelector<HTMLAnchorElement>('.does a[data-mac]')!.href.endsWith('/Weft.dmg'), 'na Macu horné tlačidlo nesťahuje appku pre Mac');
+    await shot('04-mac');
+    await page.evaluate(() => document.querySelector('.devices')!.scrollIntoView({ block: 'center' }));
+    await shot('05-zariadenia');
+    await page.setUserAgent({ userAgent: windows });
 
     // The loose thread looks like the others, also under the mouse: nothing of its own is drawn until it is pulled.
     await page.hover('.thread');

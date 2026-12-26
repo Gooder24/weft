@@ -3,7 +3,9 @@
 // the board against a fake phone with the LocalSend app (picked, dropped and pasted files, a text, one from the phone,
 // what Electron's board left taken over, kept when it quits at once), and that a frame of another origin cannot call it.
 //
-//   bun desktop/tests/shell.ts <path to the built weft binary>      (Linux: under xvfb-run; Windows: as is)
+//   bun desktop/tests/shell.ts <path to the built weft binary>      (Linux: under xvfb-run; Windows and macOS: as is; macOS needs
+//   `sudo ifconfig lo0 alias 127.0.0.2` once). A sign-in window against a stand-in site is here for Linux and macOS;
+//   Windows has it in windows.ts.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +13,9 @@ import { join } from 'node:path';
 const exe = process.argv[2];
 if (!exe) throw new Error('usage: bun desktop/tests/shell.ts <weft binary>');
 const home = mkdtempSync(join(tmpdir(), 'weft-shell-'));
-const beeper = process.platform === 'win32' ? join(home, 'AppData', 'Roaming', 'BeeperTexts') : join(home, '.config', 'BeeperTexts');
+const mac = process.platform === 'darwin';
+const support = join(home, 'Library', 'Application Support');
+const beeper = mac ? join(support, 'BeeperTexts') : process.platform === 'win32' ? join(home, 'AppData', 'Roaming', 'BeeperTexts') : join(home, '.config', 'BeeperTexts');
 mkdirSync(join(beeper, 'media', 'local.beeper.com'), { recursive: true });
 writeFileSync(join(beeper, 'index.db'), `SQLite format 3\0${'x'.repeat(100)}`);
 writeFileSync(join(beeper, 'media', 'local.beeper.com', 'u_photo1'), 'photo-bytes-0123456789');
@@ -19,8 +23,8 @@ const win = process.platform === 'win32';
 const roaming = join(home, 'AppData', 'Roaming');
 // Electron's board (its userData is „Správy“) and the Tauri shell's (its identifier); on Windows under USERPROFILE,
 // which the test points at its throwaway HOME (the real AppData did not see the shell's files).
-const electronBoard = win ? join(roaming, 'Správy') : join(home, '.config', 'Správy');
-const tauriData = win ? join(roaming, 'app.weft.desktop') : join(home, '.local', 'share', 'app.weft.desktop');
+const electronBoard = mac ? join(support, 'Správy') : win ? join(roaming, 'Správy') : join(home, '.config', 'Správy');
+const tauriData = mac ? join(support, 'app.weft.desktop') : win ? join(roaming, 'app.weft.desktop') : join(home, '.local', 'share', 'app.weft.desktop');
 mkdirSync(electronBoard, { recursive: true });
 writeFileSync(join(electronBoard, 'board.json'), JSON.stringify({ lan: false, lanChosen: true, devices: {}, items: [
   { id: 'stary', at: 1, dir: 'in', device: { fingerprint: 'x', alias: 'Starý' }, text: 'z Electronu', status: 'done' }] }));
@@ -62,7 +66,7 @@ const big = () => { const b = new Uint8Array(BIG); for (let i = 0; i < BIG; i++)
 const outCopies = () => { try { return readdirSync(join(tauriData, 'board-out')).length; } catch { return 0; } };
 
 const results: { name: string; ok: boolean; detail?: string }[] = [];
-const page = (other: string) => `<!doctype html><meta charset="utf-8"><title>shell test</title>
+const page = (other: string, login: string) => `<!doctype html><meta charset="utf-8"><title>shell test</title>
 <iframe src="${other}/frame"></iframe>
 <script>
 const report = (name, ok, detail) => fetch('/report', { method: 'POST', body: JSON.stringify({ name, ok, detail: detail && String(detail) }) });
@@ -159,6 +163,18 @@ const report = (name, ok, detail) => fetch('/report', { method: 'POST', body: JS
     const none = await desktop.board.call('media', 'nic', 0);
     const stranger = urls[0] ? await fetch(urls[0].split('/file/')[0] + '/file/nic/0').then((r) => r.status, () => 'refused') : 'no address';
     await report('a file the board does not hold has no address', none === null && (stranger === 404 || stranger === 'refused'), JSON.stringify([none, stranger]));
+    // a sign-in window: the fields the bridge asked for come back, and its end touches nothing of Weft's own page
+    if (${JSON.stringify(login)}) {
+      localStorage.setItem('ep_own', 'ostane');
+      const field = (id, source) => ({ id, required: true, sources: [source] });
+      const spec = { url: ${JSON.stringify(login)}, title: 'Prihlásenie', fields: [field('session', { type: 'cookie', name: 'session', cookie_domain: 'localhost' }),
+        field('tok', { type: 'local_storage', name: 'tok' }), field('auth', { type: 'request_header', name: 'Authorization', request_url_regex: '/api/me' })] };
+      for (const round of ['first', 'second']) {
+        const signed = await desktop.collect(spec).catch((e) => String(e));
+        await report('a sign-in window gives what it was asked for (' + round + ')', signed.session === 's3ss' && signed.tok === 'l0cal' && signed.auth === 'Bearer t0k', JSON.stringify(signed));
+      }
+      await report("Weft's own data outlives a sign-in", localStorage.getItem('ep_own') === 'ostane', localStorage.getItem('ep_own'));
+    }
     // quitting right after a change keeps it (the shell waits for the board's last write)
     const last = await desktop.board.send({ text: 'posledné pred zatvorením' });
     await fetch('/last?id=' + encodeURIComponent(last?.id || ''));
@@ -183,6 +199,24 @@ const other = Bun.serve({
     const u = new URL(req.url);
     if (u.pathname === '/frame' && u.searchParams.has('r')) fromFrame = u.searchParams.get('r')!;
     return new Response(frame, { headers: { 'content-type': 'text/html' } });
+  },
+});
+// The stand-in for a network's sign-in page: another host name than Weft's page, as in life.
+const starts: { cookie: string; ua: string }[] = [];
+const login = win ? null : Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  fetch(req) {
+    const u = new URL(req.url);
+    if (u.pathname === '/start') {
+      starts.push({ cookie: req.headers.get('cookie') || '', ua: req.headers.get('user-agent') || '' });
+      return new Response(`<!doctype html><p>Prihlásenie</p><script>
+        document.cookie = 'session=s3ss; Path=/; Max-Age=3600';
+        localStorage.setItem('tok', 'l0cal');
+        fetch('/api/me', { headers: { Authorization: 'Bearer t0k' } }).finally(() => setTimeout(() => { location.href = '/done'; }, 100));
+      </script>`, { headers: { 'content-type': 'text/html', 'set-cookie': 'datr=dev1; Path=/; Max-Age=3600' } });
+    }
+    return new Response('<!doctype html><p>hotovo</p>', { headers: { 'content-type': 'text/html' } });
   },
 });
 let lastId = '';
@@ -216,7 +250,7 @@ const server = Bun.serve({
     if (u.pathname === '/last') { lastId = u.searchParams.get('id') || ''; return new Response('ok'); }
     if (u.pathname === '/phone-send') return Response.json(await phoneSends());
     if (u.pathname === '/phone-media') { await phoneSendsMedia(); return new Response('ok'); }
-    return new Response(page(`http://127.0.0.1:${other.port}`), { headers: { 'content-type': 'text/html' } });
+    return new Response(page(`http://127.0.0.1:${other.port}`, login ? `http://localhost:${login.port}/start` : ''), { headers: { 'content-type': 'text/html' } });
   },
 });
 const out = join(home, 'selftest.txt');
@@ -229,7 +263,7 @@ const doneProfile = join(tauriData, 'profiles', 'login-done.weft.test');
 mkdirSync(doneProfile, { recursive: true });
 writeFileSync(join(doneProfile, 'import-cookies.applied'), '');
 writeFileSync(join(doneProfile, 'import-cookies.json'), JSON.stringify([{ name: 'old', value: '1', domain: 'done.weft.test', path: '/', secure: true, httpOnly: false }]));
-const env: Record<string, string | undefined> = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: roaming, SPRAVY_URL: `http://127.0.0.1:${server.port}/`, SPRAVY_SELFTEST: 'page', SPRAVY_SELFTEST_OUT: out,
+const env: Record<string, string | undefined> = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: roaming, SPRAVY_URL: `http://127.0.0.1:${server.port}/`, SPRAVY_SELFTEST: 'page', SPRAVY_SELFTEST_OUT: out, SPRAVY_SELFTEST_WAIT: '80', SPRAVY_LOGIN_VIA: '',
   SPRAVY_BOARD_TEST: JSON.stringify({ self: '127.0.0.2', peers: [{ ip: '127.0.0.1', online: true }], hosts: ['127.0.0.1'], port: boardPort, probePort: phone.port, downloads }) };
 for (const k of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_DOWNLOAD_DIR']) delete env[k];
 const p = Bun.spawn([exe], { env, stdout: 'ignore', stderr: 'pipe' });
@@ -239,6 +273,7 @@ clearTimeout(timer);
 server.stop(true);
 other.stop(true);
 phone.stop(true);
+login?.stop(true);
 let ended = '';
 try { ended = readFileSync(out, 'utf8').trim(); } catch {}
 results.push({ name: 'a frame of another origin cannot call the shell', ok: fromFrame === 'refused' || fromFrame === 'no ipc', detail: fromFrame });
@@ -252,15 +287,20 @@ results.push({ name: 'the phone\'s file is in Downloads', ok: existsSync(landed)
 let kept = false;
 try { kept = !!lastId && JSON.parse(readFileSync(join(tauriData, 'board.json'), 'utf8')).items.some((x: { id: string }) => x.id === lastId); } catch {}
 results.push({ name: 'a change right before quitting is in board.json', ok: kept, detail: lastId });
+if (login) {
+  results.push({ name: "after a sign-in only the device's id stays in its window", ok: starts.length === 2 && starts[0].cookie === '' && starts[1].cookie === 'datr=dev1', detail: JSON.stringify(starts.map((s) => s.cookie)) });
+  if (mac) results.push({ name: 'the sign-in window says it is Safari', ok: starts.every((s) => /Version\/[\d.]+ Safari\//.test(s.ua) && !s.ua.includes('Chrome')), detail: starts[0]?.ua });
+}
 let fails = ended === 'selftest ok' ? 0 : 1;
 for (const r of results) { if (!r.ok) fails++; console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${!r.ok && r.detail ? ` · ${r.detail}` : ''}`); }
 console.log(`${ended || 'the shell did not end its self-test'}; ${results.length} checks, ${fails ? `${fails} failed` : 'all good'}`);
 const copies = (await Array.fromAsync(new Bun.Glob('weft-beeper-*').scan({ cwd: tmpdir(), onlyFiles: false }))).length;
 if (copies) { console.log(`FAIL ${copies} Beeper copies left in ${tmpdir()}`); fails++; }
+if (fails && login) try { console.log(readFileSync(join(home, '.cache', 'spravy', 'login.log'), 'utf8')); } catch {} // the stand-in's own
 if (fails && win) {
   // where the shell did keep its files, if not where the test looks
   const where = (dir: string) => { try { return Array.from(new Bun.Glob('**/board.json').scanSync({ cwd: dir, dot: true })).map((f) => join(dir, f)); } catch { return []; } };
   console.log('board.json found:', JSON.stringify([home, process.env.APPDATA ?? '', process.env.LOCALAPPDATA ?? '', tmpdir()].flatMap((d) => d ? where(join(d, d === home ? '' : 'app.weft.desktop')).concat(d === tmpdir() ? where(join(d, 'weft')) : []) : [])));
 }
 rmSync(home, { recursive: true, force: true });
-process.exit(fails || results.length < (win ? 31 : 30) ? 1 : 0);
+process.exit(fails || results.length < (win ? 31 : mac ? 35 : 34) ? 1 : 0);
