@@ -2232,6 +2232,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
     return out(items, lines.length ? lines : ['(nič nečaká)']);
   }
   if (cmd === 'drafts') {
+    let stash = await mx.account(STASH); // also before --clear: a stash that cannot be read leaves every draft
     const clear = s('clear');
     if (clear) {
       let rooms: Rooms, rid: string;
@@ -2250,7 +2251,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
       await mx.putAccount(DRAFTS, { items: items.filter((x) => x.room !== rid) });
       // The agents' items in the stash get a tombstone, as Weft's own removal does; Karchi's stay. Read again right
       // before writing: a window's change made meanwhile is kept (and windows re-apply theirs anyway).
-      const stash = await mx.account(STASH);
+      stash = await mx.account(STASH);
       const at = Date.now();
       const gone: Json = Object.fromEntries(Object.entries(obj(or(stash.gone, {}))).filter(([, v]) => typeof v === 'number' && at - v < STASH_GONE_MS));
       const stashItems = list(or(stash.items, [])).map(obj);
@@ -2259,7 +2260,6 @@ export async function main(argv: string[], print: (text: string) => void = (text
       await mx.putAccount(STASH, { items: stashItems.filter((it) => !(typeof it.id === 'string' && Object.hasOwn(gone, it.id))), gone });
       return out({ cleared: rid }, [`koncepty agentov v ${await rooms.name(rid)} zmazané`]);
     }
-    const stash = await mx.account(STASH);
     const order = (x: Json) => Number(or(or(x.pos, x.at), 0));
     const items = list(or(stash.items, [])).map(obj).sort((x, y) => order(y) - order(x));
     const waiting = list((await mx.account(DRAFTS)).items ?? []).map(obj).filter((x) => !adopted(stash, x));

@@ -438,8 +438,10 @@ const settled = (p, id) => until(() => { const it = item(p, id); return it && ![
     const ok = await raw(a.port, 'POST', `${API}/prepare-upload`, honest, tls);
     assert.equal(ok.status, 200);
     await raw(a.port, 'POST', `${API}/cancel?sessionId=${ok.data.sessionId}`, null, tls);
+    const before = a.state().devices.length;
     await raw(a.port, 'POST', `${API}/register`, { alias: 'liar2', fingerprint: 'AB'.repeat(32) }, tls);
     assert.equal(a.state().devices.some((x) => x.alias === 'liar2'), false);
+    assert.ok(a.state().devices.length >= before);
   });
 
   await check('a device known by its certificate moves only when that certificate proves it', async () => {
