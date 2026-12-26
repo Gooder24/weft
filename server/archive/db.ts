@@ -1,5 +1,5 @@
 // archive.db: its tables, made and brought up to date the way archive.py's db() did, so a database it left works as
-// it is (and archive.py, the way back, still reads this one). Never VACUUM it: the full-text index and the gallery's ids are rowids.
+// it is. Never VACUUM it: the full-text index and the gallery's ids are rowids.
 import type { Database } from 'bun:sqlite';
 import { chmodSync, closeSync, existsSync, openSync, rmSync, statSync } from 'node:fs';
 import { openDb } from '../lib/sqlite.ts';

@@ -6,7 +6,7 @@
 //                               anyone else                              401 {"errcode": "M_UNKNOWN_TOKEN", ...}
 //
 // The token comes as Authorization: Bearer, or for a browser websocket, which cannot set headers, as a subprotocol
-// "mxtoken.<token>". It replaces setup.py (asus ~/matrix-spike/setup/, kept for the way back), whose Telegram key
+// "mxtoken.<token>". It replaces setup.py, whose Telegram key
 // form had no caller left: Weft never asked for it and Caddy no longer routed it.
 import type { Service } from '../api/service.ts';
 import { env, envInt } from '../lib/config.ts';

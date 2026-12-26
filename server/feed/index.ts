@@ -33,8 +33,7 @@
 //   POST /_feed/youtube/connect {cookies} | {google: [{name, value, domain, path}]} | /_feed/youtube/disconnect
 //   POST /_feed/finish                      what older clients sent on leaving; changes nothing
 //
-// Moved from feed.py with its answers (core.ts keeps Python's meaning of the data); the files are the same, so the
-// Python service reads them again on the way back (tools/deploy-api).
+// Moved from feed.py with its answers and files (core.ts keeps Python's meaning of the data).
 import { createHash } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
@@ -1261,7 +1260,7 @@ export function feedService(opts: FeedOptions): Service {
     name: 'feed',
     port: opts.port,
     async start() {
-      // One instance per data folder, as feed.py's .instance lock: the Python unit must be stopped first.
+      // One instance per data folder, as feed.py's .instance lock.
       mkdirSync(data, { recursive: true, mode: 0o700 });
       while (!stopped && !holdFlock(join(data, '.instance'))) await Bun.sleep(1000);
       ready = true;

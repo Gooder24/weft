@@ -7,7 +7,7 @@ WorkingDirectory=%h/matrix-spike/api
 EnvironmentFile=%h/.config/weft/weft.env
 # Dates (Feed's reading windows, its day) are Karchi's; the Python units had the same.
 Environment=TZ=Europe/Bratislava
-# A service to leave out goes into a drop-in, then restart this unit (the whole way back for one: tools/deploy-api):
+# A service to leave out goes into a drop-in, then restart this unit:
 #   [Service]
 #   Environment=WEFT_API_OFF=typing,when
 ExecStart=%h/.local/share/vite-plus/bin/bun run %h/matrix-spike/api/server/api/main.ts

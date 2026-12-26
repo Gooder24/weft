@@ -123,7 +123,7 @@ function copyText(m: RoomModel, ev: Ev) {
   if (poll) return [poll.question, ...poll.answers.map((a) => `- ${a.text}`)].join('\n');
   return plainBody(c).trim();
 }
-/** The note „Skopírované“ (or why not) in the open chat's status line, for a moment. */
+/** The note „Skopírované“ (or why not) under the open chat's last message, in the viewer or an EduPage thread's head, for a moment. */
 export let copyNote: string | null = null;
 let copyNoteGone: ReturnType<typeof setTimeout> | undefined;
 // Over an open photo only the viewer is drawn; the chat under it is drawn when it closes.

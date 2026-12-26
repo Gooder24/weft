@@ -85,7 +85,7 @@ if (import.meta.main) {
     }
     started++;
   }
-  // With every service off (the way back for the last one) it stays idle: exiting would only restart it in a loop.
+  // With every service off it stays idle: exiting would only restart it in a loop.
   if (!started) {
     console.error('[api] no service to start, idle');
     setInterval(() => {}, 2 ** 30);
