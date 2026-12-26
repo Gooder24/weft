@@ -91,7 +91,8 @@ try {
   const later = (await data('sk.karchi.sendlater')).items as { id: string; content: { body: string } }[];
   check(later.map((x) => x.id).join() === 'relay-send-0,relay-send-1' && later[0]?.content.body === 'odpoved-anna-novakova.png' && later[1]?.content.body === 'hotovo',
     'with send: picture and note wait for send later, the picture named after Anna');
-  check(items.find((it) => it.id === 'draft')?.reply_events instanceof Array && (items.find((it) => it.id === 'draft')!.reply_events as unknown[]).length === 2, 'both of her messages are the answer');
+  const draft = items.find((it) => it.id === 'draft');
+  check(Array.isArray(draft?.reply_events) && draft.reply_events.length === 2, 'both of her messages are the answer');
   const sent = (await call(me, 'GET', `/rooms/${encodeURIComponent(friend)}/messages?dir=b&limit=10`)).chunk as Record<string, unknown>[];
   check(!sent.some((ev) => ev.type === 'm.room.message'), 'nothing was sent to the friend\'s chat');
   const receipts = (await call(anna, 'GET', `/rooms/${encodeURIComponent(room)}/messages?dir=b&limit=20`)).chunk as Record<string, unknown>[];

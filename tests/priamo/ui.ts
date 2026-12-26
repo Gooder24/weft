@@ -14,10 +14,10 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
-import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
+import { freePort } from '../hostia/harness.ts';
 
 const ROOT = path.resolve(import.meta.dir, '../..');
 const TUWUNEL = (process.env.TUWUNEL || 'tuwunel').replace(/^~/, os.homedir());
@@ -57,9 +57,6 @@ async function until<T>(fn: () => T | PromiseLike<T>, seconds: number = 30): Pro
   }
   return v;
 }
-const freePort = (): Promise<number> => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
-});
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-priamo-'));
 const procs: ChildProcess[] = [];

@@ -13,11 +13,11 @@
 // is answered here with a fake, so nothing reaches real people. HTTPS and WSS requests (anywhere but the local origin) fail.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildApp, serve } from '../fixtures/homeserver.ts';
+import { freePort } from '../hostia/harness.ts';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const win = process.platform === 'win32';
@@ -170,8 +170,6 @@ function instrument() {
 }
 
 // ------------------------------------------------------------------ the window and its processes
-
-const freePort = () => new Promise<number>((ok) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const a = s.address(); s.close(() => ok(typeof a === 'object' && a ? a.port : 0)); }); });
 
 /** Resident memory of a process and everything under it, by kind (MB). */
 function memory(pid: number): Record<string, number> {

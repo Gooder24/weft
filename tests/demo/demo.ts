@@ -4,9 +4,9 @@
 //   bun install && bun tests/demo/demo.ts
 // Env: CHROME_PATH (else the usual Chromium paths), OUT, PORT (default: a free one).
 import { existsSync, mkdirSync } from 'node:fs';
-import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import puppeteer, { type ElementHandle } from 'puppeteer-core';
+import { freePort } from '../hostia/harness.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const OUT = process.env.OUT || join(import.meta.dir, 'out');
@@ -15,7 +15,6 @@ const sleep = (ms: number) => Bun.sleep(ms);
 const results: boolean[] = [];
 const ok = (name: string, pass: boolean, detail: unknown = '') => { results.push(pass); console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}${detail === '' ? '' : ` (${typeof detail === 'string' ? detail : JSON.stringify(detail)})`}`); };
 
-const freePort = () => new Promise<number>((resolve) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => resolve(port)); }); });
 const inner = (e: Element) => (e as HTMLElement).innerText;
 
 async function main(): Promise<never> {

@@ -23,6 +23,7 @@ import { decodeHTML } from 'entities';
 import type { Service } from '../api/service.ts';
 import { env, envInt } from '../lib/config.ts';
 import { bearer } from '../lib/http.ts';
+import { q as quote } from '../lib/hs.ts';
 import { isGlobal, nat64 } from '../lib/public-net.ts';
 import { PY_SPACE, pyStrip, urlsplit, isRecord, obj, pySlice, truthy as t } from '../lib/py.ts';
 import { Users } from '../lib/users.ts';
@@ -47,8 +48,6 @@ export class Timeout extends Error {}
 // Python's whitespace (str.isspace, \s in str patterns), which the cards were cut with.
 const SPACES = new RegExp(`[${PY_SPACE}]+`, 'g');
 const str = (v: unknown) => (t(v) ? String(v) : '');
-/** Python's urllib.parse.quote(s, safe=""). */
-const quote = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 /** Bytes as a string of one character per byte, for patterns written for bytes. */
 const latin1 = (b: Uint8Array) => Buffer.from(b).toString('latin1');
 const utf8 = (s: string) => Buffer.from(s, 'latin1').toString('utf8');

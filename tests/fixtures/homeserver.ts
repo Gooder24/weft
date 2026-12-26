@@ -1574,7 +1574,8 @@ location.replace('/');
         world.writes++;
         const b = (await req.json().catch(() => ({}))) as { chat?: string; room?: string };
         if (b.chat !== OLD_IG.chat || !b.room || !world.rooms.has(b.room)) return json({ error: 'not in the demo' }, 409);
-        if (world.linked.has(b.chat) && world.linked.get(b.chat) !== b.room) return json({ room: world.linked.get(b.chat) }, 409);
+        const prev = world.linked.get(b.chat);
+        if (prev !== undefined && prev !== b.room) return json({ room: prev }, 409);
         world.linked.set(b.chat, b.room);
         return json({ ok: true, room: b.room });
       }

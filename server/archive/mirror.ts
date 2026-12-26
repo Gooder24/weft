@@ -3,12 +3,11 @@
 // transaction, so a room that fails halfway keeps none of its new rows and the next run stops at the first it has.
 import type { Database } from 'bun:sqlite';
 import { q, type Call } from '../lib/hs.ts';
-import { isRecord } from '../lib/py.ts';
+import { isRecord, obj as rec } from '../lib/py.ts';
 import { ADD_MEDIA, matrixBody, matrixMedia, PROTOCOLS } from './core.ts';
 import { write, type Row } from './db.ts';
 
 type Json = Record<string, unknown>;
-const rec = (v: unknown): Json => (isRecord(v) ? v : {});
 const list = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isRecord) : []);
 export type Log = (...a: unknown[]) => void;
 

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../api/main.ts';
 import { bearer, json } from '../lib/http.ts';
-import { type Call, HttpError, type Item, KEY, nextDue, q, sendDue, sendlaterService } from './index.ts';
+import { type Call, HttpError, q } from '../lib/hs.ts';
+import { type Item, KEY, nextDue, sendDue, sendlaterService } from './index.ts';
 
 const USER = '@me:test';
 const DATA = `/_matrix/client/v3/user/${q(USER)}/account_data/${KEY}`;

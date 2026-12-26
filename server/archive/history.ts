@@ -13,7 +13,7 @@ import { arrayRows } from '../lib/sqlite.ts';
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { isoMs, isRecord, pyDumps, field } from '../lib/py.ts';
+import { arr as list, isoMs, isRecord, pyDumps, field } from '../lib/py.ts';
 import { HISTORY_WHATSAPP, open, write } from './db.ts';
 import { channelOfChat } from './discord.ts';
 import { backupBeside, packed, sha256 } from './importing.ts';
@@ -85,8 +85,6 @@ export class Reader {
     throw new Error('Discord rate limit did not clear');
   }
 }
-
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 function discordBody(m: Json) {
   const parts = [String(m.content || '')];

@@ -242,8 +242,8 @@ export class Mirror {
         this.run('INSERT INTO item VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json', it.id, JSON.stringify(it));
       }
       // Gone from the list whole: nothing more is sent for it.
-      for (const id of [...this.items.keys()]) if (!next.some((x) => x.id === id)) {
-        if (this.items.get(id)!.seen) this.eye.soon(this.items.get(id)!.room, true);
+      for (const [id, it] of [...this.items]) if (!next.some((x) => x.id === id)) {
+        if (it.seen) this.eye.soon(it.room, true);
         this.items.delete(id);
         this.eye.forget(id);
         this.readers.forget(id);

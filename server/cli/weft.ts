@@ -9,12 +9,12 @@ import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'n
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { domainToASCII } from 'node:url';
-import { isoMs, isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pyRepr, pySlice, pyStr, pyStrip, truthy, unquote, urlsplit, urlunsplit } from '../lib/py.ts';
+import { arr as list, isoMs, isRecord, obj, parseQs, PY_SPACE, pyDumps, pyInt, pyRepr, pySlice, pyStr, pyStrip, truthy, unquote, urlsplit, urlunsplit } from '../lib/py.ts';
 import { decodeHTML } from 'entities';
 import { DISCORD_CDN, HISTORY_VISIBLE, NATIVE_DUPLICATE, mediaName } from '../archive/core.ts';
 import { guessType } from '../lib/mimetypes.ts';
 import { ArgExit, Parser, type Parsed } from '../lib/args.ts';
-import { MINT, mintCommand } from '../lib/hs.ts';
+import { MINT, mintCommand, q } from '../lib/hs.ts';
 import * as z from './zoned.ts';
 import { asks, closest, isBot, waiting, type Said, type Wait } from './waiting.ts';
 import { serve } from './mcp.ts';
@@ -125,17 +125,13 @@ const MAX_FILE = 25 * 1024 * 1024; // EduPage's own limit for one file
 const MAX_MAIL = Math.floor((25 * 1024 * 1024 * 3) / 4); // a mail's files together, so Gmail still takes them after base64
 const MAIL_APPS: Record<string, [string, number, number]> = { gmail: ['Gmail', MAX_MAIL, 18], outlook: ['Outlook', 20 * 1024 * 1024, 20] };
 const MESSAGE_TYPES = ['m.room.message', 'm.sticker', 'org.matrix.msc3381.poll.start', 'm.poll.start'];
-/** urllib.parse.quote(s, safe=""). */
-const q = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 // ------------------------------------------------------------------ Python's meaning of dict access on JSON
 
-const obj = (v: unknown): Json => (isRecord(v) ? v : {});
 /** d.get(k) on a dict read from JSON: only a string key can be there. */
 const get = (d: unknown, k: unknown): unknown => (isRecord(d) && typeof k === 'string' && Object.hasOwn(d, k) ? d[k] : undefined);
 /** `a or b`. */
 const or = <T>(a: unknown, b: T): unknown => (truthy(a) ? a : b);
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 /** d.get(k, fallback): a key that is there with null keeps its null. */
 const dget = (d: unknown, k: string, fallback: unknown) => (isRecord(d) && Object.hasOwn(d, k) ? d[k] : fallback);
 /** TABLE.get(k) of a constant table. */

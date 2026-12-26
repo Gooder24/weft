@@ -27,7 +27,6 @@ import { Users } from '../lib/users.ts';
 export const KEY = 'sk.karchi.sendlater';
 const KEEP_DONE_MS = 7 * 24 * 3600e3; // sent and failed items stay a week, so Weft can still say what happened
 const log = logger('sendlater');
-export { type Call, HttpError, q };
 
 type Json = Record<string, unknown>;
 export type Item = Json & { id: string; room: string };

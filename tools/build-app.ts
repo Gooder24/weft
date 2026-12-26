@@ -113,8 +113,7 @@ async function buildFlat(out: string) {
   rmSync(out, { recursive: true, force: true });
   for (const [rel, data] of files) {
     mkdirSync(dirname(join(out, rel)), { recursive: true });
-    const assets = ['/', ...[...files.keys()].filter((f) => f !== 'sw.js').map((f) => `/${f}`)];
-    writeFileSync(join(out, rel), rel === 'sw.js' ? fill(new TextDecoder().decode(data), 'FILES', assets) : data);
+    writeFileSync(join(out, rel), rel === 'sw.js' ? fill(new TextDecoder().decode(data), 'FILES', ['/', ...[...files.keys()].filter((f) => f !== 'sw.js').map((f) => `/${f}`)]) : data);
   }
   cpSync(join(APP, 'index.html'), join(out, 'index.html'));
 }

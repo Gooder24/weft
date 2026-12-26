@@ -770,10 +770,11 @@ function kresliSiete(k: Katalog) {
       siete.map((s) => {
         const kn = s.tos?.kanal ?? 'zatial-nie';
         const banyN = pocetBanovSiete(s.id);
+        const z = zle.get(s.id);
         const tr = h('tr.s', { 'data-s': s.id },
           h('th.meno', { scope: 'row' }, h('button.m', { onclick: () => { vyber(s.id, -1); otvorDetail(false); } }, obrazok(s.id, s.meno), h('span', null, s.meno),
             banyN ? h('em.bany-n', { title: `${mnozne(banyN, ['hlásený ban', 'hlásené bany', 'hlásených banov'])}` }, `${banyN}!`) : null,
-            zle.has(s.id) ? h(`em.${zle.get(s.id)}`, null, zle.get(s.id) === 'zle' ? 'nejde' : 'pozor') : null)),
+            z ? h(`em.${z}`, null, z === 'zle' ? 'nejde' : 'pozor') : null)),
           h(`td.verzia.${kn}`, { title: `${KANAL[kn]}: ${KANAL_VETA[kn]}` }, KANAL_KRATKY[kn].replace('bridge', ''), kn === 'zatial-nie' ? null : h('span.cele', null, 'bridge')),
           metodaBunka('Príjem', s.metoda?.prijem), metodaBunka('Odosielanie', s.metoda?.posielanie),
           h(`td.riz.${s.riziko}`, { title: `Riziko banu ${s.riziko}: ${RIZIKO[s.riziko]}` }, rizikoZnak(s.riziko), s.riziko),

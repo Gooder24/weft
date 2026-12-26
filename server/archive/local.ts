@@ -64,8 +64,9 @@ export function exportText(c: Database, folder: string, prev: string | null = nu
     name = utf8Cut(name, 150);
     const net = conv.network || 'iné';
     const seen = `${net}\0${name}`;
-    names.set(seen, (names.get(seen) ?? 0) + 1);
-    if (names.get(seen)! > 1) name += ` (${names.get(seen)})`;
+    const n = (names.get(seen) ?? 0) + 1;
+    names.set(seen, n);
+    if (n > 1) name += ` (${n})`;
     mkdirSync(join(folder, net), { recursive: true, mode: 0o700 });
     const text = rows.map(([ts, sender, me, body]) => `${strftime('%Y-%m-%d %H:%M', Number(ts))}  ${me ? 'ja' : sender}: ${body}\n`).join('');
     const dest = join(folder, net, `${name}.txt`);
@@ -88,8 +89,9 @@ function mediaFolders(c: Database, media: string, folder: string, names: Map<str
     if (!name || !existsSync(src) || !statSync(src).isFile()) continue;
     const [net, chat] = name;
     const stem = join(folder, net, chat, strftime('%Y-%m-%d %H.%M.%S', Number(ts)));
-    used.set(stem, (used.get(stem) ?? 0) + 1);
-    const dest = stem + (used.get(stem)! > 1 ? ` (${used.get(stem)})` : '') + splitext(String(path))[1];
+    const n = (used.get(stem) ?? 0) + 1;
+    used.set(stem, n);
+    const dest = stem + (n > 1 ? ` (${n})` : '') + splitext(String(path))[1];
     mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
     linkSync(src, dest);
   }

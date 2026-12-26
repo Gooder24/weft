@@ -20,9 +20,8 @@ console.log('runtime', process.versions.electron ? `Electron ${process.versions.
   for (const d of ['cfg', 'home', 'recv', 'mine', 'src']) fs.mkdirSync(`${D}/${d}`, { recursive: true });
   // 1. The board runs first on its own port (as Weft starts before the LocalSend app on the same computer); the CLI
   // then still gets 53317 and receives (in a pty, so its keys work); the board finds it and sends.
-  const events = [];
   const peer = createPeer({ dir: `${D}/mine`, statePath: `${D}/board.json`, alias: 'Weft test', hosts: ['10.77.0.1'], trusted: () => true, lan: false,
-    tailnet: async () => ({ self: '127.0.0.1', peers: [{ ip: '10.77.0.1', online: true }] }), onEvent: (e) => events.push(e), log: (...a) => console.log('  board:', ...a) });
+    tailnet: async () => ({ self: '127.0.0.1', peers: [{ ip: '10.77.0.1', online: true }] }), log: (...a) => console.log('  board:', ...a) });
   await peer.start();
   let log = '';
   const rx = spawn('script', ['-qfec', `${CLI} --alias ls-cli --port 53317 --destination ${D}/recv`, '/dev/null'], { env: env({ TERM: 'xterm', COLUMNS: '120', LINES: '40' }), stdio: ['pipe', 'pipe', 'pipe'] });

@@ -11,11 +11,11 @@
 import { execFileSync, spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
-import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
 import puppeteer, { type Browser } from 'puppeteer-core';
+import { freePort } from '../hostia/harness.ts';
 
 // Parsed JSON answers (Matrix, the bridge, the fake) differ per endpoint; each check reads only the fields it names.
 type Body = any;
@@ -58,9 +58,6 @@ async function until<T>(fn: () => T | PromiseLike<T>, seconds = 30): Promise<Awa
   }
   return v;
 }
-const freePort = (): Promise<number> => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
-});
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-edupage-go-'));
 const procs: ChildProcess[] = [];

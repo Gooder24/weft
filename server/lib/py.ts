@@ -15,7 +15,7 @@ export const truthy = (v: unknown) => (Array.isArray(v) ? v.length > 0 : isRecor
 /** A value of a JSON document read without trusting its shape: what it should be, else the empty one. */
 export const obj = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
 export const str = (v: unknown) => (typeof v === 'string' ? v : '');
-export const arr = (v: unknown) => (Array.isArray(v) ? v : []);
+export const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 export const field = (o: unknown, k: string): unknown => (isRecord(o) ? o[k] : undefined);
 
 const quoteStr = (s: string) => {
