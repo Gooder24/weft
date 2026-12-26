@@ -1,7 +1,7 @@
 // Self-test of the follow window (main.js) without Instagram or Facebook: SPRAVY_SELFTEST=follow, and
 // SPRAVY_SELFTEST=follow-notunnel with SPRAVY_LOGIN_VIA pointing nowhere.
 // Local pages stand in for a profile on each network; clicks are real mouse events. Prints PASS/FAIL lines, exits 1 on
-// any FAIL. Run under Xvfb with a throwaway profile (overenie/sledovat/selftest.sh does it):
+// any FAIL. Run under Xvfb with a throwaway profile:
 //   XDG_CONFIG_HOME=/tmp/x SPRAVY_URL=http://127.0.0.1:18432/ SPRAVY_SELFTEST=follow SPRAVY_FOLLOW_WAIT=1500 xvfb-run -a electron --no-sandbox desktop
 const { app, BrowserWindow } = require('electron');
 const http = require('node:http');

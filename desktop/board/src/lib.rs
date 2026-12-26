@@ -37,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use net::{Dev, Opts, Payload};
-pub use tls::Identity;
+use tls::Identity;
 
 pub const API: &str = "/api/localsend/v2";
 /// LocalSend's: where it multicasts and where other devices' LocalSend listens.
@@ -65,7 +65,6 @@ pub const CANCEL: Duration = Duration::from_secs(3);
 /// How long quitting may wait for stop(): it ends within CANCEL of being called, so the wait never cuts a /cancel.
 pub const STOP: Duration = Duration::from_secs(4);
 
-/// Tailscale's addresses: 100.64.0.0/10 and fd7a:115c:a1e0::/48.
 /// The interfaces that are up and running (as Node's list of interfaces has them): a network that is down is no local
 /// network to multicast on. None where the system does not say (every listed interface counts then).
 #[cfg(unix)]
@@ -92,14 +91,6 @@ fn ifaces_up() -> Option<HashSet<String>> {
 #[cfg(not(unix))]
 fn ifaces_up() -> Option<HashSet<String>> {
     None
-}
-
-pub fn tailnet_ip(ip: &str) -> bool {
-    match ip.parse::<IpAddr>() {
-        Ok(IpAddr::V4(v)) => v.octets()[0] == 100 && (64..128).contains(&v.octets()[1]),
-        Ok(IpAddr::V6(v)) => v.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
-        Err(_) => false,
-    }
 }
 
 fn bare(ip: IpAddr) -> String {
@@ -243,7 +234,7 @@ pub struct Item {
     pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct St {
     fingerprint: String,
@@ -262,9 +253,6 @@ fn num(v: &Value) -> Option<f64> {
         Value::String(s) => s.trim().parse().ok(),
         _ => None,
     }
-}
-fn s_of(v: &Value) -> Option<String> {
-    v.as_str().map(str::to_string)
 }
 
 /// The state file as an earlier build (also the Electron shell's localsend.js) wrote it; what cannot be read is left out.
@@ -286,7 +274,7 @@ fn load_state(path: &Path) -> St {
         extra.remove(k);
     }
     St {
-        fingerprint: o.get("fingerprint").and_then(s_of).unwrap_or_else(new_id),
+        fingerprint: o.get("fingerprint").and_then(Value::as_str).map(str::to_string).unwrap_or_else(new_id),
         lan: o.get("lan").and_then(Value::as_bool).unwrap_or(true),
         lan_chosen: o.get("lanChosen").and_then(Value::as_bool).unwrap_or(false),
         devices,
@@ -531,11 +519,16 @@ impl Board {
         }
         // An earlier build made about one certificate in 256 that TLS refuses: such a board never listened, so it
         // gets a new one.
-        if !st.tls.as_ref().is_some_and(tls::usable) {
-            let id = tls::make_identity();
-            st.fingerprint = id.fingerprint.clone();
-            st.tls = Some(id);
-        }
+        let (server_tls, client_tls) = match st.tls.as_ref().and_then(|id| Some((tls::server_config(id).ok()?, tls::client_config(id).ok()?))) {
+            Some(pair) => pair,
+            None => {
+                let id = tls::make_identity();
+                st.fingerprint = id.fingerprint.clone();
+                let pair = (tls::server_config(&id).expect("a usable certificate"), tls::client_config(&id).expect("a usable certificate"));
+                st.tls = Some(id);
+                pair
+            }
+        };
         for it in &mut st.items {
             // the app quit midway: the item and every device it had not finished with
             if it.status != "sending" && it.status != "receiving" {
@@ -581,9 +574,6 @@ impl Board {
             }
         }
         st.devices = devices;
-        let id = st.tls.clone().unwrap();
-        let server_tls = tls::server_config(&id).expect("a usable certificate");
-        let client_tls = tls::client_config(&id).expect("a usable certificate");
         let port = o.port;
         Board(Arc::new(Inner {
             core: Mutex::new(Core {
@@ -856,16 +846,10 @@ impl Inner {
             me.emit("state", Map::new());
         });
     }
-    fn emit_soon(self: &Arc<Self>) {
-        let mut c = self.lock();
-        self.soon(&mut c);
-    }
-
-    fn call_opts(&self, c: &Core, fingerprint: &str, mut o: Opts) -> Opts {
+    fn call_opts(&self, fingerprint: &str, mut o: Opts) -> Opts {
         o.tls = Some(self.client_tls.clone());
         // A device known by a certificate's fingerprint (64 hex digits, as LocalSend's) must show that certificate again.
         o.expect = cert_fp(fingerprint).then(|| fingerprint.to_string());
-        let _ = c;
         o
     }
 
@@ -949,7 +933,7 @@ impl Inner {
         }
         let me = self.clone();
         let (fp, ip) = (fp.to_string(), ip.to_string());
-        let o = self.call_opts(c, &fp, Opts { payload: Payload::Json(self.info(c)), idle: Some(Duration::from_secs(3)), ..Default::default() });
+        let o = self.call_opts(&fp, Opts { payload: Payload::Json(self.info(c)), idle: Some(Duration::from_secs(3)), ..Default::default() });
         tokio::spawn(async move {
             let r = net::request(&Dev { ip: ip.clone(), port, https: true }, "POST", &format!("{API}/register"), o).await;
             if let Ok(r) = r {
@@ -1381,7 +1365,9 @@ impl Inner {
                 self.arrived(it);
             }
         } else {
-            self.emit_soon();
+            let mut c = self.lock();
+            self.soon(&mut c);
+            drop(c);
             self.drop_unheard();
         }
         (200, None)
@@ -1452,7 +1438,7 @@ impl Inner {
         let o = {
             let c = self.lock();
             let st2 = stage.clone();
-            self.call_opts(&c, &dev.fingerprint, Opts {
+            self.call_opts(&dev.fingerprint, Opts {
                 payload: Payload::Json(json!({ "info": self.info(&c), "files": meta })),
                 idle: None,
                 connect: Some(CONNECT),
@@ -1488,10 +1474,7 @@ impl Inner {
         };
         // A file that failed ends the session there too, so the device is not left „busy“ until it gives up.
         let cancel_there = || {
-            let o = {
-                let c = self.lock();
-                self.call_opts(&c, &dev.fingerprint, Opts { idle: Some(CANCEL), total: Some(CANCEL), ..Default::default() })
-            };
+            let o = self.call_opts(&dev.fingerprint, Opts { idle: Some(CANCEL), total: Some(CANCEL), ..Default::default() });
             let target = target.clone();
             let q = format!("{API}/cancel?sessionId={}", enc(&sid));
             async move {
@@ -1507,10 +1490,7 @@ impl Inner {
                 (None, Some(t)) => Payload::Bytes(Bytes::from(t.clone().into_bytes())),
                 (None, None) => Payload::Bytes(Bytes::new()),
             };
-            let o = {
-                let c = self.lock();
-                self.call_opts(&c, &dev.fingerprint, Opts { payload, idle: Some(Duration::from_secs(60)), cancel: Some(cancel.clone()), on_bytes: Some(on_bytes.clone()), ..Default::default() })
-            };
+            let o = self.call_opts(&dev.fingerprint, Opts { payload, idle: Some(Duration::from_secs(60)), cancel: Some(cancel.clone()), on_bytes: Some(on_bytes.clone()), ..Default::default() });
             match net::request(&target, "POST", &q, o).await {
                 Err(e) => {
                     cancel_there().await;
@@ -1706,7 +1686,7 @@ impl Inner {
                 if c.stopped || !c.peer_ips.contains(&ip) {
                     return; // the address left the tailnet meanwhile
                 }
-                self.call_opts(&c, "", Opts { payload: Payload::Json(self.info(&c)), idle: Some(Duration::from_millis(2500)), cancel: Some(self.stop.clone()), ..Default::default() })
+                self.call_opts("", Opts { payload: Payload::Json(self.info(&c)), idle: Some(Duration::from_millis(2500)), cancel: Some(self.stop.clone()), ..Default::default() })
             };
             let r = net::request(&Dev { ip: ip.clone(), port, https }, "POST", &format!("{API}/register"), o).await;
             if let Ok(r) = r {
@@ -1823,7 +1803,7 @@ impl Inner {
             let me = self.clone();
             let o = {
                 let c = self.lock();
-                self.call_opts(&c, &dev.fingerprint, Opts { payload: Payload::Json(self.info(&c)), idle: Some(Duration::from_secs(3)), ..Default::default() })
+                self.call_opts(&dev.fingerprint, Opts { payload: Payload::Json(self.info(&c)), idle: Some(Duration::from_secs(3)), ..Default::default() })
             };
             tokio::spawn(async move {
                 let r = net::request(&Dev { ip: dev.ip.clone(), port: dev.port, https: dev.protocol == "https" }, "POST", &format!("{API}/register"), o).await;
@@ -2029,9 +2009,7 @@ impl Inner {
                 }
             }
         }
-        if !want.is_empty() {
-            self.log(format!("board listen {err}"));
-        }
+        self.log(format!("board listen {err}"));
     }
     /// HTTPS like the LocalSend app; a sender that shows a certificate must claim its fingerprint.
     fn serve(self: &Arc<Self>, l: TcpListener) -> Server {
@@ -2295,9 +2273,6 @@ mod unit {
         assert_eq!(safe_parts(".."), ["subor"]);
         assert_eq!(safe_parts(".bashrc"), ["_bashrc"]);
         assert_eq!(safe_parts("a\\b/c.txt"), ["a", "b", "c.txt"]);
-        assert!(tailnet_ip("100.101.102.103"));
-        assert!(!tailnet_ip("100.128.0.1"));
-        assert!(!tailnet_ip("192.168.1.5"));
         assert_eq!(split_ext("a.tar.gz"), ("a.tar", ".gz"));
         assert_eq!(split_ext(".x"), (".x", ""));
     }

@@ -1,6 +1,6 @@
 // Self-test of the call windows (main.js) without a call or a login: SPRAVY_SELFTEST=call|call-again|call-notunnel|call-discord.
 // A local page stands in for Messenger; the camera is Chromium's fake device. Prints PASS/FAIL lines, exits 1 on any FAIL.
-// Run under Xvfb with a throwaway profile, e.g. (overenie/hovory/selftest.sh does all three):
+// Run under Xvfb with a throwaway profile, e.g.:
 //   XDG_CONFIG_HOME=/tmp/x SPRAVY_URL=http://127.0.0.1:18431/ SPRAVY_SELFTEST=call xvfb-run -a electron --no-sandbox desktop
 const { app, BrowserWindow, session } = require('electron');
 const http = require('node:http');
@@ -149,7 +149,6 @@ module.exports = async function selftestCall(t) {
   // The pilot's rules, moved onto the stand-in's address (same shape as the real ones above).
   t.CALL_NETS.messenger = {
     name: 'Messenger', media: [origin], chat: (id) => `${origin}/t/${id}`,
-    isChat: (u, id) => u.origin === origin && new RegExp(`^/t/${id}$`).test(u.pathname),
     chatId: (u) => (u.origin === origin && /^\/(?:e2ee\/)?t\/(\d+)$/.exec(u.pathname)?.[1]) || null,
     allows: (u) => u.origin === origin && /^\/(groupcall|login)(\/|$)/.test(u.pathname),
     passes: (u) => u.origin === origin && u.pathname === '/',

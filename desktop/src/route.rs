@@ -289,7 +289,7 @@ fn ssh_program(selftest: bool) -> String {
     selftest.then(|| std::env::var("SPRAVY_SSH").ok()).flatten().filter(|s| !s.is_empty()).unwrap_or_else(|| "ssh".into())
 }
 
-/// One `ssh -N -D` to `via`; dropping it does not stop it, `close` does.
+/// One `ssh -N -D` to `via`; `close` (or dropping it) stops it.
 pub struct Tunnel {
     pub port: u16,
     stop: Mutex<Option<oneshot::Sender<()>>>,

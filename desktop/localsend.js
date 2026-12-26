@@ -862,8 +862,9 @@ function createPeer(opts) {
 
   /** A received or sent file's path, for the shell to open; never a path the window names. */
   function fileOf(id, index) {
-    const f = st.items.find((x) => x.id === id)?.files?.[index];
-    return f?.path && (f.done || st.items.find((x) => x.id === id).dir === 'out') ? f.path : null;
+    const it = st.items.find((x) => x.id === id);
+    const f = it?.files?.[index];
+    return f?.path && (f.done || it.dir === 'out') ? f.path : null;
   }
 
   async function start() {
@@ -894,4 +895,4 @@ function createPeer(opts) {
   return { start, stop, scan, send, retry, setLan, setDefault, forget, remove, respond, fileOf, state: snapshot, info, onMulticast, get port() { return port; } };
 }
 
-module.exports = { createPeer, safeParts, derInt, PORT, STOP_MS };
+module.exports = { createPeer, safeParts, derInt, STOP_MS };

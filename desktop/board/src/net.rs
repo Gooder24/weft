@@ -46,7 +46,7 @@ impl ReqErr {
         ReqErr { code: code.into() }
     }
 }
-pub fn io_code(e: &io::Error) -> String {
+pub(crate) fn io_code(e: &io::Error) -> String {
     use io::ErrorKind::*;
     match e.kind() {
         ConnectionRefused => "ECONNREFUSED".into(),
@@ -95,7 +95,7 @@ impl Default for Opts {
     }
 }
 
-pub const KEEPALIVE: Duration = Duration::from_secs(15);
+pub(crate) const KEEPALIVE: Duration = Duration::from_secs(15);
 
 /// A stream that notes when it last moved a byte.
 struct Idle<S> {
@@ -353,7 +353,7 @@ fn hyper_code(e: &hyper::Error) -> String {
 }
 
 /// Keepalive on a freshly connected socket (done before TLS wraps it).
-pub fn keepalive(tcp: &TcpStream) {
+pub(crate) fn keepalive(tcp: &TcpStream) {
     let ka = socket2::TcpKeepalive::new().with_time(KEEPALIVE).with_interval(Duration::from_secs(5));
     let _ = socket2::SockRef::from(tcp).set_tcp_keepalive(&ka);
 }

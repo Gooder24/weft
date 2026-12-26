@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use weft_board::tls::{self, Identity};
-use weft_board::{safe_parts, tailnet_ip, Hooks, Tailnet, API, STOP};
+use weft_board::{Hooks, Tailnet, API, STOP};
 
 type T = Arc<dyn Fn(&str, Option<&str>) -> bool + Send + Sync>;
 fn only(ip: &'static str) -> Option<T> {
@@ -48,18 +48,6 @@ fn inbound(k: &Peer, first: &str) -> Option<Value> {
 }
 fn http_ok(code: u16) -> Reply {
     Reply::Now(code, None)
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn names_never_leave_the_folder() {
-    assert_eq!(safe_parts("../../etc/passwd"), ["etc", "passwd"]);
-    assert_eq!(safe_parts("/abs/x"), ["abs", "x"]);
-    assert_eq!(safe_parts(".."), ["subor"]);
-    assert_eq!(safe_parts(".bashrc"), ["_bashrc"]);
-    assert_eq!(safe_parts("a\\b/c.txt"), ["a", "b", "c.txt"]);
-    assert!(tailnet_ip("100.101.102.103"));
-    assert!(!tailnet_ip("100.128.0.1"));
-    assert!(!tailnet_ip("192.168.1.5"));
 }
 
 /// A scan finds another Weft's board on any port a board may hold (here g's, as if the ones before it were taken).

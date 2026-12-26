@@ -172,7 +172,7 @@ module.exports = async function selftestLink(t) {
   check('po Spustiť ide okno priamo, nie cez asus, a hlási sa počítadlu', t.getLink()?.win.webContents.getURL() === video && count.running && asked.includes('/seen')
     && /DIRECT/.test(await t.getLink().win.webContents.session.resolveProxy('https://www.youtube.com/')) && !t.tunnels.size, asked.join());
   Object.assign(count, { running: false, left: 0 });
-  check('po hodine sa okno zavrie', !!(await until(() => !t.getLink(), 8000)) || !t.getLink());
+  check('po hodine sa okno zavrie', !!(await until(() => !t.getLink(), 8000)));
   said.length = 0;
   await t.openOutside('https://www.youtube.com/watch?v=abc');
   check('minutá hodina: len to povie', said.join() === 'Dnešná hodina YouTube je minutá. Ďalšia je zajtra. [Zavrieť]' && !t.getLink(), said.join(' | '));
