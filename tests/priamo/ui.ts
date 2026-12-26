@@ -17,7 +17,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
-import { freePort } from '../hostia/harness.ts';
+import { api, freePort, until } from '../hostia/harness.ts';
 
 const ROOT = path.resolve(import.meta.dir, '../..');
 const TUWUNEL = (process.env.TUWUNEL || 'tuwunel').replace(/^~/, os.homedir());
@@ -47,16 +47,6 @@ const secret = (): string => crypto.randomBytes(16).toString('hex');
 let failed = 0;
 const check = (name: string, ok: unknown, info: string = ''): void => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? ` (${info})` : ''}`); };
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-async function until<T>(fn: () => T | PromiseLike<T>, seconds: number = 30): Promise<Awaited<T> | undefined> {
-  const end = Date.now() + seconds * 1e3;
-  let v: Awaited<T> | undefined;
-  while (Date.now() < end) {
-    try { v = await fn(); } catch { v = undefined; }
-    if (v) return v;
-    await pause(200);
-  }
-  return v;
-}
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-priamo-'));
 const procs: ChildProcess[] = [];
@@ -77,17 +67,6 @@ function homeserver(name: string, port: number, token: string, appservices: stri
     ...(appservices ? [`appservice_dir = "${appservices}"`] : []), ''].join('\n'));
   const proc = start(TUWUNEL, ['-c', conf], `${path.basename(dir)}.log`);
   return { url: `http://127.0.0.1:${port}`, proc };
-}
-
-async function api(url: string, method: string, p: string, body?: unknown, token?: string): Promise<{ status: number; data: Body }> {
-  const res = await fetch(url + p, {
-    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let data: Body;
-  try { data = JSON.parse(text); } catch { data = text; }
-  return { status: res.status, data };
 }
 
 type Account = { id: string; token: string; password: string; url: string };

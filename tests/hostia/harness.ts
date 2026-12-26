@@ -49,6 +49,29 @@ export async function call(method: string, url: string, body?: unknown, token?: 
   try { return [res.status, JSON.parse(text)]; } catch { return [res.status, text]; }
 }
 
+export async function api(url: string, method: string, p: string, body?: unknown, token?: string): Promise<{ status: number; data: Body }> {
+  const res = await fetch(url + p, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: Body;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data };
+}
+
+export async function until<T>(fn: () => T | PromiseLike<T>, seconds = 30): Promise<Awaited<T> | undefined> {
+  const end = Date.now() + seconds * 1e3;
+  let v: Awaited<T> | undefined;
+  while (Date.now() < end) {
+    try { v = await fn(); } catch { v = undefined; }
+    if (v) return v;
+    await Bun.sleep(200);
+  }
+  return v;
+}
+
 export async function waitPort(port: number, seconds = 30) {
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {

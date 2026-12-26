@@ -195,7 +195,7 @@ export function assignChats(threads: Thread[], database: string) {
         if (corroborated && best > runner && best >= 2 * runner) chat = winner;
         else if (runner === best) {
           // Symmetric identical threads cannot be told apart, but must retain their count.
-          const common = candidates.get(winner)!.keys;
+          const common = s.keys;
           const identical = ranked.filter(([score, key]) => score === best && candidates.get(key)!.identity === t.identity
             && sameSet(candidates.get(key)!.keys, common) && [...common].every((k) => t.keys!.has(k))).map(([, key]) => key);
           if (identical.length === ranked.filter(([score]) => score === best).length) chat = minStr(identical);

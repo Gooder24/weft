@@ -118,8 +118,9 @@ try {
     check(((copies.find((e) => e.content.body === 'Zuzana: ja áno')!.content['m.relates_to'] as Record<string, Record<string, string>>)['m.in_reply_to']!).event_id === c1.event_id, 'her answer answers Peter\'s copy');
     const mine = await say(jano, copy, 'beriem gril');
     await until('written', async () => (await bodies(peter, group)).includes('Jano: beriem gril'));
-    check((await seen(peter, group)).find((e) => e.content.body === 'Jano: beriem gril')!.sender === '@karchi:weft.test', 'what Jano writes comes into the group through Karchi with his name');
-    const there = (await seen(peter, group)).find((e) => e.content.body === 'Jano: beriem gril')!.event_id;
+    const gril = (await seen(peter, group)).find((e) => e.content.body === 'Jano: beriem gril')!;
+    check(gril.sender === '@karchi:weft.test', 'what Jano writes comes into the group through Karchi with his name');
+    const there = gril.event_id;
     await put(zuzka, group, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: there, key: '❤️' } });
     await until('reactions', async () => (await seen(jano, copy)).some((e) => e.content.body === '❤️ Zuzana' && ((e.content['m.relates_to'] as Record<string, Record<string, string>>)['m.in_reply_to'])?.event_id === mine));
     check(true, 'a reaction to his message comes as a line under it');

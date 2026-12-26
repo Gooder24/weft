@@ -280,8 +280,9 @@ export function plan(source: string, database: string, spike: string) {
       // Where the chat goes, decided before any message is compared: duplicates are looked for only there.
       let joins: string | null = null;
       let room: string;
-      const live = arch.chatRoom.has(chat) || arch.unlinked.has(chat) ? null : liveRoom(ports, folder, channel);
-      if (arch.chatRoom.has(chat)) room = arch.chatRoom.get(chat)!; // an earlier import placed it: keep that
+      const placed = arch.chatRoom.get(chat);
+      const live = placed !== undefined || arch.unlinked.has(chat) ? null : liveRoom(ports, folder, channel);
+      if (placed !== undefined) room = placed; // an earlier import placed it: keep that
       else if (live) {
         room = live;
         bump(s, 'linked_to_live_room');
@@ -291,8 +292,8 @@ export function plan(source: string, database: string, spike: string) {
         // An export joined into another one: the Beeper chat joins where that one did (join_chat's root), so it
         // follows that one's link and unlink too.
         const seen = new Set([joins]);
-        while (arch.joined.has(joins!) && !seen.has(arch.joined.get(joins!)!)) {
-          joins = arch.joined.get(joins!)!;
+        for (let next; (next = arch.joined.get(joins!)) !== undefined && !seen.has(next); ) {
+          joins = next;
           seen.add(joins);
         }
         if (!arch.joined.has(joins!) && room.startsWith('archive:')) joins = room.slice('archive:'.length);

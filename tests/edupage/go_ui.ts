@@ -15,7 +15,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
 import puppeteer, { type Browser } from 'puppeteer-core';
-import { freePort } from '../hostia/harness.ts';
+import { api, freePort, until } from '../hostia/harness.ts';
 
 // Parsed JSON answers (Matrix, the bridge, the fake) differ per endpoint; each check reads only the fields it names.
 type Body = any;
@@ -48,16 +48,6 @@ const secret = (): string => crypto.randomBytes(16).toString('hex');
 let failed = 0;
 const check = (name: string, ok: unknown, info: unknown = ''): void => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info && !ok ? ` (${String(info).slice(0, 400)})` : ''}`); };
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-async function until<T>(fn: () => T | PromiseLike<T>, seconds = 30): Promise<Awaited<T> | undefined> {
-  const end = Date.now() + seconds * 1e3;
-  let v: Awaited<T> | undefined;
-  while (Date.now() < end) {
-    try { v = await fn(); } catch { v = undefined; }
-    if (v) return v;
-    await pause(200);
-  }
-  return v;
-}
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-edupage-go-'));
 const procs: ChildProcess[] = [];
@@ -71,17 +61,6 @@ function build(what: string, pkg: string): string {
   const bin = path.join(base, what);
   execFileSync('go', ['build', '-o', bin, pkg], { cwd: SRC, stdio: 'inherit' });
   return bin;
-}
-
-async function api(url: string, method: string, p: string, body: unknown, token?: string): Promise<{ status: number; data: Body }> {
-  const res = await fetch(url + p, {
-    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let data: Body;
-  try { data = JSON.parse(text); } catch { data = text; }
-  return { status: res.status, data };
 }
 
 const TYPES: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', json: 'application/json', png: 'image/png', ico: 'image/x-icon', webp: 'image/webp', woff2: 'font/woff2' };

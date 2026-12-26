@@ -148,12 +148,15 @@ export function plan(source: string, database: string, spike: string) {
         const chat = `waios:${digest([s.jid])}`;
         const history = ids('whatsapp', bridge.account, canonical, '')[0]!;
         let room: string;
-        if (arch.chatRoom.has(chat)) room = arch.chatRoom.get(chat)!; // an earlier import placed it: keep that
-        else if (!arch.unlinked.has(chat) && (bridge.portals.get(canonical) || bridge.portals.get(s.jid))) {
-          room = (bridge.portals.get(canonical) || bridge.portals.get(s.jid))!;
+        const placed = arch.chatRoom.get(chat);
+        const live = placed === undefined && !arch.unlinked.has(chat) ? (bridge.portals.get(canonical) || bridge.portals.get(s.jid)) : undefined;
+        const earlier = placed === undefined && !live ? arch.chatRoom.get(history) : undefined;
+        if (placed !== undefined) room = placed; // an earlier import placed it: keep that
+        else if (live) {
+          room = live;
           stats.linked_to_live_room++;
-        } else if (arch.chatRoom.has(history)) {
-          room = arch.chatRoom.get(history)!;
+        } else if (earlier !== undefined) {
+          room = earlier;
           stats.beside_earlier_history++;
         } else {
           room = `archive:${chat}`;
@@ -161,7 +164,8 @@ export function plan(source: string, database: string, spike: string) {
         }
         stats.chats++;
         const have = arch.byRoom.get(room) ?? new Map<number, string[]>();
-        const floor = arch.floor.has(room) ? arch.floor.get(room)! - 3000 : Infinity;
+        const floorTs = arch.floor.get(room);
+        const floor = floorTs !== undefined ? floorTs - 3000 : Infinity;
         const fresh: Msg[] = [];
         for (const [pk, fromMe, date, text, type, fromJid, stanza, push, member, memberName, path, title] of listed.values(s.pk)) {
           const kind = Number(type ?? 0), body0 = typeof text === 'string' ? text : '';
