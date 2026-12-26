@@ -120,7 +120,7 @@ export function statusPosts(senders: string[]) {
 export function statusPost(ev: Ev, senders: string[], who: Member) {
   const c = ev.content || {};
   const thumb = c.msgtype === 'm.image' ? c.url : c.msgtype === 'm.video' ? c.info?.thumbnail_url : null;
-  const caption = c.msgtype === 'm.text' || c.msgtype === 'm.notice' || thumb ? (thumb && c.body === c.filename ? '' : c.body) : c.body;
+  const caption = thumb && c.body === c.filename ? '' : c.body;
   const media = c.msgtype === 'm.image' || c.msgtype === 'm.video';
   return h(media ? 'button' : 'div', { class: 'prof-status', 'data-key': ev.event_id, ...media ? { title: T('Otvoriť'), onclick: () => openStatus(ev, senders, who) } : {} },
     thumb ? mediaInPlace(thumb, 320, (url) => h('img', { class: 'prof-shot', src: url, alt: '' }), () => h('div', { class: 'prof-shot' })) : null,

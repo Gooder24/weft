@@ -182,7 +182,7 @@ export const S: State = {
   eduKindOpen: null, // notice type whose colour and mark are being chosen in Settings → EduPage
   setTab: 'messages', // the section Settings shows
   rooms: new Map(), // room id -> bridged chat (see roomOf); the EduPage room is not in here
-  box: 'inbox', // which chats the list shows, like Beeper's views: inbox | archive | reminders | low
+  box: 'inbox', // which chats the list shows, like Beeper's views (BOXES in main/23)
   overlay: null,
   replyTo: null, // { room, event } the composer answers
   editing: null, // { room, event, draft } own message being edited in the composer; `draft` comes back after

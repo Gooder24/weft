@@ -340,7 +340,7 @@ export type NewFrom = { room: string; event: string | undefined; receipt: string
 export interface Thread { id: string; root: Ev; replies: Ev[]; last: number; newest: Ev }
 /** A merged chat's group as account data keeps it (main/20-merged-chats.ts). */
 export interface MergeGroup { id: string; name?: string; rooms: string[]; via?: string | null; viaAt?: number; [k: string]: unknown }
-/** One row of the inbox (main/20-merged-chats.ts chatEntries, mergedEntry, withState): a chat (kind 'room'; `merged` when
+/** One row of the inbox (main/20-merged-chats.ts chatEntrySteps, mergedEntry, withState): a chat (kind 'room'; `merged` when
  *  it joins several), or an EduPage thread (kind 'thread'). Fields are set as the entry is built; the rest stay unset. */
 export interface Entry {
   key: string; kind: 'room' | 'thread' | 'new'; app: string | null; title: string; count: number; last: number;

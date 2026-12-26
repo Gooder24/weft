@@ -78,9 +78,9 @@ export function keepBatchesHeld() {
 /** The newest reading window this device knows: from account data or the feed server's last answer. */
 export const readingWindow = (): ReadingWindow | null => (S.account[WINDOW] as ReadingWindow | undefined) || null;
 export const windowMinutes = () => readingWindow()?.minutes || 10;
-export const windowOpen = (now: number = Date.now()) => { const w = readingWindow(); return !!w && now >= w.start && now < w.end; };
+export const windowOpen = () => { const w = readingWindow(), now = Date.now(); return !!w && now >= w.start && now < w.end; };
 /** A window runs that shows the waiting messages too (not Feed's own). */
-export const messagesOpen = (now: number = Date.now()) => windowOpen(now) && !readingWindow()!.feedOnly;
+export const messagesOpen = () => windowOpen() && !readingWindow()!.feedOnly;
 /** Whether opening Feed opens the waiting messages too (Settings → Správy). */
 export const feedOpensMessages = () => batchPrefs().feedMessages !== false;
 /** Today's windows not used yet (`count` and `used` come from the feed server; one from yesterday leaves all of today's). */
