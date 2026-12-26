@@ -154,12 +154,6 @@ export type LinkCard = {
   url: string; platform: string; kind: string | undefined; name: string; kindName: string | undefined; title: string;
   description: string; author: string; image: string; status: string; reason: string; source: string; transcript: string;
 };
-/** The card as plain lines, the way an agent reads it (`weft read` prints the same). */
-export function cardText(c: LinkCard) {
-  const head = `[${c.name} · ${c.kindName}${c.author ? ` · ${c.author}` : ''}]`;
-  if (!['ok', 'partial', 'bridge'].includes(c.status) && !c.title) return [`${head} ${c.status === 'loading' ? T('načítavam…') : c.reason || T('nedostupné')}`];
-  return [`${head} ${c.title}`.trim(), c.description, c.transcript, c.reason && c.status !== 'ok' ? c.reason : '', c.source ? T`zdroj: ${c.source}` : ''].filter(Boolean);
-}
 
 /** The reader on asus, asked once per link (also across messages and chats), two at a time. */
 export function createLinkReader({ request, changed }: { request: (url: string) => Promise<LinkRead>; changed: (url: string) => void }) {

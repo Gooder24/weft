@@ -6,6 +6,8 @@
 // text, files, state: 'draft' | 'sent', at, stopped?, to: [{ key, name, room, net, greeting, extra?, rsvp?, sent?,
 // event?, failed? }] }] }. A person's key is that of `sk.karchi.people.look` (user id, `merge:<id>`), and so is the
 // key of the greetings Karchi corrected, `sk.karchi.people.names` { [key]: greeting }.
+import { plain } from './words.ts';
+
 export const BROADCAST = 'sk.karchi.broadcast';
 export const NAMES = 'sk.karchi.people.names';
 export const BC_APPS = ['messenger', 'instagram', 'whatsapp', 'discord'];
@@ -97,10 +99,10 @@ export function dayCounts(bc: Broadcast, later: Later[], now = Date.now()) {
 
 /** Yes, no or maybe in an answer, or null. Unsure words win over yes („asi hej“), a no over a yes („nemôžem“). */
 export function guessRsvp(text: unknown) {
-  const t = String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const t = plain(String(text || ''));
   if (/\b(mozno|asi|neviem|uvidim|uvidime|potvrdim|skusim|zatial nie som isty|zrejme)\b/.test(t)) return 'mozno';
   if (/\b(nie|nemozem|nestihnem|nepridem|nejdem|nebudem|nedam|bohuzial|zial|sorry|sry|nemam cas)\b/.test(t)) return 'nie';
-  if (/\b(ano|jasne|jasnacka|jj|hej|ok|okej|oki|idem|pridem|mozem|beriem|budem|super|urcite|samozrejme|dobre|platí|plati|yes)\b/.test(t)
+  if (/\b(ano|jasne|jasnacka|jj|hej|ok|okej|oki|idem|pridem|mozem|beriem|budem|super|urcite|samozrejme|dobre|plati|yes)\b/.test(t)
     || /\u{1F44D}|\u{1F44C}|✅/u.test(String(text))) return 'ano';
   return null;
 }

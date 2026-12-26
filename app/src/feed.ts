@@ -59,13 +59,13 @@ type SettingsError = CallError & { status: number; details?: { field?: string; i
 export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, redrawSettings, offline, user, settingsPanel, schedule, close, isOpen = () => false, readingWindow, onWindow, windowsLeft, feedOnly }: Deps) {
   const sk = setKit(h, () => redrawSettings());
   const state: {
-    doc: FeedDoc | null; busy: boolean; error: string; open: string | null; addUrl: string; addName: string; addCat: string;
+    doc: FeedDoc | null; busy: boolean; error: string; addUrl: string; addName: string; addCat: string;
     catDraft: Record<string, string>; reader: string | null; sel: string | null; limit: number;
     /** waiting for the slow sources; what came first already shows */
     rest: boolean;
     /** the pasted subscriptions text, set as it is typed */
     _opml?: string;
-  } = { doc: null, busy: false, rest: false, error: '', open: null, addUrl: '', addName: '', addCat: '', catDraft: {}, reader: null, sel: null, limit: PAGE };
+  } = { doc: null, busy: false, rest: false, error: '', addUrl: '', addName: '', addCat: '', catDraft: {}, reader: null, sel: null, limit: PAGE };
   const media = new Map<string, Media>();
   let generation = 0;
   let flushing: Promise<void> | null = null;
@@ -90,9 +90,6 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
     kv('readwrite', (st) => st.put({ user: user(), doc: state.doc }, 'feed')).catch(() => {});
   }
   async function load() {
-    // The per-device session before the shared window: nothing to send any more.
-    for (const k of [`ep_feed_opened:${user()}`, `ep_feed_finished:${user()}`]) localStorage.removeItem(k);
-    sessionStorage.removeItem(`ep_feed_session:${user()}`);
     if (state.busy) return;
     state.busy = true;
     const run = generation;
@@ -191,7 +188,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
   }
   async function clearInstagramCache() {
     for (const m of media.values()) if (m.url) URL.revokeObjectURL(m.url);
-    media.clear(); state.open = null; state.doc = null;
+    media.clear(); state.doc = null;
     await kv('readwrite', (st) => {
       const keys = st.getAllKeys();
       keys.onsuccess = () => { for (const k of keys.result) if (String(k).startsWith('feed-media:')) st.delete(k); };
@@ -271,7 +268,6 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
   function hide(item: Pick<FeedItem, 'user' | 'author'> & { id?: string }, hidden = true) {
     const next = { ...cfg().hiddenStories };
     if (hidden) next[item.user!] = item.author; else delete next[item.user!];
-    if (state.open === item.id) state.open = null;
     configure({ hiddenStories: next });
   }
   async function unfollow(item: FeedItem) {
@@ -282,7 +278,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
       const doc = await api('POST', '/unfollow', { user: item.user, username: item.author, confirm: true });
       if (run !== generation) return;
       accept(doc);
-      state.open = null; state.error = '';
+      state.error = '';
     } catch (err) { if (run === generation) state.error = T`Sledovanie sa nezrušilo: ${(err as Error).message}`; }
     finally { if (run === generation) { state.busy = false; refresh(); } }
   }
@@ -334,10 +330,10 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
   const catName = (c: string) => (c.startsWith('topic:') ? c.slice(6) : ({ all: T('Všetko'), x: 'X', youtube: 'YouTube', instagram: 'Instagram', rss: T('Novinky') } as Record<string, string>)[c]);
   const cat = (i: FeedItem) => (i.kind === 'story' || i.kind === 'post' ? 'instagram' : i.kind === 'youtube' ? 'youtube' : i.kind === 'x' ? 'x' : 'rss');
   const assets = (item: FeedItem, role: string) => (item.media || []).map((a, n) => [a, n] as const).filter(([a]) => (a.role || 'media') === role);
-  const posterOf = (item: FeedItem, a: Asset) => (Number.isInteger(a.poster) ? a.poster! : null);
+  const posterOf = (a: Asset) => (Number.isInteger(a.poster) ? a.poster! : null);
   /** What a tile shows, loaded once it is in sight: avatars, the first pictures (a video's poster), a thumbnail. */
   function needed(item: FeedItem) {
-    const pics = (role: string, max: number) => assets(item, role).slice(0, max).map(([a, n]) => (a.type === 'video' ? posterOf(item, a) : n)).filter((n): n is number => n != null);
+    const pics = (role: string, max: number) => assets(item, role).slice(0, max).map(([a, n]) => (a.type === 'video' ? posterOf(a) : n)).filter((n): n is number => n != null);
     return [...pics('avatar', 1), ...pics('media', 4), ...pics('quote-avatar', 1), ...pics('quote', 1)];
   }
   const logo = (c: string) => h('span', { class: `feed-logo feed-logo-${c}`, role: 'img', 'aria-label': catName(c) });
@@ -394,7 +390,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
     refresh();
     return opening;
   }
-  function leave() { state.open = null; state.reader = null; }
+  function leave() { state.reader = null; }
   /** Today's {count, minutes} and a change from tomorrow ({count, minutes, from}) or null, as the server last said. */
   const policy = () => state.doc?.policy || null;
   /** Settings → Správy: the number and length of windows from tomorrow on. Needs the server, so never offline. */
@@ -489,7 +485,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
     const list = assets(item, role).slice(0, 4);
     if (!list.length) return null;
     return h('div', { class: `${cls} n${list.length}` }, list.map(([a, n]) => h('span', { class: 'feed-pic' },
-      pic(item, a.type === 'video' ? posterOf(item, a) : n, 'feed-img'), a.type === 'video' ? h('span', { class: 'feed-play' }, icon('play')) : null)));
+      pic(item, a.type === 'video' ? posterOf(a) : n, 'feed-img'), a.type === 'video' ? h('span', { class: 'feed-play' }, icon('play')) : null)));
   }
   function quoteBox(item: FeedItem, full = false) {
     const q = item.quote;
@@ -501,7 +497,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
         h('div', { class: 'feed-tile-head' }, avatar ? pic(item, avatar[1], 'feed-avatar feed-avatar-s') : null, h('b', {}, q.name || '@' + q.handle), h('span', { class: 'feed-handle' }, '@' + q.handle)),
         h('p', { class: 'feed-text' }, full ? linkify(q.text) : q.text),
         full ? pics(item, 'quote', 'feed-read-pics') : null),
-      !full && first ? h('span', { class: 'feed-pic feed-quote-thumb' }, pic(item, first[0].type === 'video' ? posterOf(item, first[0]) : first[1], 'feed-img')) : null);
+      !full && first ? h('span', { class: 'feed-pic feed-quote-thumb' }, pic(item, first[0].type === 'video' ? posterOf(first[0]) : first[1], 'feed-img')) : null);
   }
   function tile(item: FeedItem) {
     const c = cat(item);
@@ -673,7 +669,7 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
     const big = (role: string) => assets(item, role).map(([a, n]) => {
       const v = media.get(`${item.id}:${n}`);
       if (a.type === 'video') return v?.url ? h('video', { class: 'feed-read-img', src: v.url, controls: true, autoplay: true, playsinline: true })
-        : h('button', { class: 'feed-pic feed-read-video', onclick: () => want(item, n), 'aria-label': T('Prehrať video') }, pic(item, posterOf(item, a), 'feed-img'), h('span', { class: 'feed-play' }, v?.busy ? '…' : icon('play')));
+        : h('button', { class: 'feed-pic feed-read-video', onclick: () => want(item, n), 'aria-label': T('Prehrať video') }, pic(item, posterOf(a), 'feed-img'), h('span', { class: 'feed-play' }, v?.busy ? '…' : icon('play')));
       if (v?.error) return h('div', { class: 'feed-muted' }, v.error, ' ', h('button', { class: 'ghost', onclick: () => retry(item, n) }, T('Skúsiť znova')));
       return pic(item, n, 'feed-read-img', item.author);
     });
@@ -944,6 +940,6 @@ export function createFeed({ h, api, kv, refresh, soon = refresh, redraw, ref, r
         sk.foot(T('Znova sledovať účet môžeš na jeho profile.'))] : null,
     ];
   }
-  function clear() { leave(); generation++; flushing = null; queue.length = 0; for (const m of media.values()) if (m.url) URL.revokeObjectURL(m.url); media.clear(); state.doc = null; state.open = null; state.busy = false; state.rest = false; state.error = ''; }
-  return { load, enter, leave, openWindow, policy, setPolicy, view, settings, flush, clear, key: onKey };
+  function clear() { leave(); generation++; flushing = null; queue.length = 0; for (const m of media.values()) if (m.url) URL.revokeObjectURL(m.url); media.clear(); state.doc = null; state.busy = false; state.rest = false; state.error = ''; }
+  return { load, enter, leave, openWindow, policy, setPolicy, view, settings, clear, key: onKey };
 }

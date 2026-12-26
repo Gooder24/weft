@@ -234,7 +234,6 @@ async function loadLive() {
 // Live numbers every 5 s and the process list every minute, only while the page is visible.
 async function start() {
   await Promise.all([loadData(), loadLive()]);
-  if (data) render();
   setInterval(() => { if (!document.hidden) loadLive(); }, 5000);
   setInterval(() => { if (!document.hidden) loadData(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadLive(); });

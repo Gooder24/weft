@@ -1,6 +1,6 @@
 /* Machines with live load on top, then a task manager per machine. Weft's palette and type. */
-:root { --muted: #626c77; --ok: #1d7a45; --ok-bg: #e5f4ea; --bad: #b3261e; --plan: #165f91; --warm: #b45d00; --meter: #2f6ea5; --track: #e4e8ed; }
-@media (prefers-color-scheme: dark) { :root { --muted: #a7b0b8; --ok: #6fcf97; --ok-bg: #1c3326; --bad: #ff8a80; --plan: #8cc8f5; --warm: #ffb45e; --meter: #6aaee8; --track: #2b3036; } }
+:root { --muted: #626c77; --bad: #b3261e; --plan: #165f91; --warm: #b45d00; --meter: #2f6ea5; --track: #e4e8ed; }
+@media (prefers-color-scheme: dark) { :root { --muted: #a7b0b8; --bad: #ff8a80; --plan: #8cc8f5; --warm: #ffb45e; --meter: #6aaee8; --track: #2b3036; } }
 html, body { height: auto; }
 body { min-height: 100dvh; }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }

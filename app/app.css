@@ -283,8 +283,7 @@ kbd { margin-left: auto; font-family: inherit; font-size: var(--fs); color: var(
 /* What floats is a panel with a border all around; the window under it is not dimmed (KarchiOS dialog). */
 .veil { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; background: none; }
 .panel { width: 100%; max-width: 640px; max-height: 88vh; overflow-y: auto; background: var(--panel); border: var(--bw) solid var(--line-strong); border-radius: var(--radius-l); }
-.panel .form.inpanel { border: 0; border-radius: 0; background: none; }
-.panel .form.inpanel { margin: 0; max-width: none; }
+.panel .form.inpanel { border: 0; border-radius: 0; background: none; margin: 0; max-width: none; }
 .pclose { display: none; position: absolute; top: 8px; right: 10px; z-index: 2; border: 0; background: none; font-size: 20px; color: var(--muted); cursor: pointer; }
 .phead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 10px 14px; background: var(--panel); border-bottom: var(--bw) solid var(--line); }
 .phead button { border: 0; background: none; padding: 4px 10px; border-radius: var(--radius); color: var(--muted); font-size: var(--fs); cursor: pointer; }
@@ -728,7 +727,7 @@ html[data-msgkeys] .msgs:has(.msg.picked) .msg:not(.picked) > .mrow:hover > .mac
 
 .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0 36px; }
 .msg.mine .reacts { align-self: flex-end; margin: 2px 0 0; }
-.react { font: inherit; font-size: 13px; color: inherit; cursor: pointer; padding: 1px 7px; border-radius: var(--radius); background: var(--soft); border: 1px solid var(--line); font-size: 13px; }
+.react { font: inherit; font-size: 13px; color: inherit; cursor: pointer; padding: 1px 7px; border-radius: var(--radius); background: var(--soft); border: 1px solid var(--line); }
 .react.me { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
 /* „píše…“ in the chat (typingPend): a mark of no height after the last message whose pendants hang in the list's
    bottom padding, so coming and going never moves a message. Theirs at the left edge under their pictures, his own
@@ -1122,10 +1121,8 @@ button.boxname { cursor: pointer; }
 .prof-bigwait { padding: 24px; color: var(--muted); }
 .form .bline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 0 2px; color: var(--text); font-size: var(--fs); }
 .form .bline input { width: 62px; padding: 4px 6px; border-radius: var(--radius-s); text-align: center; }
-.form .bcheck { flex-direction: row; align-items: center; gap: 8px; padding: 8px 0 4px; color: var(--text); font-size: var(--fs); }
+.form .bcheck { flex-direction: row; align-items: flex-start; gap: 8px; padding: 8px 0 4px; color: var(--text); font-size: var(--fs); }
 .bcheck input { width: 16px; height: 16px; margin: 0; }
-.form .bcheck { align-items: flex-start; }
-.form .bcheck input { margin-top: 0; }
 .bcheck small { display: block; color: var(--muted); font-size: var(--fs); }
 
 /* EduPage's own action, beside its announcement and in the existing button style. */

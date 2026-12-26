@@ -1,7 +1,10 @@
 // Types the client's modules share with app.ts's sections (main/): the view's h() and the offline store.
 
-/** What h() takes as children: nodes, text, and lists of them; null and false are left out. */
 import type { CountedMap } from './keep.ts';
+import type { StashItem } from './stash.ts';
+export type { StashItem };
+
+/** What h() takes as children: nodes, text, and lists of them; null and false are left out. */
 export type Child = Node | string | number | null | undefined | false | Child[];
 /** main/22-view.ts h(): an element with properties, attributes, `on<event>` handlers and children. */
 export type H = (tag: string, props?: Record<string, unknown>, ...children: Child[]) => HTMLElement;
@@ -10,8 +13,6 @@ export type Kv = <T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => ID
 /** An error of call(): the server's HTTP status and what it said. */
 export type CallError = Error & { status?: number; errcode?: string; details?: Record<string, unknown> };
 
-/** JSON as a server gives it. */
-export type Json = string | number | boolean | null | Json[] | { [k: string]: Json | undefined };
 /** A JSON object whose fields are not known yet: each is checked where it is read. */
 export type Obj = Record<string, unknown>;
 
@@ -267,7 +268,6 @@ export type MailDraft = {
 export type EduNew = { to: EduChip[]; important: boolean; replies: string; at: number };
 /** A file of a stashed draft, uploaded to asus. */
 export type StashFile = { url: string; name?: string; mimetype?: string; size?: number };
-export type StashItem = { id: string; body?: string; [k: string]: unknown };
 
 /** Weft's whole state in this window (main/00-head.ts S). */
 export interface State {

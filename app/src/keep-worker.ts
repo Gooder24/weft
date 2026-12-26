@@ -8,6 +8,7 @@
 //        { op: 'archive', n, user, token? }        the archive's list of old chats: the kept one first (once), with
 //                                                  `token` what asus has new                      out: { n, chats, gone, more } …, { n, ok, … }
 import { findCode } from './mail-code.ts';
+import { kvDo as kv } from './offline-db.ts';
 import { mergeKept } from './page-order.ts';
 
 export type KeptMsg = { event_id: string; origin_server_ts: number; [k: string]: unknown };
@@ -18,22 +19,6 @@ type Ask = { op: 'part'; id: string; events: KeptMsg[] } | { op: 'add'; n: numbe
   | { op: 'archive'; n: number; user: string; token?: string }
   | { op: 'page'; n: number; id: string; have: string; need?: string; limit: number };
 const say = (m: unknown) => (self as unknown as { postMessage: (m: unknown) => void }).postMessage(m);
-
-let db: Promise<IDBDatabase> | null = null;
-const open = () => (db ||= new Promise<IDBDatabase>((resolve, reject) => {
-  const req = indexedDB.open('weft-offline', 1);
-  req.onupgradeneeded = () => req.result.createObjectStore('kv');
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-}));
-async function kv<T>(mode: IDBTransactionMode, fn: (st: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const tx = (await open()).transaction('kv', mode);
-  return new Promise<T>((resolve, reject) => {
-    const req = fn(tx.objectStore('kv'));
-    tx.oncomplete = () => resolve(req.result);
-    tx.onerror = tx.onabort = () => reject(tx.error);
-  });
-}
 
 const parts = new Map<string, KeptMsg[]>();
 async function add(id: string, sent: [string, unknown][]) {

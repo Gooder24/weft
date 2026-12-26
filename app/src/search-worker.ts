@@ -12,18 +12,13 @@
 //        { op: 'find', n, stems, limit }     the newest messages with the stems out: { op: 'found', n, hits: [{ ev, text, by? }] }
 //        { op: 'said', n, ids: [room, id][] } these messages as the copies hold them out: { op: 'said', n, said: ({ sender, gone?, edits: [{ id, at, text }] } | null)[] }
 import { WORDS_FORM, chunkOf, chunkSteps, editsFor, editsOf, findIn, goneOf, keptText, slimHit, type Chunk, type KeptEv } from './device-search.ts';
+import { openOfflineDb } from './offline-db.ts';
 
 type Question = { op: 'find'; n: number; stems: string[]; limit: number } | { op: 'said'; n: number; ids: [string, string][] };
 type Ask = Question | { op: 'load' } | { op: 'soon' } | { op: 'room'; id: string };
 const say = (m: unknown) => (self as unknown as { postMessage: (m: unknown) => void }).postMessage(m);
 
-let db: Promise<IDBDatabase> | null = null;
-const store = async (mode: IDBTransactionMode = 'readonly') => (await (db ||= new Promise<IDBDatabase>((resolve, reject) => {
-  const req = indexedDB.open('weft-offline', 1);
-  req.onupgradeneeded = () => req.result.createObjectStore('kv');
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-}))).transaction('kv', mode).objectStore('kv');
+const store = async (mode: IDBTransactionMode = 'readonly') => (await openOfflineDb()).transaction('kv', mode).objectStore('kv');
 const ask = <T>(req: IDBRequest<T>) => new Promise<T>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
 
 const chunks = new Map<string, Chunk>();
