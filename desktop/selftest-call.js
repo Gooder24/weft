@@ -309,14 +309,6 @@ module.exports = async function selftestCall(t) {
       await sleep(3500);
       check('Discord: Karchi stlačí hovor sám: okno už nestlačí druhýkrát', pressed('76').length === 1, JSON.stringify(pressed('76')));
       // The same while the page still loads, by mouse (68), and with the keyboard (69: focus and Enter).
-      const buttonAt = async () => {
-        for (let i = 0; i < 150; i++) {
-          const at = await dw().webContents.executeJavaScript(`(() => { const b = document.querySelector('button'); if (!b || !/@me\\/69$/.test(location.pathname)) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null);
-          if (at) return at;
-          await sleep(20);
-        }
-        return null;
-      };
       // A script in the page would wait for the load to end, so the button's place is worked out: the header's right
       // end, 120 px margin, 32 px wide, 8 px from the top.
       await t.openCall('discord', '68');
@@ -329,7 +321,10 @@ module.exports = async function selftestCall(t) {
       await sleep(7000);
       check('Discord: Karchi stlačí hovor sám, kým sa stránka ešte načítava: okno nestlačí druhýkrát', loading68 && pressed('68').length === 1, `${loading68}, ${JSON.stringify(pressed('68'))}`);
       await t.openCall('discord', '69');
-      await buttonAt();
+      for (let i = 0; i < 150; i++) {
+        if (await dw().webContents.executeJavaScript(`!!document.querySelector('button') && /@me\\/69$/.test(location.pathname)`).catch(() => false)) break;
+        await sleep(20);
+      }
       await dw().webContents.executeJavaScript(`document.querySelector('button').focus()`);
       for (const type of ['rawKeyDown', 'char', 'keyUp']) dw().webContents.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Return' });
       await sleep(3500);

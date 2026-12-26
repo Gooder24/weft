@@ -1512,7 +1512,7 @@ async function openOutside(url) {
   external(url);
 }
 
-// „Prejsť z Beeperu“ (app.js beeperMove): Beeper Desktop's data folder on this computer. Its index.db (with the -wal
+// „Prejsť z Beeperu“ (app/src/main/46-moving-over-from-beeper.ts): Beeper Desktop's data folder on this computer. Its index.db (with the -wal
 // beside it) is copied while Beeper is closed, and the app sends the copy to the archive piece by piece, then the
 // photos and files of Beeper's media cache the archive's count asks for, read in place. Nothing in Beeper's folder is
 // changed; the copy is deleted when the app is done with it or quits.
@@ -1712,7 +1712,7 @@ const tailnet = () => new Promise((resolve) => {
       const v4 = (ips) => (ips || []).find((ip) => /^\d+\.\d+\.\d+\.\d+$/.test(ip)) || null;
       resolve({
         self: s.BackendState === 'Running' ? v4(s.Self?.TailscaleIPs) : null,
-        peers: Object.values(s.Peer || {}).map((p) => ({ ip: v4(p.TailscaleIPs), online: !!p.Online, name: p.HostName })),
+        peers: Object.values(s.Peer || {}).map((p) => ({ ip: v4(p.TailscaleIPs), online: !!p.Online })),
       });
     } catch { resolve({ self: null, peers: [] }); }
   });

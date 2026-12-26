@@ -2,7 +2,7 @@
 // embedded login window („This browser or app may not be secure“) and a browser that has DevTools open to a program,
 // so the browser opens with a fresh profile of its own and nothing attached. Once that window is closed, the same
 // profile opens headless with DevTools, its Google and YouTube cookies are read, and the profile is deleted.
-// Never the browser's everyday profile. Check: `node desktop/tests/google-signin.test.cjs` (a real Chromium).
+// Never the browser's everyday profile. Check: `bun desktop/tests/google-signin.ts` (a real Chromium).
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

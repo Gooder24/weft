@@ -1157,11 +1157,9 @@ impl Inner {
         let cancel = CancellationToken::new();
         let done = {
             let mut m = s.m.lock().unwrap();
-            let ok = m.files.get(fid).is_some_and(|f| &f.token == token) && s.ip == ci.ip;
-            if !ok {
+            let Some(f) = m.files.get_mut(fid).filter(|f| &f.token == token && s.ip == ci.ip) else {
                 return msg(403, "Invalid token or IP address");
-            }
-            let f = m.files.get_mut(fid).unwrap();
+            };
             if f.done {
                 true
             } else if f.busy {
@@ -1341,7 +1339,7 @@ impl Inner {
                 m.files.values().all(|x| x.done)
             };
             let ended = !c.session.as_ref().is_some_and(|x| Arc::ptr_eq(x, &s));
-            if let Some(it) = Self::item(&mut c, &s.item) {
+            let item = if let Some(it) = Self::item(&mut c, &s.item) {
                 if let Some(f) = it.files.as_mut().and_then(|fs| fs.get_mut(index)) {
                     f.path = Some(target.to_string_lossy().to_string());
                     f.name = shown;
@@ -1352,12 +1350,17 @@ impl Inner {
                 } else if all {
                     it.status = "done".into();
                 }
-            }
+                (all || ended).then(|| it.clone())
+            } else {
+                None
+            };
             if !ended && all {
                 c.session = None;
             }
             self.save(&mut c);
-            let item = Self::item(&mut c, &s.item).cloned();
+            if !(all || ended) {
+                self.soon(&mut c);
+            }
             (all, ended, item)
         };
         if all || ended {
@@ -1365,9 +1368,6 @@ impl Inner {
                 self.arrived(it);
             }
         } else {
-            let mut c = self.lock();
-            self.soon(&mut c);
-            drop(c);
             self.drop_unheard();
         }
         (200, None)

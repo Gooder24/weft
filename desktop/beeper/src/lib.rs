@@ -1,4 +1,4 @@
-//! „Prejsť z Beeperu“ (app.js `beeperMove`): Beeper Desktop's data folder on this computer. Its `index.db` (with the
+//! „Prejsť z Beeperu“ (`app/src/main/46-moving-over-from-beeper.ts`): Beeper Desktop's data folder on this computer. Its `index.db` (with the
 //! `-wal` beside it) is copied while Beeper is closed, and the page sends the copy to the archive piece by piece, then
 //! the photos and files of Beeper's media cache the archive asks for, read in place. Nothing in Beeper's folder is
 //! changed; the copy is deleted when the page is done with it, at the next find, when Weft quits, and (after a crash)

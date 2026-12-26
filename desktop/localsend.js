@@ -190,7 +190,7 @@ function request(dev, method, pathq, { json, stream, length, timeout = 10_000, c
 }
 
 /**
- * opts: dir (where received files go), statePath (the board's JSON), alias, tailnet() → { self, peers: [{ ip, name,
+ * opts: dir (where received files go), statePath (the board's JSON), alias, tailnet() → { self, peers: [{ ip,
  * online }] }, onEvent({ type, state, ... }), log(...), and for tests: port, hosts (extra addresses to listen on),
  * trusted(ip, local) (default: see below), probePort, boardPorts (where scans look for another board), lan.
  */
@@ -581,7 +581,7 @@ function createPeer(opts) {
     return { status: 'done' };
   }
 
-  const STATUS_ORDER = ['done', 'busy', 'declined', 'pin', 'offline', 'failed'];
+  const STATUS_ORDER = ['busy', 'declined', 'pin', 'offline', 'failed'];
   /** One board item to every default device (or `to`, fingerprints); files are { path, name, size, type }. */
   async function send({ files, text, to }) {
     const targets = (to?.length ? to.map((fp) => st.devices[fpKey(fp)]) : Object.values(st.devices).filter((d) => d.default)).filter(Boolean);
