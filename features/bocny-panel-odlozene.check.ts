@@ -45,7 +45,7 @@ export default async function ({ page, key, openChat }: Weft) {
   await page.click('.stashrow .stashtext');
   await until(page, () => (document.querySelector('.ccompose textarea') as HTMLTextAreaElement | null)?.value.includes('dopíšem to večer') ?? false, 'klik na koncept ho nevráti do poľa');
   await until(page, () => ![...document.querySelectorAll<HTMLElement>('.sidechat, .sidesec')].some((e) => e.innerText.includes('Lucia')), 'Lucia ostala v Odložených, hoci jej koncept je späť v poli');
-  // The way back: Marek's menu → „Vrátiť do inboxu“ (the run's later checks share this server), and the 24 h clock.
+  // The way back: Marek's menu → „Vrátiť do inboxu“ and the 24 h clock.
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sidechat')].find((e) => e.innerText.includes('Marek'))!
     .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 140 })));
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.mi')].some((e) => e.innerText.includes('Vrátiť do inboxu')), 'menu odloženého chatu nemá Vrátiť do inboxu');

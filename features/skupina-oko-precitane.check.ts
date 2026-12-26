@@ -79,6 +79,4 @@ export default async function (w: Weft) {
   await eye('');
   await click('.cmd.mirror .danger', 'Skončiť');
   await told(COPY, 'Skupina sa sem už neprenáša');
-  // The copy's name would stand for the group's in the checks after this one.
-  await page.evaluate(async (room) => { await fetch(`/_matrix/client/v3/rooms/${encodeURIComponent(room)}/state/m.room.name`, { method: 'PUT', headers: { authorization: `Bearer ${localStorage.getItem('ep_token')}` }, body: JSON.stringify({ name: 'Stará kópia' }) }); }, COPY);
 }

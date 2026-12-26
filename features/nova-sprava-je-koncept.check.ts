@@ -330,7 +330,7 @@ export default async function ({ page, key, openChat, texts }: Weft) {
   await shot('06-archiv');
   quiet('na konci');
 
-  // The way out for the run's later checks: both out of the archive (drafts are this browser's own).
+  // The way out: both out of the archive.
   await openThread();
   await page.focus('.detail .compose textarea');
   await key('Control+a');

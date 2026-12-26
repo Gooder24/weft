@@ -1,4 +1,4 @@
-// The rest of the platforms beside siete.ts's 33: what research found on 18. 12. 2026 about each one's way into
+// The rest of the platforms beside siete.ts's: what research found on 18. 12. 2026 about each one's way into
 // Weft (its API, its mails, the phone's notifications, a bridge), none tried here yet unless it says so. A cell left
 // out means „nevieme“. Order: chats, social networks, work, matching, school, games, mail, shops and delivery.
 import { ano, cast, neda, nie } from "./metody.ts";

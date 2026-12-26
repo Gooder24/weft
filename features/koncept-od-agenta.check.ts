@@ -9,7 +9,7 @@ export default async function ({ page }: Weft) {
   const room = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].find((e) => e.innerText.includes('Kurz kreslenia'))?.dataset.key || '');
   if (!room) fail('v inboxe nie je Kurz kreslenia');
   // A chat with unread messages: with a draft it stays in the inbox, unmarked. One room (not a merged chat), marked
-  // unread through its menu when earlier checks read them all.
+  // unread through its menu when none is.
   const { unread, unreadName, isUnread } = await page.evaluate(() => {
     const rows = [...document.querySelectorAll<HTMLElement>('.sidelist .item')].filter((e) => e.dataset.key?.startsWith('!') && !e.innerText.includes('Kurz kreslenia'));
     const row = rows.find((e) => e.querySelector('.count')) || rows[0];
@@ -43,7 +43,7 @@ export default async function ({ page }: Weft) {
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sidefoot .sidechat')].find((e) => e.innerText.includes('niekto@example.com'))!.click());
   await until(page, () => [...document.querySelectorAll<HTMLInputElement>('input, textarea')].some((e) => e.value.includes('niekto@example.com')), 'klik na koncept mailu neotvorí formulár s adresou');
 
-  // The way out (and back for the run's later checks): the agent's list emptied, the mail draft deleted by a right
+  // The way out: the agent's list emptied, the mail draft deleted by a right
   // click, the chat's by its × in the chat.
   await put('sk.karchi.drafts', { items: [] });
   page.once('dialog', (d) => void d.accept());

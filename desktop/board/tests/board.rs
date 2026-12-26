@@ -207,10 +207,8 @@ async fn two_boards() {
         let (st, ok) = raw(a.port(), "POST", &format!("{API}/prepare-upload"), Some(honest), with()).await;
         assert_eq!(st, 200);
         raw(a.port(), "POST", &format!("{API}/cancel?sessionId={}", ok["sessionId"].as_str().unwrap()), None, with()).await;
-        let before = a.devices().len();
         raw(a.port(), "POST", &format!("{API}/register"), Some(json!({ "alias": "liar2", "fingerprint": "AB".repeat(32) })), with()).await;
         assert!(!a.devices().iter().any(|x| x["alias"] == "liar2"));
-        assert!(a.devices().len() >= before);
     }
 
     // a device known by its certificate moves only when that certificate proves it

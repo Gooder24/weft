@@ -5,7 +5,7 @@ type Box = { x: number; y: number; w: number; h: number };
 const mid = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
 export default async function ({ page, openChat }: Weft) {
-  // A reading window is open (an earlier check may have ended it): outside one the answer to the long message below
+  // A reading window is open: outside one the answer to the long message below
   // would wait under it as „Nové správy čakajú“ and move the chat while the mouse measures.
   await readingWindow(page, 3600e3);
   await until(page, () => !!document.querySelector('.sidehead .reveal.on'), 'okno na čítanie sa neotvorilo');

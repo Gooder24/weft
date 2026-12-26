@@ -133,9 +133,6 @@ struct AnyClient {
     algs: WebPkiSupportedAlgorithms,
 }
 impl ClientCertVerifier for AnyClient {
-    fn offer_client_auth(&self) -> bool {
-        true
-    }
     fn client_auth_mandatory(&self) -> bool {
         false
     }

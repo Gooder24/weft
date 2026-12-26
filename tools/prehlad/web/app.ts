@@ -570,13 +570,9 @@ function kresliHlavu() {
   kresliVek();
 }
 function kresliVek() {
-  napln(vekEl, LOKALNA ? 'kópia · ' : '', stav ? `stav ${pred(stav.cas)}` : 'stav chýba', kat ? h('span.kat', null, `katalóg ${katalogDen(kat.aktualne)}`) : null);
+  napln(vekEl, LOKALNA ? 'kópia · ' : '', stav ? `stav ${pred(stav.cas)}` : 'stav chýba', kat ? h('span.kat', null, `katalóg ${datum(kat.aktualne)}`) : null);
   vekEl.title = stav ? `Weft server naposledy meral ${kedy(stav.cas)}` : '';
   vekEl.classList.toggle('zle', !stav || Date.now() - stav.cas > STARE);
-}
-function katalogDen(s: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  return m ? `${Number(m[3])}. ${Number(m[2])}. ${m[1]}` : s;
 }
 function vyskaHlavy() {
   document.documentElement.style.setProperty('--hore', `${hlava.offsetHeight}px`);

@@ -2,7 +2,7 @@ import { readingWindow } from './pomoc.ts';
 import { fail, until, type Weft } from './weft.ts';
 
 export default async function ({ page, base, openChat }: Weft) {
-  // A reading window is open (another check may have ended it): outside one nobody is shown typing either.
+  // A reading window is open: outside one nobody is shown typing either.
   await readingWindow(page, 3600e3);
   await until(page, () => !!document.querySelector('.sidehead .reveal.on'), 'okno na čítanie sa neotvorilo');
   await openChat('Výlet na Kriváň');
@@ -13,8 +13,8 @@ export default async function ({ page, base, openChat }: Weft) {
     return { top: box.scrollTop, bubbles: [...box.querySelectorAll('.msg[data-event] .bubble')].map((b) => Math.round(b.getBoundingClientRect().top)).join(',') };
   });
   if (await page.$('.cstatus')) fail('pás medzi správami a poľom na písanie tam stále je');
-  // The chat still scrolls to its end and draws pictures after it opens, and an answer to another check's message
-  // may still come: start once it stood still for 2 s with nobody typing.
+  // The chat still scrolls to its end and draws pictures after it opens: start once it stood still for 2 s with
+  // nobody typing.
   let before = await spots();
   for (let same = 0; same < 20;) {
     await new Promise((ok) => setTimeout(ok, 100));

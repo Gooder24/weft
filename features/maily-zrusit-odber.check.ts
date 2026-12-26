@@ -3,7 +3,7 @@ import { fail, until, type Weft } from './weft.ts';
 
 export default async function (w: Weft) {
   const { page, key, texts } = w;
-  // The Maily row is there only in a reading window (an earlier check may have ended it): one from a moment ago.
+  // The Maily row is there only in a reading window: one from a moment ago.
   await readingWindow(page, 3600e3);
   await page.waitForSelector('.mailbtn', { timeout: 10000 }).catch(() => fail('nad inboxom nie je riadok Maily'));
   await page.$eval('.mailbtn', (e) => (e as HTMLElement).click());

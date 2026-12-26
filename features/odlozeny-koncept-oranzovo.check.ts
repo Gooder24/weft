@@ -37,8 +37,4 @@ export default async function ({ page, key, openChat }: Weft) {
   if (open.size !== open.box) fail(`odložený text v chate má ${open.size}, pole správy ${open.box}`);
   if (!open.text.includes(TEXT) || open.color !== orange) fail(`odložený text v chate nie je oranžový: „${open.text}“ ${open.color}`);
   await page.screenshot({ path: 'features/out/odlozeny-koncept-oranzovo-chat.png' });
-  // Left as it was: the run's later checks share this server.
-  await page.evaluate(() => document.querySelector<HTMLElement>('.stashrow .stashdrop')!.click());
-  await stash(`s.items = s.items.filter((x) => x.id !== 'mail-back')`);
-  await Bun.sleep(800);
 }

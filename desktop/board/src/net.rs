@@ -168,9 +168,6 @@ impl Body for SendBody {
             Poll::Pending => Poll::Pending,
         }
     }
-    fn is_end_stream(&self) -> bool {
-        false
-    }
     fn size_hint(&self) -> SizeHint {
         SizeHint::with_exact(self.length)
     }

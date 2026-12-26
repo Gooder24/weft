@@ -52,7 +52,7 @@ export default async function ({ page, key }: Weft) {
     await Bun.sleep(300);
     await plain('Zatvorené okno');
   } finally {
-    // Back as it was (an earlier check may have ended it), again with a later start.
+    // Back as it was, again with a later start.
     const open = window.start <= Date.now() && Date.now() < window.end;
     await account('sk.karchi.window', { ...window, start: Date.now() + 1 });
     if (open) await until(page, () => !!document.querySelector('.sidehead .reveal.on'), 'okno na čítanie sa znova neotvorilo');

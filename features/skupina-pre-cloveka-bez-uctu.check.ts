@@ -51,7 +51,7 @@ export default async function (w: Weft) {
   const past = (await sent(COPY)).filter((x) => x.startsWith('História · '));
   const lines = past.flatMap((x) => x.split('\n')).filter((x) => !x.startsWith('História · '));
   const want = ['Zuzana: Kto má na Kriváň čelovku navyše?', 'Peter: Ja mám dve', ': Super, beriem jednu', 'Zuzana: Odchod v piatok o 6:30 zo stanice', 'Tomáš: 👍'];
-  // Other checks may have written into the group before this one: theirs may stand between.
+  // Other messages of the group may stand between.
   const at = want.map((w) => lines.flatMap((l, i) => (l.endsWith(w) ? [i] : [])));
   if (at.some((x, i) => x.length !== 1 || !/^\d{1,2}:\d\d /.test(lines[x[0]!]!) || (i && x[0]! < at[i - 1]![0]!))) fail(`história prišla inak: ${JSON.stringify(past)}`);
   if (!/^História · \S+ \d+\. \d+\. \d{4}\n/.test(past[0]!)) fail(`história nemá nad správami deň: ${past[0]}`);

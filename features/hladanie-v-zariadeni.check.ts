@@ -286,6 +286,5 @@ async function inBrowser(w: Weft) {
     await key('Escape');
   } finally {
     await offline(false);
-    await fetch(`${w.base}/_demo/paged?n=0`); // the pretend server as the other checks know it
   }
 }

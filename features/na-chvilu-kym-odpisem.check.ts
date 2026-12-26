@@ -54,7 +54,7 @@ export default async function ({ page, key, openChat }: Weft) {
   if (await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sidechat')].some((e) => e.innerText.includes('Marek')))) fail('Marek ostal aj v sekcii Na chvíľu');
   await page.screenshot({ path: 'features/out/na-chvilu-kym-odpisem-inbox.png' });
 
-  // The way back for later checks: Marek's menu → „Ukázať na chvíľu…“ → „Skončiť teraz“.
+  // The way back: Marek's menu → „Ukázať na chvíľu…“ → „Skončiť teraz“.
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.side .item')].find((e) => e.innerText.includes('Marek'))!
     .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 140 })));
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.mi')].some((e) => e.innerText.includes('na chvíľu')), 'menu Mareka nemá Ukázať na chvíľu');

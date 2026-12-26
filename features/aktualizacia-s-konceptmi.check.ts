@@ -152,7 +152,7 @@ export default async function ({ page, key, openChat }: Weft) {
   if (!said[0]?.includes('rozpísanú udalosť')) fail(`pri rozpísanej udalosti hláška nehovorí o nej: „${said[0] ?? 'žiadna'}“`);
   said.length = 0;
   await key('Escape');
-  // The way back for the run's later checks: the stash of the shared server is emptied.
+  // The way back: deleting the stashed message brings the chat back to the inbox.
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sidechat')].find((e) => e.innerText.includes('Rodina'))!.click());
   await page.waitForSelector('.stashrow .stashdrop').catch(() => fail('odložená správa v Rodine sa stratila'));
   await page.evaluate(() => document.querySelector<HTMLElement>('.stashrow .stashdrop')!.click());

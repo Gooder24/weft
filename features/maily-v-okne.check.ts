@@ -9,12 +9,11 @@ const inInbox = (subject: string) => [...document.querySelectorAll<HTMLElement>(
 export default async function (w: Weft) {
   const { page, key } = w;
   const { put, get } = account(page);
-  // A reading window runs (an earlier check may have ended it): from a moment ago, for an hour.
+  // A reading window runs from a moment ago, for an hour.
   const now = Date.now();
   await put('sk.karchi.window', { day: new Date().toLocaleDateString('sv'), start: now - 1000, end: now + 3600e3, used: 1, count: 3, minutes: 60 });
   // Chcem for Martin and for the account that sends codes (as Maily's C writes it, counting from the start).
   const rules = await get('sk.karchi.mail.senders');
-  const seen = await get('sk.karchi.mail.seen'); // opening Maily below makes its first sender seen: put back at the end
   await put('sk.karchi.mail.senders', { ...rules, 'martin.novotny@example.com': { kind: 'want', since: 0, after: 0 }, 'no-reply@ucet.example': { kind: 'want', since: 0, after: 0 } });
   await until(page, () => [...document.querySelectorAll<HTMLElement>('.sidelist .item')].some((e) => e.innerText.includes('Fotky z kurzu')), 'v okne nie je Martinov mail (Chcem) v inboxe', 10000);
   if (await page.evaluate(inInbox, CODE)) fail('mail s overovacím kódom je v inboxe, hoci ho Labs nepustili');
@@ -49,10 +48,4 @@ export default async function (w: Weft) {
   if (!(await page.evaluate(inInbox, KURZ))) fail('Martinov mail z času okna z inboxu zmizol');
   if (await page.evaluate(() => !!document.querySelector('.mailbtn'))) fail('mimo okna je nad inboxom riadok Maily');
   await page.screenshot({ path: 'features/out/maily-v-okne-mimo.png' });
-
-  // The way back for the run's later checks: Labs off, the rules as they were.
-  const labs = await get('sk.karchi.labs');
-  await put('sk.karchi.labs', { ...labs, codes: undefined });
-  await put('sk.karchi.mail.senders', rules);
-  await put('sk.karchi.mail.seen', seen);
 }

@@ -83,7 +83,7 @@ export default async function (w: Weft) {
   if (!(await page.$eval('.side', (e) => (e as HTMLElement).innerText)).includes('Všetky')) await key('Control+Shift+S'); // all chats, not only unread
   await page.waitForFunction(() => document.querySelector('.side')?.textContent?.includes('Všetky'), { timeout: 5000 }).catch(() => fail('Ctrl+Shift+S neukázal všetky chaty'));
   const rows = 15; // the inbox's top chats, the ones Weft pages first
-  // Chats only: an EduPage thread (key `$event`, e.g. one an earlier check sent on the shared pretend server) is no room
+  // Chats only: an EduPage thread (key `$event`) is no room
   // the kept copy pages.
   const top = await page.$$eval('.side .item[data-key]:not([data-key^="$"])', (els, n) => els.slice(0, n).map((e) => [e.getAttribute('data-key') ?? '', e.querySelector('.who span')?.textContent?.trim() ?? ''] as const), rows);
   const t0 = Date.now();
