@@ -12,12 +12,12 @@ const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', cs
   svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
 const typeOf = (path: string) => TYPES[path.split('.').pop()!] ?? 'application/octet-stream';
 const walk = (dir: string): string[] => readdirSync(dir).sort().flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
-export type Files = Map<string, Uint8Array>;
+type Files = Map<string, Uint8Array>;
 const read = (dir: string): Files => new Map(walk(dir).filter((p) => !p.endsWith('.br')).map((p) => [relative(dir, p), readFileSync(p)])); // .br: only how Caddy sends a file
 
 const K = 8, TRIES = 48;
 /** What of `target` is copied from `base` and what is new. */
-export function diff(base: Uint8Array, target: Uint8Array) {
+function diff(base: Uint8Array, target: Uint8Array) {
   const BITS = 20, table = new Int32Array(1 << BITS).fill(-1), next = new Int32Array(base.length).fill(-1);
   const hash = (b: Uint8Array, i: number) => (Math.imul(b[i]! | b[i + 1]! << 8 | b[i + 2]! << 16 | b[i + 3]! << 24, 0x9e3779b1) ^ Math.imul(b[i + 4]! | b[i + 5]! << 8 | b[i + 6]! << 16 | b[i + 7]! << 24, 0x85ebca6b)) >>> (32 - BITS);
   for (let i = base.length - K; i >= 0; i--) { const h = hash(base, i); next[i] = table[h]!; table[h] = i; }
@@ -42,7 +42,7 @@ export function diff(base: Uint8Array, target: Uint8Array) {
   return { ops, extra: joined(extra) };
 }
 
-export function makePatch(from: string, old: Files, to: string, files: Files) {
+function makePatch(from: string, old: Files, to: string, files: Files) {
   const base = [...old.keys()], target = joined([...files.values()]);
   const { ops, extra } = diff(repin(joined([...old.values()].map((b) => b.slice())), from, to), target);
   const head: PatchHead = { from, to, base, files: [...files].map(([path, b]) => [path, b.length, typeOf(path)]), ops, size: target.length, sha256: createHash('sha256').update(target).digest('hex') };

@@ -26,7 +26,7 @@ const walk = (dir: string): string[] => readdirSync(dir).sort().flatMap((n) => {
 
 /** The client's files as served, unpinned: path under the root -> bytes. `min`: a release's code is minified (sw.js is
  *  not, `fill` writes into it); the tests' hooks need the names as written. */
-export async function buildFiles(min = false) {
+async function buildFiles(min = false) {
   const files = new Map<string, Uint8Array>();
   // static files beside the source (index.html and sw.js are made below)
   for (const p of walk(APP)) {
@@ -57,7 +57,7 @@ export async function buildFiles(min = false) {
 
 /** Puts a value into one of sw.ts's constants that this builder fills (`RELEASE`, `RELEASE_FILES`, `FILES`), in
  *  whatever form bun printed it; a worker without it would cache nothing, so a missing one stops the build. */
-export function fill(sw: string, name: string, value: unknown) {
+function fill(sw: string, name: string, value: unknown) {
   const re = new RegExp(`\\b(?:const|let|var) ${name} = (?:''|""|\\[\\]);`);
   if (!re.test(sw)) throw new Error(`sw.js has no empty ${name} to fill`);
   return sw.replace(re, `var ${name} = ${JSON.stringify(value)};`);
@@ -73,7 +73,7 @@ function pin(text: string, assets: string[], id: string) {
   return text;
 }
 
-export async function build(out: string, commit: string) {
+async function build(out: string, commit: string) {
   if (existsSync(out)) throw new Error(`${out} exists; give a new folder`);
   const files = await buildFiles(true);
   const sw = new TextDecoder().decode(files.get('sw.js')!);
@@ -108,7 +108,7 @@ export async function build(out: string, commit: string) {
 }
 
 /** The client as one folder without a release (index.html loads /app.js): what tests serve. Replaces the folder. */
-export async function buildFlat(out: string) {
+async function buildFlat(out: string) {
   const files = await buildFiles();
   rmSync(out, { recursive: true, force: true });
   for (const [rel, data] of files) {

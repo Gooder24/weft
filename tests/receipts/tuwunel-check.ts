@@ -39,7 +39,8 @@ try {
     const receipts = (r?.ephemeral?.events ?? []).filter((e: any) => e.type === 'm.receipt').flatMap((e: any) => Object.entries(e.content) as [string, any][]) as [string, any][];
     return { count: r?.unread_notifications?.notification_count ?? 0, on: receipts.find(([, kinds]) => kinds['m.read']?.['@karchi:weft.test'])?.[0] };
   };
-  const [first, second, third] = [await say(), await say(), await say()];
+  const [first, second] = [await say(), await say()];
+  await say();
   check((await now()).count === 3, 'three messages are three unread', await now());
   await read(second!);
   let is = await now();
@@ -55,7 +56,6 @@ try {
   await read(fourth);
   is = await now();
   check(is.on === fourth && is.count === 0, 'the newest one reads it all', is);
-  void third;
 } catch (err) {
   check(false, `${err}`);
 } finally {

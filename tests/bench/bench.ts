@@ -176,19 +176,14 @@ const freePort = () => new Promise<number>((ok) => { const s = createServer(); s
 /** Resident memory of a process and everything under it, by kind (MB). */
 function memory(pid: number): Record<string, number> {
   const by: Record<string, number> = {};
-  if (win) {
-    const out = spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $($_.Name)" }'], { encoding: 'utf8' }).stdout ?? '';
-    const procs = out.trim().split(/\r?\n/).map((l) => { const [p, pp, ws, ...name] = l.trim().split(' '); return { pid: Number(p), ppid: Number(pp), mb: Number(ws) / 1048576, name: name.join(' ') }; });
-    const tree = new Set([pid]);
-    for (let grew = true; grew;) { grew = false; for (const p of procs) if (!tree.has(p.pid) && tree.has(p.ppid)) { tree.add(p.pid); grew = true; } }
-    for (const p of procs) if (tree.has(p.pid)) by[p.name] = (by[p.name] ?? 0) + p.mb;
-  } else {
-    const out = spawnSync('ps', ['-e', '-o', 'pid=,ppid=,rss=,args='], { encoding: 'utf8' }).stdout ?? '';
-    const procs = out.trim().split('\n').map((l) => { const [p, pp, rss, ...a] = l.trim().split(/\s+/); const args = a.join(' '); return { pid: Number(p), ppid: Number(pp), mb: Number(rss) / 1024, kind: args.match(/--type=([\w-]+)/)?.[1] ?? 'main' }; });
-    const tree = new Set([pid]);
-    for (let grew = true; grew;) { grew = false; for (const p of procs) if (!tree.has(p.pid) && tree.has(p.ppid)) { tree.add(p.pid); grew = true; } }
-    for (const p of procs) if (tree.has(p.pid)) by[p.kind] = (by[p.kind] ?? 0) + p.mb;
-  }
+  const procs = win
+    ? (spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $($_.Name)" }'], { encoding: 'utf8' }).stdout ?? '')
+      .trim().split(/\r?\n/).map((l) => { const [p, pp, ws, ...name] = l.trim().split(' '); return { pid: Number(p), ppid: Number(pp), mb: Number(ws) / 1048576, key: name.join(' ') }; })
+    : (spawnSync('ps', ['-e', '-o', 'pid=,ppid=,rss=,args='], { encoding: 'utf8' }).stdout ?? '')
+      .trim().split('\n').map((l) => { const [p, pp, rss, ...a] = l.trim().split(/\s+/); return { pid: Number(p), ppid: Number(pp), mb: Number(rss) / 1024, key: a.join(' ').match(/--type=([\w-]+)/)?.[1] ?? 'main' }; });
+  const tree = new Set([pid]);
+  for (let grew = true; grew;) { grew = false; for (const p of procs) if (!tree.has(p.pid) && tree.has(p.ppid)) { tree.add(p.pid); grew = true; } }
+  for (const p of procs) if (tree.has(p.pid)) by[p.key] = (by[p.key] ?? 0) + p.mb;
   return by;
 }
 

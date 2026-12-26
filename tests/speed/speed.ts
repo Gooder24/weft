@@ -221,7 +221,6 @@ const type = async (text: string, gap = 90) => {
 const there = (sel: string) => page.waitForSelector(sel, { timeout: 30_000 });
 const BOX = '.ccompose textarea', CHAT = '[data-scroll=chat]';
 const titled = (name: string) => `document.querySelector('.ctitle b')?.textContent === ${JSON.stringify(name)} && document.querySelectorAll('${CHAT} [data-event]').length > 5`;
-/** The middle of the inbox row that reads `name`, or of the n-th one that is not open. */
 /** Where a chat's row is, once it has stood there for a moment: messages coming in move the rows under the mouse. */
 const rowAt = (what: string | number, mail = false) => page.evaluate(async (w, mail) => {
   const look = () => {

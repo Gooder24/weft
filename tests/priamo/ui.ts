@@ -246,7 +246,7 @@ logging:
 
     // Bea's chats: on remote.test the bridge starts it (an invitation there is never taken), on Priamo she invites.
     const strange = (await api(remote, 'POST', '/_matrix/client/v3/createRoom', { preset: 'trusted_private_chat', is_direct: true, invite: [karchiThere.id] }, bea.token)).data.room_id;
-    const mxRoom = (await prov('POST', `/create_dm/${encodeURIComponent(bea.id)}?login_id=${encodeURIComponent(connected[0].id === priamoLoginId ? connected[1].id : connected[0].id)}`, {})).dm_room_mxid;
+    await prov('POST', `/create_dm/${encodeURIComponent(bea.id)}?login_id=${encodeURIComponent(connected[0].id === priamoLoginId ? connected[1].id : connected[0].id)}`, {});
     const beaRooms = await until(async () => { const inv = await invites(bea); return inv.length ? inv : null; }, 30);
     for (const room of beaRooms || []) await api(remote, 'POST', `/_matrix/client/v3/join/${encodeURIComponent(room)}`, {}, bea.token);
     const pRoom: string = (await api(priamo, 'POST', '/_matrix/client/v3/createRoom', { preset: 'trusted_private_chat', is_direct: true, invite: [karchiPriamo.id] }, beaPriamo.token)).data.room_id;

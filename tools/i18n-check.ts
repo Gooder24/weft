@@ -21,7 +21,6 @@ const WORDS = new RegExp(`[${WORD}]{3,}`, 'gu');
 const IDENT = new RegExp(`[${WORD}$]+`, 'uy');
 const EN_LINE = new RegExp(`^\\s*("(?:[^"\\\\]|\\\\.)*"): ("(?:[^"\\\\]|\\\\.)*"),$`, 'u');
 const ALNUM = /^[\p{L}\p{N}]$/u;
-const isAlnum = (c: string) => ALNUM.test(c);
 const ISALPHA = /^\p{L}$/u;
 const isSpace = (c: string) => /^\s$/u.test(c);
 
@@ -100,7 +99,7 @@ function strings(src: string): Literal[] {
       while (i < n && ISALPHA.test(String.fromCodePoint(src.codePointAt(i)!))) i += src.codePointAt(i)! > 0xffff ? 2 : 1;
       prev = 're'; continue;
     }
-    if (isAlnum(c) || c === '_' || c === '$') {
+    if (ALNUM.test(c) || c === '_' || c === '$') {
       IDENT.lastIndex = i;
       prev = IDENT.exec(src)![0]; i += prev.length; continue;
     }
@@ -120,7 +119,6 @@ function unescape(s: string): string {
   });
 }
 
-const json = (s: string) => JSON.stringify(s);
 const words = (s: string) => s.toLowerCase().match(WORDS) ?? [];
 
 const en = new Map<string, string>();
@@ -138,7 +136,6 @@ for (const path of FILES) {
   const name = relative(APP, path);
   const breaks: number[] = [];
   for (let k = src.indexOf('\n'); k >= 0; k = src.indexOf('\n', k + 1)) breaks.push(k);
-  // src.count('\n', 0, start) + 1
   const lineOf = (at: number) => { let lo = 0, hi = breaks.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (breaks[mid]! < at) lo = mid + 1; else hi = mid; } return lo + 1; };
   for (const [start, end, kind, parts, prev] of strings(src)) {
     const line = lineOf(start);
@@ -151,8 +148,8 @@ for (const path of FILES) {
     if (wrapped) {
       used.add(text);
       const english = en.get(text);
-      if (english === undefined) bad.push(`${name}:${line}: no English for ${json(text)}`);
-      else if (text.split('{}').length - 1 !== (english.match(new RegExp(`\\{\\d*\\}`, 'gu')) ?? []).length) bad.push(`${name}:${line}: English has other placeholders than ${json(text)}`);
+      if (english === undefined) bad.push(`${name}:${line}: no English for ${JSON.stringify(text)}`);
+      else if (text.split('{}').length - 1 !== (english.match(new RegExp(`\\{\\d*\\}`, 'gu')) ?? []).length) bad.push(`${name}:${line}: English has other placeholders than ${JSON.stringify(text)}`);
       continue;
     }
     const ws = words(text);
@@ -160,13 +157,13 @@ for (const path of FILES) {
     const bare = text.replace(/\{\}/gu, ' ');
     if (SK.test(bare) || (ws.length && ws.some((w) => vocab.has(w)) && text.trim().includes(' ')) || SMALL.test(bare)
       || (en.has(text.replace(/[.:…]+$/u, '')) && !en.has(text))) {
-      bad.push(`${name}:${line}: not wrapped in T: ${[...json(text)].slice(0, 90).join('')}`);
+      bad.push(`${name}:${line}: not wrapped in T: ${[...JSON.stringify(text)].slice(0, 90).join('')}`);
     }
   }
 }
 console.log(bad.join('\n'));
 if (process.argv.includes('--stale')) {
-  for (const k of [...en.keys()].filter((k) => !used.has(k)).sort(byCodePoint)) console.log(`i18n-en.ts: unused ${json(k)}`);
+  for (const k of [...en.keys()].filter((k) => !used.has(k)).sort(byCodePoint)) console.log(`i18n-en.ts: unused ${JSON.stringify(k)}`);
 }
 console.error(`${bad.length} problems, ${used.size} texts wrapped, ${en.size} English entries`);
 process.exit(bad.length ? 1 : 0);

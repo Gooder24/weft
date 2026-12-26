@@ -937,9 +937,9 @@ function kresliDetail(odVrchu: boolean) {
         s.oSebe && s.web && hostOf(s.oSebe.zdroj) !== hostOf(s.web) ? [h('span.ticho', null, ' · citát z '), odkaz(hostOf(s.oSebe.zdroj), s.oSebe.zdroj)] : null,
         s.oSebe ? h('span.ticho', null, ` · ${s.oSebe.kde === 'title' ? 'názov stránky' : s.oSebe.kde}, ${datum(s.oSebe.cas)}`) : null)) : null,
     moje.length ? h('ul.nalezy', null, moje.map(nalezEl)) : null,
-    bod ? h('div.bodk', null, h('h3', null, bod.meno),
-      h('p', null, znak((s.body[bod.id] ?? { h: 'nevieme' }).h), h('b', null, `${s.meno}: ${HODNOTA[(s.body[bod.id] ?? { h: 'nevieme' }).h]}`), s.body[bod.id]?.pozn ? `, ${s.body[bod.id]?.pozn}` : null),
-      h('p', null, znak(k.protokol.body[bod.id].h), h('b', null, `Weft: ${HODNOTA[k.protokol.body[bod.id].h]}`), k.protokol.body[bod.id].pozn ? `, ${k.protokol.body[bod.id].pozn}` : null)) : null,
+    bod ? (() => { const b = s.body[bod.id] ?? { h: 'nevieme' as const }; return h('div.bodk', null, h('h3', null, bod.meno),
+      h('p', null, znak(b.h), h('b', null, `${s.meno}: ${HODNOTA[b.h]}`), b.pozn ? `, ${b.pozn}` : null),
+      h('p', null, znak(k.protokol.body[bod.id].h), h('b', null, `Weft: ${HODNOTA[k.protokol.body[bod.id].h]}`), k.protokol.body[bod.id].pozn ? `, ${k.protokol.body[bod.id].pozn}` : null)); })() : null,
     m ? cast('Ako idú správy cez Matrix',
       h('dl.zoznam.smery', null,
         h('dt', null, 'Príjem', h(`span.stitok.metoda-b.m-${m.prijem.m}`, null, METODA[m.prijem.m])), h('dd', null, m.prijem.ako),
@@ -1123,7 +1123,7 @@ function kresliTosABany(k: Katalog) {
   const mostyPrehlad = KLUC_MOSTY
     .map((id) => k.siete.find((s) => s.id === id))
     .filter((s): s is Siet => !!s && !!s.tos)
-    .filter((s) => !slova.length || sediText(textSiete(s), slova));
+    .filter((s) => !slova.length || sediSiet(s, slova));
 
   const ukazKanalVSietiach = (kanal: Kanal) => ukazSiete(() => { ui.kanal = kanal; });
 

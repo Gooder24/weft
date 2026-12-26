@@ -640,7 +640,7 @@ export class World {
   /** An Instagram group without a picture of its own, two of its people with theirs (GET /_demo/facegroup). */
   faceGroup() {
     const b = BRIDGES.instagram!, rid = `!partia:${HS}`;
-    const people = ['a', 'b', 'c'].map((k, i): [string, string] => [`@instagram_30000${i}:${HS}`, ['Filip Kráľ', 'Nina Hudáková', 'Oto Švec'][i]!]);
+    const people = ['Filip Kráľ', 'Nina Hudáková', 'Oto Švec'].map((name, i): [string, string] => [`@instagram_30000${i}:${HS}`, name]);
     const r = this.room(rid, ME, people, 'Partia z hôr', { bridgebot: `@instagrambot:${HS}`, protocol: { id: b[0], displayname: b[1] }, channel: { id: 'partia', displayname: 'Partia z hôr' } });
     for (const [uid, pic] of [[people[0]![0], 'av-tomas-m'], [people[1]![0], 'av-tomas-w']] as const) (r.state.find((e) => e.state_key === uid)!.content as Json).avatar_url = `mxc://${HS}/${pic}`;
     r.timeline.push(this.event(rid, people[1]![0], Date.now() - 5 * MIN, 'm.room.message', { msgtype: 'm.image', body: 'chata.png', url: `mxc://${HS}/foto1`, info: { mimetype: 'image/png', w: 1600, h: 1200, size: 68 } }),

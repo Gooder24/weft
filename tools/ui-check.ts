@@ -47,12 +47,12 @@ for (const rel of files) {
   splitLines(readText(join(APP, 'src', rel))).forEach((line, i) => {
     const n = i + 1;
     if (line.includes('ui-ignore')) return;
-    if (line.includes('<svg') || /createElementNS\([^)]*svg/u.test(line)) bad.push(`${where}:${n}: an own <svg>; icons come from icons.js (icon(name))`);
+    if (line.includes('<svg') || /createElementNS\([^)]*svg/u.test(line)) bad.push(`${where}:${n}: an own <svg>; icons come from icons.ts (icon(name))`);
     if (/\}, '[⌀-✒✔-➿\u{1F300}-\u{1FAFF}]️?'\)/u.test(line)) bad.push(`${where}:${n}: an emoji or symbol as an icon; use icon(name)`);
-    if (!COMMENT.test(line) && ICON_VAR.test(line)) bad.push(`${where}:${n}: a variable named icon hides icon() from icons.js`);
+    if (!COMMENT.test(line) && ICON_VAR.test(line)) bad.push(`${where}:${n}: a variable named icon hides icon() from icons.ts`);
     if (/class: ['`](bcheck|toggle)\b/u.test(line)) bad.push(`${where}:${n}: a row of its own; Settings and forms build rows with app/src/set-kit.ts (sk.toggle, sk.row)`);
     for (const m of line.matchAll(ICON_CALL)) {
-      if (!names.has(m[1]!)) bad.push(`${where}:${n}: no icon '${m[1]}' in icons.js`);
+      if (!names.has(m[1]!)) bad.push(`${where}:${n}: no icon '${m[1]}' in icons.ts`);
       if (m[2] && m[2] !== '24' && m[2] !== '48') bad.push(`${where}:${n}: icon size ${m[2]} (only 24 or 48)`);
     }
   });
