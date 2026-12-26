@@ -412,7 +412,7 @@ export function feedService(opts: FeedOptions): Service {
       items: locked ? [] : available.filter((i) => !hidden(i)),
       // The authenticated person keeps hidden stories for reversible offline filters.
       hiddenItems: locked ? [] : available.filter(hidden),
-      settings: cfg, locked, busy: lock(ctx).going !== null, today: today(), due: due(ctx, cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
+      settings: cfg, busy: lock(ctx).going !== null, today: today(), due: due(ctx, cfg, read<Obj>(ctx, 'attempt.json', {})).some(Boolean),
     };
   }
 

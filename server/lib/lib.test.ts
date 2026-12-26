@@ -80,7 +80,7 @@ describe('users', () => {
   });
 
   test('the owner is a person even when the registrations cannot be read', async () => {
-    const users = new Users({ hs: () => HS, owner: '@owner:example.org', appserviceDir: join(dir, 'missing') });
+    const users = new Users({ hs: HS, owner: '@owner:example.org', appserviceDir: join(dir, 'missing') });
     expect(await users.who('owner')).toBe('@owner:example.org');
   });
 

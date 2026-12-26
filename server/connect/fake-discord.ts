@@ -65,5 +65,5 @@ export function fakeDiscord() {
     push(0, d, { s: e.s, t });
   };
   const base = `http://127.0.0.1:${server.port}`;
-  return { calls, stored, answers, state, dispatch, drop: (code: number) => ws?.close(code), api: `${base}/api`, cdn: `${base}/cdn`, stop: () => server.stop(true) };
+  return { calls, stored, answers, state, dispatch, api: `${base}/api`, cdn: `${base}/cdn`, stop: () => server.stop(true) };
 }

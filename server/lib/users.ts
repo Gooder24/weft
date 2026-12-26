@@ -176,10 +176,8 @@ export function namespaces(folder: string) {
   return { patterns, bots, unreadable };
 }
 
-type Homeserver = string | (() => string);
-
 export class Users {
-  readonly hs: Homeserver;
+  readonly hs: string;
   readonly owner: string;
   readonly dir: string;
   readonly ttl: number;
@@ -190,8 +188,8 @@ export class Users {
   private bots = new Set<string>();
   private unreadable = false;
 
-  /** ttl in seconds, like the Python version. hs may be a function: the service may move its homeserver (tests). */
-  constructor(opts: { hs: Homeserver; owner: string; appserviceDir?: string; ttl?: number }) {
+  /** ttl in seconds, like the Python version. */
+  constructor(opts: { hs: string; owner: string; appserviceDir?: string; ttl?: number }) {
     this.hs = opts.hs;
     this.owner = opts.owner;
     this.ttl = opts.ttl ?? 60;
@@ -225,8 +223,7 @@ export class Users {
 
   async whoami(token: string, asUser?: string | null) {
     const query = asUser ? `?${new URLSearchParams({ user_id: asUser })}` : '';
-    const hs = typeof this.hs === 'function' ? this.hs() : this.hs;
-    const res = await fetch(`${hs}/_matrix/client/v3/account/whoami${query}`, {
+    const res = await fetch(`${this.hs}/_matrix/client/v3/account/whoami${query}`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(10_000),
     });

@@ -8,7 +8,7 @@
 // runs on asus itself (llama.cpp's llama-server, unit matrix-spike-when-llm, set up by setup.sh), so the text never
 // leaves Karchi's machines. For the people of this server, checked with the homeserver. Only the verdict is kept, by a
 // hash of the text and time (neither the text nor the title) in state/judged.sqlite; one question is asked of the
-// model at a time, and when it is busy or down the app falls back to what when.js alone would offer.
+// model at a time, and when it is busy or down the app falls back to what when.ts alone would offer.
 //
 // The second question is for „Bez odpovede“ in Labs: does the sender wait for an answer? app/src/attention.ts knows
 // question marks and the usual words; "kedy mám prísť" has neither. On 40 made-up Slovak messages without a question

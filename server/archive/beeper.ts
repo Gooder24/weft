@@ -108,8 +108,8 @@ export class Beeper {
     }
   }
 
-  /** Write one piece of an uploaded file at its end: (upload, size). A photo or file of Beeper's cache is media/<id>,
-   *  after index.db. Throws BadPiece, NoUpload, OtherOffset (the size there lets it resume) or DiskFull. */
+  /** Whether a piece may be written. A photo or file of Beeper's cache is media/<id>, after index.db. Throws BadPiece
+   *  or DiskFull. */
   checkPiece(upload: string | null, name: string, offset: number, length: number) {
     const media = BEEPER_MEDIA.exec(name);
     if (!(Object.hasOwn(BEEPER_FILES, name) || media) || !(length > 0 && length <= BEEPER_PIECE) || offset < 0 || offset + length > BEEPER_MAX) {
