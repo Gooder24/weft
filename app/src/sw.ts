@@ -176,5 +176,3 @@ async function pushTexts(): Promise<{ title: string; body: string }> {
   } catch { /* the default below */ }
   return { title: 'Prišiel overovací kód', body: 'Otvor Weft, kód je v jeho okne.' };
 }
-
-export {}; // a module, so its names stay its own

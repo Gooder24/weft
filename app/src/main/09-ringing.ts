@@ -266,9 +266,6 @@ export function loadRoomHistory(r: Room) {
   }
   return r.historyPage;
 }
-/** One page further back: from the device's copy while it reaches the chat's loaded messages (keptReaches), else from
- *  asus. `stored` (the copy's own paging, keepAllHistory): always asus, bigger pages, only what it has (no bridge is
- *  asked), nothing is drawn, and a failure is only returned, never tried again by itself. */
 export const pause = () => new Promise<void>((ok) => { setTimeout(ok); });
 /** Whether a page of older messages changes the open chat alone: the chat's newest message, which the list shows, stays. */
 export const olderOnly = (r: Room) => { const tip = roomModel(r).messages.at(-1); return () => !!tip && !r.unread && roomModel(r).messages.at(-1) === tip; };
@@ -280,6 +277,9 @@ const historySeen = (r: Room) => {
 };
 /** Draws a page of older messages that came; `older`: they change nothing in the list (olderOnly). */
 export const historyCame = (r: Room, older: boolean) => { if (!older) refreshNews(); else if (historySeen(r)) refreshNews('chat'); };
+/** One page further back: from the device's copy while it reaches the chat's loaded messages (keptReaches), else from
+ *  asus. `stored` (the copy's own paging, keepAllHistory): always asus, bigger pages, only what it has (no bridge is
+ *  asked), nothing is drawn, and a failure is only returned, never tried again by itself. */
 export async function historyPage(r: Room, stored = false): Promise<boolean | void> {
   if (r.loading || r.historyDone) return;
   r.paged = true;

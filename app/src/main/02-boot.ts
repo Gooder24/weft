@@ -131,7 +131,6 @@ export async function signOutWeft() {
   bootRun++;
   clearSession();
   if (user) for (const key of Object.keys(localStorage)) if (key.endsWith(`:${user}`)) localStorage.removeItem(key);
-  S.drafts.clear();
   dropUnsent();
   show('login');
 }

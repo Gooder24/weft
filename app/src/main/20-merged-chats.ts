@@ -52,11 +52,11 @@ export const groupRooms = (g: MergeGroup): Room[] => (g.rooms || []).map((id) =>
 export const appOf = (id: string | null | undefined) => APPS.find((a) => a.id === id);
 export const pairKey = (a: string, b: string) => [a, b].sort().join('|');
 
+export const downApps = () => perDraw('down', () => new Set(downAccounts().map((d) => d.id)));
 /** Where a merged chat writes: a chat with an unsent draft (it stays where it was left), else the network Karchi picked,
  *  until the person writes from another one (answers on it keep it), else Priamo, the two homes' own servers, when the person has it, else the network the
- *  person last wrote from. A network whose account is down comes last. */
-export const downApps = () => perDraw('down', () => new Set(downAccounts().map((d) => d.id)));
-/** `down`: the networks whose account is down, when the caller already has them (one inbox pass asks once). */
+ *  person last wrote from. A network whose account is down comes last.
+ *  `down`: the networks whose account is down, when the caller already has them (one inbox pass asks once). */
 export function viaRoom(g: MergeGroup, rooms: Room[] = groupRooms(g), down: Set<string> | null = null) {
   const drafted = rooms.find((r) => hasDraft(r.id) || S.attach.get(r.id)?.length);
   if (drafted) return drafted;

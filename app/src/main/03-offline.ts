@@ -620,7 +620,6 @@ export function hydrate(snap: Snapshot) {
       runs: [{ prev: x.prev || null, ids: x.events.map((ev) => ev.event_id) }], space: x.state?.get('m.room.create|')?.type === 'm.space' });
     for (const [key, c] of x.state || []) if (key.startsWith('m.bridge|')) roomState(r, { type: 'm.bridge', state_key: key.slice(9), content: c } as Ev);
     for (const ev of x.events) r.events.set(ev.event_id, ev);
-    if (r.archiveOnly) r.matrixDone = true;
     const read = since.reads[r.id];
     if (read && read.at > snap.at) { r.unread = 0; r.receipts.set(S.userId!, read.ev); r.receiptAt.delete(S.userId!); r.readAt = Math.max(r.readAt, read.at); }
     r.version++;

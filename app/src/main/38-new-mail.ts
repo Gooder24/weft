@@ -52,10 +52,10 @@ export function showMail(key: string) {
   setTimeout(() => document.querySelector<HTMLElement>(`[data-root="mail:${first}"]`)?.focus());
 }
 /** A new mail: the one already begun to that address, else one more beside those being written. */
-export function openMail(to = '', subject = '', account = '') {
+export function openMail(to = '', account = '') {
   const at = to.trim().toLowerCase();
   const begun = at && [...S.mails].find(([key, m]) => newHas(key) && !m.reply && !m.stash && m.to?.trim().toLowerCase() === at)?.[0];
-  showMail(begun || addMail({ to, subject, ...(account ? { from: account } : {}) }));
+  showMail(begun || addMail({ to, subject: '', ...(account ? { from: account } : {}) }));
 }
 
 /** The new mail on the right: from, to, copy, subject, text and files; Ctrl+Enter sends. */
@@ -85,7 +85,7 @@ export function mailView(key: string) {
   if (m.sent) {
     return h('div', { class: 'detail chat mail' }, head,
       h('div', { class: 'msgs' }, h('div', { class: 'cstart' }, m.sent,
-        h('div', {}, h('button', { class: 'primary', onclick: () => { S.mails.delete(key); openMail('', '', m.from); } }, T('Napísať ďalší'))))));
+        h('div', {}, h('button', { class: 'primary', onclick: () => { S.mails.delete(key); openMail('', m.from); } }, T('Napísať ďalší'))))));
   }
   // Without any account a mail already being written stays on screen (it says why it cannot go when sent).
   if (!accounts.length && !newHas(key)) {

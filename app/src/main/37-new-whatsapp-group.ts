@@ -273,7 +273,7 @@ export function startNets(o: Overlay, query: string, mailTo: string): StartRow[]
     .map((n) => {
       const app = (APPS.find((a) => a.id === n.id) || LINKS.find((a) => a.id === n.id))!;
       const out = n.id === 'edupage' && eduOut;
-      const go = n.mail ? () => openMail(mailTo, '', accounts.find((l) => l.app.id === n.id)!.key)
+      const go = n.mail ? () => openMail(mailTo, accounts.find((l) => l.app.id === n.id)!.key)
         : out ? () => { closeOverlay(); togglePanel('settings', 'accounts'); }
         : ONLY_ASK[n.id] ? () => { Object.assign(o, { only: n.id, query: '', index: 0 }); render(); }
         : () => openRemote(o, n.id);

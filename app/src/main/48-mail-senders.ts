@@ -8,7 +8,7 @@ import { FORWARD, MAX_TO, readForward } from '../mail-forward.ts';
 import type { Forward, Forwards } from '../mail-forward.ts';
 import type { Kind, Prefs, Rule, Rules, Seen, Sender, Thread } from '../mail-senders.ts';
 // ------------------------------------------------------------------ Maily by sender (docs/navrhy/2026-12-inbox-zero)
-// The view „Maily“ (S.box 'mail': the inbox head's „Maily“ button, Ctrl+J → Zobraziť: Maily) lists every sender
+// The view „Maily“ (S.box 'mail': the „Maily“ row over the inbox, Ctrl+J → Zobraziť: Maily) lists every sender
 // (address) of new mail Karchi has not decided on, one row each; its pane shows that sender's new mail and asks
 // Chcem (C: their mail comes into the inbox), Nechcem (N, also O: never shown again; the connector host,
 // server/connect/unsubscribe.ts, unsubscribes by itself two minutes later the way the sender offers, never from a

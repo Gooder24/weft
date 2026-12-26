@@ -14,7 +14,7 @@ type Down = { id: string; name: string; icon: string; app?: LinkApp; out: Partia
 /** Connectors (server/connect): chats made from the mails a platform sends (read-only) or from Karchi's phone (`phone`;
  *  beta: what he writes there goes out from the phone, see phoneChat). The host on asus has the rules; here are
  *  their name, icon, page and what Settings → Účty says about them. */
-const social = (id: string, name: string, link: string | undefined, about: string) => ({ id, name, icon: `/${id}.svg`, phone: true, social: true, link, about });
+const social = (id: string, name: string, link: string | undefined, about: string) => ({ id, name, icon: `/${id}.svg`, phone: true, link, about });
 export const SOCIAL_NETS = [
   social('snapchat', 'Snapchat', 'https://www.snapchat.com/web', T('Snapy a správy z notifikácií Snapchatu v telefóne, chat ku každému človeku.')),
   social('tiktok', 'TikTok', 'https://www.tiktok.com/messages', T('Správy z notifikácií TikToku v telefóne, chat ku každému človeku.')),
@@ -475,8 +475,7 @@ export const offered = {
   automations: () => !S.automationsAbsent,
   mail: () => !(S.linksAbsent.has('gmail') && S.linksAbsent.has('outlook')),
   windows: () => !S.feedAbsent,
-  // server/sendlater sends only the owner's items and has no API to ask; the owner's services come together, so the
-  // feed's absence says the same. Without it, nothing may wait for a send that never comes. (Only offering it; items
+  // server/sendlater runs in the same process as the feed, so the feed's absence says the same. Without it, nothing may wait for a send that never comes. (Only offering it; items
   // already handed over are sent by the service either way.)
   later: () => !S.feedAbsent,
 };
@@ -512,10 +511,10 @@ export function sideHead() {
     h('button', { class: 'filter', title: T('Nastavenia (Ctrl+,)'), 'aria-label': T('Nastavenia'), onclick: () => togglePanel('settings') }, icon('sliders')));
 }
 
-/** EduPage's saved login lost its connection (a refused login, the bridge's own outage); importing its history after a
- *  sign-in (BACKFILLING) is connected, as on the other networks. */
 /** Whether a bridge login is healthy (connected, connecting, or initial backfill). */
 export const isLiveLogin = (l: Login | undefined) => ['CONNECTED', 'CONNECTING', 'BACKFILLING'].includes((l?.state?.state_event as string | undefined) || 'CONNECTED');
+/** EduPage's saved login lost its connection (a refused login, the bridge's own outage); importing its history after a
+ *  sign-in (BACKFILLING) is connected, as on the other networks. */
 export const eduDown = () => !isLiveLogin(S.logins[0]);
 /** Accounts that lost their connection: { id, name, icon, app, out }. out: the login to sign in again ({} when the
  *  network's login is gone), null while the bridge reconnects by itself. */

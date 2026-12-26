@@ -24,12 +24,7 @@ export const norm = memo(plain);
 export const wordsOf = memo(wordsIn);
 /** How well a name matches: 0 starts with the whole query, 1 every word of it starts a word, 2 contained, -1 not. */
 export function nameScore(text: string, query: string): number {
-  const t = norm(text);
-  if (t.startsWith(query)) return 0;
-  const words = wordsOf(text);
-  const tokens = query.split(/\s+/).filter(Boolean);
-  if (tokens.every((tok) => words.some((w) => w.startsWith(tok)))) return 1;
-  return t.includes(query) ? 2 : -1;
+  return partsScore(partsOf(text), query, query.split(/\s+/).filter(Boolean));
 }
 /** Beeper's name match: the word is anywhere in the name; from five letters on, one typo is forgiven
  * (a letter changed, added, dropped, or two neighbours swapped). One pass over the name: the edit distance of the
@@ -208,7 +203,7 @@ function partsOf(name: string): NameParts {
   let x = nameParts.get(name);
   if (!x) {
     if (nameParts.size > 50_000) nameParts.clear();
-    nameParts.set(name, x = { name, plain: norm(name), words: wordsIn(name) });
+    nameParts.set(name, x = { name, plain: norm(name), words: wordsOf(name) });
   }
   return x;
 }

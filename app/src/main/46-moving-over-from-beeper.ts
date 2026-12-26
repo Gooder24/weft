@@ -233,8 +233,8 @@ export function beeperSettings() {
 }
 
 
-/** The three batch times as plain text fields (from tomorrow on); `where` keeps the menu's and Settings' fields apart. */
-export function timeInputs(where: string) {
+/** The three batch times as plain text fields (from tomorrow on). */
+export function timeInputs() {
   const b = batchTarget();
   const drafts = (S.timeDrafts ||= []);
   // Plain text, always 24 h: a time field follows the system's AM/PM and redraws on every digit typed.
@@ -248,7 +248,7 @@ export function timeInputs(where: string) {
   };
   return [0, 1, 2].map((i) => h('input', {
     value: drafts[i] ?? b.times[i] ?? '', placeholder: 'hh:mm', inputmode: 'numeric', maxlength: 5, spellcheck: false,
-    'aria-label': T`${i + 1}. čas`, 'data-root': `__btime-${where}${i}`,
+    'aria-label': T`${i + 1}. čas`, 'data-root': `__btime-${i}`,
     oninput: (e: Event) => { drafts[i] = (e.target as HTMLInputElement).value; },
     onchange: (e: Event) => setTime(i, (e.target as HTMLInputElement).value),
     onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur(); },
@@ -258,8 +258,6 @@ export const timesValid = (b = batchPrefs()) => b.times.some((t) => /^\d\d:\d\d$
 export const WINDOW_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8];
 export const WINDOW_LENGTHS = [5, 10, 15, 20, 30];
 
-/** Settings' first section: when messages from others come in (one switch, one line about the chosen way) and how
- *  many reading windows a day of how many minutes. Every change here applies from tomorrow. */
 // Settings → Správy → Jazyk: per device, like the browser's own language. Each language is named in itself. The page
 // reloads to switch; unsent text is kept (drafts live in localStorage), but an attachment or a recording waits.
 export const LANGS: [string, string][] = [['sk', 'Slovenčina'], ['en', 'English']]; // i18n-ignore: each language's own names
@@ -302,6 +300,8 @@ export function keptSettings() {
     sk.toggle({ label: T('Držať v zariadení aj fotky, videá a súbory'), on: filesOn(), change: setFilesOn,
       note: [fstate, missed].filter(Boolean).join(' '), noteAttrs: { 'data-files': filesOn() ? `${f.done}/${f.all}` : 'off' } }));
 }
+/** Settings' first section: when messages from others come in (one switch, one line about the chosen way) and how
+ *  many reading windows a day of how many minutes. Every change here applies from tomorrow. */
 export function batchSettings() {
   const now = batchPrefs();
   const b = batchTarget();
@@ -316,7 +316,7 @@ export function batchSettings() {
     S.feedAbsent ? null : sk.section(T('Nové správy'),
       sk.choice({ label: T('Kedy prídu'), value: b.mode, options: BATCH_MODES, change: (id) => saveBatches({ mode: id }),
         note: now.pending ? T`Platí od zajtra, dnes ešte ${modeNow}.` : b.mode === 'manual' ? T`Čakajú, kým klikneš na oko. Potom ${minutes} min chodia hneď.` : T`V týchto časoch a ${minutes} min potom.` }),
-      b.mode === 'times' ? sk.row({ label: T('Časy'), note: timesValid(b) ? null : T('Zadaj aspoň jeden čas.'), control: timeInputs('settings') }) : null,
+      b.mode === 'times' ? sk.row({ label: T('Časy'), note: timesValid(b) ? null : T('Zadaj aspoň jeden čas.'), control: timeInputs() }) : null,
       sk.row({ label: T('Okná na čítanie'), note: policy?.next ? T`Od zajtra; dnes ešte ${policy.count}× po ${policy.minutes} min (${left}).` : T`Dnes ${left}, nové o polnoci.`,
         control: [
           h('select', { 'aria-label': T('Počet okien denne'), onchange: (e: Event) => setPolicy({ count: Number((e.target as HTMLSelectElement).value) }) },

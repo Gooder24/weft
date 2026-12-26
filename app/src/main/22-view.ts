@@ -339,16 +339,16 @@ export function reactionSummary(m: RoomModel, ev: Ev) {
   return T`reakcia ${key} na „${text.length > 60 ? `${text.slice(0, 60)}…` : text}“`;
 }
 
-/** A long press on a touch screen opens the same menu as a right click. `e` is the entry, or a function giving
- *  the current one. */
-export function longPress(e: Entry | (() => Entry)) {
+/** A long press on a touch screen opens the same menu as a right click. `e` gives the
+ *  current entry. */
+export function longPress(e: () => Entry) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let fired = false;
   return {
     ontouchstart: (ev: TouchEvent) => {
       fired = false;
       const t = ev.touches[0]!;
-      timer = setTimeout(() => { fired = true; openMenu({ clientX: t.clientX, clientY: t.clientY } as MouseEvent, typeof e === 'function' ? e() : e); }, 500);
+      timer = setTimeout(() => { fired = true; openMenu({ clientX: t.clientX, clientY: t.clientY } as MouseEvent, e()); }, 500);
     },
     ontouchmove: () => clearTimeout(timer),
     ontouchend: (ev: TouchEvent) => { clearTimeout(timer); if (fired) ev.preventDefault(); },

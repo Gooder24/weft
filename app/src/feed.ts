@@ -323,7 +323,7 @@ export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSetti
   /** Pictures come several at a time: one draw a frame shows them all. */
   function redrawSoon() { frame ||= requestAnimationFrame(() => { frame = 0; if (isOpen()) redraw(); }); }
   function retry(item: FeedItem, index: number) { media.delete(`${item.id}:${index}`); want(item, index); }
-  // Which category an item is in, and the pictures of one role (avatar, media, quote, thumb …) with their index.
+  // Which category an item is in, and the pictures of one role (avatar, media, quote …) with their index.
   // Karchi's own topics (a source's `category`, set in Zdroje a filtre) follow the networks as `topic:<name>`;
   // an item stays in its network's tab too.
   const NETS = ['all', 'x', 'youtube', 'instagram', 'rss'];
@@ -333,7 +333,7 @@ export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSetti
   const cat = (i: FeedItem) => (i.kind === 'story' || i.kind === 'post' ? 'instagram' : i.kind === 'youtube' ? 'youtube' : i.kind === 'x' ? 'x' : 'rss');
   const assets = (item: FeedItem, role: string) => (item.media || []).map((a, n) => [a, n] as const).filter(([a]) => (a.role || 'media') === role);
   const posterOf = (a: Asset) => (Number.isInteger(a.poster) ? a.poster! : null);
-  /** What a tile shows, loaded once it is in sight: avatars, the first pictures (a video's poster), a thumbnail. */
+  /** What a tile shows, loaded once it is in sight: avatars, the first pictures (a video's poster), a quote's. */
   function needed(item: FeedItem) {
     const pics = (role: string, max: number) => assets(item, role).slice(0, max).map(([a, n]) => (a.type === 'video' ? posterOf(a) : n)).filter((n): n is number => n != null);
     return [...pics('avatar', 1), ...pics('media', 4), ...pics('quote-avatar', 1), ...pics('quote', 1)];
@@ -412,7 +412,7 @@ export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSetti
     }
     close();
   }
-  /** The items Feed shows in the chosen category, newest first; hidden and expired stories never. */
+  /** The items Feed shows in every category, newest first; hidden and expired stories never. */
   function visible() {
     const c = cfg();
     const now = Date.now();

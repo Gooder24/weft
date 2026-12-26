@@ -205,9 +205,9 @@ export type SearchItem = { e: Entry; partner: [string, Member] | false | null | 
 export type SearchBase = { sig: unknown[]; user: string | null | undefined; all: boolean; list: Entry[]; merged: Map<string, Entry>; items: SearchItem[] };
 /** What a longer query reuses of the shorter one's results (main/35 searchResults). */
 export type SearchNarrow = { base: SearchBase | null | undefined; tokens: string[]; pool: { it: SearchItem; rows?: SearchHit[] }[] };
-/** The search of the messages for one query (main/35 searchMessages): what it found so far, and the rest of the work. */
 /** A name read for search: without diacritics and case, and its words. */
 export type NameParts = { name: string; plain: string; words: string[] };
+/** The search of the messages for one query (main/35 searchMessages): what it found so far, and the rest of the work. */
 export type SearchScan = { base: SearchBase; query: string; chats: SearchRow[]; groups: SearchRow[]; named: boolean; /** Its next step waits (searchOn). */ going?: boolean; found: (SearchRow & { ev: Ev; text: string })[]; ids: Set<string>; done: boolean; work: Generator<void, void, void> };
 /** A row of Ctrl+K's results (main/35 searchResults): a chat (`e`, with the name a person matched as `person`), a group
  *  found by a member (`who`), or a message (`ev`, `text`, and its `sender`). */
