@@ -67,6 +67,7 @@ jobs:
           bun desktop/tests/shell.ts /Applications/Weft.app/Contents/MacOS/weft
 
       - name: How it looks with made-up people (tools/demo)
+        if: ${{ !cancelled() }}
         timeout-minutes: 4
         run: |
           bun install --frozen-lockfile
@@ -86,6 +87,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: The shell's own rules
+        if: ${{ !cancelled() }}
         working-directory: desktop
         run: cargo test -p weft -p weft-beeper
 

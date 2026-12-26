@@ -412,18 +412,24 @@ async fn finish(win: &WebviewWindow, popups: &Popups, route: Option<&crate::rout
     for p in popups.lock().unwrap().drain(..) {
         let _ = p.destroy();
     }
-    let keep: Vec<_> = win.cookies().unwrap_or_default().into_iter().filter(|c| DEVICE_COOKIES.contains(&c.name())).collect();
-    let _ = win.clear_all_browsing_data();
-    // WebKit on macOS clears in the background: what is put back before it is done would go too
-    #[cfg(target_os = "macos")]
-    for _ in 0..40 {
-        if win.cookies().is_ok_and(|c| c.is_empty()) {
-            break;
+    let (keep, rest): (Vec<_>, Vec<_>) = win.cookies().unwrap_or_default().into_iter().partition(|c| DEVICE_COOKIES.contains(&c.name()));
+    #[cfg(not(target_os = "macos"))]
+    {
+        drop(rest);
+        let _ = win.clear_all_browsing_data();
+        for c in keep {
+            let _ = win.set_cookie(c);
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    for c in keep {
-        let _ = win.set_cookie(c);
+    // WebKit on macOS clears in the background and takes along what was put back meanwhile: the ids stay where they are.
+    #[cfg(target_os = "macos")]
+    {
+        for c in rest {
+            let _ = win.delete_cookie(c);
+        }
+        clear_but_cookies(win).await;
+        let left = win.cookies().unwrap_or_default();
+        log_login(&format!("window forgotten: {} of {} device ids stay, {} cookies in all", left.iter().filter(|c| DEVICE_COOKIES.contains(&c.name())).count(), keep.len(), left.len()));
     }
     let _ = win.destroy();
     if let Some(r) = route {
@@ -432,6 +438,31 @@ async fn finish(win: &WebviewWindow, popups: &Popups, route: Option<&crate::rout
     if let Some(t) = tunnel {
         t.close();
     }
+}
+
+/// Everything the window's store holds except cookies, waited for (3 s at most).
+#[cfg(target_os = "macos")]
+async fn clear_but_cookies(win: &WebviewWindow) {
+    use objc2::MainThreadMarker;
+    use objc2_foundation::{NSDate, NSSet};
+    use objc2_web_kit::{WKWebView, WKWebsiteDataStore, WKWebsiteDataTypeCookies};
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let _ = win.with_webview(move |w| {
+        let Some(main) = MainThreadMarker::new() else { return };
+        let tx = std::cell::Cell::new(Some(tx));
+        let done = block2::RcBlock::new(move || {
+            if let Some(tx) = tx.take() {
+                let _ = tx.send(());
+            }
+        });
+        // SAFETY: with_webview runs on the main thread and hands over its living WKWebView.
+        unsafe {
+            let view: &WKWebView = &*w.inner().cast();
+            let types: Vec<_> = WKWebsiteDataStore::allWebsiteDataTypes(main).to_vec().into_iter().filter(|t| **t != *WKWebsiteDataTypeCookies).collect();
+            view.configuration().websiteDataStore().removeDataOfTypes_modifiedSince_completionHandler(&NSSet::from_retained_slice(&types), &NSDate::dateWithTimeIntervalSince1970(0.0), &done);
+        }
+    });
+    let _ = tokio::time::timeout(Duration::from_secs(3), rx).await;
 }
 
 type Popups = Arc<Mutex<Vec<WebviewWindow>>>;

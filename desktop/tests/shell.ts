@@ -296,6 +296,7 @@ for (const r of results) { if (!r.ok) fails++; console.log(`${r.ok ? 'ok  ' : 'F
 console.log(`${ended || 'the shell did not end its self-test'}; ${results.length} checks, ${fails ? `${fails} failed` : 'all good'}`);
 const copies = (await Array.fromAsync(new Bun.Glob('weft-beeper-*').scan({ cwd: tmpdir(), onlyFiles: false }))).length;
 if (copies) { console.log(`FAIL ${copies} Beeper copies left in ${tmpdir()}`); fails++; }
+if (fails && login) try { console.log(readFileSync(join(home, '.cache', 'spravy', 'login.log'), 'utf8')); } catch {} // the stand-in's own
 if (fails && win) {
   // where the shell did keep its files, if not where the test looks
   const where = (dir: string) => { try { return Array.from(new Bun.Glob('**/board.json').scanSync({ cwd: dir, dot: true })).map((f) => join(dir, f)); } catch { return []; } };
