@@ -99,7 +99,8 @@ export function filesCount() {
   for (const r of S.rooms.values()) {
     if (!keepable(r)) continue;
     all++;
-    if (kept.whole.has(r.id) && files.done.get(r.id) === kept.whole.get(r.id)) done++;
+    const whole = kept.whole.get(r.id);
+    if (whole !== undefined && files.done.get(r.id) === whole) done++;
   }
   return { done, all };
 }

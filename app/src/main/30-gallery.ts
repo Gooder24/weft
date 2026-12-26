@@ -268,8 +268,9 @@ export function galStick() {
 
 export function galThumb(it: GalItem, i: number) {
   const key = galKey(it);
-  if (galThumbs.get(key)) return galThumbs.get(key);
-  if (!galThumbs.has(key)) { galThumbs.set(key, ''); galQueue.push([it, i]); galPump(); }
+  const hit = galThumbs.get(key);
+  if (hit) return hit;
+  if (hit === undefined) { galThumbs.set(key, ''); galQueue.push([it, i]); galPump(); }
   return '';
 }
 export function galPump() {
@@ -703,7 +704,8 @@ function readMarksNow(t: { msgs: Ev[]; roomOf: (ev: Ev) => Room }): Reads {
     const reach = new Map<string, number>();
     for (const e of readsOf(x)) reach.set(e.user, Math.max(reach.get(e.user) ?? -1, place(x, e.event, e.event_ts ?? x.events.get(e.event)?.origin_server_ts)));
     for (const [id] of joinedPeople(x)) {
-      let upTo = x.receipts.has(id) ? place(x, x.receipts.get(id)!, x.events.get(x.receipts.get(id)!)?.origin_server_ts) : -1;
+      const rid = x.receipts.get(id);
+      let upTo = rid !== undefined ? place(x, rid, x.events.get(rid)?.origin_server_ts) : -1;
       upTo = Math.max(upTo, reach.get(id) ?? -1);
       if (upTo < 0) continue;
       far.set(x.id, Math.max(far.get(x.id) ?? -1, upTo));

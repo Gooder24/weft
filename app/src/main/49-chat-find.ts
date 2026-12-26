@@ -1,7 +1,8 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
+import { stemOf } from '../words.ts';
 import type { Content, Ev, Room } from '../types.ts';
-import { S, afterEvents, contentOf, finished, h, loadRoomHistory, norm, render, renderChat, roomModel, runFor, stemOf, timelineOf } from './all.ts';
+import { S, afterEvents, contentOf, finished, h, loadRoomHistory, norm, render, renderChat, roomModel, runFor, timelineOf } from './all.ts';
 // ------------------------------------------------------------------ Ctrl+F: find in the open chat
 
 /* Ctrl+F in an open chat opens a bar above its messages: what Karchi types marks the newest message that has every

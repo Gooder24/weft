@@ -490,7 +490,8 @@ export function roomLooks(r: Room) {
   for (const l of clash) claim(l, new Set());
   for (const [id, l] of all) {
     if (l.slot != null) { l.color = l.slot % C; if (both) l.shape = Math.floor(l.slot / C); }
-    if (shapes.has(l)) l.shape = shapes.get(l)!;
+    const sh = shapes.get(l);
+    if (sh !== undefined) l.shape = sh;
     looks.set(id, lookClasses(l));
   }
   return looks;

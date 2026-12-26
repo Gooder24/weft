@@ -2,7 +2,7 @@ import { T } from '../i18n.ts';
 import { BEACON_INFO } from '../location.ts';
 import { kvDo } from '../offline-db.ts';
 import { readSnapshot, type SnapHead } from '../kept-copy.ts';
-export { kvDo, readSnapshot };
+export { kvDo };
 import type { KeptPage } from '../keep-worker.ts';
 import type { ArchiveChat } from './05-sync.ts';
 import type { CallError, Content, Ev, Login, Logins, Member, Obj, Room } from '../types.ts';
@@ -522,8 +522,9 @@ async function pageRoom(r: Room, token: string, upTo: number | undefined, tip: s
  *  loaded, an old chat or mail thread while no message came since. Never once events were loaded apart from the
  *  timeline (Room.island), nor after the copy was read whole (Room.keptAll). */
 export function keptReaches(r: Room) {
-  if (!kept.ready || r.keptAll || r.island || !kept.whole.has(r.id)) return false;
-  if (r.archiveOnly) return kept.whole.get(r.id)! >= (r.archiveLast || 0);
+  const whole = kept.whole.get(r.id);
+  if (!kept.ready || r.keptAll || r.island || whole === undefined) return false;
+  if (r.archiveOnly) return whole >= (r.archiveLast || 0);
   const tip = kept.tips.get(r.id);
   return !!tip && r.events.has(tip);
 }

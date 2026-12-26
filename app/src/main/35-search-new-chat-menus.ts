@@ -31,7 +31,6 @@ export function nameScore(text: string, query: string): number {
   if (tokens.every((tok) => words.some((w) => w.startsWith(tok)))) return 1;
   return t.includes(query) ? 2 : -1;
 }
-export { stemOf };
 /** Beeper's name match: the word is anywhere in the name; from five letters on, one typo is forgiven
  * (a letter changed, added, dropped, or two neighbours swapped). One pass over the name: the edit distance of the
  * word to the best piece of the name ending at each letter, without cutting the name into pieces. */

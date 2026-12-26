@@ -204,7 +204,8 @@ export function mediaPath(url: string, size = 0) {
 /** Blob url of a whole Matrix file, fetched now rather than in the background queue. */
 export function mediaFile(mxc: string) {
   const key = `${mxc}|0`;
-  if (mediaCache.get(key)) return Promise.resolve(mediaCache.get(key));
+  const hit = mediaCache.get(key);
+  if (hit) return Promise.resolve(hit);
   return fileGet(mediaPath(mxc))
     .then((res) => (res.ok ? res.blob() : null))
     .then((blob) => (blob ? mediaHold(key, blob) : ''))

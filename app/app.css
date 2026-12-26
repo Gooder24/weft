@@ -1977,9 +1977,6 @@ button.prof-status:hover { background: var(--hover); }
   .cmd.broadcast .foot .keys { display: none; }
   .cmd.broadcast #bcstatus .rmeta { width: 120px; }
 }
-/* Settings → Správy → Rozoslať: the saved lists, each with its way out. */
-.bclist { display: flex; align-items: center; gap: 10px; }
-.bclist small { color: var(--muted); }
 
 /* The board („Nástenka“, app/src/board.ts): send box, one row of whom it goes to, then what went and came by day.
    An item is its content (pictures as tiles, a song with its cover, a text, a file) with one quiet line under it;

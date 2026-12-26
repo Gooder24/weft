@@ -352,9 +352,9 @@ export function avatarKept(key: string) {
   const rec = avatarRecs.get(key);
   return !!rec && (!!rec.blob || Date.now() - rec.at < AVATAR_NONE_DAYS * 864e5);
 }
-export const avatarUrl = (key: string): string => (avatarRecs.get(key)?.blob ? URL.createObjectURL(avatarRecs.get(key)!.blob!) : '');
+export const avatarUrl = (key: string): string => { const blob = avatarRecs.get(key)?.blob; return blob ? URL.createObjectURL(blob) : ''; };
 /** Whether a picture shows at once: loaded, or kept on this computer. */
-export const mediaReady = (key: string) => !!(mediaCache.get(key) || (!mediaCache.has(key) && avatarRecs.get(key)?.blob));
+export const mediaReady = (key: string) => { const v = mediaCache.get(key); return !!(v || (v === undefined && avatarRecs.get(key)?.blob)); };
 /** The kept pictures, or nothing after AVATAR_WAIT: a slow disk never holds the window back longer. */
 export const avatarsReady = () => Promise.race([readAvatars(), new Promise((resolve) => setTimeout(resolve, AVATAR_WAIT))]);
 /** avatar() drew `key`: it is kept when it arrives, and a kept one counts as used today. */
