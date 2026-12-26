@@ -335,15 +335,24 @@ export class Rooms {
   serversOff: Json = {};
   private mutedIds: Set<unknown> | null = null;
   private oldChats: Map<string, Row> | null = null;
+  private failed = new Set<string>();
 
   private whole: Promise<this> | null = null;
+  private namesDone: Promise<void> | null = null;
 
   constructor(readonly mx: Matrix) {}
 
-  private async names() {
-    const [nicks, servers] = await Promise.all([this.mx.account(NICKS), this.mx.account(DISCORD_SERVERS)]);
-    this.nicks = nicks;
-    this.serversOff = obj(or(servers.off, {}));
+  /** Nicknames and switched-off Discord servers, loaded once per run. */
+  loadNames() {
+    return (this.namesDone ??= (async () => {
+      const [nicks, servers] = await Promise.all([this.mx.account(NICKS), this.mx.account(DISCORD_SERVERS)]);
+      this.nicks = nicks;
+      this.serversOff = obj(or(servers.off, {}));
+    })());
+  }
+
+  private names() {
+    return this.loadNames();
   }
 
   private room(rid: string) {
@@ -362,6 +371,24 @@ export class Rooms {
     }
     const it = this.room(rid);
     for (const ev of list(state)) this.apply(it, obj(ev));
+    return this;
+  }
+
+  /** Several known rooms by their state, without the whole /sync; missing or unreadable rooms are skipped. */
+  async loadSome(rids: Iterable<string>) {
+    const want = [...new Set(rids)].filter((rid) => rid.startsWith('!') && !this.rooms.has(rid));
+    if (!want.length) return this;
+    await this.names();
+    await mapLimit(want, 6, async (rid) => {
+      try {
+        const state = await this.mx.call('GET', `/rooms/${q(rid)}/state`);
+        const it = this.room(rid);
+        for (const ev of list(state)) this.apply(it, obj(ev));
+      } catch (e) {
+        if (!(e instanceof HttpError || e instanceof NetError)) throw e;
+        this.failed.add(rid);
+      }
+    });
     return this;
   }
 
@@ -394,7 +421,7 @@ export class Rooms {
     // Tuwunel cuts a limited timeline at the room's latest state event (a Discord member's new profile), so a busy
     // channel can come with no message at all: read its last ones apart (about 20 ms for a hundred rooms).
     const short = Object.entries(obj(get(get(r, 'rooms') ?? {}, 'join') ?? {}))
-      .filter(([rid, room]) => !this.rooms.get(rid)!.last && get(get(room, 'timeline') ?? {}, 'limited') === true);
+      .filter(([rid, room]) => !this.rooms.get(rid)!.last && !this.isServerOff(rid) && get(get(room, 'timeline') ?? {}, 'limited') === true);
     await Promise.all(short.map(async ([rid]) => {
       let msgs: Json;
       try {
@@ -536,7 +563,7 @@ export class Rooms {
     if (Object.hasOwn(MAIL_APPS, net)) {
       throw new Fail(`„${title}“ je mailové vlákno: odpoveď do neho daj ako koncept, weft draft ${rid} TEXT (Karchi ho vo Wefte upraví a odošle)`);
     }
-    const same = (await (await this.load()).listing(false)).filter((r) => r.room.startsWith('!') && r.network === net && fold(r.title) === fold(title));
+    const same = (await (await this.load()).listing(false, true, false)).filter((r) => r.room.startsWith('!') && r.network === net && fold(r.title) === fold(title));
     const live = same.slice(0, 5).map((r) => `\n  ${r.room}  ${ljust(r.network, 9)} ${r.title}`).join('');
     throw new Fail(`„${title}“ je starý chat z exportu (${net}): kým ho Karchi vo Wefte nespojí so živým chatom, Weft nevie, komu presne patrí, `
       + `tak doňho ${what} nedá. ` + (same.length ? `Živý chat s tým menom (over, že je to ten človek):${live}\nPotom: weft draft ROOM TEXT`
@@ -544,27 +571,41 @@ export class Rooms {
         + 'potom weft chats MENO ukáže živý chat a weft draft ROOM TEXT dá koncept tam.'));
   }
 
+  /** Whether loadSome failed to fetch this room's state. */
+  loadFailed(rid: string) {
+    return this.failed.has(rid);
+  }
+
+  /** Synchronous check for a live room belonging to a switched-off Discord server. */
+  private isServerOff(rid: string) {
+    const it = this.rooms.get(rid);
+    return !!it && it.server_id !== undefined && typeof it.server_id === 'string' && Object.hasOwn(this.serversOff, it.server_id);
+  }
+
   /** A channel of a Discord server switched off in Weft; an old one only the archive has is "Server / channel". */
   async off(rid: string, title?: string) {
-    const it = this.rooms.get(rid);
-    if (it) return it.server_id !== undefined && typeof it.server_id === 'string' && Object.hasOwn(this.serversOff, it.server_id);
+    if (this.rooms.has(rid)) return this.isServerOff(rid);
+    if (this.failed.has(rid)) return truthy(this.serversOff);
     if (!truthy(this.serversOff) || !rid.startsWith('archive:')) return false;
     const t = title !== undefined ? title : await this.name(rid);
     return Object.values(this.serversOff).some((name) => t.startsWith(`${str(name)} / `));
   }
 
   /** The chats as Weft's inbox has them; `old` false leaves out those only the archive has. */
-  async listing(merge = true, old = true): Promise<Row[]> {
+  async listing(merge = true, old = true, needUnread = true): Promise<Row[]> {
     const [state, merges, archived] = await Promise.all([this.mx.account(INBOX), merge ? this.mx.account(MERGES) : {}, old ? archiveChats(this.mx) : []]);
     if (old) this.oldChats = new Map(archived.map((c) => [c.room, c]));
-    const fresh = new Map(await Promise.all([...this.rooms].filter(([, it]) => it.last).map(async ([rid, it]) => [rid, await this.isNew(rid, it)] as const)));
+    const visible = [...this.rooms].filter(([rid, it]) =>
+      it.last && !(it.net === '' && !truthy(it.name) && !this.people(it).length) && !this.isServerOff(rid));
+    const fresh = needUnread
+      ? new Map(await Promise.all(visible.map(async ([rid, it]) => [rid, await this.isNew(rid, it)] as const)))
+      : new Map<string, boolean>();
     const out: Row[] = [];
-    for (const [rid, it] of this.rooms) {
-      if (!it.last || (it.net === '' && !truthy(it.name) && !this.people(it).length) || (await this.off(rid))) continue;
-      const last = it.last;
+    for (const [rid, it] of visible) {
+      const last = it.last!;
       const st = obj(or(state[rid], {}));
       // As in Weft: someone else wrote after Karchi read it, or he marked it unread himself.
-      const isNew = fresh.get(rid)!;
+      const isNew = fresh.get(rid) ?? false;
       const unread = truthy(st.unread) || isNew;
       const title = this.title(it), own = this.title(it, false);
       out.push({
@@ -578,7 +619,7 @@ export class Rooms {
     const past: Row[] = [];
     for (const c of archived) if (!(c.network === 'discord' && (await this.off(c.room, c.title)))) past.push(c);
     const all = [...rows, ...past].sort((a, b) => b.ts - a.ts);
-    if (!merge) keepNames(all);
+    if (old) keepNames(merge ? [...out, ...past].sort((a, b) => b.ts - a.ts) : all);
     return all;
   }
 }
@@ -689,7 +730,7 @@ export async function findChat(rooms: Rooms, text: string, reading = false) {
   if (text.startsWith('!') || text.startsWith('archive:')) return longId(rooms.mx, text);
   const want = fold(text);
   if (!want.trim()) throw new Fail('prázdne meno chatu (napíš meno alebo id, vypíše ich weft chats)');
-  const listing = await rooms.listing(false);
+  const listing = await rooms.listing(false, true, false);
   const exact = listing.filter((c) => fits(c, want));
   const live = (c: Row) => Number(c.room.startsWith('!'));
   const hits = (exact.length ? exact : listing.filter((c) => namesOf(c).some((n) => n && n.includes(want)))).sort((a, b) => live(b) - live(a) || b.ts - a.ts);
@@ -896,6 +937,15 @@ async function linkRead(mx: Matrix, url: string): Promise<Json> {
   }
 }
 
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (let i = next++; i < items.length; i = next++) out[i] = await fn(items[i]!);
+  }));
+  return out;
+}
+
 /** Cards for the links of one message content; the original text and links stay as they are. In mail (gmail, outlook)
  *  only links to a known platform are read; others say how to read them on purpose. */
 async function linkCards(mx: Matrix, c: Json, net = '') {
@@ -971,20 +1021,20 @@ async function matrixMessages(mx: Matrix, rooms: Rooms, rid: string, limit: numb
     frm = r.end;
     if (!truthy(frm) || !truthy(r.chunk)) break;
   }
-  const msgs: Msg[] = [];
+  const pending: { ev: Json; c: Json; files: LiveFile[] }[] = [];
   const net = roomNet(rooms, rid);
   const hidden = net === 'edupage' ? await eduHidden(mx) : () => false;
   for (const ev of out.slice(0, limit)) {
     const c = obj(or(edits.get(str(ev.event_id)), or(ev.content, {})));
     if (hidden(c) || truthy(c['fi.mau.bridge_state'])) continue;
-    const files = filesOf(c, str(ev.event_id));
-    msgs.push({
-      id: ev.event_id, ts: ev.origin_server_ts as number, sender: rooms.sender(rid, str(ev.sender)), me: ev.sender === mx.user,
-      text: [summary(c), ...files.map((f) => `(weft file ${quoted(f.id)}${files.length > 1 ? `, ${f.name}` : ''}${f.size ? `, ${sizeOf(f.size)}` : ''})`)].filter(Boolean).join('  '),
-      ...(files.length ? { files: files.map(({ url: _, ...f }) => f) } : {}), edited: edits.has(str(ev.event_id)), links: truthy(c) && mx.links ? await linkCards(mx, c, net) : [],
-    });
+    pending.push({ ev, c, files: filesOf(c, str(ev.event_id)) });
   }
-  return msgs;
+  const allLinks = mx.links ? await mapLimit(pending, 6, ({ c }) => (truthy(c) ? linkCards(mx, c, net) : Promise.resolve([]))) : pending.map(() => []);
+  return pending.map(({ ev, files }, i): Msg => ({
+    id: ev.event_id, ts: ev.origin_server_ts as number, sender: rooms.sender(rid, str(ev.sender)), me: ev.sender === mx.user,
+    text: [summary(pending[i]!.c), ...files.map((f) => `(weft file ${quoted(f.id)}${files.length > 1 ? `, ${f.name}` : ''}${f.size ? `, ${sizeOf(f.size)}` : ''})`)].filter(Boolean).join('  '),
+    ...(files.length ? { files: files.map(({ url: _, ...f }) => f) } : {}), edited: edits.has(str(ev.event_id)), links: allLinks[i]!,
+  }));
 }
 
 const quoted = (id: string) => (/^[\w-]+$/.test(id) ? id : `'${id}'`);
@@ -1058,7 +1108,7 @@ const ago = (ts: number) => {
  *  priority or hid under „Bez odpovede“. */
 async function whoWaits(mx: Matrix, rooms: Rooms, days: number, net: string | null, everything: boolean): Promise<[Waiting[], number]> {
   const since = Date.now() - days * 864e5;
-  const [rows, hid] = await Promise.all([rooms.listing(true, false), mx.account(REPLY_SKIP)]);
+  const [rows, hid] = await Promise.all([rooms.listing(true, false, false), mx.account(REPLY_SKIP)]);
   const others = (it: Room) => [...it.members.keys()].filter((u) => u !== mx.user && !BOT.test(u));
   // A bridge says a chat is one-to-one; Teams and Matrix do not, there one other person makes it so.
   const direct = (it: Room) => !it.server_id && others(it).length === 1 && (it.dm === true || it.net === 'teams' || it.net === 'matrix');
@@ -1158,15 +1208,14 @@ async function archiveMessages(mx: Matrix, rid: string, limit: number, before: n
   } finally {
     db.close();
   }
-  const msgs: Msg[] = [];
-  for (const [i, ts, s, me, b] of rows) {
+  const allLinks = mx.links ? await mapLimit(rows, 6, ([, , , , b]) => linkCards(mx, { body: b }, net)) : rows.map(() => []);
+  return rows.map(([i, ts, s, me, b], idx): Msg => {
     const f = files.get(String(i));
-    msgs.push({
+    return {
       id: i, ts: ts as number, sender: truthy(me) ? 'Ja' : (s as string), me: truthy(me), text: withFiles(b as string | null, f ?? []), archive: true,
-      ...(f ? { files: f } : {}), links: mx.links ? await linkCards(mx, { body: b }, net) : [],
-    });
-  }
-  return msgs;
+      ...(f ? { files: f } : {}), links: allLinks[idx]!,
+    };
+  });
 }
 
 const FILE_LABELS: Record<string, string> = { image: 'Fotka', video: 'Video', audio: 'Zvuková správa', file: 'Súbor' };
@@ -1200,33 +1249,46 @@ async function read(mx: Matrix, rooms: Rooms, rid: string, limit: number, before
 export async function search(mx: Matrix, rooms: Rooms, text: string, limit: number, room: string | null, net: string | null = null) {
   const only = room ? [room] : net ? [...rooms.rooms.values()].filter((it) => it.net === net).map((it) => it.id) : null;
   type Hit = Json & { room: string; ts: number; text: string; content?: Json };
-  const out: Hit[] = [];
-  try {
-    const body = { search_categories: { room_events: { search_term: text, order_by: 'recent', filter: { types: MESSAGE_TYPES, ...(only ? { rooms: only } : {}), limit } } } };
-    const res = list(get(obj(get(obj(await mx.call('POST', '/search', body, 60)).search_categories, 'room_events')), 'results') ?? []);
-    let hidden: ((c: Json) => boolean) | null = null;
-    for (const hit of res) {
-      const ev = obj(get(hit, 'result'));
-      const rid = str(ev.room_id);
-      if (roomNet(rooms, rid) === 'edupage') {
-        hidden ??= await eduHidden(mx);
-        if (hidden(obj(or(ev.content, {})))) continue;
-      }
-      out.push({ room: rid, ts: ev.origin_server_ts as number, sender: rooms.sender(rid, str(ev.sender)), text: summary(ev.content), content: obj(or(ev.content, {})) });
-    }
-  } catch (e) {
-    if (!(e instanceof HttpError)) throw e;
-    mx.note(`weft: homeserver search: ${e.message}\n`);
+  const body = { search_categories: { room_events: { search_term: text, order_by: 'recent', filter: { types: MESSAGE_TYPES, ...(only ? { rooms: only } : {}), limit } } } };
+  let hsFatal: unknown = null, hsNote = '', archFatal: unknown = null, archNote = '';
+  const [hsRes, archRes] = await Promise.all([
+    mx.call('POST', '/search', body, 60)
+      .then((res) => list(get(obj(get(obj(res).search_categories, 'room_events')), 'results') ?? []))
+      .catch((e) => {
+        if (e instanceof HttpError) { hsNote = `weft: homeserver search: ${e.message}\n`; return [] as unknown[]; }
+        hsFatal = e; return [] as unknown[];
+      }),
+    http(ARCHIVE, 'GET', `/_archive/search?q=${q(text)}&limit=${only ? 500 : limit}`, undefined, mx.token, 60)
+      .then((r) => list(get(r, 'results') ?? []).map(obj))
+      .catch((e) => {
+        if (e instanceof HttpError || e instanceof NetError) { archNote = `weft: archive search: ${e.message}\n`; return [] as Json[]; }
+        archFatal = e; return [] as Json[];
+      }),
+    rooms.loadNames(),
+  ]);
+  if (hsFatal) throw hsFatal;
+  if (hsNote) mx.note(hsNote);
+  if (archFatal) throw archFatal;
+  if (archNote) mx.note(archNote);
+  if (!room && !net) {
+    const rids = [...hsRes.map((hit) => str(obj(get(hit, 'result')).room_id)), ...archRes.map((m) => str(m.room))];
+    await rooms.loadSome(rids);
   }
-  try {
-    const r = await http(ARCHIVE, 'GET', `/_archive/search?q=${q(text)}&limit=${only ? 500 : limit}`, undefined, mx.token, 60);
-    for (const m of list(get(r, 'results') ?? []).map(obj)) {
-      if (room ? m.room !== room : net && roomNet(rooms, str(m.room)) !== net) continue;
-      out.push({ room: str(m.room), ts: m.ts as number, sender: truthy(m.me) ? 'Ja' : str(m.sender), text: m.body as string, archive: true, content: { body: m.body } });
+  const out: Hit[] = [];
+  let hidden: ((c: Json) => boolean) | null = null;
+  for (const hit of hsRes) {
+    const ev = obj(get(hit, 'result'));
+    const rid = str(ev.room_id);
+    const content = obj(or(ev.content, {}));
+    if (roomNet(rooms, rid) === 'edupage' || (rooms.loadFailed(rid) && truthy(content['sk.karchi.edupage']))) {
+      hidden ??= await eduHidden(mx);
+      if (hidden(content)) continue;
     }
-  } catch (e) {
-    if (!(e instanceof HttpError || e instanceof NetError)) throw e;
-    mx.note(`weft: archive search: ${e.message}\n`);
+    out.push({ room: rid, ts: ev.origin_server_ts as number, sender: rooms.sender(rid, str(ev.sender)), text: summary(ev.content), content });
+  }
+  for (const m of archRes) {
+    if (room ? m.room !== room : net && roomNet(rooms, str(m.room)) !== net) continue;
+    out.push({ room: str(m.room), ts: m.ts as number, sender: truthy(m.me) ? 'Ja' : str(m.sender), text: m.body as string, archive: true, content: { body: m.body } });
   }
   const seen = new Set<string>();
   const uniq: Hit[] = [];
@@ -1238,10 +1300,10 @@ export async function search(mx: Matrix, rooms: Rooms, text: string, limit: numb
     uniq.push(m);
   }
   const shown = uniq.slice(0, limit);
-  for (const m of shown) {
-    const content = m.content ?? {};
-    delete m.content;
-    m.links = mx.links ? await linkCards(mx, content, roomNet(rooms, m.room)) : [];
+  const allLinks = mx.links ? await mapLimit(shown, 6, (m) => linkCards(mx, m.content ?? {}, roomNet(rooms, m.room))) : shown.map(() => []);
+  for (let i = 0; i < shown.length; i++) {
+    delete shown[i]!.content;
+    shown[i]!.links = allLinks[i]!;
   }
   return shown;
 }
@@ -1998,7 +2060,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
       ...list(m.links).flatMap((card) => list(get(card, 'lines')).map((x) => `${' '.repeat(18)}↳ ${str(x)}`))])]);
   }
   if (cmd === 'search') {
-    const [rooms, rid] = s('chat') ? await openChat(mx, s('chat')!, true) : [await new Rooms(mx).load(), null];
+    const [rooms, rid] = s('chat') ? await openChat(mx, s('chat')!, true) : [net ? await new Rooms(mx).load() : new Rooms(mx), null];
     const hits = await search(mx, rooms, (a.text as string[]).join(' '), n('n'), rid, net);
     const lines = hits.flatMap((m) => [`${rjust(when(m.ts), 16)}  ${str(m.chat)}  ${str(m.sender)}: ${pySlice(oneline(m.text), 200)}  (${short(m.room)})`,
       ...list(m.links).flatMap((card) => list(get(card, 'lines')).slice(0, 1).map((x) => `${' '.repeat(18)}↳ ${pySlice(oneline(x), 200)}`))]);
@@ -2096,9 +2158,11 @@ export async function main(argv: string[], print: (text: string) => void = (text
       : `v chate ${await rooms.name(rid)}`;
     return out(item, [`koncept čaká vo Wefte v Odložených, ${where}${files.length ? ` (${files.length} súbor/y)` : ''}; odošle ho Karchi`]);
   }
-  const rooms = await new Rooms(mx).load();
   if (cmd === 'relay') {
-    const rid = await findChat(rooms, s('chat')!), to = await findChat(rooms, s('to')!);
+    const rooms = new Rooms(mx);
+    const resolve = async (arg: string) => (/^(!|archive:)/.test(arg) ? longId(mx, arg) : (await rooms.load(), findChat(rooms, arg)));
+    const rid = await resolve(s('chat')!), to = await resolve(s('to')!);
+    await rooms.loadSome([rid, to]);
     if (rid.startsWith('archive:') && !Object.hasOwn(MAIL_APPS, roomNet(rooms, rid))) await rooms.written(rid, 'sledovanie');
     if (rid.startsWith('archive:')) throw new Fail('mailové vlákno: na odpoveď v ňom Weft nečaká (len chaty)');
     await rooms.written(to, 'obrázok');
@@ -2118,6 +2182,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
   }
   if (cmd === 'relays') {
     const items = list((await mx.account(RELAY)).items ?? []).map(obj);
+    const rooms = new Rooms(mx);
     const cancel = s('cancel');
     if (cancel) {
       const hit = items.filter((x) => x.id === cancel || str(x.id).startsWith(cancel));
@@ -2126,8 +2191,13 @@ export async function main(argv: string[], print: (text: string) => void = (text
       if (st !== 'waiting') throw new Fail(`už ${str(lookup(RELAY_STATUS, st) ?? st)}`);
       Object.assign(hit[0]!, { status: 'cancelled', done_at: Date.now() });
       await mx.putAccount(RELAY, { items });
-      return out(hit[0], [`zrušené: ${await rooms.name(str(hit[0]!.room))} → ${await rooms.name(str(hit[0]!.to_room))}`]);
+      const label = async (rid: string) => {
+        try { return await rooms.name(rid); } catch { return rid; }
+      };
+      try { await rooms.loadSome([str(hit[0]!.room), str(hit[0]!.to_room)]); } catch {}
+      return out(hit[0], [`zrušené: ${await label(str(hit[0]!.room))} → ${await label(str(hit[0]!.to_room))}`]);
     }
+    await rooms.loadSome(items.flatMap((x) => [str(x.room), str(x.to_room)]));
     const lines: string[] = [];
     for (const x of items) {
       const st = truthy(x.later) ? 'sent' : dget(x, 'status', 'waiting');
@@ -2140,7 +2210,18 @@ export async function main(argv: string[], print: (text: string) => void = (text
     let stash = await mx.account(STASH);
     const clear = s('clear');
     if (clear) {
-      const rid = clear === 'mail:new' ? clear : await findChat(rooms, clear); // mail:new: the new mails' drafts
+      let rooms: Rooms, rid: string;
+      if (clear === 'mail:new' || clear === 'edu:new') [rooms, rid] = [new Rooms(mx), clear];
+      else if (/^(!|archive:)/.test(clear)) {
+        rid = await longId(mx, clear);
+        rooms = await new Rooms(mx).loadSome([rid]).catch((e) => {
+          if (e instanceof HttpError || e instanceof NetError) return new Rooms(mx);
+          throw e;
+        });
+      } else {
+        rooms = await new Rooms(mx).load();
+        rid = await findChat(rooms, clear);
+      }
       const items = await draftsLeft(mx);
       await mx.putAccount(DRAFTS, { items: items.filter((x) => x.room !== rid) });
       // The agents' items in the stash get a tombstone, as Weft's own removal does; Karchi's stay. Read again right
@@ -2158,6 +2239,7 @@ export async function main(argv: string[], print: (text: string) => void = (text
     const items = list(or(stash.items, [])).map(obj).sort((x, y) => order(y) - order(x));
     const waiting = list((await mx.account(DRAFTS)).items ?? []).map(obj).filter((x) => !adopted(stash, x));
     const shown: Json[] = [...items, ...waiting.map((x) => ({ ...x, waiting: true }))];
+    const rooms = await new Rooms(mx).loadSome(shown.map((x) => str(x.room)));
     const name = async (x: Json) => (x.room === 'mail:new' ? `nový mail pre ${str(dget(or(x.mail, {}), 'to', '?'))}: ${str(dget(or(x.mail, {}), 'subject', ''))}`
       : x.room === 'edu:new' ? `nová správa na EduPage pre ${list(get(obj(or(x.edu, {})), 'to')).map((c) => str(get(c, 'name'))).join(', ') || '?'}` : await rooms.name(str(x.room)));
     const lines: string[] = [];

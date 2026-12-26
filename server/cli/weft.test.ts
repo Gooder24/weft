@@ -5,7 +5,7 @@
 process.env.TZ = 'Europe/Bratislava';
 import { describe, expect, test } from 'bun:test';
 import { Parser } from '../lib/args.ts';
-import { alarmFrom, Fail, fold, HttpError, iso, linkClassify, linksIn, type Matrix, occurrences, parseWhen, Rooms, ruleFrom, sizeOf, summary } from './weft.ts';
+import { alarmFrom, Fail, fold, HttpError, iso, linkClassify, linksIn, type Matrix, occurrences, parseWhen, Rooms, ruleFrom, search, sizeOf, summary } from './weft.ts';
 import * as z from './zoned.ts';
 
 const GOLD = {
@@ -149,4 +149,106 @@ test('a chat read elsewhere up to an older message is unread, though the server 
   const rooms = await new Rooms(mx).load();
   const fresh = await Promise.all([...rooms.rooms].map(async ([id, it]) => [id, await rooms.isNew(id, it)]));
   expect(Object.fromEntries(fresh)).toEqual({ '!part': true, '!all': false, '!far': true, '!muted': true, '!notice': false, '!before': true, '!edit': false, '!sticker': false, '!answered': false, '!thread': false, '!mails': false, '!never': false });
+});
+
+test('loadSome fetches only unique Matrix room states with bounded concurrency and tolerates HTTP errors', async () => {
+  const asked: string[] = [];
+  let inFlight = 0, maxInFlight = 0;
+  const mx = { user: '@karchi:x', account: async (k: string) => (k === 'sk.karchi.nicknames' ? { '!a': 'Ali' } : {}), call: async (_m: string, path: string) => {
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    asked.push(path);
+    await Bun.sleep(2);
+    inFlight--;
+    if (path.includes('gone')) throw new HttpError(404, { errcode: 'M_NOT_FOUND' });
+    if (path.includes('limit')) throw new HttpError(429, { errcode: 'M_LIMIT_EXCEEDED' });
+    return [{ type: 'm.room.name', state_key: '', content: { name: 'Alpha' } }];
+  } } as unknown as Matrix;
+  const rooms = await new Rooms(mx).loadSome(['!a', '!a', '!gone', '!limit', '!r1', '!r2', '!r3', '!r4', '!r5', '!r6', '!r7', 'mail:new', 'archive:gmail:1']);
+  expect(maxInFlight).toBeLessThanOrEqual(6);
+  expect(asked).toContain('/rooms/%21a/state');
+  expect(asked).toContain('/rooms/%21gone/state');
+  expect(asked).toContain('/rooms/%21limit/state');
+  expect(rooms.title(rooms.rooms.get('!a')!)).toBe('Ali');
+  expect(rooms.rooms.has('!gone')).toBe(false);
+  expect(rooms.rooms.has('!limit')).toBe(false);
+});
+
+test('switched-off Discord servers skip /messages and /event/ fetches, and listing(needUnread=false) skips /event/', async () => {
+  const member = { type: 'm.room.member', state_key: '@d', origin_server_ts: 5, content: { membership: 'join' } };
+  const post = (id: string, ts: number) => ({ type: 'm.room.message', event_id: id, origin_server_ts: ts, sender: '@e', content: { msgtype: 'm.text', body: id } });
+  const discord = (sid: string) => ({ type: 'm.bridge', state_key: '', content: { protocol: { id: 'discord' }, network: { id: sid, displayname: 'Srv' }, channel: { id: 'c1', displayname: 'chan' } } });
+  const receipt = { events: [{ type: 'm.receipt', content: { $old: { 'm.read': { '@karchi:x': { ts: 99 } } } } }] };
+  const join = {
+    '!off_lim': { state: { events: [discord('s-off')] }, timeline: { limited: true, events: [member] } },
+    '!off_msg': { state: { events: [discord('s-off')] }, timeline: { events: [post('$2', 2)] }, unread_notifications: { notification_count: 0 }, ephemeral: receipt },
+    '!on_msg': { state: { events: [discord('s-on')] }, timeline: { events: [post('$2', 2)] }, unread_notifications: { notification_count: 0 }, ephemeral: receipt },
+  };
+  const asked: string[] = [];
+  const mx = { user: '@karchi:x', account: async (k: string) => (k === 'sk.karchi.discord.servers' ? { off: { 's-off': 'Srv' } } : {}), call: async (_m: string, path: string) => {
+    if (path.startsWith('/sync')) return { rooms: { join } };
+    if (path === '/pushrules/') return {};
+    asked.push(path.split('?')[0]!);
+    return post('$old', 1);
+  } } as unknown as Matrix;
+  const rooms = await new Rooms(mx).load();
+  expect(asked).toEqual([]); // !off_lim skipped /messages
+  await rooms.listing(false, false, false);
+  expect(asked).toEqual([]); // needUnread=false skipped /event/ for all rooms
+  const rows = await rooms.listing(false, false, true);
+  expect(rows.map((r) => r.room)).toEqual(['!on_msg']);
+  expect(asked).toEqual(['/rooms/%21on_msg/event/%24old']); // !off_msg skipped /event/
+});
+
+test('search without --chat or --net loads only matched rooms without /sync and hides switched-off or unreadable Discord rooms', async () => {
+  const discord = (sid: string) => ({ type: 'm.bridge', state_key: '', content: { protocol: { id: 'discord' }, network: { id: sid, displayname: 'Srv' }, channel: { id: 'c1', displayname: 'chan' } } });
+  const asked: string[] = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    asked.push(String(url));
+    return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  try {
+    const mx = {
+      user: '@karchi:x', token: '', links: false, note: () => {},
+      account: async (k: string) => (k === 'sk.karchi.nicknames' ? { '!hit': 'Peťo' } : k === 'sk.karchi.discord.servers' ? { off: { 's-off': 'Srv' } } : {}),
+      call: async (_m: string, path: string) => {
+        asked.push(path);
+        if (path === '/search') {
+          return { search_categories: { room_events: { results: [
+            { result: { room_id: '!hit', origin_server_ts: 30, sender: '@u:x', content: { msgtype: 'm.text', body: 'ahoj' } } },
+            { result: { room_id: '!off', origin_server_ts: 20, sender: '@u:x', content: { msgtype: 'm.text', body: 'skryte' } } },
+            { result: { room_id: '!err', origin_server_ts: 10, sender: '@u:x', content: { msgtype: 'm.text', body: 'neznama' } } },
+          ] } } };
+        }
+        if (path === '/rooms/%21hit/state') return [{ type: 'm.room.member', state_key: '@u:x', content: { membership: 'join', displayname: 'U' } }];
+        if (path === '/rooms/%21off/state') return [discord('s-off')];
+        if (path === '/rooms/%21err/state') throw new HttpError(500, { errcode: 'M_UNKNOWN' });
+        throw new Error(`unexpected call: ${path}`);
+      },
+    } as unknown as Matrix;
+    const hits = await search(mx, new Rooms(mx), 'ahoj', 5, null, null);
+    expect(asked.some((p) => p.startsWith('/sync'))).toBe(false);
+    expect(asked.filter((p) => p.startsWith('/')).sort()).toEqual(['/rooms/%21err/state', '/rooms/%21hit/state', '/rooms/%21off/state', '/search']);
+    expect(hits.map((h) => ({ room: h.room, chat: h.chat, sender: h.sender, text: h.text }))).toEqual([
+      { room: '!hit', chat: 'Peťo', sender: 'U', text: 'ahoj' },
+    ]);
+    // Also verify hidden EduPage notices are still filtered when room state fails and no Discord server is off
+    const mxEdu = {
+      user: '@karchi:x', token: '', links: false, note: () => {},
+      account: async () => ({}),
+      call: async (_m: string, path: string) => {
+        if (path === '/search') {
+          return { search_categories: { room_events: { results: [
+            { result: { room_id: '!edu', origin_server_ts: 10, sender: '@u:x', content: { msgtype: 'm.notice', body: 'supl', 'sk.karchi.edupage': '1', 'sk.karchi.edupage.kind': 'substitution' } } },
+          ] } } };
+        }
+        if (path === '/rooms/%21edu/state') throw new HttpError(500, { errcode: 'M_UNKNOWN' });
+        throw new Error(`unexpected call: ${path}`);
+      },
+    } as unknown as Matrix;
+    expect(await search(mxEdu, new Rooms(mxEdu), 'supl', 5, null, null)).toEqual([]);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
