@@ -102,7 +102,7 @@ export async function loadStatusDay() {
 export function openStatus(ev: Ev, senders: string[], who: Member) {
   const r = [...S.rooms.values()].find((x) => x.statusRoom);
   if (!r) return;
-  S.overlay = { kind: 'image', room: r.id, event: ev.event_id, statusOf: senders, statusWho: who, zoom: 1, x: 0, y: 0, from: pointerAt };
+  S.overlay = { kind: 'image', room: r.id, event: ev.event_id, statusOf: senders, statusWho: who, zoom: 1, from: pointerAt };
   render();
 }
 

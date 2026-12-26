@@ -60,8 +60,8 @@ export function carouselStrip(r: Room, ev: Ev, c: Content) {
 }
 export function openViewer(r: Room, eventId: string) {
   const root = document.getElementById('app')!;
-  if (S.view !== 'main' || S.panel || S.overlay || S.menu || !root.querySelector(':scope > .shell')) return openOverlay('image', { room: r.id, event: eventId, zoom: 1, x: 0, y: 0 });
-  S.overlay = { kind: 'image', query: '', index: 0, from: pointerAt, room: r.id, event: eventId, zoom: 1, x: 0, y: 0 };
+  if (S.view !== 'main' || S.panel || S.overlay || S.menu || !root.querySelector(':scope > .shell')) return openOverlay('image', { room: r.id, event: eventId, zoom: 1 });
+  S.overlay = { kind: 'image', query: '', index: 0, from: pointerAt, room: r.id, event: eventId, zoom: 1 };
   if (membersPop) closeMembers();
   if (typingOut) typingStop();
   root.append(opaque(overlayView()!));
@@ -136,14 +136,14 @@ export function stepViewer(d: number) {
   viewerSpaceUp(null, false); // a held Space belongs to the video being left
   if (o.gallery) {
     if (!gal?.items[o.index! + d]) return;
-    Object.assign(o, { index: o.index! + d, zoom: 1, x: 0, y: 0 });
+    Object.assign(o, { index: o.index! + d, zoom: 1 });
     gal!.sel = o.index!;
     return renderViewer();
   }
   const { list } = viewerSource(o);
   const next = list[list.findIndex((ev) => ev.event_id === o.event) + d];
   if (!next) return;
-  Object.assign(o, { event: next.event_id, zoom: 1, x: 0, y: 0 });
+  Object.assign(o, { event: next.event_id, zoom: 1 });
   renderViewer();
 }
 export let viewerVideo: { src: string; el: HTMLElement } | null = null; // { src, el }: kept across renders so a playing video does not restart

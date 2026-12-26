@@ -30,7 +30,7 @@ type GalPage = { items: GalItem[]; months: [string, number][]; total: number };
 /** The open gallery (gal): the list, its layout and the elements it keeps across renders. */
 export type Gal = {
   room: string; kind: string; sel: number; items: GalItem[]; months: [string, number][]; total: number; epoch: number;
-  shown: Map<number, HTMLElement>; heads: Map<string, HTMLElement>; y: number; failed: boolean; done: boolean;
+  shown: Map<number, HTMLElement>; heads: Map<string, HTMLElement>; y: number; failed: boolean;
   width: number; cols: number; size: number; height: number; sections: GalSection[];
   el: HTMLElement; grid: HTMLElement; stick: HTMLElement; scroller: HTMLElement; rail: HTMLElement; tip: HTMLElement;
   mark: HTMLElement; foot: HTMLElement; count: HTMLElement; filters: HTMLElement;
@@ -84,7 +84,7 @@ export async function galLoad() {
     if (!res?.ok) throw new Error('gallery unavailable');
     return res.json();
   };
-  Object.assign(g, { items: [], months: [], total: 0, failed: false, done: false });
+  Object.assign(g, { items: [], months: [], total: 0, failed: false });
   let first: GalPage;
   try { first = await get({ limit: '150' }); } catch { first = { items: [], months: [], total: 0 }; g.failed = true; }
   if (epoch !== g.epoch || gal !== g) return;
@@ -104,7 +104,6 @@ export async function galLoad() {
     g.items.push(...page.items);
     galDraw();
   }
-  g.done = true;
   galDraw();
 }
 
@@ -411,7 +410,7 @@ export function galRail(e: PointerEvent) {
 export function galOpen(i = gal!.sel) {
   if (!gal!.items[i]) return;
   galSelect(i);
-  S.overlay = { kind: 'image', gallery: true, index: i, zoom: 1, x: 0, y: 0 };
+  S.overlay = { kind: 'image', gallery: true, index: i, zoom: 1 };
   renderViewer();
 }
 /** J: the gallery closes and the chat goes to that message. */

@@ -1723,7 +1723,7 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .mergehint .ghost { flex: none; padding: 2px 8px; border-radius: var(--radius-s); color: var(--link); font: inherit; font-weight: 600; }
 .mergehint .ghost:hover { background: var(--hover); }
 @media (max-width: 600px) { .viasw span { display: none; } }
-/* A chat waits for an answer that goes to a friend as a picture (relay.py), with a way to stop waiting. */
+/* A chat waits for an answer that goes to a friend as a picture (server/relay/), with a way to stop waiting. */
 .cnote.relay { display: flex; align-items: center; gap: 8px; color: var(--link); }
 .cnote.relay.failed { color: var(--error); }
 .cnote.relay .ghost { padding: 2px 8px; }

@@ -489,7 +489,7 @@ export function eduFiles(ev: Ev) {
     if (!picture) return h('button', { class: 'mfile', onclick: () => download(f.url!, f.name) }, icon('file'), `${f.name || T('Súbor')}${sizeNote(f.size)}`);
     return h('button', {
       class: 'mimg', title: f.name || '', 'aria-label': mediaLabel(T('Obrázok'), f.name), style: f.w && f.h ? { aspectRatio: `${f.w} / ${f.h}` } : {},
-      onclick: () => openOverlay('image', { edu: ev.event_id, event: picture.event_id, zoom: 1, x: 0, y: 0 }),
+      onclick: () => openOverlay('image', { edu: ev.event_id, event: picture.event_id, zoom: 1 }),
     }, mediaInPlace(f.url, 0, (url: string) => h('img', { src: url, alt: f.name || '' }), () => h('span', { class: 'mwait' })));
   }));
 }
