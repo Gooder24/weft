@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { openDb } from '../lib/sqlite.ts';
 import { conversations, roomStats, search } from './core.ts';
 
-export type Ask = { op: 'chats' } | { op: 'search'; text: string; limit: number } | { op: 'stats'; rooms: string[] };
+export type Ask = { op: 'chats' } | { op: 'search'; text: string; limit: number; room?: string | null } | { op: 'stats'; rooms: string[] };
 /** `rows`: each chat's id, a hash of its row and where the row lies in `raw`. */
 export type ChatsBody = { raw: Uint8Array<ArrayBuffer>; gz: Uint8Array<ArrayBuffer>; tag: string; rows: [id: string, hash: string, from: number, to: number][] };
 type Answer = { id: number; value?: unknown; error?: string };
@@ -47,7 +47,7 @@ export class Reader {
   }
 
   ask(a: { op: 'chats' }): Promise<ChatsBody>;
-  ask(a: { op: 'search'; text: string; limit: number }): Promise<Record<string, unknown>[]>;
+  ask(a: { op: 'search'; text: string; limit: number; room?: string | null }): Promise<Record<string, unknown>[]>;
   ask(a: { op: 'stats'; rooms: string[] }): Promise<Record<string, unknown>>;
   ask(a: Ask): Promise<unknown> {
     if (this.idle) clearTimeout(this.idle);
@@ -95,7 +95,7 @@ if (!Bun.isMainThread) {
         const gz = Bun.gzipSync(raw, { level: 6 });
         const value: ChatsBody = { raw, gz, tag: createHash('sha256').update(raw).digest('hex').slice(0, 32), rows };
         self.postMessage({ id: m.id, value }, [raw.buffer, gz.buffer]);
-      } else if (m.op === 'search') self.postMessage({ id: m.id, value: search(c!, m.text, m.limit) });
+      } else if (m.op === 'search') self.postMessage({ id: m.id, value: search(c!, m.text, m.limit, undefined, m.room) });
       else self.postMessage({ id: m.id, value: roomStats(c!, m.rooms) });
     } catch (err) {
       self.postMessage({ id: m.id, error: err instanceof Error ? `${err.name} ${err.message}` : String(err) });

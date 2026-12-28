@@ -31,6 +31,9 @@ const EPILOG = `    weft waiting [--net NETWORK] [--days 14] [-n 20] [--all]
     weft chats [TEXT] [--unread] [--net NETWORK] [-n 30]   chats, newest first (TEXT filters by name)
     weft read CHAT [-n 30] [--before TS]                    the chat's messages, oldest first
     weft search TEXT [--chat CHAT] [--net NETWORK] [-n 30]  messages, homeserver and archive, newest first
+    weft people [WORDS] [-n 30]                             who he knows (the people map): where they live, from where he
+                                                            knows them, when they last wrote; WORDS are starts of a name,
+                                                            a group or a town ("Bratislava skauti"), ? = not sure
     weft file ID > PATH                                     a message's attachment (the id \`read\` prints with it)
     weft send CHAT [TEXT] [--file PATH]... [--reply ID] [--yes]
                                                             sends as Karchi; without --yes only says where it would go
@@ -1258,13 +1261,14 @@ export async function search(mx: Matrix, rooms: Rooms, text: string, limit: numb
   const body = { search_categories: { room_events: { search_term: text, order_by: 'recent', filter: { types: MESSAGE_TYPES, ...(only ? { rooms: only } : {}), limit } } } };
   let hsFatal: unknown = null, hsNote = '', archFatal: unknown = null, archNote = '';
   const [hsRes, archRes] = await Promise.all([
-    mx.call('POST', '/search', body, 60)
+    // A chat only the archive has is no room of the homeserver, which refuses the whole search for it.
+    room?.startsWith('archive:') ? [] as unknown[] : mx.call('POST', '/search', body, 60)
       .then((res) => list(get(obj(get(obj(res).search_categories, 'room_events')), 'results') ?? []))
       .catch((e) => {
         if (e instanceof HttpError) { hsNote = `weft: homeserver search: ${e.message}\n`; return [] as unknown[]; }
         hsFatal = e; return [] as unknown[];
       }),
-    http(ARCHIVE, 'GET', `/_archive/search?q=${q(text)}&limit=${only ? 500 : limit}`, undefined, mx.token, 60)
+    http(ARCHIVE, 'GET', `/_archive/search?q=${q(text)}&limit=${net ? 500 : limit}${room ? `&room=${q(room)}` : ''}`, undefined, mx.token, 60)
       .then((r) => list(get(r, 'results') ?? []).map(obj))
       .catch((e) => {
         if (e instanceof HttpError || e instanceof NetError) { archNote = `weft: archive search: ${e.message}\n`; return [] as Json[]; }
@@ -1312,6 +1316,33 @@ export async function search(mx: Matrix, rooms: Rooms, text: string, limit: numb
     shown[i]!.links = allLinks[i]!;
   }
   return shown;
+}
+
+// ------------------------------------------------------------------ people
+
+/** People of the map Weft shows on Ctrl+M (server/people) with Karchi's corrections, whose name, group, town or note has
+ *  a word starting with each word of `text`; those he wrote with last come first. */
+export function whom(map: Json, edits: Json, text: string) {
+  const names = new Map<string, string>();
+  for (const b of list(map.branches ?? []).map(obj)) {
+    names.set(str(b.id), str(b.name));
+    for (const s of list(b.subs ?? []).map(obj)) names.set(`${str(b.id)}/${str(s.id)}`, str(s.name));
+  }
+  const parts = (s: string) => fold(s).match(/[\p{L}\p{N}]+/gu) ?? [];
+  const asked = parts(text);
+  return list(map.people ?? []).map(obj).flatMap((p0) => {
+    const fix = obj(edits[str(p0.id)] ?? {});
+    const p: Json = { ...p0, ...fix };
+    if (p.hide) return [];
+    const strings = (v: unknown) => list(v ?? []).map(str);
+    const name = str(p.name), was = new Set(strings(p.was)), rooms = strings(p.rooms);
+    const alias = [...new Set([str(p0.name), ...strings(p.alias)])].filter((x) => x !== name);
+    const groups = strings(p.b).map((ref) => `${names.get(ref) ?? ref}${was.has(ref) ? ' (predtým)' : ''}`);
+    const place = str(p.place ?? ''), note = str(p.note ?? '');
+    const words = parts([name, ...alias, ...groups, ...strings(p.b).map((ref) => names.get(ref.split('/')[0]!) ?? ''), place, str(p.rel ?? ''), note].join(' '));
+    if (!asked.every((w) => words.some((x) => x.startsWith(w)))) return [];
+    return [{ name, alias, place, groups, note, last: p.last === undefined ? null : str(p.last), messages: Number(p.n ?? 0), room: rooms[0] ?? null }];
+  }).sort((a, b) => (b.last ?? '').localeCompare(a.last ?? '') || b.messages - a.messages);
 }
 
 // ------------------------------------------------------------------ calendar
@@ -1676,6 +1707,8 @@ function parser() {
   s = p.command('search');
   s.positional('text', { nargs: '+' }).option('--chat').option('--net').option('-n', { type: 'int', default: 30 });
   s.flag('--no-links', { help: 'skip what shared links point to' });
+  s = p.command('people');
+  s.positional('text', { nargs: '*' }).option('-n', { type: 'int', default: 30 });
   p.command('file', "a message's attachment, to standard output").positional('id').option('--chat', { help: 'where the message is, when known' });
   p.command('link', "what one link points to (also a mail's link that is not read by itself)").positional('url');
   s = p.command('send');
@@ -2070,6 +2103,13 @@ export async function main(argv: string[], print: (text: string) => void = (text
     const lines = hits.flatMap((m) => [`${rjust(when(m.ts), 16)}  ${str(m.chat)}  ${str(m.sender)}: ${pySlice(oneline(m.text), 200)}  (${short(m.room)})`,
       ...list(m.links).flatMap((card) => list(get(card, 'lines')).slice(0, 1).map((x) => `${' '.repeat(18)}↳ ${pySlice(oneline(x), 200)}`))]);
     return out(hits, lines.length ? lines : ['(nič)']);
+  }
+  if (cmd === 'people') {
+    const [map, edits] = await Promise.all([mx.account('sk.karchi.friends'), mx.account('sk.karchi.friends.edits')]);
+    const hits = whom(map, edits, (a.text as string[]).join(' '));
+    const lines = hits.slice(0, n('n')).map((p) => [p.name + (p.alias.length ? ` (${p.alias.join(', ')})` : ''), p.place, p.groups.join(', '), p.note, p.last ?? '', p.room ? `(${short(p.room)})` : ''].filter(Boolean).join('  —  '));
+    if (hits.length > lines.length) lines.push(`… a ďalší ${hits.length - lines.length} (-n ${hits.length})`);
+    return out(hits.slice(0, n('n')), lines.length ? lines : ['(nikto taký na mape ľudí nie je)']);
   }
   if (cmd === 'send') {
     let chat = s('chat')!;

@@ -9,12 +9,14 @@ export type MapBranch = { id: string; name: string; color: string; subs?: MapSub
 /** A person on the map: `b` are their branches (`branch` or `branch/sub`), `was` where they used to be (also in `b`, drawn faded). */
 export type MapPerson = {
   id: string; name: string; alias?: string[]; b: string[]; was?: string[]; sib?: string; sibq?: boolean; rel?: string; note?: string;
+  /** Where they live, „Bratislava, Dúbravka“; a question mark at the end: not sure. */
+  place?: string;
   unsure?: boolean; n?: number; first?: string; last?: string; rooms?: string[]; hide?: boolean;
 };
 /** The map as server/people makes it (FRIENDS). */
 export type PeopleData = { at?: unknown; branches: MapBranch[]; people: MapPerson[] };
 /** Karchi's corrections to one person (FRIEND_EDITS); a field set to undefined is dropped. */
-export type PersonEdit = { name?: string; b?: string[]; was?: string[]; hide?: boolean };
+export type PersonEdit = { name?: string; b?: string[]; was?: string[]; hide?: boolean; place?: string };
 /** A hub on the map: a branch (`sub` unset) or a sub-group, placed at angle `a`. */
 export type MapHub = { x: number; y: number; a: number; span?: number; sub?: MapSub; b: MapBranch };
 /** A person's circle: their hubs `an` (`past`: the ones they left), where it sits and its radius; `el` and `w` are set when drawn, `t` once their name shows. */
@@ -36,7 +38,7 @@ export interface PeopleMap {
   /** Each person's threads on the map, and the words a person is found by: `direct` without the note. */
   threads: { el: SVGPathElement; of: string[] }[]; words: Map<string, PersonWords>; names: SVGGElement; box: DOMRect | null; k: number;
   hover: string | null; labels: number; moved: boolean; resize: ResizeObserver; size2: string;
-  naming: boolean; drafts: Record<string, string>; renaming: string | null; renameText: string | null;
+  naming: boolean; drafts: Record<string, string>; renaming: string | null; renameText: string | null; placing: string | null;
 }
 
 // ------------------------------------------------------------------ people map
@@ -44,7 +46,7 @@ export interface PeopleMap {
 // The map of the people Karchi knows (Ctrl+M), made on asus by server/people from his whole message history:
 // { branches: [{ id, name, color, subs: [{ id, name }] }], people: [{ id, name, alias, b: ['school/3b', 'school/choir'],
 //   was: ['school/choir'] (where they used to be: also in b, drawn faded and dashed), sib, sibq (a guess from the surname),
-//   rel, note, unsure, n, first, last, rooms }] }. His own corrections live apart in FRIEND_EDITS ({ [id]: { b, was, hide } })
+//   rel, note, place, unsure, n, first, last, rooms }] }. His own corrections live apart in FRIEND_EDITS ({ [id]: { b, was, hide, place } })
 // so a new map from asus never overwrites them.
 export const FRIENDS = 'sk.karchi.friends';
 export const FRIEND_EDITS = 'sk.karchi.friends.edits';
@@ -580,8 +582,8 @@ export const hubName = (ref: string): string => {
   return ref.includes('/') ? b?.subs?.find((s) => `${b.id}/${s.id}` === ref)?.name || '' : b?.name || '';
 };
 /** Names and groups a person is found by: name, real name, every name they used, their branches and groups. */
-export const personWords = (p: MapPerson) => fold([p.name, ...(p.alias || []), ...p.b.map(hubName), p.rel, p.note].filter(Boolean).join(' '));
-const wordsOf = (p: MapPerson): PersonWords => ({ direct: fold([p.name, ...(p.alias || []), ...p.b.map(hubName), p.rel].filter(Boolean).join(' ')), all: personWords(p) });
+export const personWords = (p: MapPerson) => fold([p.name, ...(p.alias || []), ...p.b.map(hubName), p.rel, p.place, p.note].filter(Boolean).join(' '));
+const wordsOf = (p: MapPerson): PersonWords => ({ direct: fold([p.name, ...(p.alias || []), ...p.b.map(hubName), p.rel, p.place].filter(Boolean).join(' ')), all: personWords(p) });
 
 /** Highlights the people matching the search; the arrows walk through them, Enter opens one. */
 export function findPeople(move = true) {
@@ -663,6 +665,7 @@ export function syncPeopleCard() {
   // While Karchi renames someone, a re-render (a sync) leaves the field alone: rebuilding it would blur it, and a blur
   // saves the name half-typed.
   if (pm.renaming === p.id && pm.card.querySelector('.prename')) return;
+  if (pm.placing === p.id && pm.card.querySelector('.pplace')) return;
   const data = S.account[FRIENDS] as PeopleData;
   const sibs = pm.people.filter((x) => p.sib && x.sib === p.sib && x.id !== p.id);
   const mine = new Set(p.b);
@@ -694,6 +697,7 @@ export function syncPeopleCard() {
       p.alias ? h('small', {}, p.alias.slice(0, 2).join(', ')) : null,
       h('button', { class: 'pcx', title: T('Zavrieť (Esc)'), onclick: () => pickPerson(null) }, icon('close'))),
     p.note ? h('p', {}, p.note) : null,
+    placeField(p),
     p.unsure ? h('p', { class: 'pstat' }, T('Zaradené podľa pár správ, nemusí sedieť. Oprav vetvy nižšie.')) : null,
     p.rel ? h('p', { class: 'prel' }, p.rel) : null,
     sibs.length ? h('p', { class: 'psibs' }, p.sibq ? T('Asi súrodenci (rovnaké priezvisko): ') : T('Súrodenci: '), sibs.map((s, i) => [i ? ', ' : '', h('a', { href: '#', onclick: (e: Event) => { e.preventDefault(); pickPerson(s.id); } }, s.name)])) : null,
@@ -715,6 +719,29 @@ export function syncPeopleCard() {
       p.hide ? h('button', { class: 'ghost', onclick: () => editPerson(p, { hide: false }) }, T('Vrátiť na mapu'))
         : h('button', { class: 'ghost', onclick: () => editPerson(p, { hide: true }) }, T('Skryť z mapy'))),
   ].filter(Boolean) as (Node | string)[]));
+}
+
+/** Where the person lives, always a field in the card; saved when it is left, emptied it goes back to the map's own. */
+function placeField(p: MapPerson) {
+  return h('label', { class: 'pwhere' }, T('Býva'), h('input', {
+    class: 'pplace', value: p.place || '', placeholder: T('mesto, na konci ? keď to nie je isté'), 'data-root': '__place',
+    onfocus: () => { pm.placing = p.id; },
+    onkeydown: (e: KeyboardEvent) => {
+      const el = e.target as HTMLInputElement;
+      if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); el.value = p.place || ''; el.blur(); }
+    },
+    // As with the name: a re-render takes the focus for a moment and gives it back, that is not leaving the field.
+    onblur: (e: FocusEvent) => {
+      const el = e.target as HTMLInputElement;
+      setTimeout(() => {
+        if (pm.placing !== p.id || document.activeElement === el) return;
+        pm.placing = null;
+        const place = el.value.trim();
+        if (place !== (p.place || '')) editPerson(p, { place: place || undefined }); else syncPeopleCard();
+      });
+    },
+  }));
 }
 
 /** A click on a branch in the card steps through: in it now → used to be (predtým) → not in it → in it now. */

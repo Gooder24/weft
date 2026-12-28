@@ -99,7 +99,7 @@ test('the map from the archive, the homeserver, the address book and an Instagra
   const facts = {
     me: ['Ja Sám'], same: [], branches: [{ id: 'kocky' }], talked_from: 15, others_from: 150,
     groups: { 'discord:Kocky': 'kocky', Skupina: '~kocky' },
-    people: { Fero: { b: ['kocky/mladsi'], note: 'n' }, 'Pani Učiteľka': { b: ['skola'], extra: true } },
+    people: { Fero: { b: ['kocky/mladsi'], note: 'n', place: 'Trnava?' }, 'Pani Učiteľka': { b: ['skola'], extra: true } },
   };
   const people = await collect(facts, { call, archiveDb: join(dir, 'archive.db'), discordDb: join(dir, 'discord.db'), whatsappDb: join(dir, 'wa.db'), exports });
   const map = build(people, facts, new Map([['421900', 'Jana Nováková']]), 5);
@@ -107,7 +107,7 @@ test('the map from the archive, the homeserver, the address book and an Instagra
   const byName = Object.fromEntries(map.people.map((x) => [x.name as string, x]));
   // janka has no branch and fewer than others_from messages, so she stays off the map.
   expect(Object.keys(byName).sort()).toEqual(['Ema', 'Fero', 'Pani Učiteľka']);
-  expect(byName.Fero).toMatchObject({ b: ['kocky/mladsi'], note: 'n' });
+  expect(byName.Fero).toMatchObject({ b: ['kocky/mladsi'], note: 'n', place: 'Trnava?' });
   expect(byName.Ema).toMatchObject({ b: ['kocky'] }); // Discord server's rule; Skupina's "~" alone would not put her there
   expect(byName['Pani Učiteľka']).toMatchObject({ b: ['skola'] });
   const jana = people.p.get('janka')!;

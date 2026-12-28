@@ -2,7 +2,7 @@
 process.env.TZ = 'Europe/Bratislava';
 import { describe, expect, test } from 'bun:test';
 import { Parser } from '../lib/args.ts';
-import { alarmFrom, Fail, fold, HttpError, iso, linkClassify, linksIn, type Matrix, occurrences, parseWhen, Rooms, ruleFrom, search, sizeOf, summary } from './weft.ts';
+import { alarmFrom, Fail, fold, HttpError, iso, linkClassify, linksIn, type Matrix, occurrences, parseWhen, Rooms, ruleFrom, search, sizeOf, summary, whom } from './weft.ts';
 import * as z from './zoned.ts';
 
 const GOLD = {
@@ -248,4 +248,24 @@ test('search without --chat or --net loads only matched rooms without /sync and 
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('weft people: starts of words over name, nickname, group and town, his corrections first', () => {
+  const map = {
+    branches: [{ id: 'skaut', name: 'Skauti', subs: [{ id: 'ba', name: 'Bratislavskí skauti' }] }, { id: 'kocky', name: 'Cubing' }],
+    people: [
+      { id: '1', name: 'jankaa', alias: ['Janka'], b: ['skaut/ba'], place: 'Bratislava?', last: '2026-10', n: 9, rooms: ['!a:x', 'archive:instagram:inbox/janka_1'] },
+      { id: '2', name: 'Eva Malá', b: ['kocky'], was: ['kocky'], last: '2026-12', n: 2 },
+      { id: '3', name: 'Oto Skrytý', b: ['kocky'], place: 'Bratislava' },
+    ],
+  };
+  const edits = { 1: { name: 'Jana Nová' }, 2: { place: 'Bratislava, Petržalka' }, 3: { hide: true } };
+  const names = (q: string) => whom(map, edits, q).map((p) => p.name);
+  expect(names('')).toEqual(['Eva Malá', 'Jana Nová']);
+  expect(names('petrz')).toEqual(['Eva Malá']);
+  expect(names('bratislava skaut')).toEqual(['Jana Nová']);
+  expect(names('JANKAA')).toEqual(['Jana Nová']);
+  expect(names('atislava')).toEqual([]);
+  expect(whom(map, edits, 'jana')).toMatchObject([{ alias: ['jankaa', 'Janka'], place: 'Bratislava?', groups: ['Bratislavskí skauti'], room: '!a:x' }]);
+  expect(whom(map, edits, 'eva')[0]!.groups).toEqual(['Cubing (predtým)']);
 });

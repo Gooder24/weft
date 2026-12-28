@@ -95,6 +95,10 @@ describe('search', () => {
     expect(search(c, 'zajtra', 10)).toEqual([]);
     expect(search(c, 'stará', 10).map((h) => h.room)).toEqual(['!room:test']);
     expect(search(c, '!!', 10)).toEqual([]);
+    // One chat's own: the newest hits of other chats never push its old ones out of the limit.
+    const all = search(c, 'ahoj', 500);
+    for (const room of new Set(all.map((h) => h.room as string))) expect(search(c, 'ahoj', 2, 1, room)).toEqual(all.filter((h) => h.room === room).slice(0, 2));
+    expect(search(c, 'ahoj', 5, undefined, 'archive:nikto')).toEqual([]);
   });
 
   test('hits of the same millisecond come by their ids, whichever was stored first', () => {

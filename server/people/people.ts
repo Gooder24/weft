@@ -10,7 +10,7 @@
 //   - Instagram's "Download your information" exports in ~/exports/instagram: who was in which Instagram group;
 //   - facts.json (PEOPLE_FACTS, ~/matrix-spike/people/facts.json; private, mode 600, never in git): the branches with
 //     their colours, which group chat belongs to which branch, and private per-person metadata (name, branches,
-//     relations, a note). "was" lists the branches a person used to be in (left a club): they stay on the map there,
+//     relations, a note, where they live: „?“ at the end when not sure). "was" lists the branches a person used to be in (left a club): they stay on the map there,
 //     marked as former, even while a group chat still puts them in.
 //
 // Karchi's own corrections in Weft (sk.karchi.friends.edits) are separate and never touched here. Names are compared
@@ -206,7 +206,7 @@ export async function collect(facts: Facts, src: Sources) {
       const chat = chats.get(cid);
       if (p && chat) {
         talked(p, [cid]);
-        if (chat[1]) p.rooms.add(chat[1]);
+        p.rooms.add(chat[1] ?? `archive:${cid}`); // an old chat without a live room opens too
       }
     } else {
       for (const x of others) people.touch(x, t.title);
@@ -285,7 +285,7 @@ export function build(people: People, facts: Facts, book: Map<string, string>, n
     out.push(compact({
       id: sha10(key), name,
       alias: [...p.names.keys()].filter((n) => n !== name).slice(0, 4), b: kept, sib: fact.sib,
-      was: was.filter((r) => kept.includes(r)), rel: fact.rel, note: fact.note, n: p.n,
+      was: was.filter((r) => kept.includes(r)), rel: fact.rel, note: fact.note, place: fact.place, n: p.n,
       sibq: fact.sibq, unsure: fact.unsure,
       first: month(p.first), last: month(p.last), rooms: sorted(p.rooms),
     }));
@@ -296,7 +296,7 @@ export function build(people: People, facts: Facts, book: Map<string, string>, n
     const b = fact.b as string[];
     out.push(compact({
       id: sha10(norm(name)), name: (truthy(fact.name) && fact.name) || name,
-      b: [...b, ...(pyIter(fact.was ?? []) as string[]).filter((r) => !b.includes(r))], was: fact.was, rel: fact.rel, note: fact.note, sib: fact.sib,
+      b: [...b, ...(pyIter(fact.was ?? []) as string[]).filter((r) => !b.includes(r))], was: fact.was, rel: fact.rel, note: fact.note, place: fact.place, sib: fact.sib,
     }));
   }
   out.sort((x, y) => (Number(y.n) || 0) - (Number(x.n) || 0));

@@ -9,7 +9,7 @@
 //   GET  /_archive/rooms/{room}/receipts?since=                         every receipt of others the archive saw
 //   GET  /_archive/rooms/{room}/people                                  Meta ghosts' names and usernames
 //   GET  /_archive/media/{id}[?w=320[&fit=scale]]                       a file or its thumbnail
-//   GET  /_archive/search?q=&limit=   GET /_archive/chats (X-Weft-Imports: importsStamp)   GET /_archive/stats?room=…
+//   GET  /_archive/search?q=&limit=&room=   GET /_archive/chats (X-Weft-Imports: importsStamp)   GET /_archive/stats?room=…
 //   GET  /_archive/discord/{dms,channels,people}
 //   POST /_archive/chats/link {chat, room}   POST /_archive/beeper/{upload,plan,import,forget}
 import type { Database } from 'bun:sqlite';
@@ -241,7 +241,7 @@ export class Archive {
         return fail(400, 'limit is a number');
       }
       void this.c; // db(), as for stats
-      return json({ results: await this.queries.ask({ op: 'search', text: args.get('q') ?? '', limit }) });
+      return json({ results: await this.queries.ask({ op: 'search', text: args.get('q') ?? '', limit, room: args.get('room') }) });
     }
     return this.messages(room(m), args);
   }

@@ -22,6 +22,8 @@ export const TOOLS: Tool[] = [
   { name: 'search', description: 'Messages containing the words, newest first.',
     props: { words: { type: 'string' }, chat: CHAT, limit: { type: 'integer' } }, required: ['words'],
     argv: (a) => ['search', ...opt('--chat', a.chat), ...opt('-n', a.limit).map((x) => x.replace('=', '')), '--', String(a.words)] },
+  { name: 'people', description: 'Who he knows: where they live, from where he knows them, when they last wrote. Words are starts of a name, a group or a town.',
+    props: { words: { type: 'string' }, limit: { type: 'integer' } }, argv: (a) => ['people', ...opt('-n', a.limit).map((x) => x.replace('=', '')), ...(a.words ? ['--', String(a.words)] : [])] },
   { name: 'draft', description: 'Leaves a reply in his stash (Odložené), when he asked for that. It is not sent; there is no tool that sends.', writes: true,
     props: { chat: CHAT, text: { type: 'string' } }, required: ['chat', 'text'],
     argv: (a, by) => ['draft', ...opt('--by', by), '--', String(a.chat), String(a.text)] },

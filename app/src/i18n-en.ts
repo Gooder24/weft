@@ -963,6 +963,8 @@ export default {
   "Nikto taký na mape nie je.": "Nobody like that is on the map.",
   "Meno a priezvisko": "First and last name",
   "Premenovať": "Rename",
+  "Býva": "Lives in",
+  "mesto, na konci ? keď to nie je isté": "town, end with ? if not sure",
   "Zaradené podľa pár správ, nemusí sedieť. Oprav vetvy nižšie.": "Placed by a few messages, may be off. Fix the branches below.",
   "Asi súrodenci (rovnaké priezvisko): ": "Probably siblings (same surname): ",
   "Súrodenci: ": "Siblings: ",

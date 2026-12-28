@@ -546,15 +546,15 @@ const SEARCH_WALK = 1000;
  *  The full-text index is asked once, for the matches' rowids. A rare word's few are then looked up and sorted. A
  *  common one („to“ starts 40 thousand messages) would have all of them joined, filtered and sorted for the newest
  *  `limit`: from `walkFrom` matches on, the messages are read newest first through messages_ts instead and only
- *  checked against the rowids, stopping at the limit. Both give the same rows in the same order. */
-export function search(c: Database, text: string, limit: number, walkFrom = SEARCH_WALK) {
+ *  checked against the rowids, stopping at the limit. Both give the same rows in the same order. `room` keeps one chat. */
+export function search(c: Database, text: string, limit: number, walkFrom = SEARCH_WALK, room: string | null = null) {
   const words = text.match(WORD) ?? [];
   if (!words.length) return [];
   const match = words.map((w) => `"${w.replaceAll('"', '""')}"*`).join(' AND ');
   // The rowids stay in SQLite's own JSON text: handed back to the next query, never parsed here.
   const [n, rowids] = c.query('SELECT count(*), json_group_array(rowid) FROM messages_fts WHERE messages_fts MATCH ?').values(match)[0] as [number, string];
   if (!n) return [];
-  const walk = n >= walkFrom && c.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'messages_ts'").get() !== null;
+  const walk = !room && n >= walkFrom && c.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'messages_ts'").get() !== null;
   // Where a room's exports are also on the homeserver or among the bridge's pages: asked per room of a hit, once.
   const floors = new Map<string, number | undefined>();
   const floorOf = (room: string) => {
@@ -572,8 +572,8 @@ export function search(c: Database, text: string, limit: number, walkFrom = SEAR
       SELECT m.id AS id, COALESCE(c.room,'archive:'||c.id) AS room, m.ts AS ts, m.sender AS sender, m.me AS me, m.body AS body, c.source AS source
       FROM messages m ${walk ? 'INDEXED BY messages_ts' : ''} JOIN chats c ON c.id = m.chat
       WHERE m.rowid IN (SELECT value FROM json_each(?)) AND c.source != 'matrix' AND ${HISTORY_VISIBLE}
-        AND (c.source != 'messenger-export' OR NOT ${NATIVE_DUPLICATE})
-      ORDER BY m.ts DESC, m.id DESC`).iterate(rowids) as IterableIterator<Hit>) {
+        AND (c.source != 'messenger-export' OR NOT ${NATIVE_DUPLICATE}) ${room ? "AND COALESCE(c.room,'archive:'||c.id) = ?" : ''}
+      ORDER BY m.ts DESC, m.id DESC`).iterate(...(room ? [rowids, room] : [rowids])) as IterableIterator<Hit>) {
     if (!['bridge', 'matrix', 'messenger-export', 'history'].includes(r.source)) {
       const floor = floorOf(r.room);
       if (floor !== undefined && r.ts >= floor) continue;

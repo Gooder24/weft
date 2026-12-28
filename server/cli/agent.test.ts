@@ -196,6 +196,12 @@ describe('one chat', () => {
     const { out } = await weft(['chats', '--net', 'instagram', '--json']);
     expect(out.trim().split('\n')).toHaveLength(2 + (JSON.parse(out) as unknown[]).length);
   });
+  test('search in a chat only the archive has asks the archive for that chat, never the homeserver', async () => {
+    const { code, err } = await weft(['search', 'dávno', '--chat', 'archive:instagram:inbox/ivan_1']);
+    expect([code, err]).toEqual([0, '']);
+    expect(asked).toContain('GET /_archive/search');
+    expect(asked).not.toContain('POST /search');
+  });
   test('search --net keeps one network and refuses an unknown one', async () => {
     const [m, w, bad] = await Promise.all([weft(['search', 'Prídem', '--net', 'messenger']), weft(['search', 'Prídem', '--net', 'whatsapp']), weft(['search', 'x', '--net', 'insta'])]);
     expect(m.out).toContain('Ivan Starý');
