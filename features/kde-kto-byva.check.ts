@@ -12,6 +12,10 @@ export default async function ({ page, key }: Weft) {
   const put = (type: string, content: unknown) => page.evaluate(async ([t, c]) => (await fetch(`/_matrix/client/v3/user/me/account_data/${t}`, {
     method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('ep_token')}` }, body: JSON.stringify(c) })).ok, [type, content] as const);
   if (!(await put('sk.karchi.friends', MAP))) fail('mapa sa na falošný server neuložila');
+  // The first start on a device, with the old chats on their way for a while: the open card waits for them.
+  await page.evaluate(() => fetch('/_archive/test/late', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ms: 4000 }) }));
+  const cdp = await page.createCDPSession();
+  await cdp.send('Storage.clearDataForOrigin', { origin: new URL(page.url()).origin, storageTypes: 'indexeddb' });
   await page.reload();
   await page.waitForSelector('.side .item', { timeout: 20000 }).catch(() => fail('inbox sa po načítaní neukázal'));
   await key('Control+m');
@@ -30,6 +34,7 @@ export default async function ({ page, key }: Weft) {
   await page.keyboard.type('pezinok');
   await until(page, () => document.querySelector<HTMLInputElement>('.pplace')?.value === 'Pezinok', 'mapa človeka podľa nového mesta nenájde');
   // An old chat no bridge has as a room (the pretend archive's „Lucka Nováková“) opens from the card too.
+  await until(page, () => [...document.querySelectorAll('.pacts button')].some((b) => b.textContent === 'Otvoriť chat'), 'keď staré chaty dorazia, otvorená karta nedostane „Otvoriť chat“');
   await clickText(page, '.pacts button', 'Otvoriť chat');
   await until(page, () => !document.querySelector('.psearch') && !!document.querySelector('.chat .msg, .msgs .msg, .msg'), 'z karty sa starý chat, ktorý je len v archíve, neotvorí');
 }

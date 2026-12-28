@@ -1018,6 +1018,8 @@ export class World {
 
   /** Mail threads whose newest mail „arrives“ now (POST /_archive/test/arrive {cid}): a check of what waits. */
   arrived = new Map<string, number>();
+  /** How long the archive's list of chats takes, in ms (POST /_archive/test/late {ms}): a slow start. */
+  archiveLate = 0;
   archiveChats() {
     const old = this.linked.has(OLD_IG.chat) ? [] : [{ id: OLD_IG.chat, network: 'instagram', title: OLD_IG.title, to: { app: 'instagram', query: OLD_IG.query },
       last: { id: 'arch-ig-1', ts: this.now - OLD_IG.messages[1]![0] * MIN, sender: 'Ty', me: true, body: OLD_IG.messages[1]![2], preview: true } }];
@@ -1527,6 +1529,8 @@ location.replace('/');
       // as the archive: its imports stamp beside the list, and `end` under the last page of a chat no bridge serves
       if (path.startsWith('/_archive/') && /\bweft_guest=1\b/.test(req.headers.get('Cookie') || '')) return json({ error: 'not found' }, 404);
       if (path === '/_archive/test/arrive' && req.method === 'POST') { const { cid } = await req.json() as { cid: string }; world.arrived.set(cid, Date.now()); return json({}); }
+      if (path === '/_archive/test/late' && req.method === 'POST') { world.archiveLate = (await req.json() as { ms: number }).ms; return json({}); }
+      if (path === '/_archive/chats' && world.archiveLate) await Bun.sleep(world.archiveLate);
       if (path === '/_archive/chats') { // as the archive: 304 to the tag of an unchanged list
         const chats = world.archiveChats(), body = JSON.stringify({ chats }), tag = `"${Bun.hash(body).toString(36)}"`;
         const same = req.headers.get('If-None-Match') === tag, was = world.archiveMarks.get(u.searchParams.get('since') ?? '');
