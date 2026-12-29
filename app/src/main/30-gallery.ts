@@ -600,7 +600,7 @@ export function bubbleKept(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   if (hit?.sig === sig && hit.el.isConnected) return ref(hit.el);
   setMediaAwaited(false);
   const el = bubbleView(r, m, ev, grouped, group, sug, read, more);
-  if (ev.pending || ev.waiting || mediaAwaited || ev.content?.msgtype === 'm.audio') { bubbleMemo.delete(id); return el; }
+  if (ev.pending || ev.waiting || mediaAwaited || contentOf(m, ev).msgtype === 'm.audio') { bubbleMemo.delete(id); return el; }
   const memo = { sig, el };
   el._live = (live) => { if (bubbleMemo.get(id) === memo) memo.el = live; };
   bubbleMemo.set(id, memo);

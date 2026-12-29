@@ -352,7 +352,13 @@ export function chatNearTop(r: Room) {
   }
   t.holder.revealOlder = true;
   const next = t.parts.filter((x) => !x.historyDone).sort((a, b) => oldestTs(b) - oldestTs(a))[0];
-  if (next) loadRoomHistory(next);
+  if (!next) return;
+  // A page of nothing but the chat's changes (73-chat-changes.ts) leaves the chat as it was, so no scroll asks for the next.
+  const before = roomModel(next);
+  void Promise.resolve(loadRoomHistory(next)).then(() => {
+    const now = roomModel(next);
+    if (S.selected === r.id && now.messages.length === before.messages.length && now.infos.length > before.infos.length) chatNearTop(r);
+  });
 }
 
 /** A message not seen yet counts 48 px (content-visibility in app.css). The chat is put on a place only once the

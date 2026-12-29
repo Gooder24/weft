@@ -9,6 +9,7 @@
 //   GET  /_archive/rooms/{room}/receipts?since=                         every receipt of others the archive saw
 //   GET  /_archive/rooms/{room}/people                                  Meta ghosts' names and usernames
 //   GET  /_archive/media/{id}[?w=320[&fit=scale]]                       a file or its thumbnail
+//   GET  /_archive/voice/{message id}                                   a Messenger or Instagram voice message kept without its file
 //   GET  /_archive/search?q=&limit=&room=   GET /_archive/chats (X-Weft-Imports: importsStamp)   GET /_archive/stats?room=…
 //   GET  /_archive/discord/{dms,channels,people}
 //   POST /_archive/chats/link {chat, room}   POST /_archive/beeper/{upload,plan,import,forget}
@@ -19,7 +20,7 @@ import { homeserver, MINT, q, tokenLogin, type Call } from '../lib/hs.ts';
 import { fail, json } from '../lib/http.ts';
 import { isRecord, parseQs, PY_SPACE, pyDumps, pyInt, pySlice, unquote } from '../lib/py.ts';
 import { Beeper, BadPiece, DiskFull, ImportFailed, NoUpload, OtherOffset, TooLong } from './beeper.ts';
-import { BridgeDown, bridgeState, fetchMore, fetchOutlookFile, StillEmpty, type Bridges } from './bridges.ts';
+import { BridgeDown, bridgeState, fetchMore, fetchOutlookFile, StillEmpty, voiceFile, type Bridges } from './bridges.ts';
 import { acceptsGzip, askable, DISCORD_CDN, etagMatches, exportUntil, indexDiscordMedia, linkChat, mediaName, messageExtras, monthCounts,
   NATIVE_DUPLICATE, historyPage, PROTOCOLS, roomExportEnd, roomMedia, roomPeople, roomReceipts } from './core.ts';
 import { open, write } from './db.ts';
@@ -200,7 +201,8 @@ export class Archive {
     const rc = /^\/_archive\/rooms\/([^/]+)\/receipts$/.exec(path);
     const pp = /^\/_archive\/rooms\/([^/]+)\/people$/.exec(path);
     const dc = ['/_archive/discord/dms', '/_archive/discord/channels', '/_archive/discord/people'].includes(path);
-    if (!(m || g || f || rc || pp || dc) && !['/_archive/search', '/_archive/chats', '/_archive/stats'].includes(path)) return fail(404, 'not found');
+    const vo = /^\/_archive\/voice\/([^/]+)$/.exec(path);
+    if (!(m || g || f || vo || rc || pp || dc) && !['/_archive/search', '/_archive/chats', '/_archive/stats'].includes(path)) return fail(404, 'not found');
     if (!(await this.karchi(req))) return fail(401, 'not Karchi');
     const all = parseQs(query);
     if (path === '/_archive/stats') {
@@ -215,6 +217,7 @@ export class Archive {
     if (dc) return this.discordRoute(path.slice(path.lastIndexOf('/') + 1), args);
     if (g) return this.gallery(room(g), args);
     if (f) return this.mediaFile(pyInt(f[1]!), args);
+    if (vo) return this.voice(unquote(vo[1]!));
     if (rc) {
       let since: number;
       try {
@@ -407,6 +410,18 @@ export class Archive {
       log('archive: media', ident, errText(e));
       return fail(502, 'cannot read the file');
     }
+  }
+
+  private async voice(id: string) {
+    let row: number | null;
+    try {
+      row = await voiceFile(this.c, this.bridges, id, this.owner!);
+    } catch (e) {
+      if (!(e instanceof BridgeDown)) throw e;
+      log('archive: voice', errText(e));
+      return fail(502, 'the bridge cannot fetch now');
+    }
+    return row === null ? fail(404, 'no such voice message') : this.mediaFile(row, new Map());
   }
 
   /** Weft found the person of an old chat on a bridge: the conversation's history then belongs to that room. Karchi

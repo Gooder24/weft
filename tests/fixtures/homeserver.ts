@@ -379,8 +379,18 @@ const FILES: [string, ArrayBuffer, string][] = [
   ['av-tomas-w', png('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO4U2GDFTEMLQkAOxFkASW8RxQAAAAASUVORK5CYII='), 'image/png'],
   ['foto1', PNG, 'image/png'], ['video1', bytes('video'), 'video/mp4'], ['video1t', PNG, 'image/png'],
   ['hlas1', bytes('hlas'), 'audio/ogg'], ['subor1', bytes('trasa'), 'application/gpx+xml']];
+/** A voice message of the archive: three seconds of a tone that swells and fades, so a player has something to play. */
+const OLD_VOICE = (() => {
+  const rate = 8000, n = rate * 3, out = new DataView(new ArrayBuffer(44 + n * 2));
+  [...'RIFF'].forEach((c, i) => out.setUint8(i, c.charCodeAt(0))); out.setUint32(4, 36 + n * 2, true);
+  [...'WAVEfmt '].forEach((c, i) => out.setUint8(8 + i, c.charCodeAt(0))); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+  [...'data'].forEach((c, i) => out.setUint8(36 + i, c.charCodeAt(0))); out.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) out.setInt16(44 + i * 2, Math.sin(i / 6) * Math.abs(Math.sin(i / 2600)) * 6000, true);
+  return out.buffer;
+})();
 const ARCHIVE_FILES: Record<string, [ArrayBuffer, string]> = { 7001: [PNG, 'image/png'], 7002: [bytes('%PDF-1.4'), 'application/pdf'], 7003: [bytes('stary'), 'application/octet-stream'], 7004: [PNG, 'image/png'],
-  7005: [PNG, 'image/png'], 7006: [bytes('docx'), 'application/octet-stream'] };
+  7005: [PNG, 'image/png'], 7006: [bytes('docx'), 'application/octet-stream'], 7010: [OLD_VOICE, 'audio/wav'] };
 /** Pictures the archive can make no thumbnail of (too large to decode there): the whole file comes, `?w=` answers 415. */
 const NO_THUMBNAIL = new Set(['7004']);
 /** An old Instagram chat of the export only the archive has: its folder ends with the thread's id, which the bridge
@@ -633,6 +643,29 @@ export class World {
     if (avatar) r.state.push(this.event(rid, ME, Date.now(), 'm.room.avatar', { url: avatar }, ''));
     this.change(rid, 'join', null);
     return rid;
+  }
+  /** Old history the archive has of live rooms (oldHistory), by room. */
+  old = new Map<string, Json[]>();
+  /** Two Messenger chats, „Turistický oddiel“ and Hugo Benko, with old history as the archive has it (GET /_demo/oldhistory):
+   *  voice messages with a file and without one, and lines the network wrote about the chat itself among what people said. */
+  oldHistory() {
+    const b = BRIDGES.messenger!, hugo: [string, string] = [`@facebook_190011:${HS}`, 'Hugo Benko'], ela: [string, string] = [`@facebook_190012:${HS}`, 'Ela Kováčová'], ivo: [string, string] = [`@facebook_190013:${HS}`, 'Ivo Tichý'];
+    const chat = (id: string, people: [string, string][], name: string | undefined, last: string, old: [string, number, string | null, string, Json?][]) => {
+      const rid = `!${id}:${HS}`;
+      const r = this.room(rid, ME, people, name, { bridgebot: `@facebookbot:${HS}`, protocol: { id: b[0], displayname: b[1] }, channel: { id, displayname: name ?? people[0]![1] } });
+      r.timeline.push(this.event(rid, people[0]![0], Date.now() - 2 * MIN, 'm.room.message', { msgtype: 'm.text', body: last }));
+      this.old.set(rid, old.map(([mid, ago, who, body, more]) => ({ id: `bridge:${rid}:fb:${mid}`, ts: this.now - ago * MIN, sender: who ?? '', me: who === null, body, ...more })));
+      this.change(rid, 'join', null);
+      return rid;
+    };
+    const day = DAY / MIN, voice = '[Zvuková správa]', file = { files: [{ id: 7010, name: 'audioclip.wav', kind: 'audio', mime: 'audio/wav', size: OLD_VOICE.byteLength, here: true, dur: 3000 }] };
+    return [chat('turisti', [hugo, ela, ivo], 'Turistický oddiel', 'Tak v sobotu o ôsmej', [
+      ['o1', 90 * day, 'Hugo Benko', 'Zakladám nám skupinu na túry'], ['o2', 90 * day - 1, 'Hugo Benko', 'Hugo Benko added Ela Kováčová and Ivo Tichý to the group.'],
+      ['o3', 80 * day, 'Ela Kováčová', 'Ela Kováčová changed the group photo.'], ['o4', 80 * day - 2, 'Ela Kováčová', 'Pekná fotka, nie?'],
+      ['o5', 80 * day - 3, 'Ivo Tichý', 'Reacted 😂 to your message'], ['o6', 60 * day, 'Ivo Tichý', voice, file], ['o7', 60 * day - 4, 'Hugo Benko', voice],
+      ['o8', 60 * day - 5, null, 'Vypočujem doma'], ['o9', 40 * day, 'Hugo Benko', 'Hugo Benko nastavil prezývku pre Ivo Tichý na Ivko.'],
+      ['o10', 40 * day - 1, 'Ivo Tichý', 'Ivo Tichý got a new badge.', { note: true }], ['o11', 40 * day - 2, 'Ela Kováčová', 'V nedeľu má pršať']]),
+    chat('hugo', [hugo], undefined, 'Dík za požičanie', [['h1', 50 * day, 'Hugo Benko', 'Hugo changed the theme to Ocean.'], ['h2', 50 * day - 1, 'Hugo Benko', 'Požičiaš mi čelovku?'], ['h3', 50 * day - 2, null, voice, file]])];
   }
   /** An Instagram group without a picture of its own, two of its people with theirs (GET /_demo/facegroup). */
   faceGroup() {
@@ -1038,7 +1071,7 @@ export class World {
     if (room === OLD_IG.chat || room === this.linked.get(OLD_IG.chat)) {
       return OLD_IG.messages.map(([ago, sender, body], i) => ({ id: `arch-ig-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body }));
     }
-    const more = this.more.messages?.(room);
+    const more = this.old.get(room) ?? this.more.messages?.(room);
     if (more) return more;
     const m = MAIL.find(([net, cid]) => room === `archive:${net}:demo-${cid}`);
     return m ? m[3].map(([ago, sender, body, files], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, ...(files ? { files: this.files(files) } : {}) })) : [];
@@ -1501,6 +1534,7 @@ location.replace('/');
       if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
       if (path === '/_demo/basics') return json({ nets: world.basics() });
       if (path === '/_demo/facegroup') return json({ room: world.faceGroup() });
+      if (path === '/_demo/oldhistory') return json({ rooms: world.oldHistory() });
       if (path === '/_demo/groups') return json({ groups: world.groups });
       if (path === '/_demo/mscal') { if (u.searchParams.has('consent')) world.ms.consent = u.searchParams.get('consent') === '1'; return json(world.ms.ops); }
       if (path === '/_demo/joinlag') { world.joinLag = Number(u.searchParams.get('ms')) || 0; return json({ joinLag: world.joinLag }); }
@@ -1566,6 +1600,11 @@ location.replace('/');
         if (got && u.searchParams.has('w') && NO_THUMBNAIL.has(kept[1]!)) return json({ error: 'no thumbnail of this file' }, 415);
         if (got && Number(kept[1]) >= 7005) world.fetched.add(kept[1]!); // asus keeps what it took
         return got ? new Response(got[0], { headers: { 'Content-Type': got[1] } }) : json({ error: 'no such file' }, 404);
+      }
+      if (path.startsWith('/_archive/voice/')) { // an old voice message kept without its file: the bridge brings it now
+        const id = decodeURIComponent(path.slice('/_archive/voice/'.length));
+        world.asked.push(`/_archive/voice/${id}`);
+        return [...world.old.values()].flat().some((m) => m.id === id) ? new Response(OLD_VOICE, { headers: { 'Content-Type': 'audio/wav' } }) : json({ error: 'no such voice message' }, 404);
       }
       if (path === '/_archive/search') return json({ results: world.more.search?.(u.searchParams.get('q') ?? '') ?? [] });
       if (path === '/_archive/chats/link' && req.method === 'POST') {

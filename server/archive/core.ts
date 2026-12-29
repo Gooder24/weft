@@ -1,6 +1,7 @@
 // What the archive answers, read from archive.db (archive.py's functions of the same names, same SQL): old
 // conversations, a room's older messages and their files, search, the gallery, a person's counts, read receipts.
 import { Database } from 'bun:sqlite';
+import { chatNote } from '../../app/src/chat-note.ts';
 import { findCode } from '../../app/src/mail-code.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -177,10 +178,20 @@ export function messageFiles(c: Database, ids: string[]) {
   return out;
 }
 
-/** {message id: {files?, poll?, body?}} for archive rows: a poll result's own words replace its placeholder. */
+/** Which of the messages the bridge said the network itself wrote (chat_notes). */
+function noted(c: Database, ids: string[]) {
+  const out = new Set<string>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    for (const [id] of c.query(`SELECT message FROM chat_notes WHERE message IN (${chunk.map(() => '?').join(',')})`).values(...chunk)) out.add(String(id));
+  }
+  return out;
+}
+
+/** {message id: {files?, poll?, body?, note?}} for archive rows: a poll result's own words replace its placeholder. */
 export function messageExtras(c: Database, ids: string[]) {
-  const files = messageFiles(c, ids), polls = messagePolls(c, ids);
-  return new Map(ids.map((i) => [i, { ...(files.has(i) ? { files: files.get(i) } : {}), ...(polls.get(i) ?? {}) }]));
+  const files = messageFiles(c, ids), polls = messagePolls(c, ids), notes = noted(c, ids);
+  return new Map(ids.map((i) => [i, { ...(files.has(i) ? { files: files.get(i) } : {}), ...(polls.get(i) ?? {}), ...(notes.has(i) ? { note: true } : {}) }]));
 }
 
 // ---------------------------------------------------------------- homeserver messages
@@ -367,6 +378,18 @@ export function conversations(c: Database) {
       WHERE (c.room IS NULL OR c.room LIKE 'archive:%') AND m.id=(
           SELECT x.id FROM messages x WHERE x.chat=c.id AND x.id NOT IN (SELECT id FROM mail_gone) ORDER BY x.ts DESC,x.id DESC LIMIT 1)
       ORDER BY m.ts DESC,c.id`).values();
+  // A chat's row shows what somebody wrote, not that its photo changed (app/src/chat-note.ts).
+  const isNote = (id: unknown, body: unknown) => chatNote(String(body)) || c.query('SELECT 1 FROM chat_notes WHERE message = ?').get(String(id)) !== null;
+  let moved = false;
+  for (const r of rows) {
+    if (r[1] === 'gmail' || r[1] === 'outlook' || !isNote(r[4], r[8])) continue;
+    const said = c.query('SELECT id, ts, sender, me, substr(body,1,500) FROM messages WHERE chat = ? ORDER BY ts DESC, id DESC LIMIT 200')
+      .values(String(r[0])).find(([id, , , , body]) => !isNote(id, body));
+    if (!said) continue;
+    r.splice(4, 5, ...said);
+    moved = true;
+  }
+  if (moved) rows.sort((a, b) => Number(b[5]) - Number(a[5]) || (String(a[0]) < String(b[0]) ? -1 : 1));
   // Joined old chats are one conversation, under its newest chat's name; Meta's export may spell a name decomposed.
   const seen = new Set<string>();
   const out: Json[] = [];
@@ -572,12 +595,13 @@ export function search(c: Database, text: string, limit: number, walkFrom = SEAR
       SELECT m.id AS id, COALESCE(c.room,'archive:'||c.id) AS room, m.ts AS ts, m.sender AS sender, m.me AS me, m.body AS body, c.source AS source
       FROM messages m ${walk ? 'INDEXED BY messages_ts' : ''} JOIN chats c ON c.id = m.chat
       WHERE m.rowid IN (SELECT value FROM json_each(?)) AND c.source != 'matrix' AND ${HISTORY_VISIBLE}
-        AND (c.source != 'messenger-export' OR NOT ${NATIVE_DUPLICATE}) ${room ? "AND COALESCE(c.room,'archive:'||c.id) = ?" : ''}
+        AND m.id NOT IN (SELECT message FROM chat_notes) AND (c.source != 'messenger-export' OR NOT ${NATIVE_DUPLICATE}) ${room ? "AND COALESCE(c.room,'archive:'||c.id) = ?" : ''}
       ORDER BY m.ts DESC, m.id DESC`).iterate(...(room ? [rowids, room] : [rowids])) as IterableIterator<Hit>) {
     if (!['bridge', 'matrix', 'messenger-export', 'history'].includes(r.source)) {
       const floor = floorOf(r.room);
       if (floor !== undefined && r.ts >= floor) continue;
     }
+    if (chatNote(r.body)) continue; // about the chat, not what somebody wrote
     out.push({ id: r.id, room: r.room, ts: r.ts, sender: r.sender, me: Boolean(r.me), body: r.body });
     if (out.length >= limit) break;
   }

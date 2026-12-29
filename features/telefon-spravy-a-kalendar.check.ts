@@ -23,6 +23,7 @@ export default async function ({ page, openChat, base }: Weft) {
   await page.click('.chat .back');
   await until(page, () => !!document.querySelector<HTMLElement>('.sidelist')?.offsetHeight, 'Zo chatu sa nedá vrátiť na zoznam');
   await until(page, () => [...document.querySelectorAll('.sidelist .item')].some((x) => x.textContent?.includes('Prichod o siedmej')), 'Po návrate z chatu chýba v zozname správa, ktorá medzitým prišla');
+  await page.waitForSelector('.mailbtn', { timeout: 10000 }).catch(() => fail('nad inboxom nie je riadok Maily')); // it comes with the archive's answer
   await page.click('.mailbtn');
   await until(page, () => !!document.querySelector<HTMLElement>('.mailpane')?.offsetHeight && !!document.querySelector<HTMLElement>('.sidelist')?.offsetHeight, 'V Mailoch na telefóne nie je zoznam odosielateľov');
   await page.click('button.boxname');

@@ -9,7 +9,7 @@ import { byCodePoint, byPathParts, readText, splitLines, WORD } from './text.ts'
 const APP = join(import.meta.dir, '..', 'app', 'src');
 // mirror-text.ts: what a group's copy says to the people in it, always Slovak; the sentences Weft itself shows are in main/.
 const FILES = [...new Bun.Glob('**/*.ts').scanSync({ cwd: APP, dot: true })]
-  .filter((p) => !['i18n.ts', 'i18n-en.ts', 'sw.ts', 'automatizacie.ts', 'mirror-text.ts'].includes(p.split('/').at(-1)!))
+  .filter((p) => !['i18n.ts', 'i18n-en.ts', 'sw.ts', 'automatizacie.ts', 'mirror-text.ts', 'chat-note.ts'].includes(p.split('/').at(-1)!))
   .sort(byPathParts)
   .map((p) => join(APP, p));
 const SK = /[áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ]/u;

@@ -2,7 +2,7 @@ import { canCategorize, editCommunities } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, Child, Entry, LinkApp, Login, MailDraft, Overlay, Room, StashFile } from '../types.ts';
 import { icon } from '../icons.ts';
-import { addPeopleItem, msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileInput, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon, renderMail } from './all.ts';
+import { changesItem, addPeopleItem, msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileInput, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon, renderMail } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -283,6 +283,7 @@ export function menuView(o: Overlay) {
       // The members list, also where there is no mouse to rest on the group's name.
       room && e.key === selKey() && !dmPartner(room) && joinedPeople(room).length && !connectorProfile(room)
         ? item(icon('users'), T('Členovia'), null, () => openMembers(room, document.querySelector<HTMLElement>('[data-members="head"]')!, false, true)) : null,
+      ((x) => (x ? item(icon('clipboard-note'), x.label, null, x.run) : null))(e.key === selKey() ? changesItem(S.rooms.get(S.selected!)) : null),
       canCategorize(e) ? item(icon('users'), T('Spoločenstvá'), null, () => editCommunities(e)) : null,
       room && !room.archiveOnly ? item(icon('label'), T('Prezývka…'), null, () => openNick(e)) : null,
       room ? item(icon('fill'), T('Farba chatu…'), null, () => openChatLook(e)) : null,

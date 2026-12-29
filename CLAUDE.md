@@ -32,7 +32,10 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   archive.db first. `server/archive/import-messenger-from-x270` (deployed beside it) takes Messenger's export from x270.
   Photos stored twice (a bridged one is in the homeserver's media and in the archive's) share their blocks on btrfs:
   `dedupe.ts`, weekly by `matrix-spike-archive-dedupe.timer`; the kernel compares the bytes, no file changes.
-  Check `bun test server/archive`.
+  Old voice messages play like new ones (`archivedVoice`; Karchi, 2026-12-29): one the bridges' older pages brought without
+  its file is asked for only once he plays it (`GET /_archive/voice/<message id>`, one page of the bridge's history,
+  `voiceFile`); the bridges keep them with `server/bridges/meta-weft-voice.patch`. Checks: `bun test server/archive`,
+  `features/stare-hlasovky-sa-prehraju`.
 - `app/` is the live client: TypeScript without a framework in `app/src/` (`app.ts` the entry, `main/NN-*.ts` the
   sections of the old app.js in their order through the barrel `main/all.ts`, beside them the modules that were files
   of their own: calendar, stash, when, feed, board…), static files (`app.css`, `index.html`, icons, fonts) beside it.
@@ -196,7 +199,9 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   app.js); Weft and `weft` call `/weft/<what>` first and the Python bridge's `/<what>` on its 404. The Python bridge
   is in git until d553aa4 (`server/edupage/bridge.py`); its state stays in asus `~/matrix-spike/edupage/state/`.
   `weft-import` (in that repo) took its state over: the login, the room as the portal, every message and notice by its
-  EduPage id, people, kept items, attachments and the Testy and timetable records. The archive keeps the EduPage
+  EduPage id, people, kept items, attachments and the Testy and timetable records. A refused sign-in is tried again (the
+  next poll, an hour, then every 6 hours) and Karchi is asked only from the second refusal, so one bad answer of EduPage
+  no longer disconnects him (2026-12-29). The archive keeps the EduPage
   history it collected from the Python bridge before; it collects no more. Checks: the bridge's own tests in its repo (`go test ./...`,
   `TUWUNEL=… go test ./tests/e2e`), Weft against it `tests/edupage/go_ui.ts` (a throwaway Tuwunel and the bridge's
   stand-in for edupage.org), `overenie/edupage/edits.cjs`, `overenie/edupage-komu/`.
@@ -850,6 +855,12 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   confirmation sends nothing more; step 4 shows what went, answers (held ones say only that they came) and yes/no/maybe
   (A/N/M correct it). `app/src/broadcast.ts` + the „Rozoslať (beta)“ section of app.js; design
   `docs/navrhy/2026-11-rozoslat/`. Checks: `overenie/rozoslat/run.sh`, `tests/broadcast/`.
+- What a network writes about a chat itself (a new photo, a nickname, who came or left, a vote, „Reacted … to your
+  message“) is never among its messages (Karchi, 2026-12-29: „dávať do infa a nie ako message“): it stands under „Zmeny v
+  chate“ in the group's members list, the open chat's menu and a person's profile (`app/src/main/73-chat-changes.ts`).
+  Old history is told by its words (`app/src/chat-note.ts`, also in the archive's chat list and both searches) or by the
+  bridge's `admin` mark (archive.db `chat_notes`); calls stay in the chat. Checks: `bun test tests/chat-note`,
+  `features/oznamy-v-infe`.
 - Voice messages play from the keyboard too: Space or K on the player, ← → 5 s, Ctrl+S downloads, and Ctrl+Shift+Space
   anywhere plays or pauses the one in hand (else the open chat's first unheard; heard ones are kept per device in
   localStorage `ep_voice_heard`). The one in hand keeps playing in other chats under a bar above the inbox (pause,

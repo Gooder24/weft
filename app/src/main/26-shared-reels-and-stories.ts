@@ -191,9 +191,11 @@ export async function download(mxc: string, name?: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
 }
 
-export const ARCHIVE_URL = /^archive:\d+$/;
+/** A file of the archive (`archive:<row>`), or an old voice message whose file it takes from the network once played (`archive:voice:<message id>`). */
+export const ARCHIVE_URL = /^archive:(?:\d+$|voice:)/;
 /** Where a file (a thumbnail of `size` px, 0: the whole file) is asked for: the homeserver, or the archive. */
 export function mediaPath(url: string, size = 0) {
+  if (url.startsWith('archive:voice:')) return `/_archive/voice/${q(url.slice(14))}`;
   if (ARCHIVE_URL.test(url)) return `/_archive/media/${url.slice(8)}${!size ? '' : size <= 96 ? '?w=320' : '?w=480&fit=scale'}`;
   const [server, id] = url.slice(6).split('/') as [string, string];
   return size

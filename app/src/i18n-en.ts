@@ -2546,4 +2546,7 @@ export default {
   "V skupine": "In the group",
   "S nikým takým tu nemáš chat. Najprv im napíš (Ctrl+N), potom ich pridáš.": "You have no chat with anyone like that here. Write to them first (Ctrl+N), then add them.",
   "Pridať človeka do skupiny…": "Add someone to the group…",
+  "Zmeny v chate": "Changes in the chat",
+  "Zmeny v chate ({})": "Changes in the chat ({})",
+  "Staršie sa ukážu, keď v chate prejdeš na staršie správy.": "Older ones appear once you go back to older messages in the chat.",
 };

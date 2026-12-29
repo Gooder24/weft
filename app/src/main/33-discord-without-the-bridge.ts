@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { CallError, Entry, MergedTimeline, Obj, Room, RoomModel } from '../types.ts';
-import { addPeopleItem, focusBox, peopleChanged, msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, attachChips, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, emojiNameOf, endEdit, entryOf, fileInput, h, inTime, isChat, isLiveLogin, joinedPeople, loadContacts, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon, renderChatSoon, renderChat, afterEvents } from './all.ts';
+import { changesItem, addPeopleItem, focusBox, peopleChanged, msChannelHint, mirrorCopyOf, DC_ANNOUNCEMENTS, LINKS, sk, S, appOf, atWord, attachChips, autosize, avatar, boxFrom, call, canMention, colonHits, colonWord, deleteDraft, dmPartner, doneBoxStash, emojiNameOf, endEdit, entryOf, fileInput, h, inTime, isChat, isLiveLogin, joinedPeople, loadContacts, mailAccounts, memberName, mentionHint, mentionHits, mentionLabel, messageSummary, openEmoji, openGifs, openLater, openOverlay, openStashAsk, phoneTarget, picked, prov, q, reachOf, rec, recordingBar, refresh, refreshArchiveChats, refreshLinks, render, roomPic, roomOf, roomTitle, saveEdit, select, sendChat, setDraft, startChat, stashView, switchVia, toggleArchive, toggleRecording, typingNote, typingOut, typingStop, useColon, useMention, connectorProfile, profileBlock, showMail, addMail, timelineOf, patchChildren, roomModel, typedSoon, renderChatSoon, renderChat, afterEvents } from './all.ts';
 // ------------------------------------------------------------------ Discord without the bridge's limits
 
 /* The Discord bridge opens only the newest 5 DMs at its start and others when a new message comes. The archive reads
@@ -493,14 +493,20 @@ export function openMembers(r: Room, anchor: HTMLElement, hovered?: boolean, foc
         ? h('button', { class: 'mprow', title: T`Otvoriť chat s: ${p.name}`, onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => openMember(r, p.id, e.currentTarget) }, avatar(p.avatar!, p.name, 28), h('span', {}, p.name))
         : h('div', { class: 'mprow off', title: T`Chat s ${p.name} sa z Weftu založiť nedá` }, avatar(p.avatar!, p.name, 28), h('span', {}, p.name)))),
       h('div', { class: 'mprow me' }, avatar(r.members.get(S.userId!)?.avatar!, T('Ty'), 28), h('span', {}, T('Ty')))),
-    ((x) => (x ? h('button', { class: 'mprow mpadd', onclick: () => { shutMembers(); x.run(); } }, icon('plus'), h('span', {}, x.label)) : null))(addPeopleItem(r)));
+    ([['plus', addPeopleItem(r)], ['clipboard-note', changesItem(r)]] as const).map(([glyph, x]) => (x
+      ? h('button', { class: 'mprow mpadd', onclick: () => { shutMembers(); x.run(); } }, icon(glyph), h('span', {}, x.label)) : null)));
+  showPop(r, el, at, !!hovered, anchor.dataset.members);
+  if (focus) el.querySelector<HTMLButtonElement>('button.mprow')?.focus();
+}
+/** Shows a small window about the open chat under `at` (its name): the members, or what changed in it (73-chat-changes.ts). */
+export function showPop(r: Room, el: HTMLElement, at: DOMRect, hover = false, where?: string) {
+  closeMembers();
   document.body.append(el);
-  membersPop = { room: r.id, el, hover: !!hovered, where: anchor.dataset.members };
+  membersPop = { room: r.id, el, hover, where };
   const left = Math.max(8, Math.min(at.left + at.width / 2 - el.offsetWidth / 2, innerWidth - el.offsetWidth - 8));
   const below = at.bottom + 6;
   const top = below + el.offsetHeight <= innerHeight - 8 ? below : Math.max(8, at.top - 6 - el.offsetHeight);
   Object.assign(el.style, { left: `${left}px`, top: `${top}px` });
-  if (focus) el.querySelector<HTMLButtonElement>('button.mprow')?.focus();
 }
 document.addEventListener('pointerdown', (e) => {
   if (membersPop && !membersPop.el.contains(e.target as Node) && !(e.target as Element).closest?.('[data-members]')) closeMembers();

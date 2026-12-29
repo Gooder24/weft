@@ -5,6 +5,7 @@ import type { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, normalize } from 'node:path';
+import { adminNote } from '../../app/src/chat-note.ts';
 import { splitext } from '../lib/mimetypes.ts';
 import { isRecord, pyStrip } from '../lib/py.ts';
 import { ADD_MEDIA, KINDS, MAX_MEDIA, mediaName, MEDIA_KINDS } from './core.ts';
@@ -41,8 +42,10 @@ export type Bridges = { media: string; tokenFile: string };
 type State = { cursor: string; before_id: string | null; before_ts: number | null; done: number; fails: number; failed_at: number | null; empty: number };
 type Page = { messages?: unknown; cursor?: unknown; has_more?: unknown };
 
+const messagesOf = (page: Page | null) => (Array.isArray(page?.messages) ? page.messages : []).filter((m): m is Json => isRecord(m) && Boolean(m.id));
+
 /** One page older than what the archive has of the room, oldest first; null when the bridge cannot page it. */
-async function bridgePage(cfg: Bridges, network: string, room: string, owner: string, st: State): Promise<Page | null> {
+async function bridgePage(cfg: Bridges, network: string, room: string, owner: string, st: Pick<State, 'cursor' | 'before_id' | 'before_ts'>): Promise<Page | null> {
   const args = new URLSearchParams({ room, user: owner, cursor: st.cursor || '' });
   if (st.before_id) args.set('before_id', st.before_id), args.set('before_ts', String(st.before_ts));
   let res: Response;
@@ -81,6 +84,13 @@ function bridgeMedia(cfg: Bridges, network: string, room: string, m: Json): Row[
   return out;
 }
 
+const partsOf = (m: Json) => (Array.isArray(m.parts) ? m.parts : []).filter(isRecord);
+/** Whether the network wrote the message, not a person (the bridge's `admin` of every part). */
+const admin = (m: Json) => partsOf(m).length > 0 && partsOf(m).every((p) => p.admin === true);
+const keepMedia = (c: Database, cfg: Bridges, network: string, room: string, msgs: Json[]) => {
+  const add = c.prepare(ADD_MEDIA);
+  for (const m of msgs) for (const r of bridgeMedia(cfg, network, room, m)) add.run(...r);
+};
 const partBody = (p: Json) => (p.kind === 'm.sticker' ? '[Nálepka]' : (typeof p.kind === 'string' && KINDS[p.kind]) || pyStrip(String(p.body ?? '')));
 
 function readState(c: Database, room: string): State {
@@ -109,17 +119,19 @@ export function fetchMore(c: Database, cfg: Bridges, network: string, room: stri
             DO UPDATE SET fails = fails + 1, failed_at = excluded.failed_at`, [room, now()]);
         throw e;
       }
-      const msgs = (Array.isArray(page?.messages) ? page.messages : []).filter((m): m is Json => isRecord(m) && Boolean(m.id));
-      const rows = msgs.map((m): Row => [`bridge:${room}:${m.id}`, `bridge:${room}`, Number(m.ts), m.me ? '' : String(m.sender), Number(Boolean(m.me)),
-        (Array.isArray(m.parts) ? m.parts : []).filter(isRecord).map(partBody).filter(Boolean).join(' ')]).filter((r) => r[5]);
+      const msgs = messagesOf(page);
+      const body = (m: Json) => partsOf(m).map(partBody).filter(Boolean).join(' ');
+      const kept = msgs.filter(body);
+      const rows = kept.map((m): Row => [`bridge:${room}:${m.id}`, `bridge:${room}`, Number(m.ts), m.me ? '' : String(m.sender), Number(Boolean(m.me)), body(m)]);
       const pageCursor = String(page?.cursor ?? '');
       const { added, done } = write(c, () => {
         c.run("INSERT INTO chats VALUES (?, ?, NULL, ?, 'bridge') ON CONFLICT (id) DO NOTHING", [`bridge:${room}`, network, room]);
         const add = c.prepare('INSERT OR IGNORE INTO messages VALUES (?,?,?,?,?,?)');
         let changed = 0;
         for (const r of rows) changed += add.run(...r).changes;
-        const media = c.prepare(ADD_MEDIA);
-        for (const m of msgs) for (const r of bridgeMedia(cfg, network, room, m)) media.run(...r);
+        keepMedia(c, cfg, network, room, msgs);
+        const note = c.prepare('INSERT OR IGNORE INTO chat_notes VALUES (?)');
+        for (const [i, r] of rows.entries()) if (admin(kept[i]!) && adminNote(String(r[5]))) note.run(r[0]!);
         const oldest = msgs.reduce<Json | null>((o, m) => (o === null || Number(m.ts) < Number(o.ts) ? m : o), null);
         const advanced = !['', st.cursor].includes(pageCursor); // Teams: only a new page cursor is progress
         const moved = oldest !== null || advanced;
@@ -182,6 +194,34 @@ export async function historyAhead(c: Database, cfg: Bridges, network: string, o
     }
     log(`history: ${n + 1}/${rooms.length} ${room}: ${count(room)} older messages`);
   }
+}
+
+/** The row of a voice message's file (message_media), or null when it cannot be had. Pages the bridge brought before
+ *  2026-12-29 kept only „[Zvuková správa]“: the page of that one message is then asked for once more, when Karchi
+ *  plays it, and every voice message in it keeps its file. */
+export async function voiceFile(c: Database, cfg: Bridges, id: string, owner: string): Promise<number | null> {
+  const row = c.query('SELECT m.chat, m.ts, c.network, c.room, m.body FROM messages m JOIN chats c ON c.id = m.chat WHERE m.id = ?').values(id)[0];
+  if (!row) return null;
+  const [chat, ts, network, room] = [String(row[0]), Number(row[1]), String(row[2]), String(row[3])];
+  const file = () => c.query("SELECT rowid FROM message_media WHERE message = ? AND kind = 'audio' ORDER BY position LIMIT 1").values(id)[0]?.[0] as number | undefined;
+  if (file()) return file()!;
+  if (chat !== `bridge:${room}` || !['messenger', 'instagram'].includes(network) || !String(row[4]).includes(KINDS['m.audio']!)) return null;
+  return roomLocks.with(room, async () => {
+    if (file()) return file()!;
+    const native = (full: unknown) => String(full).slice(chat.length + 1);
+    const newer = c.query('SELECT id, ts FROM messages WHERE chat = ? AND ts > ? ORDER BY ts, id LIMIT 1').values(chat, ts)[0];
+    const from = { cursor: '', before_id: newer ? native(newer[0]) : null, before_ts: newer ? Number(newer[1]) : null };
+    // An encrypted Messenger chat's older, unencrypted part is a thread of its own, reached only by its cursor. Its
+    // number is past what JS holds exactly, so it stays text.
+    const open = /"open_thread_id":(\d+)/.exec(readState(c, room).cursor)?.[1];
+    if (open && native(id).startsWith('fb:')) {
+      from.cursor = from.before_id?.startsWith('fb:')
+        ? `{"timestamp":${from.before_ts},"open_thread_id":${open},"message_id":${JSON.stringify(from.before_id.slice(3))}}` : `{"open_thread_id":${open}}`;
+    }
+    const msgs = messagesOf(await bridgePage(cfg, network, room, owner, from));
+    write(c, () => keepMedia(c, cfg, network, room, msgs));
+    return file() ?? null;
+  });
 }
 
 /** One file of an Outlook mail, its path under ./media: asked of the bridge the first time Weft opens it, then kept. */

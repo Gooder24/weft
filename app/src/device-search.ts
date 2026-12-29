@@ -1,11 +1,12 @@
 // The index Ctrl+K searches old messages in on the device: the copies of every chat's history (IndexedDB hist:<id>,
 // main/03-offline.ts) as words, held by search-worker.ts. A message matches as Ctrl+K matches loaded ones: each word of
 // the query starts one of its words. No Weft state here: the worker and tests use it as it is.
+import { chatNote } from './chat-note.ts';
 import { wordsIn } from './words.ts';
 
 /** A kept message as hist:<id> holds it (an Ev), as far as search reads it. */
 export interface KeptEv {
-  event_id: string; type?: string; sender?: string; origin_server_ts: number; state_key?: string; redacts?: string; archived?: boolean;
+  event_id: string; type?: string; sender?: string; origin_server_ts: number; state_key?: string; redacts?: string; archived?: boolean; note?: boolean;
   room_id?: string; unsigned?: { redacted_because?: unknown }; content?: Record<string, unknown>;
 }
 /** One chat's messages for search. `text`: per message " word word…" (each word once), the messages joined by "\n";
@@ -21,7 +22,7 @@ export interface Slim { ids: string[]; who: Uint16Array; senders: string[]; old:
 /** The form a chat's index is kept in on the device (words:<id>, search-worker.ts). What is read of a message (keptText,
  *  words.ts) or a Chunk's shape changed: one more, and every chat is indexed again. Also after a return to a release
  *  from before 2026-12-24 18:43 (deploy-app --back), which writes a chat's copy without marking its index as old. */
-export const WORDS_FORM = 2;
+export const WORDS_FORM = 3;
 /** From this many events on a chat's copy is big. */
 export const BIG = 2000;
 /** A message found: its chat, its place among the chat's messages (`k`) and in the chat's copy (`pos`), its time. */
@@ -53,11 +54,13 @@ export function editsOf(events: KeptEv[], gone = goneOf(events)) {
 }
 
 /** What a kept message says, as Ctrl+K lists it (messageSummary's text for the kinds that have words): its text as
- *  edited, without the quote it answers; a file's caption or name; a poll's question. '' for what has none. */
+ *  edited, without the quote it answers; a file's caption or name; a poll's question. '' for what has none, and for an
+ *  old line about the chat itself (chat-note.ts), which is no message. */
 export function keptText(ev: KeptEv, edit?: KeptEv): string {
   if (ev.state_key !== undefined || ev.unsigned?.redacted_because) return '';
   const c = (edit?.content?.['m.new_content'] as Record<string, unknown> | undefined) || ev.content || {};
   const body = str(c.body);
+  if (ev.archived && (ev.note || chatNote(body))) return '';
   if (ev.type !== 'm.room.message') {
     const poll = (c['org.matrix.msc3381.poll.start'] ?? c['m.poll.start']) as { question?: Record<string, unknown> } | undefined;
     return poll ? body || str(poll.question?.['org.matrix.msc1767.text']) || str(poll.question?.['m.text']) : '';

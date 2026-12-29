@@ -6,7 +6,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 TESTS=(./server ./tests/when ./tests/broadcast ./tests/mail ./tests/device-search ./tests/board ./tests/id3 ./tests/snooze
-  ./tests/mail-code ./tests/page-order ./tests/prehlad ./tests/ms-calendar)
+  ./tests/mail-code ./tests/page-order ./tests/prehlad ./tests/ms-calendar ./tests/chat-note)
 work=$(mktemp -d)
 mem=$work
 if [ -d /dev/shm ] && [ -w /dev/shm ]; then mem=$(mktemp -d /dev/shm/weft-check.XXXXXX); fi

@@ -469,19 +469,14 @@ export function chatKey(e: KeyboardEvent, key: string, typing: boolean) {
 /** The lines of a chat from its message `from` to the one before `to`: the messages and what stands between them.
  *  The one at `to`, when there is one, only says whether the run of messages goes on into it. */
 export function chatLines(r: Room, t: ChatTimeline, from: number, to: number): Child[] {
-  const msgs = t.msgs, merged = !!t.g, m = roomModel(r), partner = dmPartner(r);
+  const msgs = t.msgs, merged = !!t.g, partner = dmPartner(r);
   const items: Child[] = [];
   let day = '';
-  let dayLine = null as HTMLElement | null; // the day's separator, a note's when a note opened the day
   let prev: Ev | null = null;
-  let last: Ev | null = msgs[from - 1] || null; // the message before, even across day and note rows
+  let last: Ev | null = msgs[from - 1] || null; // the message before, even across day rows
   let lastRoom: Room | null = last && t.roomOf(last);
-  let n = 0;
-  // Notes older than the first drawn message are not drawn either. A merged chat is one-to-one chats: no notes.
-  const notes = merged ? [] : m.notes;
   const sugs = calSuggestions(t, msgs, from);
   const read = readMarks(t);
-  if (from > 0) while (n < notes.length && notes[n]!.ts <= last!.origin_server_ts) n++;
   let open: { at: number; room: Room; ev: Ev; grouped: boolean } | null = null; // the bubble waiting for its next message
   // Messages come by day: the title is worked out once for each.
   let dayFrom = 0, dayTo = 0, dayName = '';
@@ -501,18 +496,10 @@ export function chatLines(r: Room, t: ChatTimeline, from: number, to: number): C
   let drawn = false; // the message now read is on the screen already, with the lines over it
   /** A line between the messages: a run of one person's messages ends at it. */
   const put = (line: () => Child) => { if (!drawn) items.push(line()); prev = null; };
-  const notesUntil = (ts: number) => {
-    for (; n < notes.length && notes[n]!.ts <= ts; n++) {
-      const note = notes[n]!;
-      if (titleOf(note.ts) !== day) { day = titleOf(note.ts); put(() => (dayLine = h('div', { class: 'cday', 'data-key': `noted:${note.id}` }, day))); }
-      put(() => h('div', { class: 'cnote', 'data-key': `note:${note.id}` }, note.text));
-    }
-  };
   for (let i = from; i <= to && i < msgs.length; i++) {
     drawn = i === to;
     const ev = msgs[i]!;
     const er = t.roomOf(ev);
-    notesUntil(ev.origin_server_ts);
     // Between the end of the exports and the bridge's first message nobody has the messages: say so.
     if (last?.archived && !ev.archived && lastRoom === er && er.archiveUntil && ev.origin_server_ts - er.archiveUntil > 6 * 3600e3) {
       put(() => h('div', { class: 'cnote', 'data-key': `gap:${ev.event_id}` }, T`Tu chýbajú správy od ${fullDate(er.archiveUntil!)} do ${fullDate(ev.origin_server_ts)}`));
@@ -523,7 +510,6 @@ export function chatLines(r: Room, t: ChatTimeline, from: number, to: number): C
     const block = (i === 0 || dayOf(ev.origin_server_ts) !== dayOf(msgs[i - 1]!.origin_server_ts) || ev.origin_server_ts - msgs[i - 1]!.origin_server_ts >= BLOCK_GAP) ? ev.event_id : null;
     if (label !== day) put(() => lineKept(ev.event_id, block, label));
     else if (block && i > 0 && dayOf(msgs[i - 1]!.origin_server_ts) === dayOf(ev.origin_server_ts)) put(() => lineKept(ev.event_id, block, timeLabel(ev.origin_server_ts)));
-    else if (block && dayLine && !drawn) dayLine.setAttribute('data-block', block); // a note's day line heads this day's block
     day = label;
     // A merged chat says where the conversation goes on whenever the network changes, and where it starts.
     if (merged && er !== lastRoom) put(() => h('div', { class: 'cnote via', 'data-key': `via:${ev.event_id}` }, h('img', { src: appOf(er.app)?.icon, alt: '' }), T`cez ${appOf(er.app)?.name}`));
@@ -540,7 +526,6 @@ export function chatLines(r: Room, t: ChatTimeline, from: number, to: number): C
     lastRoom = er;
   }
   finish(false);
-  notesUntil(Infinity);
   return items;
 }
 

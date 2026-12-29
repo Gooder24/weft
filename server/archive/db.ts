@@ -42,7 +42,10 @@ export function open(path: string) {
     CREATE INDEX IF NOT EXISTS receipts_room_event_ts ON receipts (room, event_ts);
     -- Mails the Gmail and Outlook bridges found gone from the mailbox (deleted, in Trash or Spam, Deleted Items or
     -- Junk): the chat list leaves them out, search and history keep them. at: when it was found gone (ms).
-    CREATE TABLE IF NOT EXISTS mail_gone (id TEXT PRIMARY KEY, at INTEGER NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS mail_gone (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    -- Lines of a bridge's older pages the network itself wrote about the chat (who came, a new photo), by the bridge's
+    -- word; those of exports and pages kept before it are known by their text (app/src/chat-note.ts).
+    CREATE TABLE IF NOT EXISTS chat_notes (message TEXT PRIMARY KEY);`);
   const have = columns(c, 'message_media');
   for (const col of ['w INTEGER', 'h INTEGER', 'duration INTEGER', 'thumb TEXT']) {
     if (!have.includes(col.split(' ')[0]!)) c.exec(`ALTER TABLE message_media ADD COLUMN ${col}`);

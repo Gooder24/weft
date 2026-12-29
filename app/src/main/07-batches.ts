@@ -2,7 +2,7 @@ import { isDrawing } from '../keep.ts';
 import { T } from '../i18n.ts';
 import { icon, typingDots } from '../icons.ts';
 import type { Content, Ev, Member, Obj, Room, RoomModel, Entry } from '../types.ts';
-import { mirrorMark, mirrorRoom, mirrorWords, codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isConnector, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf, renderEpoch } from './all.ts';
+import { archivedVoice, isChatNote, mirrorMark, mirrorRoom, mirrorWords, codesInInbox, entryOf, openTemp, tempKeys, BATCHES, wantMailNew, DC_DM, META_GHOST, POLL_END, POLL_RESPONSE, POLL_START, RESEND_OF, S, WINDOW, bridgeFailure, calYmd, copyNote, dc, failReason, feed, h, inboxState, isBot, isConnector, isDirect, memberName, peopleOf, putAccount, render, renderSoon, setChatState, timeLabel, typingMine, avatar, appOf, renderEpoch } from './all.ts';
 // ------------------------------------------------------------------ batches
 
 /** Messages from others come when Karchi wants them: when he asks ('manual': the eye) or at the times he sets
@@ -526,7 +526,7 @@ function modelWithAdded(r: Room, m: RoomModel, cut: number, counted: number): Ro
   for (const ev of a.evs) {
     const id = ev.event_id, c = ev.content;
     if (!c || !Object.keys(c).length || c['m.relates_to']?.rel_type || c[RESEND_OF] || ev.unsigned?.redacted_because || r.events.get(id) !== ev
-      || m.redacted.has(id) || m.reactions.has(id) || m.editsApart.has(id) || bridgeFailure(ev) || isSetupChatter(r, ev)) return null;
+      || m.redacted.has(id) || m.reactions.has(id) || m.editsApart.has(id) || bridgeFailure(ev) || isChatNote(ev) || isSetupChatter(r, ev)) return null;
     if (isHeld(ev, cut)) { held++; if (ev.origin_server_ts > counted) heldCounted++; continue; }
     if (ev.origin_server_ts < last) return null;
     last = ev.origin_server_ts;
@@ -571,6 +571,7 @@ export function roomModel(r: Room): RoomModel {
   const memberEvents: Ev[] = [];
   let lastReaction: Ev | undefined; // the newest reaction anyone gave, for the inbox row when Karchi wants reactions there
   let messages: Ev[] = [];
+  const infos: Ev[] = []; // lines about the chat itself (73-chat-changes.ts)
   for (const ev of all) {
     const isMessage = ev.type === 'm.room.message' || POLL_START.includes(ev.type);
     // Others' reactions, votes and edits wait for the batch too; their messages are counted and left out below.
@@ -604,7 +605,7 @@ export function roomModel(r: Room): RoomModel {
     } else if (isMessage && rel?.rel_type === 'm.replace') {
       if (!redacted.has(ev.event_id)) { edits.set(rel.event_id!, ev); editCount.set(rel.event_id!, (editCount.get(rel.event_id!) || 0) + 1); }
     } else if (isMessage || ev.type === 'm.sticker') {
-      if (!isSetupChatter(r, ev)) messages.push(ev);
+      if (isChatNote(ev)) { if (!redacted.has(ev.event_id) && !isHeld(ev, cut)) infos.push(ev); } else if (!isSetupChatter(r, ev)) messages.push(ev);
     }
   }
   // A bridge's notice that Karchi's message did not go out is no message (and never waits for a batch): his own
@@ -676,7 +677,7 @@ export function roomModel(r: Room): RoomModel {
   const notes = memberNotes(r, memberEvents);
   const reactBy = new Map<string, RoomModel['reactReads']>();
   for (const x of reactReads) (reactBy.get(x.user) || reactBy.set(x.user, []).get(x.user)!).push(x);
-  r.model = { version: r.version, pending: sending, cut, work, held, heldCounted, counted, goneCounted, lastReaction, messages, byId, redacted: redacted.size ? redacted : NONE, edits: some(edits), editsApart: some(editsApart), apartAt,
+  r.model = { version: r.version, pending: sending, cut, work, held, heldCounted, counted, goneCounted, lastReaction, infos, messages, byId, redacted: redacted.size ? redacted : NONE, edits: some(edits), editsApart: some(editsApart), apartAt,
     editCount: some(editCount), reactions: some(reactions), ownReacts: some(ownReacts), reactReads, reactBy: some(reactBy), votes: some(votes), votedAt: some(votedAt), ended: ended.size ? ended : NONE, memberEvents, notes, failed: some(failed) };
   return r.model;
 }
@@ -715,8 +716,8 @@ export const isSetupChatter = (r: Room, ev: Ev) => r.created > 0 && ev.origin_se
   && (isBot(ev.sender) || (ev.sender === S.userId && /^!discord\s/.test(ev.content?.body || '')));
 
 export const isRedacted = (m: RoomModel, ev: Ev) => m.redacted.has(ev.event_id) || !!ev.unsigned?.redacted_because || (!ev.pending && !Object.keys(ev.content || {}).length);
-/** What a message says now: its last edit, if any. */
-export const contentOf = (m: RoomModel, ev: Ev): Content => m.edits.get(ev.event_id)?.content?.['m.new_content'] || ev.content || {};
+/** What a message says now: its last edit, if any; an old voice message of the archive as the bridges send one. */
+export const contentOf = (m: RoomModel, ev: Ev): Content => m.edits.get(ev.event_id)?.content?.['m.new_content'] || (ev.archived && archivedVoice(ev)) || ev.content || {};
 
 /** Everyone in the chat but Karchi and bots. Every redraw asks it of every chat: kept until a member changes. */
 export function joinedPeople(r: Room): readonly [string, Member][] {

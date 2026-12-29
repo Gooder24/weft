@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { Call } from '../lib/hs.ts';
 import { Beeper, BadPiece, OtherOffset } from './beeper.ts';
 import { BRIDGES, bridgeState, fetchMore } from './bridges.ts';
-import { acceptsGzip, conversations, etagMatches, historyPage, joinChat, linkChat, messagePolls, roomStats, search, unlinkChat } from './core.ts';
+import { acceptsGzip, conversations, etagMatches, historyPage, joinChat, linkChat, messageExtras, messagePolls, roomStats, search, unlinkChat } from './core.ts';
 import { cloneTo, open, write } from './db.ts';
 import { dedupe } from './dedupe.ts';
 import { Archive, config } from './index.ts';
@@ -548,6 +548,75 @@ describe('older pages through a bridge', () => {
       expect(await fetchMore(c, cfg, 'messenger', '!room:test', ME, () => false)).toBe(false);
     } finally {
       bridge.stop(true);
+    }
+  });
+
+  test('a line the bridge says the network wrote is a note: out of the list and the search, marked in the history', async () => {
+    const c = archive('notes');
+    const tokenFile = join(dir, 'bridge-token');
+    writeFileSync(tokenFile, 'secret\n');
+    const line = (id: string, ts: number, body: string, admin = true) => ({ id, ts, me: false, sender: 'Fero', parts: [{ kind: 'm.text', body, ...(admin ? { admin } : {}) }] });
+    const bridge = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ has_more: false, cursor: 'c', messages: [
+      line('w1', 1, 'ideme na lyže', false), line('n1', 2, 'Fero got a new gadget for lyže.'), line('n2', 3, 'Fero started a video chat. lyže')] }) });
+    BRIDGES.messenger = `http://127.0.0.1:${bridge.port}`;
+    try {
+      expect(await fetchMore(c, { media: join(dir, 'media'), tokenFile }, 'messenger', '!room:test', ME, () => false)).toBe(true);
+    } finally {
+      bridge.stop(true);
+    }
+    const id = (n: string) => `bridge:!room:test:${n}`;
+    expect(c.query('SELECT message FROM chat_notes').values()).toEqual([[id('n1')]]); // a call stays among the messages
+    expect([...messageExtras(c, [id('w1'), id('n1')]).values()]).toEqual([{}, { note: true }]);
+    expect(search(c, 'lyze', 10).map((r) => r.id)).toEqual([id('n2'), id('w1')]);
+
+    // the chat list: what somebody wrote, and the chat stands where that message puts it
+    c.run("INSERT INTO chats VALUES ('messenger:x', 'messenger', 'Lyžiari', NULL, 'messenger-export')");
+    c.run("INSERT INTO messages VALUES ('x1', 'messenger:x', 1000, 'Eva', 0, 'kto ide?'), ('x2', 'messenger:x', 1900000000000, 'Eva', 0, 'Eva changed the group photo.')");
+    const list = conversations(c);
+    expect(list.find((x) => x.id === 'archive:messenger:x')!.last).toMatchObject({ id: 'x1', ts: 1000, body: 'kto ide?' });
+    expect(list.at(-1)!.id).toBe('archive:messenger:x');
+    expect(search(c, 'group photo', 10)).toEqual([]);
+  });
+
+  test("an old voice message without a file: its page is asked for once, and every voice message of it is kept", async () => {
+    const c = archive('voice');
+    writeFileSync(join(dir, 'bridge-token'), 'secret\n');
+    const chat = 'bridge:!room:test', native = '99999999999999999';
+    c.run("INSERT INTO chats VALUES (?, 'messenger', NULL, '!room:test', 'bridge')", [chat]);
+    for (const [id, ts, body] of [['fb:v0', 10, '[Zvuková správa]'], ['fb:v1', 20, '[Zvuková správa]'], ['fb:t2', 30, 'ahoj'], ['wa:v3', 40, '[Zvuková správa]']] as const) {
+      c.run('INSERT INTO messages VALUES (?, ?, ?, ?, 0, ?)', [`${chat}:${id}`, chat, ts, 'Fero', body]);
+    }
+    c.run('INSERT INTO fetched (room, cursor) VALUES (?, ?)', ['!room:test', `{"timestamp":10,"open_thread_id":${native},"message_id":"v0"}`]);
+    mkdirSync(join(dir, 'media', 'messenger'), { recursive: true });
+    writeFileSync(join(dir, 'media', 'messenger', 'v.ogg'), 'OggS');
+    const asked: string[] = [];
+    let there = true;
+    const part = { kind: 'm.audio', file: 'messenger/v.ogg', mime: 'audio/ogg', duration: 3200 };
+    const bridge = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => {
+      const a = new URL(req.url).searchParams;
+      asked.push(`${a.get('before_id')} ${a.get('before_ts')} ${a.get('cursor')}`);
+      return Response.json({ messages: there ? [{ id: 'fb:v0', ts: 10, parts: [part] }, { id: 'fb:v1', ts: 20, parts: [part] }] : [], has_more: true, cursor: 'x' });
+    } });
+    BRIDGES.messenger = `http://127.0.0.1:${bridge.port}`;
+    const hs = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ user_id: ME }) });
+    const a = new Archive({ ...config({}), home: dir, db: join(dir, 'voice.db'), hs: `http://127.0.0.1:${hs.port}`, ownerFile: join(dir, 'voice-owner'),
+      media: join(dir, 'media'), thumbs: join(dir, 'thumbs') });
+    const play = (id: string) => a.fetch(new Request(`http://archive/_archive/voice/${encodeURIComponent(`${chat}:${id}`)}`, { headers: { Authorization: 'Bearer good' } }));
+    try {
+      const res = await play('fb:v1');
+      expect([res.status, res.headers.get('content-type'), await res.text()]).toEqual([200, 'audio/ogg', 'OggS']);
+      expect(asked).toEqual([`fb:t2 30 {"timestamp":30,"open_thread_id":${native},"message_id":"t2"}`]);
+      expect((await play('fb:v0')).status).toBe(200);
+      expect((await play('fb:t2')).status).toBe(404); // no voice message
+      expect(asked.length).toBe(1);
+      expect(messageExtras(c, [`${chat}:fb:v0`]).get(`${chat}:fb:v0`)).toMatchObject({ files: [{ kind: 'audio', here: true, dur: 3200 }] });
+      there = false;
+      expect((await play('wa:v3')).status).toBe(404); // the network has it no more
+      expect(asked[1]).toBe('null null ');
+      expect(c.query('SELECT cursor FROM fetched').values()).toEqual([[`{"timestamp":10,"open_thread_id":${native},"message_id":"v0"}`]]); // paging goes on where it was
+    } finally {
+      bridge.stop(true);
+      hs.stop(true);
     }
   });
 

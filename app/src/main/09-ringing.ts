@@ -388,7 +388,7 @@ export async function loadArchive(r: Room, epoch: number | undefined, stored = f
 }
 
 /** An archive row as the archive gives it: a message of a chat, its sender by name, and its poll and files if any. */
-export type Archived = { id: string; ts: number; sender: string; body: string; me?: boolean; preview?: boolean; poll?: ArchivedPoll | null; files?: Obj[] };
+export type Archived = { id: string; ts: number; sender: string; body: string; me?: boolean; preview?: boolean; poll?: ArchivedPoll | null; files?: Obj[]; note?: boolean };
 /** An archived poll: its question and answers, and Discord's counts as they were collected. */
 export type ArchivedPoll = { question?: unknown; answers?: { id?: unknown; text?: unknown }[]; multi?: boolean; counts?: Obj; mine?: unknown[]; closed?: boolean; expiry?: number };
 /** An archive row as a read-only message of its chat: its sender a member found by name, else a name only. */
@@ -397,7 +397,7 @@ export function archivedEvent(r: Room, a: Archived): Ev {
   if (!sender) { sender = `@archive/${a.sender}`; S.names.set(sender, a.sender); }
   return { event_id: a.id, room_id: r.id, type: a.poll ? POLL_START[0]! : 'm.room.message', sender, origin_server_ts: a.ts,
     content: { msgtype: 'm.text', body: a.body, ...(a.poll ? archivedPoll(a.poll) : {}) }, archived: true, archivePreview: !!a.preview,
-    ...(a.files?.length ? { archiveFiles: a.files } : {}) };
+    ...(a.files?.length ? { archiveFiles: a.files } : {}), ...(a.note ? { note: true } : {}) };
 }
 /** An archived Discord poll as the bridge sends a live one, with Discord's counts as they stood when collected. */
 export function archivedPoll(p: ArchivedPoll) {

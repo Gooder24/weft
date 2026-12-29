@@ -51,6 +51,8 @@ export interface Ev {
   /** Set on a message settled here: the time it was sent from here, until sync brings the server's (main/03-offline.ts). */
   localTs?: boolean;
   archivePreview?: boolean; archiveFiles?: Obj[];
+  /** An archived line the network itself wrote about the chat (main/73-chat-changes.ts). */
+  note?: boolean;
   /** Sends a message that did not go again (main/09-ringing.ts failLocal); `ev.retry?.()` runs it. */
   retry?: () => void;
 }
@@ -116,6 +118,8 @@ export interface RoomModel {
   goneCounted: number;
   /** The newest reaction of anyone (not waiting for a reading window), for the inbox row. */
   lastReaction: Ev | undefined;
+  /** Lines a network wrote about the chat itself: its info shows them, not its messages (main/73-chat-changes.ts). */
+  infos: Ev[];
   messages: Ev[]; byId: Map<string, Ev>; redacted: ReadonlySet<string | undefined>;
   edits: ReadonlyMap<string, Ev>; editCount: ReadonlyMap<string, number>;
   /** The newest edit of each message that is not loaded (sync brought the edit alone): what Ctrl+K's old messages say now. */

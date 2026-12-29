@@ -1,0 +1,117 @@
+From 8f74ad5cf30f816366a54691d9ac2100338a7fa9 Mon Sep 17 00:00:00 2001
+From: Gooder24 <162874774+Gooder24@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 10:26:42 +0100
+Subject: [PATCH] archivefetch: voice messages are kept too, and lines Meta
+ wrote about the chat are marked, for Weft
+
+---
+ pkg/archivefetch/archivefetch.go    |  8 +++++---
+ pkg/msgconv/mediadl/archive.go      | 11 ++++++-----
+ pkg/msgconv/mediadl/archive_test.go | 29 +++++++++++++++++++++++++++++
+ 3 files changed, 40 insertions(+), 8 deletions(-)
+ create mode 100644 pkg/msgconv/mediadl/archive_test.go
+
+diff --git a/pkg/archivefetch/archivefetch.go b/pkg/archivefetch/archivefetch.go
+index 8212a19..4ea4a75 100644
+--- a/pkg/archivefetch/archivefetch.go
++++ b/pkg/archivefetch/archivefetch.go
+@@ -1,6 +1,6 @@
+ // Package archivefetch lets Weft's message archive (asus ~/matrix-spike/archive) read a chat's older history
+ // one page at a time, the way the official web client does when someone scrolls up. Nothing is sent to Matrix
+-// or to anyone: a page is converted and handed back as text; its photos and videos up to 50 MB are kept in
++// or to anyone: a page is converted and handed back as text; its photos, videos and voice messages up to 50 MB are kept in
+ // ARCHIVE_MEDIA_DIR/ARCHIVE_MEDIA_NETWORK for the archive (pkg/msgconv/mediadl/archive.go), never uploaded to Matrix.
+ //
+ // It only runs when ARCHIVE_FETCH_ADDR is set (a localhost address) and ARCHIVE_FETCH_TOKEN_FILE holds the
+@@ -32,7 +32,9 @@ import (
+ type Part struct {
+ 	Kind string `json:"kind"` // the Matrix msgtype, or m.sticker
+ 	Body string `json:"body"`
+-	// A photo or video kept in Weft's archive: its path under ARCHIVE_MEDIA_DIR and what Meta said of it.
++	// A line Meta wrote about the chat (a new photo, who came), which the bridge never puts into Matrix.
++	Admin bool `json:"admin,omitempty"`
++	// A photo, video or voice message kept in Weft's archive: its path under ARCHIVE_MEDIA_DIR and what Meta said of it.
+ 	File     string `json:"file,omitempty"`
+ 	Mime     string `json:"mime,omitempty"`
+ 	W        int    `json:"w,omitempty"`
+@@ -184,7 +186,7 @@ func fetch(ctx context.Context, br *bridgev2.Bridge, q url.Values) (*Response, e
+ 				if p.Type == event.EventSticker {
+ 					kind = "m.sticker"
+ 				}
+-				part := Part{Kind: kind, Body: p.Content.Body}
++				part := Part{Kind: kind, Body: p.Content.Body, Admin: p.DontBridge}
+ 				if file, ok := p.Extra[mediadl.ArchiveFileKey].(string); ok {
+ 					part.File = file
+ 					if info := p.Content.Info; info != nil {
+diff --git a/pkg/msgconv/mediadl/archive.go b/pkg/msgconv/mediadl/archive.go
+index dfff8d5..67d56a3 100644
+--- a/pkg/msgconv/mediadl/archive.go
++++ b/pkg/msgconv/mediadl/archive.go
+@@ -14,23 +14,24 @@ import (
+ 	"maunium.net/go/mautrix/event"
+ )
+ 
+-// ArchiveMaxSize: bigger photos and videos of an archive fetch stay at Meta (Weft shows a note).
++// ArchiveMaxSize: bigger attachments of an archive fetch stay at Meta (Weft shows a note).
+ const ArchiveMaxSize = 50 * 1024 * 1024
+ 
+-// ArchiveFileKey: in a converted part's Extra, where the archive fetch kept its photo or video
++// ArchiveFileKey: in a converted part's Extra, where the archive fetch kept its photo, video or voice message
+ // (a path under ARCHIVE_MEDIA_DIR, <network>/<sha256>.<ext>).
+ const ArchiveFileKey = "fi.weft.archive_file"
+ 
+-// ArchiveWanted tells whether an archive fetch keeps this attachment: a photo or video, when ARCHIVE_MEDIA_DIR is set.
++// ArchiveWanted tells whether an archive fetch keeps this attachment: a photo, a video or a voice
++// message, when ARCHIVE_MEDIA_DIR is set.
+ // Nothing of it goes to Matrix; it is downloaded only because Weft is paging the chat back, as the web client would.
+ func ArchiveWanted(ctx context.Context, msgType event.MessageType, mime string) bool {
+ 	if ctx.Value(ContextKeyArchiveOnly) == nil || os.Getenv("ARCHIVE_MEDIA_DIR") == "" || os.Getenv("ARCHIVE_MEDIA_NETWORK") == "" {
+ 		return false
+ 	}
+ 	if msgType != "" { // a voice message can come as video/mp4: the message type decides
+-		return msgType == event.MsgImage || msgType == event.MsgVideo
++		return msgType == event.MsgImage || msgType == event.MsgVideo || msgType == event.MsgAudio
+ 	}
+-	return strings.HasPrefix(mime, "image/") || strings.HasPrefix(mime, "video/")
++	return strings.HasPrefix(mime, "image/") || strings.HasPrefix(mime, "video/") || strings.HasPrefix(mime, "audio/")
+ }
+ 
+ // ArchiveSave stores a downloaded attachment content-addressed in ARCHIVE_MEDIA_DIR/ARCHIVE_MEDIA_NETWORK (mode 0600)
+diff --git a/pkg/msgconv/mediadl/archive_test.go b/pkg/msgconv/mediadl/archive_test.go
+new file mode 100644
+index 0000000..6b04a10
+--- /dev/null
++++ b/pkg/msgconv/mediadl/archive_test.go
+@@ -0,0 +1,29 @@
++package mediadl
++
++import (
++	"context"
++	"testing"
++
++	"maunium.net/go/mautrix/event"
++)
++
++func TestArchiveWanted(t *testing.T) {
++	t.Setenv("ARCHIVE_MEDIA_DIR", t.TempDir())
++	t.Setenv("ARCHIVE_MEDIA_NETWORK", "messenger")
++	ctx := context.WithValue(context.Background(), ContextKeyArchiveOnly, true)
++	for _, x := range []struct {
++		kind event.MessageType
++		mime string
++		want bool
++	}{
++		{event.MsgAudio, "video/mp4", true}, {event.MsgAudio, "audio/mp4", true}, {"", "audio/ogg", true},
++		{event.MsgImage, "image/jpeg", true}, {event.MsgFile, "application/pdf", false}, {"", "application/pdf", false},
++	} {
++		if got := ArchiveWanted(ctx, x.kind, x.mime); got != x.want {
++			t.Errorf("%s %s: %t, want %t", x.kind, x.mime, got, x.want)
++		}
++	}
++	if ArchiveWanted(context.Background(), event.MsgAudio, "audio/mp4") {
++		t.Error("a live message is not the archive's")
++	}
++}
+-- 
+2.53.0
+

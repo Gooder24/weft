@@ -552,6 +552,13 @@ span.cell:hover { outline: 0; }
 .mprow.mpadd { flex: none; margin-top: 4px; }
 .mprow.mpadd svg { flex: none; width: 24px; margin: 0 2px; }
 .mprow.me:hover, .mprow.off:hover { background: none; }
+.chg { display: flex; flex-direction: column; gap: 1px; padding: 5px 8px; overflow-wrap: anywhere; }
+.chg small { color: var(--muted); font-size: var(--fs); }
+.prof-sec > .chg { padding: 3px 0; }
+.chgmore { margin: 6px 8px; color: var(--muted); }
+.prof-sec > .chgmore { margin: 6px 0 0; }
+.prof-sec > .ghost { align-self: flex-start; }
+.mpop.chgpop { width: 320px; }
 .mprow:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
 .cday { align-self: center; margin: 14px 0 6px; font-size: var(--fs); font-weight: 600; color: var(--muted); }
 /* The floating arrow down to the newest messages (Ctrl+↓): it rides the bottom edge of the scrolled chat. */

@@ -1,8 +1,30 @@
-import type { Content, Ev, Room } from '../types.ts';
+import type { Content, Ev, Obj, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { S, contentOf, download, h, isChat, isRedacted, jumpTo, keyOfRoom, mediaFile, memberName, morphInto, num, pad, render, roomModel, roomTitle, select, timelineOf } from './all.ts';
+import { S, contentOf, download, h, isChat, isRedacted, jumpTo, keyOfRoom, mediaFile, memberName, morphInto, num, pad, render, roomModel, roomTitle, select, timelineOf, withoutFileLines } from './all.ts';
 // ------------------------------------------------------------------ voice messages
+
+/** An old voice message as the archive has it: a file beside the line „[Zvuková správa]“, or that line alone, when the
+ *  bridge's page came before voice messages were kept (its file is then asked for once Karchi plays it). Either plays
+ *  like one sent today (Karchi, 2026-12-29: „treba zjednotiť“). null: words or other files are with it. */
+export function archivedVoice(ev: Ev): Content | null {
+  const files = ev.archiveFiles, hit = oldVoices.get(ev);
+  if (hit && hit.files === files) return hit.c;
+  const c = readVoice(ev, files);
+  oldVoices.set(ev, { files, c });
+  return c;
+}
+const oldVoices = new WeakMap<Ev, { files: Obj[] | undefined; c: Content | null }>();
+const VOICE_LINE = '[Zvuková správa]'; // i18n-ignore: the archive's own words, in any language of Weft (server/archive/core.ts KINDS)
+function readVoice(ev: Ev, files: Obj[] = []): Content | null {
+  const text = String(ev.content?.body || '').trim();
+  if (!files.length) return text === VOICE_LINE && /^bridge:.+:(?:fb|wa):/.test(ev.event_id) ? { msgtype: 'm.audio', body: '', url: `archive:voice:${ev.event_id}`, info: {} } : null;
+  const f = files[0] as { id: number; name?: string; kind?: string; mime?: string; size?: number; dur?: number; here?: boolean };
+  if (files.length > 1 || f.kind !== 'audio') return null;
+  if (![VOICE_LINE, `${VOICE_LINE} ${f.name}`, ''].includes(withoutFileLines(text, files))) return null;
+  // Its size only when asus has the file: without it nothing is measured, so nothing is asked of Discord before a click.
+  return { msgtype: 'm.audio', body: f.name || '', filename: f.name || '', url: `archive:${f.id}`, info: { mimetype: f.mime, duration: f.dur, ...(f.here === true ? { size: f.size } : {}) } };
+}
 
 export const RATES = [1, 1.5, 2];
 export const voiceRate = () => { const x = Number(localStorage.getItem('ep_voice_rate')); return RATES.includes(x) ? x : 1; };
@@ -122,7 +144,7 @@ export function voiceView(r: Room, ev: Ev, c: Content) {
       'aria-label': playing ? T('Pozastaviť hlasovku') : T`Prehrať hlasovku, ${mmss(total)}`, onclick: () => toggleVoice(r, ev, c),
     }, icon(playing ? 'pause' : 'play')),
     track,
-    h('span', { class: 'vtime' }, mmss(on && total ? total - at : total)),
+    h('span', { class: 'vtime' }, total ? mmss(on ? total - at : total) : '-:--'), // unknown until it plays
     unheard(ev) ? h('span', { class: 'vnew', title: T('Ešte si ju nepočul') }) : null,
     h('button', { class: 'vrate', title: T('Rýchlosť hlasoviek (zapamätá sa)'), onclick: cycleRate }, `${num(voiceRate())}×`));
 }
