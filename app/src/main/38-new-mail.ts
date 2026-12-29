@@ -2,7 +2,8 @@ import { canCategorize, editCommunities } from './61-labs.ts';
 import { T } from '../i18n.ts';
 import type { CallError, Child, Entry, LinkApp, Login, MailDraft, Overlay, Room, StashFile } from '../types.ts';
 import { icon } from '../icons.ts';
-import { changesItem, addPeopleItem, msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileInput, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, q, remindAt, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon, renderMail } from './all.ts';
+import { accountFor, choseAccount, MAIL_FROM, oneAddress } from '../mail-account.ts';
+import { changesItem, addPeopleItem, msPeopleOffer, fromStash, isNew, mailStashDone, newCanWait, isNetErr, newHas, newKey, newMenu, openStashAsk, pruneNew, saveNew, mirrorMenu, isMarked, CONNECTORS, connectorProfile, LINKS, S, appLabel, appOf, archiveFixed, bcBeta, bcKeyOf, canMerge, closeThread, ctxItem, ctxMenu, dmPartner, eduAtts, eduNote, entryOf, entryRooms, entryWorkPeople, fileContent, fileInput, fileSize, h, isNetGroup, joinedPeople, netKey, offered, openBroadcast, openChatLook, openGallery, openMembers, openMergePick, openNick, openProfile, openRemind, personChat, prov, putAccount, q, remindAt, resultRow, render, snoozeWhen, tempKeys, tempUntil, tempWords, openTemp, roomTitle, selKey, select, setWork, stashMemo, stashNow, stashedFiles, toggleArchive, toggleLow, togglePanel, toggleRead, unmergeChats, typedSoon, renderMail } from './all.ts';
 // ------------------------------------------------------------------ new mail (Gmail, Outlook)
 
 export const MAIL_APPS = ['gmail', 'outlook'];
@@ -25,6 +26,8 @@ export const mailFrom = (m?: Pick<MailDraft, 'from'> | null) => {
   if (!from) return mailAccounts()[0] || null;
   return mailAccounts().find((l) => l.key === from || (!from.includes(':') && l.app.id === 'gmail' && l.id === from)) || null;
 };
+/** The accounts a mail to `to` can go from, the one it goes from by itself first. */
+export const accountsTo = (to: string) => { const all = mailAccounts(), first = accountFor(all, to, S.account[MAIL_FROM]); return first ? [first, ...all.filter((l) => l !== first)] : all; };
 /** The app of a mail's account, also when it is not connected now. */
 export const mailApp = (m?: Pick<MailDraft, 'from'> | null) => mailFrom(m)?.app || LINKS.find((a) => a.id === (m?.from?.includes(':') ? m.from.split(':')[0] : 'gmail'))!;
 export const MAIL = 'mail:new'; // a new mail's key starts with it (S.selected, S.mails); the stash's room for them
@@ -55,7 +58,21 @@ export function showMail(key: string) {
 export function openMail(to = '', account = '') {
   const at = to.trim().toLowerCase();
   const begun = at && [...S.mails].find(([key, m]) => newHas(key) && !m.reply && !m.stash && m.to?.trim().toLowerCase() === at)?.[0];
-  showMail(begun || addMail({ to, subject: '', ...(account ? { from: account } : {}) }));
+  showMail(begun || addMail({ to, subject: '', ...(account ? { from: account, picked: true } : at ? { from: accountsTo(at)[0]?.key || '' } : {}) }));
+}
+
+/** Preposlať with an address typed instead of a chat's name (Karchi, 2026-12-29): a row for each account the mail can go
+ *  from, the likely one first. A row opens the mail with what is forwarded in it; Karchi sends it himself. */
+export function forwardMailRows(o: Overlay, what: { text?: string; file?: StashFile } | null | undefined) {
+  const to = oneAddress(o.query || '');
+  if (!to || !what) return null;
+  const accounts = accountsTo(to);
+  return {
+    go: accounts.map((l) => () => showMail(addMail({ to, from: l.key, picked: true, changed: true, text: what.text || '', ...(what.file ? { lost: [what.file] } : {}) }))),
+    head: h('div', { class: 'rsec' }, accounts.length ? T`Poslať mailom na ${to} z účtu` : T('Mailom sa dá poslať po pripojení Gmailu alebo Outlooku v Nastaveniach → Účty.')),
+    rows: accounts.map((l, i) => resultRow(o, null, i, [h('div', { class: 'avwrap' }, h('div', { class: 'icon mailicon' }, icon('mail')), h('img', { class: 'badge', src: l.app.icon, alt: '' })),
+      h('div', { class: 'rmeta' }, h('b', {}, l.name), h('small', {}, l.app.name))], ' fwdmail')),
+  };
 }
 
 /** The new mail on the right: from, to, copy, subject, text and files; Ctrl+Enter sends. */
@@ -69,11 +86,17 @@ export function mailView(key: string) {
   const sender = mailFrom(m);
   const files = S.attach.get(key) || [];
   const keys = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMail(key); } };
+  // Until he picks an account himself, the mail goes from the one that fits whom it is for.
+  const follow = () => {
+    if (m.picked || m.reply || m.stash || !m.to?.trim()) return;
+    const from = accountsTo(m.to)[0]?.key;
+    if (from && from !== m.from) { m.from = from; saveNew(); renderMail(); }
+  };
   // To and copy name people of the company as they are typed, once a Microsoft account is connected.
   const people = (id: 'to' | 'cc', props: Record<string, unknown> = {}) => {
-    const root = `mail:${id}`, offer = msPeopleOffer(root, m[id] || '', (v) => { m[id] = v; wrote(); });
+    const root = `mail:${id}`, offer = msPeopleOffer(root, m[id] || '', (v) => { m[id] = v; wrote(); if (id === 'to') follow(); });
     return [field(id, id === 'to' ? 'Komu' : T('Kópia'), { ...props, ...offer.input,
-      oninput: (e: { target: HTMLInputElement }) => { m[id] = e.target.value; wrote(); offer.typed(e.target.value); if (offer.list) renderMail(); },
+      oninput: (e: { target: HTMLInputElement }) => { m[id] = e.target.value; wrote(); offer.typed(e.target.value); if (offer.list) renderMail(); if (id === 'to') follow(); },
       onkeydown: (e: KeyboardEvent) => { if (!offer.key(e)) keys(e); } }), offer.list];
   };
   const field = (id: string, label: string, props: Record<string, unknown> = {}) => h('label', { class: 'mfield' }, h('span', {}, label),
@@ -85,7 +108,7 @@ export function mailView(key: string) {
   if (m.sent) {
     return h('div', { class: 'detail chat mail' }, head,
       h('div', { class: 'msgs' }, h('div', { class: 'cstart' }, m.sent,
-        h('div', {}, h('button', { class: 'primary', onclick: () => { S.mails.delete(key); openMail('', m.from); } }, T('Napísať ďalší'))))));
+        h('div', {}, h('button', { class: 'primary', onclick: () => { S.mails.delete(key); showMail(addMail({ from: m.from })); } }, T('Napísať ďalší'))))));
   }
   // Without any account a mail already being written stays on screen (it says why it cannot go when sent).
   if (!accounts.length && !newHas(key)) {
@@ -94,7 +117,7 @@ export function mailView(key: string) {
   return h('div', { class: 'detail chat mail' }, head,
     h('div', { class: 'mailform' },
       accounts.length > 1 || !sender
-        ? h('label', { class: 'mfield' }, h('span', {}, T('Od')), h('select', { disabled: !!m.sending, onchange: (e: { target: HTMLSelectElement }) => { m.from = e.target.value; m.changed = true; m.error = ''; m.failed = false; saveNew(); render(); } },
+        ? h('label', { class: 'mfield' }, h('span', {}, T('Od')), h('select', { disabled: !!m.sending, onchange: (e: { target: HTMLSelectElement }) => { m.from = e.target.value; m.picked = m.changed = true; m.error = ''; m.failed = false; saveNew(); render(); } },
           sender ? null : h('option', { value: '', selected: true, disabled: true }, T('vyber účet (pôvodný už nie je pripojený)')),
           accounts.map((l) => h('option', { value: l.key, selected: l.key === sender?.key }, new Set(accounts.map((x) => x.app)).size > 1 ? `${l.name} (${l.app.name})` : l.name))))
         : h('div', { class: 'mfield' }, h('span', {}, T('Od')), h('span', { class: 'mfrom' }, accounts[0]!.name)),
@@ -158,6 +181,7 @@ export async function sendMail(key: string) {
     posted = true;
     await prov(sender.app, 'POST', `/send/${q(sender.id)}`, { to: m.to, cc: m.cc, subject: m.subject, text: m.text, files: uploaded, ...(reply ? { reply } : {}) });
     if (m.stash) mailStashDone(m);
+    void putAccount(MAIL_FROM, choseAccount(S.account[MAIL_FROM], `${m.to}, ${m.cc || ''}`, sender.key, Date.now())).catch(() => {}); // the mail went; next time the rule picks
     const sent = reply ? T`Odpoveď odišla z ${sender.name} na ${m.to!.trim()} do vlákna ${mailThreadTitle(reply)}. ${sender.app.name} ju má v Odoslanej pošte.`
       : T`Mail odišiel z ${sender.name} na ${m.to!.trim()}. ${sender.app.name} ho má v Odoslanej pošte.`;
     // Still on it: the form says it went. Gone elsewhere: its row in the inbox is done.
@@ -217,9 +241,10 @@ export function bringFiles(key: string): Promise<boolean> {
   return bringing.get(key)!;
 }
 export const filesComing = (key: string) => bringing.has(key) || !tried.has(key);
-const bringFailed = () => T('Prílohy konceptu sa nepodarilo stiahnuť, ostali v Odložených. Skús to znova, alebo ich odober krížikom.');
+const bringFailed = (m: MailDraft) => (m.stash ? T('Prílohy konceptu sa nepodarilo stiahnuť, ostali v Odložených. Skús to znova, alebo ich odober krížikom.')
+  : T('Prílohu sa nepodarilo stiahnuť. Skús to znova, alebo ju odober krížikom.'));
 /** The form's error without the one above: the files came, or are no longer wanted. */
-const noBringError = (m: MailDraft) => { m.error = (m.error || '').replace(bringFailed(), '').trim(); };
+const noBringError = (m: MailDraft) => { m.error = (m.error || '').replace(bringFailed(m), '').trim(); };
 async function bring(key: string, m: MailDraft, want: StashFile[]) {
   const files = await stashedFiles({ files: want } as Parameters<typeof stashedFiles>[0]).catch(() => null);
   bringing.delete(key);
@@ -230,7 +255,7 @@ async function bring(key: string, m: MailDraft, want: StashFile[]) {
     files.forEach((f, i) => fromStash.set(f, want[i]!));
     if (still.length) S.attach.set(key, [...still, ...(S.attach.get(key) || [])]);
     m.lost = undefined;
-  } else if (m.lost?.length) m.error = `${m.error} ${bringFailed()}`.trim();
+  } else if (m.lost?.length) m.error = `${m.error} ${bringFailed(m)}`.trim();
   saveNew();
   render();
   return !m.lost?.length;

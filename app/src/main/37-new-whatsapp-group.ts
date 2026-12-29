@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import type { BridgeContact, CallError, Child, GroupPerson, Obj, Overlay } from '../types.ts';
 import { icon } from '../icons.ts';
-import { APPS, LINKS, REMOTE_TIMEOUT, S, appLabel, avatar, call, closeOverlay, cmdInput, contactList, discordProfileUrl, dmPartner, eduChipOfGhost, eduDown, eduPick, eduPickView, entries, entryRooms, ghostKey, h, hiddenApps, highlighted, isLiveLogin, isPriamo, linkArchived, listScroll, mailAccounts, memberName, nameScore, norm, openDiscord, openMail, openNewChat, openRemote, prov, q, remoteAsk, remoteDrop, remoteSearch, remoteView, render, resultRow, select, togglePanel, txnId } from './all.ts';
+import { APPS, LINKS, REMOTE_TIMEOUT, S, appLabel, avatar, call, closeOverlay, cmdInput, contactList, discordProfileUrl, dmPartner, eduChipOfGhost, eduDown, eduPick, eduPickView, entries, entryRooms, ghostKey, h, hiddenApps, highlighted, isLiveLogin, isPriamo, linkArchived, listScroll, accountsTo, mailAccounts, memberName, nameScore, norm, openDiscord, openMail, openNewChat, openRemote, prov, q, remoteAsk, remoteDrop, remoteSearch, remoteView, render, resultRow, select, togglePanel, txnId } from './all.ts';
 // ------------------------------------------------------------------ new WhatsApp group
 /** A participant WhatsApp did not add: the bridge's invitation to the group, when it has one. */
 type FailedInvite = { user_mxid?: string; dm_room_mxid?: string; invite_content?: Obj; invite_event_type?: string };
@@ -273,7 +273,7 @@ export function startNets(o: Overlay, query: string, mailTo: string): StartRow[]
     .map((n) => {
       const app = (APPS.find((a) => a.id === n.id) || LINKS.find((a) => a.id === n.id))!;
       const out = n.id === 'edupage' && eduOut;
-      const go = n.mail ? () => openMail(mailTo, accounts.find((l) => l.app.id === n.id)!.key)
+      const go = n.mail ? () => openMail(mailTo, (mailTo ? accountsTo(mailTo) : accounts).find((l) => l.app.id === n.id)!.key)
         : out ? () => { closeOverlay(); togglePanel('settings', 'accounts'); }
         : ONLY_ASK[n.id] ? () => { Object.assign(o, { only: n.id, query: '', index: 0 }); render(); }
         : () => openRemote(o, n.id);

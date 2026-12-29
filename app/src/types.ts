@@ -261,6 +261,8 @@ export type EduRecipient = { id: string; name: string; kind?: string; ghost?: st
 export type MailDraft = {
   from: string; to?: string; cc?: string; subject?: string; text?: string; sent?: string; stash?: string; reply?: string;
   replyFrom?: string; sending?: boolean; error?: string;
+  /** He picked the account himself: whom the mail is for no longer changes it. */
+  picked?: boolean;
   /** When it was begun; `changed`: Karchi wrote into it, so it is a draft; `failed`: its sending did not work out. */
   at?: number; changed?: boolean; failed?: boolean;
   /** Its stashed files that this window does not hold yet: they are on asus (bringFiles downloads them). */

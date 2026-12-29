@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import type { CallError, MergeGroup, Overlay, Room } from '../types.ts';
-import { RELAY, S, appOf, call, cmdInput, copyLink, endEdit, forwardCopyView, groupOf, groupRooms, h, highlighted, isChat, isNetErr, mergeData, norm, openOverlay, pickResults, putAccount, q, render, resultRow, roomPic, roomModel, roomTitle, saveMerges, select, serverOff, serversOff, setDraft, shownPart } from './all.ts';
+import { RELAY, S, appOf, call, cmdInput, copyLink, endEdit, forwardCopyView, forwardMailRows, groupOf, groupRooms, h, highlighted, isChat, isNetErr, mergeData, norm, openOverlay, pickResults, putAccount, q, render, resultRow, roomPic, roomModel, roomTitle, saveMerges, select, serverOff, serversOff, setDraft, shownPart } from './all.ts';
 // ------------------------------------------------------------------ relay: an awaited answer, as a picture for a friend
 
 /** A relay item in account data (`sk.karchi.relay`): a message awaiting an answer in its chat(s), and where its picture or draft goes. */
@@ -33,12 +33,13 @@ export const openForward = (link: string) => openOverlay('forward', { link });
 export function forwardPickView(o: Overlay) {
   if (!o.link) return forwardCopyView(o);
   const list: Room[] = shownPart(o, chatPicks(o.query!), 40);
-  o.flat = list.map((x) => () => forwardTo(o.link!, x.id));
+  const mail = forwardMailRows(o, { text: o.link });
+  o.flat = mail ? mail.go : list.map((x) => () => forwardTo(o.link!, x.id));
   if (o.index! >= o.flat!.length) o.index = 0;
   return [
-    cmdInput(o, T('Preposlať do… (meno)')),
+    cmdInput(o, T('Preposlať do… (meno alebo e-mail)')),
     h('div', { class: 'fwdlink' }, h('span', {}, o.link), h('button', { class: 'ghost', onclick: () => copyLink(o.link!) }, T('Kopírovať'))),
-    pickResults(o, list.length ? list.map((x, i) => chatPickRow(o, x, i)) : h('div', { class: 'empty' }, T('Taký chat sa nenašiel.'))),
+    mail ? [mail.head, pickResults(o, mail.rows)] : pickResults(o, list.length ? list.map((x, i) => chatPickRow(o, x, i)) : h('div', { class: 'empty' }, T('Taký chat sa nenašiel.'))),
   ];
 }
 export function forwardTo(link: string, id: string) {

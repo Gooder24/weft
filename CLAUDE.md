@@ -624,6 +624,12 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   into a picked chat as Karchi's own new message: text without the quote it answers or mentions, a file or voice
   message as the same upload; a note over the message box says whether it went. The picker, like „Keď odpíše…“, stands
   over the open chat, not the inbox. Check: `overenie/forward/run.sh`.
+  An e-mail address typed there instead of a name (a shared post's too) offers his mail accounts: the picked one opens a
+  new mail with the text or file in it, unsent. Which account a new mail goes from by itself is one rule
+  (`app/src/mail-account.ts`; Karchi, 2026-12-29): the one he last wrote to that address from (account data
+  `sk.karchi.mail.from`, written when Weft's form sent), else the account of the address's own domain, else the first; the
+  form's „Od“ follows the address until he picks one himself, and `weft mail` without `--from` takes the same. Checks:
+  `bun test tests/mail`, `features/preposlat-na-mail`.
 - `server/feed/` serves explicit daily reading on asus (in weft-api, its data in asus `~/matrix-spike/feed/data/`,
   localhost 29328 behind `/_feed/`; `core.ts` what it makes of RSS, Atom, X and Instagram, `xml.ts` reads XML the way
   Python did, through the same system libexpat over `bun:ffi`, `index.ts` windows, sources, Instagram and HTTP). Calendar occupies the unused message area and fits the full week/day without scrolling. Inbox, an open

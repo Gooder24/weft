@@ -1,7 +1,7 @@
 import type { Content, Ev, Overlay, Room, RoomModel } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened, type RelayItem, missedUnder, renderViewer, listWaits, workTimes } from './all.ts';
+import { noteRead, S, TIMELINE_TYPES, appOf, call, callOf, chatPickRow, chatPicks, cmdInput, contentOf, fileGet, forwardMailRows, groupOf, h, inboxState, isHeld, isRedacted, mediaPath, norm, noteHeldReply, openForward, openOverlay, pickResults, plainBody, pollIn, preview, q, readUpTo, relayItems, render, roomCut, roomModel, roomTitle, saveRelay, select, sendAgain, setChatState, shareLink, shownPart, timelineOf, txnId, MAIL_APPS, mailOpened, type RelayItem, missedUnder, renderViewer, listWaits, workTimes } from './all.ts';
 // ------------------------------------------------------------------ forward: a message again, in another chat
 /** The content a forwarded copy carries: its text (msgtype m.text) or its file, as Matrix keeps it. */
 type FwdContent = { msgtype: string; body: string; [k: string]: unknown };
@@ -47,15 +47,18 @@ export function forwardCopyView(o: Overlay) {
   const words: string[] = norm(o.query).split(/\s+/).filter(Boolean);
   // The list is taken once: a message arriving or a chat leaving meanwhile must not move another chat under the highlight.
   o.pool ||= chatPicks('', [o.room as string]);
+  const file = content?.msgtype !== 'm.text' && content?.url ? { url: String(content.url), name: String(content.filename || content.body), mimetype: String((content.info as { mimetype?: string } | undefined)?.mimetype || '') } : null;
+  const mail = forwardMailRows(o, content && (file ? { file, text: content.filename && content.body !== content.filename ? content.body : '' } : content.msgtype === 'm.text' ? { text: content.body } : null));
   const list = shownPart(o, o.pool!.filter((x) => words.every((w) => norm(`${roomTitle(x)} ${appOf(x.app)?.name || ''}`).includes(w))), 40);
   // A chat that left while the picker was open stays in its place, but cannot be picked.
   o.flat = content ? list.map((x: Room) => () => { if (S.rooms.get(x.id) !== x) return; S.overlay = null; forwardCopy(from as Room, x, content); }) : [];
+  if (mail) o.flat = mail.go;
   if ((o.index as number) >= o.flat!.length) o.index = 0;
   const what = !content ? '' : content.msgtype === 'm.text' ? content.body.replace(/\s+/g, ' ') : content.body;
   return [
-    cmdInput(o, T('Preposlať do… (meno)')),
+    cmdInput(o, T('Preposlať do… (meno alebo e-mail)')),
     h('div', { class: 'rsec fwdwhat' }, content ? (what.length > 80 ? `${what.slice(0, 80)}…` : what) : T('Táto správa sa nedá preposlať.')),
-    pickResults(o, list.length && content
+    mail ? [mail.head, pickResults(o, mail.rows)] : pickResults(o, list.length && content
       ? list.map((x: Room, i: number) => chatPickRow(o, x, i, S.rooms.get(x.id) === x ? '' : ' dim'))
       : content ? h('div', { class: 'empty' }, T('Taký chat sa nenašiel.')) : null),
   ];

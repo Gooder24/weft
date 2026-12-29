@@ -19,6 +19,7 @@ import * as z from './zoned.ts';
 import { asks, closest, isBot, waiting, type Said, type Wait } from './waiting.ts';
 import { serve } from './mcp.ts';
 import * as ms from './ms-calendar.ts';
+import { accountFor, MAIL_FROM } from '../../app/src/mail-account.ts';
 
 type Json = Record<string, unknown>;
 type Zoned = z.Zoned;
@@ -2013,7 +2014,9 @@ export async function main(argv: string[], print: (text: string) => void = (text
     if (!text && !fileArgs?.length) throw new Fail('mail je prázdny');
     const accounts = await mailAccounts(mx);
     const label = (l: Login) => str(or(l.name, l.id));
-    const acc = s('frm') ? pick(accounts, s('frm')!, 'účet', label) : accounts[0]!;
+    const acc = s('frm') ? pick(accounts, s('frm')!, 'účet', label) :
+      // As Weft's own form picks it, so a company's address is not written to from the private account.
+      accountFor(accounts.map((l) => ({ key: `${l.app}:${l.id}`, name: label(l), l })), to, await mx.account(MAIL_FROM))!.l;
     const [appName, limit, mb] = MAIL_APPS[acc.app]!;
     const files = filesArg(fileArgs, limit);
     if (files.reduce((t, f) => t + f.size, 0) > limit) throw new Fail(`prílohy sú spolu väčšie ako ${mb} MB, ${appName} ich neprijme`);
