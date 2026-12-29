@@ -1,7 +1,7 @@
 import type { Content, Ev, Obj, Room } from '../types.ts';
 import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
-import { S, contentOf, download, h, isChat, isRedacted, jumpTo, keyOfRoom, mediaFile, memberName, morphInto, num, pad, render, roomModel, roomTitle, select, timelineOf, withoutFileLines } from './all.ts';
+import { S, contentOf, download, h, isChat, isRedacted, jumpTo, keyOfRoom, mediaCache, mediaFile, memberName, morphInto, num, pad, render, roomModel, roomTitle, select, timelineOf, withoutFileLines } from './all.ts';
 // ------------------------------------------------------------------ voice messages
 
 /** An old voice message as the archive has it: a file beside the line „[Zvuková správa]“, or that line alone, when the
@@ -55,6 +55,7 @@ export function markHeard(id: string | null) {
 }
 
 export const BARS = 28;
+const NO_WAVE = Array<number>(BARS).fill(0);
 /** `raw` levels squeezed into BARS bars of 0..1, the loudest one full. */
 export function toBars(raw: number[]): number[] {
   const top = Math.max(...raw) || 1;
@@ -71,11 +72,21 @@ export function audioInfo(c: Content) {
   return { duration: (c.info?.duration || a.duration || 0) / 1000 || here?.duration || 0, wave: own || here?.wave || null };
 }
 // Instagram and Messenger send voice messages without a waveform (WhatsApp and Discord do): small ones
-// are fetched and measured once, one after another, and the file is then ready to play at once.
-export const measured = new Map<string, { wave: number[]; duration: number } | null>(); // mxc -> { wave, duration }, null while it is being measured
+// are fetched and measured once, one after another, and the file is then ready to play at once. An old one whose file
+// comes from the network only when played is measured then, and what it showed stays on this device.
+type Measure = { wave: number[]; duration: number };
+const OLD_WAVES = 'ep_voice_waves';
+const oldWaves = (() => { try { return new Map(JSON.parse(localStorage.getItem(OLD_WAVES) || '[]') as [string, Measure][]); } catch { return new Map<string, Measure>(); } })();
+function keepWave(url: string, x: Measure) {
+  if (!url.startsWith('archive:voice:')) return;
+  oldWaves.set(url, { wave: x.wave.map((v) => Math.round(v * 100) / 100), duration: Math.round(x.duration * 10) / 10 });
+  try { localStorage.setItem(OLD_WAVES, JSON.stringify([...oldWaves].slice(-500))); } catch { /* the device is full: measured again when played */ }
+}
+export const measured = new Map<string, Measure | null>(oldWaves); // mxc -> { wave, duration }, null while it is being measured
 export let measuring = Promise.resolve();
 export function measureAudio(c: Content) {
-  if (measured.has(c.url!) || !c.url || !(c.info?.size! < 3e6 || (!c.info?.size && c['org.matrix.msc3245.voice']))) return measured.get(c.url!);
+  const played = !c.info?.size && mediaCache.has(`${c.url}|0`); // its file is here once it was played
+  if (measured.has(c.url!) || !c.url || !(c.info?.size! < 3e6 || played || (!c.info?.size && c['org.matrix.msc3245.voice']))) return measured.get(c.url!);
   measured.set(c.url!, null);
   measuring = measuring.then(async () => {
     const url = await mediaFile(c.url!);
@@ -91,7 +102,9 @@ export function measureAudio(c: Content) {
       for (let j = i; j < end; j++) sum += data[j]! * data[j]!;
       raw.push(Math.sqrt(sum / (end - i)));
     }
-    measured.set(c.url!, { wave: toBars(raw), duration: audio.duration });
+    const got = { wave: toBars(raw), duration: audio.duration };
+    measured.set(c.url!, got);
+    keepWave(c.url!, got);
     drawVoiceSoon();
   });
   return null;
@@ -130,12 +143,13 @@ export const voiceTimeText = (at: number, total: number) => (total ? T`${mmss(at
 export function voiceView(r: Room, ev: Ev, c: Content) {
   const { duration, wave } = audioInfo(c);
   const { on, total, at } = voicePos(ev.event_id, duration);
-  const bars = (cls: string) => h('div', { class: cls }, wave!.map((v) => h('i', { style: { height: `${Math.round(18 + v * 82)}%` } })));
+  // One not measured yet has the same bars, all low (Karchi, 2026-12-29: two shapes were „nekonzistentné“).
+  const bars = (cls: string) => h('div', { class: cls }, (wave || NO_WAVE).map((v) => h('i', { style: { height: `${Math.round(18 + v * 82)}%` } })));
   const track = h('div', {
     class: 'vtrack', title: T('Posunúť (← →)'), tabindex: 0, role: 'slider', 'aria-label': T`Hlasovka: ${memberName(r, ev.sender)}`,
     'aria-valuemin': 0, 'aria-valuemax': Math.round(total || 0), 'aria-valuenow': Math.round(at), 'aria-valuetext': voiceTimeText(at, total),
     onpointerdown: (e: PointerEvent) => seekVoice(e, r, ev, c),
-  }, wave ? [bars('vbars'), bars('vbars vdone')] : [h('div', { class: 'vline' }), h('div', { class: 'vline vdone' })]);
+  }, bars('vbars'), bars('vbars vdone'));
   (track.lastChild as HTMLElement).style.clipPath = `inset(0 ${100 - (total ? at / total : 0) * 100}% 0 0)`;
   const playing = on && !voice.el.paused;
   return h('div', { class: `voice${on ? ' on' : ''}`, 'data-voice': ev.event_id, onkeydown: (e: KeyboardEvent) => voiceKey(e, r, ev, c) },

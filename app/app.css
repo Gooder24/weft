@@ -676,8 +676,6 @@ button.mfwdfrom:hover span { text-decoration: underline; }
 .vrate:hover { filter: brightness(.95); }
 .vbars i { flex: 1; min-width: 0; border-radius: var(--radius-s); background: currentColor; opacity: .3; }
 .vbars.vdone i { opacity: 1; }
-.vline { position: absolute; left: 0; right: 0; top: 12px; height: 4px; border-radius: var(--radius-s); background: currentColor; opacity: .3; }
-.vline.vdone { opacity: 1; }
 .vtime { flex: none; min-width: 30px; text-align: right; font-size: var(--fs); font-variant-numeric: tabular-nums; opacity: .75; white-space: nowrap; }
 .vrate { flex: none; min-width: 36px; padding: 2px 6px; border: 0; border-radius: var(--radius); background: var(--card); color: var(--text); font-size: var(--fs); font-weight: 700; cursor: pointer; }
 .msg.mine .vrate { background: var(--accent-text); color: var(--accent); }

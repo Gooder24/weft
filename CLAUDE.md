@@ -34,7 +34,8 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   `dedupe.ts`, weekly by `matrix-spike-archive-dedupe.timer`; the kernel compares the bytes, no file changes.
   Old voice messages play like new ones (`archivedVoice`; Karchi, 2026-12-29): one the bridges' older pages brought without
   its file is asked for only once he plays it (`GET /_archive/voice/<message id>`, one page of the bridge's history,
-  `voiceFile`); the bridges keep them with `server/bridges/meta-weft-voice.patch`. Checks: `bun test server/archive`,
+  `voiceFile`), until then its bars are all low, after it its waveform and length stay on the device (localStorage
+  `ep_voice_waves`); the bridges keep them with `server/bridges/meta-weft-voice.patch`. Checks: `bun test server/archive`,
   `features/stare-hlasovky-sa-prehraju`.
 - `app/` is the live client: TypeScript without a framework in `app/src/` (`app.ts` the entry, `main/NN-*.ts` the
   sections of the old app.js in their order through the barrel `main/all.ts`, beside them the modules that were files
