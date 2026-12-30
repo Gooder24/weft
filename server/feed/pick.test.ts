@@ -75,7 +75,10 @@ beforeAll(async () => {
 
 test('what the start pages recommend: no ads, playlists, private accounts nor followed people', () => {
   expect(youtubeHome(startPage, clock)).toEqual([expect.objectContaining({ id: 'yth:aaaaaaaaaaa', author: 'Chan', title: 'How compilers work', at: clock - 2 * 86400_000, source: 'youtubeHome' })]);
-  expect(instagramHome(homeTimeline as never, new Set(['10'])).map((i) => i.id)).toEqual(['igh:post:2', 'igh:post:5']);
+  const saw: Record<string, number> = {};
+  expect(instagramHome(homeTimeline as never, new Set(['10']), saw).map((i) => i.id)).toEqual(['igh:post:2', 'igh:post:5']);
+  expect(saw.recommended).toBe(2);
+  expect(saw.ad! + saw.followed!).toBeGreaterThan(1);
 });
 
 test('it is the owner’s, off until switched on, and off it reads nothing', async () => {

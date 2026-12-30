@@ -19,6 +19,7 @@ export type Mark = { mark?: 'yes' | 'no'; done?: boolean; at: number; title: str
 export type Home = {
   youtubeDay?: string; youtube?: Item[]; youtubeError?: string;
   instagramDay?: string; instagram?: Item[]; instagramError?: string;
+  instagramSaw?: Record<string, number>; // what stood in the home timeline, by its sort, so an empty day says why
 };
 
 export const json = (path: string): unknown => {
@@ -115,18 +116,24 @@ export function youtubeHome(page: unknown, now: number): Item[] {
 
 const AD = ['ad_id', 'is_ad', 'injected', 'is_sponsored', 'is_paid_partnership', 'stories_netego'];
 /** Instagram's home timeline: only posts of people Karchi does not follow, never an ad nor a private account's. */
-export function instagramHome(timeline: Obj, following: Set<string>): Item[] {
+export function instagramHome(timeline: Obj, following: Set<string>, saw: Record<string, number> = {}): Item[] {
+  const count = (what: string) => void (saw[what] = (saw[what] ?? 0) + 1);
   const out = new Map<string, Item>();
   const ad = (o: unknown) => AD.some((k) => !!obj(o)[k]);
   const take = (wrapper: unknown, depth: number) => {
     const w = obj(wrapper);
+    if (ad(w)) count('ad');
     if (depth > 4 || ad(w)) return;
     if (isRecord(w.explore_story)) take(w.explore_story, depth + 1);
     for (const g of arr(obj(obj(w.end_of_feed_demarcator).group_set).groups)) for (const x of arr(obj(g).feed_items)) take(x, depth + 1);
     const post = isRecord(w.media_or_ad) ? w.media_or_ad : w.pk && w.user ? w : null;
-    if (!post || ad(post)) return;
+    if (!post) return count(Object.keys(w).filter((k) => !/^(id|type|tracking_token|ranking_weight)$/.test(k)).slice(0, 2).join('+') || 'empty');
+    if (ad(post)) return count('ad');
     const user = obj(post.user), pk = String(user.pk ?? '');
-    if (!/^\d+$/.test(pk) || user.is_private === true || following.has(pk) || obj(user.friendship_status).following === true) return;
+    if (!/^\d+$/.test(pk)) return count('nobody');
+    if (following.has(pk) || obj(user.friendship_status).following === true) return count('followed');
+    if (user.is_private === true) return count('private');
+    count('recommended');
     const item = igItem(post, { id: pk, username: String(user.username ?? ''), name: String(user.full_name ?? '') }, 'post');
     out.set(item.id, { ...item, id: item.id.replace(/^ig:/, 'igh:'), source: 'instagramHome' });
   };

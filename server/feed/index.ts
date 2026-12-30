@@ -622,8 +622,8 @@ export function feedService(opts: FeedOptions): Service {
 
     /** The home timeline, where Instagram puts what it recommends: one more reading request of the same daily batch, only
      *  when the daily choice wants it and nothing before it was refused. */
-    async home(following: Set<string>) {
-      return instagramHome(await this.timeline([['count', 30]]), following);
+    async home(following: Set<string>, saw: Record<string, number>) {
+      return instagramHome(await this.timeline([['count', 30]]), following, saw);
     }
 
     private timeline(query: [string, unknown][]) {
@@ -1034,7 +1034,8 @@ export function feedService(opts: FeedOptions): Service {
           const home = { ...pickHome(ctx.folder), instagramDay: today() };
           try {
             if (instagram.refused) throw new InstagramError(instagram.refused); // nothing more is asked today
-            writePick(ctx, 'home.json', { ...home, instagram: await instagram.home(new Set(insta[1].map((u) => pyStr(u.id)))), instagramError: '' });
+            const saw: Record<string, number> = {}, posts = await instagram.home(new Set(insta[1].map((u) => pyStr(u.id))), saw);
+            writePick(ctx, 'home.json', { ...home, instagram: posts, instagramSaw: saw, instagramError: '' });
           } catch (e) {
             if (!(e instanceof InstagramError)) throw e;
             writePick(ctx, 'home.json', { ...home, instagram: [], instagramError: e.message });

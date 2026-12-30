@@ -356,6 +356,7 @@ export function whatFailed(feed: string, off: PickSource[], day: string): string
   else out.push(...others.map((e) => oneLine(e.message, 200)));
   if (!off.includes('instagramHome')) {
     if (home.instagramDay === day && home.instagramError) out.push(`Odporúčania Instagramu: ${home.instagramError}`);
+    else if (home.instagramDay === day && !home.instagram?.length) out.push('Instagram dnes v prvej dávke domovského feedu neukázal nič odporúčané.');
     else if (home.instagramDay !== day && !failed.some((e) => e.source === 'instagram')) out.push('Odporúčania Instagramu sa dnes nečítali: denná dávka prebehla skôr, než bol výber zapnutý.');
   }
   if (!off.includes('youtubeHome') && !failed.some((e) => e.source === 'youtube') && home.youtubeDay === day && home.youtubeError) out.push(home.youtubeError);
