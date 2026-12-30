@@ -82,11 +82,12 @@ describe('what stands under a message', () => {
     await advise(a.w);
     expect(a.got(x)).toMatchObject({ verdict: 'skip', by: BY });
   });
-  test('an AI that does not answer is asked three times, an hour apart', async () => {
+  test('an AI that does not answer is asked again after ten minutes and once more after an hour', async () => {
     let now = NOW, asks = 0;
     const x = post('Ff6'), a = world([x], { now: () => now, ask: async () => { asks++; throw new Error('AI neodpovedala'); } });
-    for (let i = 0; i < 6; i++, now += HOUR + 1) { await advise(a.w); await advise(a.w); }
-    expect(asks).toBe(3);
+    const seen: number[] = [];
+    for (const wait of [0, 5 * MIN, 6 * MIN, 30 * MIN, 31 * MIN, 5 * HOUR]) { now += wait; await advise(a.w); seen.push(asks); }
+    expect(seen).toEqual([1, 1, 2, 2, 3, 3]);
     expect(a.got(x)!.text).toBe('AI teraz neodpovedala.');
   });
   test('over the day\'s limit it says so and the thing is answered the next day', async () => {

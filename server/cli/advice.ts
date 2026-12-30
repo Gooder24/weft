@@ -99,11 +99,12 @@ Examples: "treba využiť" is comment; "Kúpiť struny na gitaru" is task; "appk
 const KINDS = ['idea', 'task', 'comment', 'public', 'health', 'feelings', 'document', 'secret', 'letter', 'unclear'];
 const OPEN = new Set(['idea', 'task', 'comment', 'public']);
 
-/** The small model on this computer: whether these words may go to the AI. Throws when it does not answer. */
+/** The small model on this computer: whether these words may go to the AI. Throws when it does not answer: after a pause
+ *  it loads itself and reads the prompt again, a minute on an idle computer and longer on a busy one. */
 export async function judgeHere(llm: string, words: string): Promise<boolean> {
   for (let at = 0; at < Math.min(words.length, 3600); at += 1200) {
     const res = await fetch(`${llm}/v1/chat/completions`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(90_000),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(240_000),
       body: JSON.stringify({
         messages: [{ role: 'system', content: PRIVATE_PROMPT }, { role: 'user', content: words.slice(at, at + 1200) }],
         temperature: 0, max_tokens: 24, cache_prompt: true,
@@ -212,7 +213,7 @@ export function waitingFor(items: Item[], answers: Answers, from: number, now: n
     album = x.kind === 'photo' ? x : null;
     if (x.ts < from) continue;
     const had = answers.all.get(x.id);
-    if (had && !(had.verdict === 'failed' && ((had.run !== x.run && !had.tries) || (had.tries && had.tries < 3 && now - had.at > HOUR)))) continue;
+    if (had && !(had.verdict === 'failed' && ((had.run !== x.run && !had.tries) || (had.tries && had.tries < 3 && now - had.at > (had.tries === 1 ? HOUR / 6 : HOUR))))) continue;
     if (first && first.ts >= from && !x.note) { if (!had) mute.push(x); continue; }
     if (x.state === 'skipped' && x.kind !== 'file') { if (!had) mute.push(x); continue; }
     todo.push(x);
