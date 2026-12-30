@@ -1125,7 +1125,9 @@ function policyLists() {
       try {
         const p = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
         if (Array.isArray(p.URLBlocklist)) block.push(...p.URLBlocklist);
-        if (Array.isArray(p.URLAllowlist)) allow.push(...p.URLAllowlist);
+        // KarchiOS opens Instagram, Facebook, X and Vinted for its hour too (always listed, the hour is held in the kernel):
+        // a friend's link to them still goes through asus and costs none of it.
+        if (Array.isArray(p.URLAllowlist)) allow.push(...p.URLAllowlist.filter((a) => f !== 'karchi-youtube.json' || isYoutube(`https://${a}`)));
       } catch {}
     }
   }

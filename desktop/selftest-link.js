@@ -95,7 +95,7 @@ module.exports = async function selftestLink(t) {
     + '# block\n127.0.0.1 book.test\n::1 book.test\n0.0.0.0 short.test\n127.0.0.1 facebook.com\n');
   fs.mkdirSync(policies, { recursive: true });
   const policy = (name, body) => fs.writeFileSync(path.join(policies, name), JSON.stringify(body));
-  policy('karchi.json', { URLBlocklist: ['gram.test', 'tube.test', 'gram://*', 'chrome-extension://abc', '.exact.test', 'paths.test/only'], DeveloperToolsAvailability: 1 });
+  policy('karchi.json', { URLBlocklist: ['gram.test', 'tube.test', 'youtu.be', 'gram://*', 'chrome-extension://abc', '.exact.test', 'paths.test/only'], DeveloperToolsAvailability: 1 });
   policy('other.json', { AlwaysOpenPdfExternally: true });
 
   // The rules.
@@ -105,10 +105,10 @@ module.exports = async function selftestLink(t) {
   check('politika: doména aj jej subdomény, s bodkou len ona, cesta len pod ňou',
     b('http://gram.test/reel/1/') && b('https://www.gram.test/') && b('http://exact.test/') && !b('http://sub.exact.test/') && b('http://paths.test/only/x') && !b('http://paths.test/other') && !b('http://gram.test.evil.net/'));
   check('iné adresy a schémy nie', !b('http://free.test/') && !b('mailto:x@gram.test') && !b('not a url') && !b('http://notgram.test/'));
-  policy('karchi-youtube.json', { URLAllowlist: ['tube.test'] });
-  const inHour = !b('http://tube.test/watch?v=A');
+  policy('karchi-youtube.json', { URLAllowlist: ['youtu.be', 'gram.test'] });
+  const inHour = !b('https://youtu.be/A') && b('http://gram.test/reel/1/');
   fs.unlinkSync(path.join(policies, 'karchi-youtube.json'));
-  check('povolenie (hodina YouTube) platí hneď a po ňom blok znova', inHour && b('http://tube.test/watch?v=A'));
+  check('povolenie (hodina) platí hneď a len pre YouTube, po ňom blok znova', inHour && b('https://youtu.be/A'));
   check('Instagram a Facebook idú s prihlásením okna hovorov, ostatné vlastným profilom',
     t.linkRoute('https://www.instagram.com/reel/1/') === 'instagram' && t.linkRoute('https://fb.watch/x') === 'messenger' && t.linkRoute('https://www.facebook.com/x') === 'messenger'
     && t.linkRoute('https://youtu.be/x') === 'link' && t.linkRoute('https://instagram.com.evil.net/') === 'link');
