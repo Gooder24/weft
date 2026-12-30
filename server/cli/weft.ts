@@ -18,6 +18,7 @@ import { MINT, mintCommand, q } from '../lib/hs.ts';
 import * as z from './zoned.ts';
 import { asks, closest, isBot, waiting, type Said, type Wait } from './waiting.ts';
 import { serve } from './mcp.ts';
+import { collect, Listeners, realIo, report, Store, type Gate, type Said as Sent } from './selfinbox.ts';
 import * as ms from './ms-calendar.ts';
 import { accountFor, MAIL_FROM } from '../../app/src/mail-account.ts';
 
@@ -36,6 +37,12 @@ const EPILOG = `    weft waiting [--net NETWORK] [--days 14] [-n 20] [--all]
                                                             knows them, when they last wrote; WORDS are starts of a name,
                                                             a group or a town ("Bratislava skauti"), ? = not sure
     weft file ID > PATH                                     a message's attachment (the id \`read\` prints with it)
+    weft selfinbox [--days N] [--retry]                     what he sent to his own chat since the last run, ready to read:
+                                                            the posts' words, speech and text in pictures, a JSON line an
+                                                            item in one file; says what failed (a later run tries again).
+                                                            Minutes to an hour: run it in the background. --days N looks
+                                                            further back (7 the first time), --retry does not wait
+    weft selfinbox --show [--days N]                        prints those lines (of the last run, or of the last N days)
     weft send CHAT [TEXT] [--file PATH]... [--reply ID] [--yes]
                                                             sends as Karchi; without --yes only says where it would go
     weft send EduPage TEXT --to TEACHER|--reply ID [--file PATH]... [--yes]
@@ -92,6 +99,8 @@ const BRIDGES = env('BRIDGES', 'http://127.0.0.1:8080/_bridges'); // Caddy: /_br
 const TOKEN_FILE = env('TOKEN_FILE', join(SPIKE, 'cli', 'token'));
 const NAMES_FILE = env('NAMES_FILE', join(dirname(TOKEN_FILE), 'names.json')); // chats' names from the last full list (nameSeen)
 const ARCHIVE_DB = env('ARCHIVE_DB', join(SPIKE, 'archive', 'archive.db'));
+const SELFINBOX = env('SELFINBOX', join(SPIKE, 'selfinbox')); // what `weft selfinbox` prepared (selfinbox.ts)
+const SPEECH_HOSTS = env('WEFT_SPEECH_HOSTS', 'dell e540').split(' ').filter(Boolean); // ssh names of the computers that write speech down
 const INBOX = 'sk.karchi.inbox'; // Weft's per-chat state (low, archived, ...)
 const MERGES = 'sk.karchi.merges'; // {"groups": [{id, rooms}]}: one person's chats Weft shows as one (app/src/main/20-merged-chats.ts mergeData)
 export const DISCORD_SERVERS = 'sk.karchi.discord.servers'; // {"off": {guild id: name}}: servers switched off in Weft
@@ -316,7 +325,7 @@ const bare = (name: unknown) => str(or(name, '')).replace(new RegExp(`[${PY_SPAC
 const localOf = (u: string) => u.slice(1).split(':')[0]!;
 
 type Last = { ts: number; sender: string; text: string; edit?: true };
-type Room = { id: string; name: unknown; net: string; bridge: string; members: Map<string, string>; last: Last | null; count?: number;
+type Room = { own?: true; id: string; name: unknown; net: string; bridge: string; members: Map<string, string>; last: Last | null; count?: number;
   counted?: number; timeline?: Map<string, unknown>; receipt?: string; receipt_ts?: number; server?: string; server_id?: unknown; dm?: boolean };
 type Row = Json & { room: string; title: string; network: string; ts: number };
 
@@ -486,6 +495,8 @@ export class Rooms {
       it.net = NETWORKS[get(c.protocol, 'id') as string]!;
       it.bridge = str(or(get(or(c.channel, {}), 'displayname'), ''));
       if (c['com.beeper.room_type'] === 'dm') it.dm = true;
+      const channel = obj(or(c.channel, {}));
+      if (truthy(channel.id) && channel.id === channel['fi.mau.receiver']) it.own = true; // the chat with himself (isOwnChat in the app)
       const net = obj(or(c.network, {})); // a Discord server's channel: its server, as in Weft
       if (it.net === 'discord' && truthy(net.id) && net.id !== get(or(c.channel, {}), 'id')) {
         it.server = str(or(net.displayname, ''));
@@ -1228,6 +1239,45 @@ async function archiveMessages(mx: Matrix, rid: string, limit: number, before: n
   });
 }
 
+/** The rooms of his chat with himself: those a bridge says are his own, and what he merged with them (WhatsApp's does not
+ *  say it). A merged one where somebody else wrote is not it: a namesake merged by name. */
+async function ownRooms(mx: Matrix, rooms: Rooms) {
+  await rooms.load();
+  const own = new Set([...rooms.rooms].filter(([, it]) => it.own).map(([rid]) => rid));
+  const groups = list((await mx.account(MERGES)).groups ?? []).map((g) => list(get(g, 'rooms')).map(str));
+  const joined = groups.filter((g) => g.some((rid) => own.has(rid))).flat().filter((rid) => rooms.rooms.has(rid));
+  return { own, all: [...new Set([...own, ...joined])] };
+}
+
+/** What he sent himself since `since`, from every conversation of that chat. */
+async function sentToSelf(mx: Matrix, since: number): Promise<Sent[]> {
+  const rooms = new Rooms(mx);
+  const { own, all } = await ownRooms(mx, rooms);
+  if (!all.length) throw new Fail('Weft nemá chat, v ktorom si Karchi píše sám so sebou');
+  const out: Sent[] = [];
+  for (const rid of all) {
+    const got = new Map<string, Msg>();
+    for (let before: number | null = null; ;) {
+      const page: Msg[] = await read(mx, rooms, rid, 200, before);
+      const fresh = page.filter((m) => !got.has(str(m.id)));
+      for (const m of fresh) got.set(str(m.id), m);
+      const oldest = Math.min(...page.map((m) => m.ts));
+      if (!fresh.length || oldest < since) break;
+      before = oldest + 1; // the photos of an album share one time: that millisecond is read again
+    }
+    const said = [...got.values()].filter((m) => m.ts >= since);
+    if (!own.has(rid) && said.some((m) => !m.me)) {
+      mx.note(`weft: ${await rooms.name(rid)} (${short(rid)}) je so sebou spojený, ale píše v ňom aj niekto iný: nečíta sa\n`);
+      continue;
+    }
+    for (const m of said) {
+      const files = list(m.files ?? []).map(obj).map((f) => ({ id: str(f.id), name: str(f.name), mime: str(or(f.mime, '')), size: Number(or(f.size, 0)) }));
+      out.push({ id: str(m.id), ts: m.ts, me: truthy(m.me), text: m.text, net: roomNet(rooms, rid), files });
+    }
+  }
+  return out;
+}
+
 const FILE_LABELS: Record<string, string> = { image: 'Fotka', video: 'Video', audio: 'Zvuková správa', file: 'Súbor' };
 
 /** An old message's text with each attachment line naming the id `weft file` downloads it by. */
@@ -1712,6 +1762,8 @@ function parser() {
   s.positional('text', { nargs: '*' }).option('-n', { type: 'int', default: 30 });
   p.command('file', "a message's attachment, to standard output").positional('id').option('--chat', { help: 'where the message is, when known' });
   p.command('link', "what one link points to (also a mail's link that is not read by itself)").positional('url');
+  s = p.command('selfinbox', 'what he sent to his own chat since the last run, made ready to read');
+  s.option('--days', { type: 'int' }).flag('--retry', { help: 'what failed is tried again at once' }).flag('--show', { help: 'print the prepared lines, prepare nothing' });
   s = p.command('send');
   s.positional('chat').positional('text', { nargs: '*' }).flag('--yes');
   s.option('--file', { action: 'append', metavar: 'PATH' }).option('--reply', { metavar: 'ID' }).option('--to', { metavar: 'TEACHER' });
@@ -2054,6 +2106,36 @@ export async function main(argv: string[], print: (text: string) => void = (text
     process.stderr.write(`${name || id} (${sizeOf(size)})\n`);
     return;
   }
+  if (cmd === 'selfinbox') {
+    const store = new Store(SELFINBOX);
+    if (a.show) {
+      const newest = store.items.reduce((run, x) => (x.run > run ? x.run : run), '');
+      const rows = store.items.filter((x) => (a.days === null ? x.run === newest : x.ts >= Date.now() - n('days') * DAY));
+      return print(rows.map((x) => `${JSON.stringify(x)}\n`).join(''));
+    }
+    const unlock = store.lock();
+    if (!unlock) throw new Fail('weft selfinbox už beží');
+    try {
+      mx.links = false;
+      const listeners = new Listeners(SPEECH_HOSTS), gate: Gate = { refused: 0, next: 0 };
+      const file = async (id: string) => {
+        const { res } = id.startsWith('$') ? await liveFile(mx, id, null) : await oldFile(mx, id);
+        return Buffer.from(await res.arrayBuffer());
+      };
+      const card = async (url: string) => {
+        const read = await linkRead(mx, url);
+        return read.status === 'ok' ? [read.title, read.description].map((x) => str(or(x, ''))).filter(Boolean).join('\n') : '';
+      };
+      const got = await collect({
+        store, days: a.days === null ? null : n('days'), retry: truthy(a.retry), note: mx.note, messages: (since) => sentToSelf(mx, since),
+        temp: join(homedir(), '.cache', 'weft-selfinbox'), io: (dir) => realIo({ dir, gate, listeners, file, card }), ready: () => listeners.start(),
+      });
+      return out({ file: got.file, run: got.run, prepared: got.prepared.map((x) => x.id), failed: got.failed.map(({ id, date, link, reason, tries }) => ({ id, date, link, reason, tries })) }, report(got));
+    } finally {
+      unlock();
+    }
+  }
+
   if (cmd === 'link') {
     const url = linksIn(s('url'))[0] ?? '';
     if (!url) throw new Fail('to nie je http(s) odkaz');

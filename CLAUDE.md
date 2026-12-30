@@ -728,6 +728,14 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   that MCP writes only drafts),
   `overenie/weft-cli/sends.sh`, `mail-drafts.sh`, `wrapper.sh`, `writes.ts` (on asus: a copy of the calendar, test
   account-data keys, sends intercepted).
+- `weft selfinbox` (`server/cli/selfinbox.ts`; Karchi, 2026-12-30) makes ready what he sent to his own chat since the last
+  run: every conversation of it (the one a bridge calls his own and what is merged with it; one where somebody else wrote is
+  left out), each link opened (yt-dlp without a login, Instagram 5 s apart and not after three refusals; X through FxTwitter),
+  every picture of a post and a video's frames read by tesseract here, speech written down on dell and e540
+  (`WEFT_SPEECH_HOSTS`, faster-whisper in their `~/.local/share/weft-prepis`, set up by itself), as asus overheated. One
+  JSON line an item in asus `~/matrix-spike/selfinbox/polozky.jsonl`, which is also its memory; a failed one says why and is
+  tried again by a later run (5 times). Voice messages, his own videos and texts that greet somebody are listed as `skipped`
+  and never read, as they may be for others. Nothing runs it by itself. Check: `bun test server/cli/selfinbox.test.ts`.
 - Stash and snooze („Odložiť“, like T3 Code's snooze; Karchi, 2026-12-13): Ctrl+L (or the chat menu's „Odložiť…“)
   snoozes a chat, Ctrl+S with something in the box snoozes it with that draft (`app/src/stash.ts`, account data
   `sk.karchi.stash`, the same in every window and device). Both open one list (`app/src/main/53-sidebar.ts`): his T3
