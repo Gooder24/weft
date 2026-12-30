@@ -648,7 +648,8 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   časoch“), times or letting EduPage through applies from tomorrow (policy `next`, batches `pending`; new times
   count from that midnight, `timesFrom`), so changing a setting never shows anything early. Holding more starts at once.
   There is no „Hneď“ mode any more (Karchi, 16. 11.): a stored `live` turns into „Keď chcem“ on
-  the next sync. Collection only happens inside Feed.
+  the next sync. Collection only happens inside Feed,
+  except the once-a-day reading for „Výber“ while its switch is on (below).
   „Práca“ never waits (Karchi, 2026-11-29: people, groups and whole accounts): a person (chat menu → „Práca: ukázať
   hneď“; their messages show at once, in groups too), a group (the same item in its menu; everything in it) or a whole
   account (Settings → Účty → the network → „Práca: celý účet“; every chat of that network, a Priamo chat is Matrix's);
@@ -709,7 +710,7 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   Instagram feed uses its own session (`feed/data/instagram-session.json`, mode 600); it never reads
   the message bridge's credentials. Connect/disconnect in Feed → Zdroje a filtre using the desktop login
   window. Connecting clears the previous IG cache and today's collection limit, not the reading window; disconnecting clears
-  IG content and media while retaining RSS. Only an explicit feed refresh collects a bounded batch. Reconnect messages through Settings → Accounts →
+  IG content and media while retaining RSS. Only an explicit feed refresh, or the day's „Výber“, collects a bounded batch, one a day for both. Reconnect messages through Settings → Accounts →
   Instagram → Znova prihlásiť, retaining the existing login_id. Colours match Kalendarix 2 category/accent rules (`app/src/kalendarix-colors.ts`); legacy school calendars
   default to automatic subject accents unless explicitly disabled. Checks: `overenie/shared-workspace/run.sh`.
 - `server/cli/weft.ts` is `weft`, Weft for agents (TypeScript on Bun since 2026-12-01; `args.ts` reads the command
@@ -745,7 +746,26 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   (rules, then the calendar judge's model here; no answer of it means no) never go out and stay silent. A thing to buy is
   also written to `~/.t3/projects/nakupy/zoznam.md`. Answers: `~/matrix-spike/selfinbox/odpovede.jsonl`, given to Weft
   by `GET /_things/advice` (owner only) once account data `sk.karchi.advice` says there is a newer one; those of 2026
-  came from a finished list (`--list`). Checks: `bun test server/cli/advice.test.ts`, `features/odpoved-ai-v-mojom-chate`.
+  came from a finished list (`--list`). Each has a kind (Nauč sa, Pozri, Kúp, Myšlienka) and, for a public post, whether it is
+  true (`server/cli/truth.ts`, below; 15 checks a day), found out before the answer is written; those of 2026 got only a kind
+  (`weft selfinbox --kinds`). Checks: `bun test server/cli/advice.test.ts`, `features/odpoved-ai-v-mojom-chate`.
+- „Výber“ (Labs „AI prejde feed za mňa“, off until he turns it on, owner only; Karchi, 2026-12-30: „nechcem pozerať te tipy,
+  ktoré mi ukazuje Instagram … keď to bude on robiť za mňa“): once a day his AI goes through the feed instead of him and
+  leaves at most five things in Feed's first tab, only inside a reading window like the rest of Feed; the other tabs stay by
+  time. `weft pick --due` (`server/cli/pick.ts`, `matrix-spike-pick.timer`, every 20 minutes from six, a no-op while the
+  switch is off or the day is done) has the feed service collect (`POST /_feed/pick/collect`: with the switch on this is the
+  one reading of the sources outside Feed), a cheap model score everything new by his taste, the best 14 opened, a strong model
+  choose, and each choice checked. Sources, each with a switch: whom he follows on Instagram and X, his YouTube channels, RSS,
+  and what YouTube's start page and Instagram's home recommend. Instagram's home is read in the same one batch a day as
+  Feed's (`home` in `server/feed/index.ts`), read only, nothing scrolled, liked or followed; a refusal ends the day's
+  Instagram. Posts of private accounts and stories never go to the AI. The taste is made weekly from the links he sent himself
+  (nothing private, no voice message) and from „Toto áno / Toto nie“. State in `feed/data/pick/` (`server/feed/pick.ts`);
+  `weft pick --show --all` says what was chosen, dropped and why, and what the run cost by the price list.
+  Whether it is true (`server/cli/truth.ts`): the model that reads a post has no tools and takes out one claim; the one that
+  searches the web (Anthropic's own search and fetch, no login, no shell) gets only that claim, its author and date, never the post nor a
+  word about Karchi; „overené“ and „fake“ stand only with a page it really opened, not the post's own site, whose quoted
+  sentence our code finds in it and a second model agrees with; else „neoverené“; an idea is „názor“. Checks: `bun test
+  server/feed server/cli`, `features/vyber-z-feedu`.
 - Stash and snooze („Odložiť“, like T3 Code's snooze; Karchi, 2026-12-13): Ctrl+L (or the chat menu's „Odložiť…“)
   snoozes a chat, Ctrl+S with something in the box snoozes it with that draft (`app/src/stash.ts`, account data
   `sk.karchi.stash`, the same in every window and device). Both open one list (`app/src/main/53-sidebar.ts`): his T3

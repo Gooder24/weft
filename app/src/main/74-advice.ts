@@ -1,4 +1,6 @@
 import { T } from '../i18n.ts';
+import { kindWord, truthLine } from '../picks.ts';
+import { isKind, isLevel, type Truth } from '../truth.ts';
 import type { CallError, Obj } from '../types.ts';
 import { S, call, h, kvDo, linkVer, notOffered, refreshNews } from './all.ts';
 // ------------------------------------------------------------------ what the AI says to what he sent himself
@@ -8,7 +10,7 @@ import { S, call, h, kvDo, linkVer, notOffered, refreshNews } from './all.ts';
  * every open window asks at once for what is new. It is no message: nothing of it is on any network. The device keeps all
  * of them for reading offline. */
 export const ADVICE = 'sk.karchi.advice'; // {at}: when the newest one was written
-type Advice = { id: string; verdict: string; text: string; by: string };
+type Advice = { id: string; verdict: string; text: string; by: string; kind?: string; truth?: Truth };
 type Kept = { user: string; at: number; all: Advice[] };
 
 let kept: Kept | null = null, under = new Map<string, Advice[]>(); // event id -> its answers, one for each of its links
@@ -61,12 +63,13 @@ export async function adviceSoon() {
   if (Number((S.account[ADVICE] as Obj | undefined)?.at) > kept!.at) void adviceSoon(); // one more was written meanwhile
 }
 
-/** The answers under a message, as plain words: what a page said through the AI is never a link here. */
+/** The answers under a message, as plain words: what a page said through the AI is never a link here. The one link is the
+ *  page that proved it or proved it false, which the service opened itself (server/cli/truth.ts). */
 export function adviceUnder(id: string) {
   if (loaded !== S.userId) void adviceSoon();
   const all = under.get(id);
   if (!all) return null;
   return all.map((a) => h('div', { class: `advice ${a.verdict}`, 'data-key': `advice:${a.id}` },
-    h('small', {}, h('b', {}, labels()[a.verdict] || ''), a.by ? ` · AI (${a.by})` : ''),
-    h('p', {}, a.text)));
+    h('small', {}, h('b', {}, labels()[a.verdict] || ''), a.by ? ` · AI (${a.by})` : '', isKind(a.kind) ? ` · ${kindWord(a.kind)}` : ''),
+    h('p', {}, a.text), a.truth && isLevel(a.truth.level) ? truthLine(h, a.truth) : null));
 }

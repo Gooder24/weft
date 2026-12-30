@@ -18,7 +18,7 @@ import { MINT, mintCommand, q } from '../lib/hs.ts';
 import * as z from './zoned.ts';
 import { asks, closest, isBot, waiting, type Said, type Wait } from './waiting.ts';
 import { serve } from './mcp.ts';
-import { collect, due, Listeners, realIo, report, Store, type Gate, type Said as Sent } from './selfinbox.ts';
+import { collect, due, keyOf, Listeners, realIo, report, Store, type Gate, type Said as Sent } from './selfinbox.ts';
 import { addThing, advise, Answers, askClaude, fromList, judgeHere, knownOf, newDay } from './advice.ts';
 import * as ms from './ms-calendar.ts';
 import { accountFor, MAIL_FROM } from '../../app/src/mail-account.ts';
@@ -46,6 +46,10 @@ const EPILOG = `    weft waiting [--net NETWORK] [--days 14] [-n 20] [--all]
     weft selfinbox --show [--days N]                        prints those lines (of the last run, or of the last N days)
     weft selfinbox --watch                                  goes on by itself: makes each new thing ready and has the AI answer
                                                             under it in Weft (the unit matrix-spike-selfinbox runs this)
+    weft selfinbox --kinds                                  gives the older answers a kind (Nauč sa, Pozri, Kúp, Myšlienka)
+    weft pick [--show [--day 2026-12-30] [--all]]           the daily choice of his feed (Labs, off until he switches it on):
+                                                            goes through it now, once a day; --show says what it chose, with
+                                                            --all also what it dropped and why
     weft send CHAT [TEXT] [--file PATH]... [--reply ID] [--yes]
                                                             sends as Karchi; without --yes only says where it would go
     weft send EduPage TEXT --to TEACHER|--reply ID [--file PATH]... [--yes]
@@ -108,6 +112,9 @@ const ADVICE_FROM = Date.parse(env('ADVICE_FROM', '2026-12-30T00:00:00+01:00'));
 const ADVICE_A_DAY = Number(env('ADVICE_A_DAY', '40'));
 const ADVICE_LLM = env('WHEN_LLM', 'http://127.0.0.1:29332'); // the small model here says what is private
 const SHOPPING = env('SHOPPING', join(homedir(), '.t3', 'projects', 'nakupy', 'zoznam.md')); // things to buy, project Nákupy
+const FEED = env('FEED', 'http://127.0.0.1:29328'); // server/feed (weft-api)
+const FEED_DATA = env('FEED_DATA', join(SPIKE, 'feed', 'data')); // the owner's feed; the daily choice keeps itself in pick/ there
+const TASTE_LIST = env('TASTE_LIST', join(homedir(), 'projects', 'inbox-weft', 'spracovane', '2026-12-30-rada-vsetky-polozky.md')); // the year's things he sent himself
 const SPEECH_HOSTS = env('WEFT_SPEECH_HOSTS', 'dell e540').split(' ').filter(Boolean); // ssh names of the computers that write speech down
 const INBOX = 'sk.karchi.inbox'; // Weft's per-chat state (low, archived, ...)
 const MERGES = 'sk.karchi.merges'; // {"groups": [{id, rooms}]}: one person's chats Weft shows as one (app/src/main/20-merged-chats.ts mergeData)
@@ -1286,20 +1293,27 @@ async function sentToSelf(mx: Matrix, since: number): Promise<Sent[]> {
   return out;
 }
 
+/** The tests in his calendar, for what the AI is told about him. */
+async function examsAhead() {
+  const p = Bun.spawn([process.execPath, import.meta.path, 'cal', '--days', '45'], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: 60_000 });
+  return (await new Response(p.stdout).text()).split('\n').filter((l) => l.includes('[Testy]')).map((l) => l.replace(/\s+uid=.*/, '').trim()).join('\n');
+}
+const proxy = () => ({ baseURL: env('ANTHROPIC_BASE_URL', process.env.CLIPROXY_URL ?? ''), authToken: env('ANTHROPIC_AUTH_TOKEN', process.env.CLIPROXY_API_KEY ?? '') });
+const knownNow = (answers: Answers) => knownOf(join(SELFINBOX, 'kontext'), env('ADVICE_HOSTS', 'asus x270 dell e540 hp').split(' '), env('ADVICE_SELF', 'asus'), examsAhead, answers);
+
 /** Goes on until stopped: once something new is in his own chat (or a failed one is due), it is made ready and answered. */
 async function watchSelf(mx: Matrix, store: Store, run: (each: () => Promise<void>) => Promise<unknown>) {
   const answers = new Answers(SELFINBOX), dir = join(SELFINBOX, 'kontext');
   const claude = env('CLAUDE_BIN', join(homedir(), '.local', 'bin', 'claude'));
-  const base = env('ANTHROPIC_BASE_URL', process.env.CLIPROXY_URL ?? ''), key = env('ANTHROPIC_AUTH_TOKEN', process.env.CLIPROXY_API_KEY ?? '');
-  const exams = async () => {
-    const p = Bun.spawn([process.execPath, import.meta.path, 'cal', '--days', '45'], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: 60_000 });
-    return (await new Response(p.stdout).text()).split('\n').filter((l) => l.includes('[Testy]')).map((l) => l.replace(/\s+uid=.*/, '').trim()).join('\n');
-  };
+  const { baseURL, authToken } = proxy();
+  const { asker, Cost, truthOf } = await import('./truth.ts'); // only here: every other command starts without the SDK
+  const ask = asker(new Cost(), { baseURL, authToken });
   const each = () => advise({
     items: () => store.items, answers, from: ADVICE_FROM, perDay: ADVICE_A_DAY, note: mx.note,
-    known: () => knownOf(dir, env('ADVICE_HOSTS', 'asus x270 dell e540 hp').split(' '), env('ADVICE_SELF', 'asus'), exams, answers),
+    known: () => knownNow(answers),
+    check: (x) => truthOf(ask, { url: x.link, author: x.author, date: x.date.slice(0, 10), text: [x.text, x.speech, x.images].filter(Boolean).join('\n') }, null),
     mayGo: (words) => judgeHere(ADVICE_LLM, words),
-    ask: (prompt) => askClaude(prompt, { cwd: dir, claude, env: { HOME: homedir(), PATH: str(process.env.PATH), ANTHROPIC_BASE_URL: base, ANTHROPIC_AUTH_TOKEN: key } }),
+    ask: (prompt) => askClaude(prompt, { cwd: dir, claude, env: { HOME: homedir(), PATH: str(process.env.PATH), ANTHROPIC_BASE_URL: baseURL, ANTHROPIC_AUTH_TOKEN: authToken } }),
     buy: (b, x, verdict) => void addThing(SHOPPING, b, x, verdict),
     tell: () => mx.putAccount(ADVICE, { at: Date.now() }),
   });
@@ -1819,6 +1833,10 @@ function parser() {
   s = p.command('selfinbox', 'what he sent to his own chat since the last run, made ready to read');
   s.option('--days', { type: 'int' }).flag('--retry', { help: 'what failed is tried again at once' }).flag('--show', { help: 'print the prepared lines, prepare nothing' });
   s.flag('--watch', { help: 'goes on by itself, with an answer of the AI under each new thing' }).option('--list', { metavar: 'FILE', help: "answers of a finished list (its numbers' sources in --sources) under his older messages" }).option('--sources', { metavar: 'JSON' });
+  s.flag('--kinds', { help: 'gives answers without a kind one' });
+  s = p.command('pick', 'the daily choice of his feed');
+  s.flag('--due', { help: "the timer's: only when it is on and today has none" }).flag('--again', { help: "makes today's once more from what was collected" });
+  s.flag('--show', { help: 'prints a day, makes none' }).flag('--all', { help: 'with what was dropped' }).option('--day', { metavar: 'YYYY-MM-DD' });
   s = p.command('send');
   s.positional('chat').positional('text', { nargs: '*' }).flag('--yes');
   s.option('--file', { action: 'append', metavar: 'PATH' }).option('--reply', { metavar: 'ID' }).option('--to', { metavar: 'TEACHER' });
@@ -2176,6 +2194,14 @@ export async function main(argv: string[], print: (text: string) => void = (text
       await mx.putAccount(ADVICE, { at: Date.now() });
       return out({ answers: got.answers.length, lost: got.lost }, [`odpovede: ${got.answers.length}`, `bez správy vo Wefte: ${got.lost.join(', ') || 'žiadna'}`]);
     }
+    if (a.kinds) {
+      const answers = new Answers(SELFINBOX), { kindsFor } = await import('./pick.ts'), { asker, Cost } = await import('./truth.ts'), cost = new Cost();
+      const without = [...answers.all.values()].filter((x) => !x.kind && x.text && !['none', 'failed'].includes(x.verdict));
+      const got = await kindsFor(without, asker(cost, proxy()));
+      answers.put(...got);
+      await mx.putAccount(ADVICE, { at: Date.now() });
+      return out({ kinds: got.length, of: without.length, usd: cost.usd }, [`druh dostalo ${got.length} z ${without.length} odpovedí, podľa cenníka ${cost.usd.toFixed(3)} $`]);
+    }
     mx.links = false;
     const run = async (each?: () => Promise<void>) => {
       const unlock = store.lock();
@@ -2201,6 +2227,30 @@ export async function main(argv: string[], print: (text: string) => void = (text
     if (a.watch) return watchSelf(mx, store, run);
     const got = await run();
     return out({ file: got.file, run: got.run, prepared: got.prepared.map((x) => x.id), failed: got.failed.map(({ id, date, link, reason, tries }) => ({ id, date, link, reason, tries })) }, report(got));
+  }
+
+  if (cmd === 'pick') {
+    const pick = await import('./pick.ts');
+    if (a.show) {
+      const d = pick.dayFile(FEED_DATA, s('day'));
+      if (!d) throw new Fail(`výber z ${s('day') ?? 'dneška'} nie je`);
+      return out(d as unknown as Json, pick.dayLines(d, truthy(a.all)));
+    }
+    if (a.due && !pick.pickDue(FEED_DATA, Date.now())) return;
+    const { asker, Cost } = await import('./truth.ts'), cost = new Cost();
+    const inbox = new Store(SELFINBOX), answers = new Answers(SELFINBOX), listeners = new Listeners(SPEECH_HOSTS);
+    const day = await pick.pickRun({
+      feed: FEED_DATA, ask: asker(cost, proxy()), cost, note: mx.note, force: truthy(a.again), temp: join(homedir(), '.cache', 'weft-pick'),
+      async collect() {
+        while (truthy(obj(await http(FEED, 'POST', '/_feed/pick/collect', {}, mx.token, 60)).busy)) mx.note('weft: výber: ešte sa zbiera\n');
+      },
+      io: (dir) => realIo({ dir, gate: { refused: 3, next: 0 }, listeners, file: () => Promise.reject(new Error('nie je správa')), card: async () => '' }),
+      listeners: () => listeners.start(),
+      known: () => knownNow(answers),
+      tasteLines: () => [...(existsSync(TASTE_LIST) ? pick.listedLinks(readFileSync(TASTE_LIST, 'utf8')) : []), ...pick.sentLinks(inbox.items, answers.all)],
+      own: () => new Set(inbox.items.filter((x) => x.link).map((x) => keyOf(x.link))),
+    });
+    return out(day as unknown as Json, pick.dayLines(day, false));
   }
 
   if (cmd === 'link') {

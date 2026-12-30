@@ -109,6 +109,10 @@ test('what the AI said is given to the owner only, and only what is newer than t
   expect((await get(5)).body).toEqual({ at: 9, answers: [{ id: '$b', verdict: 'skip', text: 'o $b', by: 'AI' }] as never });
   writeFileSync(file, line('$a', 5) + line('$b', 12, 'none') + line('$c', 11));
   expect((await get(9)).body.answers.map((a) => a.id)).toEqual(['$b', '$c']);
+  // a kind added to an old answer later reaches a device that has the answer already
+  writeFileSync(file, line('$a', 5).replace('}', ',"kind":"learn","upd":20,"claim":"c","truth":{"level":"opinion","why":""}}'));
+  expect((await get(12)).body).toEqual({ at: 20, answers: [{ id: '$a', verdict: 'skip', text: 'o $a', by: 'AI', kind: 'learn', truth: { level: 'opinion', why: '' } }] } as never);
+  writeFileSync(file, line('$a', 5) + line('$b', 12, 'none') + line('$c', 11));
   expect((await get(0, 'anna')).status).toBe(404);
   expect((await get(0, 'nobody')).status).toBe(401);
 });

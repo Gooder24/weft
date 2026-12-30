@@ -10,6 +10,7 @@ import { bookAsset, bookHtml } from '../../server/calendar/book-html.ts';
 import { HttpError } from '../../server/lib/hs.ts';
 import { Mirror, type Event as MirrorEvent } from '../../server/mirror/index.ts';
 import { MIRROR, MIRROR_STATE } from '../../app/src/mirror-text.ts';
+import type { Pick, PickDay, PickDoc, PickFake, Truth } from '../../app/src/truth.ts';
 
 export const HS = 'demo.localhost';
 export const ME = `@you:${HS}`;
@@ -410,11 +411,11 @@ export class World {
   /** What the AI said to it (server/cli/advice.ts), and how often Weft asked. */
   readonly advice = { asked: 0, all: [] as (Json & { at: number })[] };
   /** The AI answers the message of one's own chat that has `text`, as `weft selfinbox --watch` does. */
-  advise(text: string, verdict: string, words: string, nth: string) {
+  advise(text: string, verdict: string, words: string, nth: string, more: Json = {}) {
     const ev = this.rooms.get(`!ja-instagram:${HS}`)?.timeline.find((e) => String(e.content.body).includes(text));
     if (!ev) return null;
     const at = Date.now(), id = ev.event_id + (nth ? `#${nth}` : '');
-    this.advice.all = [...this.advice.all.filter((a) => a.id !== id), { id, at, verdict, text: words, by: verdict === 'failed' || verdict === 'none' ? '' : 'Claude Opus 5.6' }];
+    this.advice.all = [...this.advice.all.filter((a) => a.id !== id), { id, at, verdict, text: words, by: verdict === 'failed' || verdict === 'none' ? '' : 'Claude Opus 5.6', ...more }];
     this.account.set('sk.karchi.advice', { at });
     this.change(null, 'account', { type: 'sk.karchi.advice', content: { at } });
     return id;
@@ -1089,7 +1090,31 @@ export class World {
     return m ? m[3].map(([ago, sender, body, files], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, ...(files ? { files: this.files(files) } : {}) })) : [];
   }
 
-  feedDoc() {
+  /** What the AI chose from the feed (Labs, server/feed/pick.ts): off at first, a day once `/_demo/pick` makes one. */
+  pick: PickDoc = { on: false, off: [], error: '', days: [] };
+  pickToday(kind: string) {
+    const url = (n: string) => `https://example.org/${n}`, read = { instagram: 24, instagramHome: 11, x: 31, youtube: 9, youtubeHome: 28, rss: 17 };
+    const one = (id: string, kindOf: Pick['kind'], source: Pick['source'], author: string, title: string, text: string, truth: Truth): Pick => ({ id, kind: kindOf, source, author, title, text, url: url(id), at: Date.now() - 3 * 3600_000, truth });
+    const day = (n: number, picks: Pick[], fakes: PickFake[], errors: string[] = []): PickDay => ({ day: new Date(Date.now() - n * DAY).toLocaleDateString('sv-SE'), at: Date.now() - n * DAY, read, picks, fakes, errors, usd: 0.62, tookMs: 7 * 60_000 });
+    const before = day(1, [
+      one('p-stary', 'learn', 'youtube', 'Kreslenie svetlom', 'Ako nafotiť hviezdy bez statívu', 'Opri telefón o kameň a nastav časovač na tri sekundy. Na výlet si tak nemusíš brať statív.', { level: 'unverified', why: 'Nenašiel som nezávislý zdroj.' }),
+      { ...one('p-vybavene', 'look', 'x', 'Zora', 'Mapa tmavých miest', 'Mapa miest bez svetla.', { level: 'opinion', why: '' }), done: true },
+    ], []);
+    if (kind === 'empty') { this.pick.days = [day(0, [], [], ['Instagram: prihlásenie neplatí.'])]; return; }
+    this.pick.days = [day(0, [
+      one('p-uci', 'learn', 'instagramHome', 'dielna.napady', 'Nabrús nôž o dno hrnčeka', 'Neglazovaný okraj na dne keramického hrnčeka nabrúsi kuchynský nôž. Stačí desať ťahov pod uhlom dvadsať stupňov. V kuchyni to máš hneď poruke.',
+        { level: 'verified', why: 'Test nožov nameral po desiatich ťahoch ostrejšiu čepeľ.', url: url('test-nozov'), site: 'example.org' }),
+      one('p-pozri', 'look', 'youtube', 'Kreslenie svetlom', 'Celý film o maliarovi svetla <img src=x onerror=alert(1)>', 'Dvadsať minút o tom, ako vzniká jedna fotka. Prvých päť minút môžeš preskočiť.', { level: 'unverified', why: 'Nenašiel som nezávislý zdroj.' }),
+      one('p-kup', 'buy', 'x', 'Zora', 'Čelovka za 12 €', 'Čelovka s červeným svetlom, ktoré pri fotení neoslepí. Stojí menej než tvoja náhradná batéria.', { level: 'verified', why: 'Cena aj červené svetlo sú na stránke výrobcu.', url: url('celovka'), site: 'example.org' }),
+      one('p-idea', 'idea', 'instagram', 'majo.behava', 'Začni tým, čo odkladáš', 'Najprv sprav tú jednu vec, ktorú odkladáš, a správy otvor až potom.', { level: 'opinion', why: 'Je to rada, nedá sa overiť.' }),
+    ], [{ id: 'p-fake', source: 'instagramHome', author: 'triky.denne', title: 'Telefón nabiješ v mikrovlnke', claim: 'Telefón sa dá nabiť v mikrovlnke.', url: url('mikrovlnka'), truth: { level: 'fake', why: 'Výrobca píše, že mikrovlnka telefón zničí.', url: url('vyrobca'), site: 'example.org' } }]), before];
+  }
+  pickChange(path: string, body: { on?: boolean; off?: PickDoc['off']; id?: string; mark?: 'yes' | 'no' | null; done?: boolean }) {
+    if (path.endsWith('/settings')) { if (body.on !== undefined) this.pick.on = body.on; if (body.off) this.pick.off = body.off; return; }
+    for (const p of this.pick.days.flatMap((d) => d.picks)) if (p.id === body.id) { if (body.mark !== undefined) p.mark = body.mark ?? undefined; if (body.done !== undefined) p.done = body.done; }
+  }
+
+  feedDoc(guest = false) {
     const items = FEED_ITEMS.map(([source, kind, ago, author, title, text, pic], n) => ({
       id: `demo-${n}`, source, kind, at: this.now - ago * MIN, author, title, text, url: 'https://example.org/',
       ...(kind === 'x' ? { name: author } : {}), ...(pic ? { media: [{ type: 'image' }] } : {}) }));
@@ -1100,7 +1125,7 @@ export class World {
     return { day: today(), today: today(), at: this.now - 10 * MIN, due: false, items: [stream, ...items, ...this.more.feed], hiddenItems: [], users: [], errors: [],
       settings: { sources: SOURCES, instagram: false, hiddenStories: {} },
       policy: { count: w.count, minutes: w.minutes, next: null }, access: true, canOpen: false, locked: false,
-      window: w, now: Date.now(), busy: false, instagramPaused: true, instagramConnected: false, youtubeConnected: true };
+      window: w, now: Date.now(), busy: false, instagramPaused: true, instagramConnected: false, youtubeConnected: true, ...(guest ? {} : { pick: { ...this.pick, days: this.pick.on ? this.pick.days : [] } }) };
   }
 }
 
@@ -1476,13 +1501,15 @@ location.replace('/');
     return json({ error: 'not in the demo' }, 404);
   }
 
-  function feed(path: string, q: URLSearchParams) {
+  async function feed(req: Request, path: string, q: URLSearchParams) {
+    const guest = /\bweft_guest=1\b/.test(req.headers.get('Cookie') || '');
     if (path === '/_feed/media') {
       const n = Number((q.get('id') ?? 'demo-0').split('-').pop()) || 0;
       const [bg, fg] = FEED_ITEMS[n]?.[6] ?? ['#0a1512', '#628790'];
       return new Response(SVG(bg, fg, 200 + 60 * n), { headers: { 'Content-Type': 'image/svg+xml' } });
     }
-    if (['/_feed/doc', '/_feed/refresh', '/_feed/window', '/_feed/settings', '/_feed/policy', '/_feed/window/close'].includes(path)) return json(world.feedDoc());
+    if (['/_feed/doc', '/_feed/refresh', '/_feed/window', '/_feed/settings', '/_feed/policy', '/_feed/window/close'].includes(path)) return json(world.feedDoc(guest));
+    if (['/_feed/pick/settings', '/_feed/pick/mark'].includes(path) && !guest) { world.pickChange(path, await req.json() as Json); return json(world.feedDoc()); }
     return json({ error: 'not in the demo' }, 404);
   }
 
@@ -1533,7 +1560,8 @@ location.replace('/');
       if (path === '/_demo/vote') return json({ voted: world.vote(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('answer') || '') });
       if (path === '/_when/reply') return json({ reply: String(((await req.json()) as Json).text).includes('potreboval') });
       if (path === '/_demo/things') { world.ownThings(); return json({}); }
-      if (path === '/_demo/advice') return json({ id: world.advise(u.searchParams.get('text') || '', u.searchParams.get('verdict') || '', u.searchParams.get('say') || '', u.searchParams.get('nth') || ''), asked: world.advice.asked });
+      if (path === '/_demo/advice') return json({ id: world.advise(u.searchParams.get('text') || '', u.searchParams.get('verdict') || '', u.searchParams.get('say') || '', u.searchParams.get('nth') || '', JSON.parse(u.searchParams.get('more') || '{}')), asked: world.advice.asked });
+      if (path === '/_demo/pick') { world.pickToday(u.searchParams.get('day') || ''); return json(world.pick); }
       if (path === '/_things/advice') {
         world.advice.asked++;
         return json({ at: Math.max(0, ...world.advice.all.map((a) => a.at)), answers: world.advice.all.filter((a) => a.at > Number(u.searchParams.get('since'))) });
@@ -1635,7 +1663,7 @@ location.replace('/');
       }
       if (path.startsWith('/_archive/')) return json({});
       if (path.startsWith('/_calendar/')) return calendar(req, path, u.searchParams);
-      if (path.startsWith('/_feed/')) return feed(path, u.searchParams);
+      if (path.startsWith('/_feed/')) return feed(req, path, u.searchParams);
       return json({ errcode: 'M_UNRECOGNIZED', error: 'not in the demo' }, 404);
   }
   return { server, world, sent, cut, url: `http://127.0.0.1:${server.port}` };

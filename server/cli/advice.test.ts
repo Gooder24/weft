@@ -122,6 +122,31 @@ test('an answer is at most three plain sentences', () => {
   expect(() => readAnswer({ verdikt: 'kúp to', text: 'Dobrá lampa.', kupit: null })).toThrow();
 });
 
+describe('its kind and whether it is true', () => {
+  test('a public post is checked first and the answer is written knowing the result; an idea is an opinion', async () => {
+    const x = post('Tt1'), y = post('Tt2'), z = item({ note: 'skús strunu E' }), checked: string[] = [];
+    const a = world([x, y, z], { check: async (i) => { checked.push(i.id); return { claim: 'A lamp shines all night.', truth: { level: 'fake', why: 'Výrobca píše tri hodiny.', url: 'https://example.org/a', site: 'example.org' } }; } });
+    a.w.ask = async (p) => { a.asked.push(p); return good({ kind: p.includes('Tt2') ? 'idea' : 'buy' }); };
+    await advise(a.w);
+    expect(checked).toEqual([x.id, y.id]); // his own words are never looked up
+    expect(a.asked[0]).toContain('Výrobca píše tri hodiny.');
+    expect(a.got(x)).toMatchObject({ kind: 'buy', truth: { level: 'fake', url: 'https://example.org/a' } });
+    expect(a.got(z)!.truth!.level).toBe('unverified');
+    const b = world([y], { check: async () => ({ claim: '', truth: { level: 'unverified', why: '' } }), ask: async () => good({ kind: 'idea' }) });
+    await advise(b.w);
+    expect(b.got(y)!.truth).toEqual({ level: 'opinion', why: '' });
+  });
+  test('over the day\'s checks, or when a check fails, the answer still comes, not verified', async () => {
+    const all = [post('Uu1'), post('Uu2')];
+    const a = world(all, { checks: 1, check: async () => ({ claim: 'x', truth: { level: 'verified', why: 'Áno.', url: 'https://example.org/a', site: 'example.org' } }) });
+    await advise(a.w);
+    expect(all.map((x) => a.got(x)!.truth!.level)).toEqual(['verified', 'unverified']);
+    const b = world([all[0]!], { check: async () => { throw new Error('web neodpovedá'); } });
+    await advise(b.w);
+    expect(b.got(all[0]!)).toMatchObject({ verdict: 'skip', truth: { level: 'unverified' } });
+  });
+});
+
 describe('things to buy', () => {
   const LIST = '# Kúpiť\n\n## Oplatí sa\n\n| Vec | Cena | Načo | Odkiaľ |\n|---|---|---|---|\n| 1. Žiarovka | 2 € | Svetlo | [video](https://www.instagram.com/reel/Old1/) |\n\n## Cool, ale počkaj\n\n| Vec | Cena | Načo | Odkiaľ |\n|---|---|---|---|\n| 2. Okuliare | 9 € | Hračka | x |\n\n## Zadarmo, na jeden večer\n\n3. Oblaky: hra.\n\n## Radšej nie\n\n4. Taška: nie.\n';
   const lamp: Buy = { nazov: 'Lampa | nočná', cena: '9 €', naco: 'Svetlo k posteli.', zadarmo: false };

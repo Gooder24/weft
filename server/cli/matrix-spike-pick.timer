@@ -1,0 +1,11 @@
+# It only looks whether today's is still to be made (weft pick --due): the switch in Labs on, the day not done yet.
+[Unit]
+Description=Daily choice from Karchi's feed
+
+[Timer]
+OnCalendar=*-*-* 06..23:00/20:00
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

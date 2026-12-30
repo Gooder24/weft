@@ -1453,6 +1453,41 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .feed-row { aspect-ratio: auto; flex-direction: row; align-items: flex-start; gap: 11px; padding: 9px 11px; }
 .feed-row > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .feed-more { justify-self: start; margin-top: 11px; }
+/* Feed's tab „Výber“ (picks.ts): words to read, so a card is as tall as they are, two beside each other where they fit. */
+.pick-sum { margin: 4px 0 12px; font-size: var(--fs); }
+.pick-sum p { margin: 0 0 4px; line-height: var(--lh); }
+.pick-problem { color: var(--warning); overflow-wrap: anywhere; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 11px; margin-bottom: 12px; }
+.pick { min-width: 0; display: flex; flex-direction: column; gap: 9px; padding: 13px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: var(--fs); }
+.pick:focus { outline: none; border-color: var(--accent); }
+.pick-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.pick-kind { font-weight: 600; color: var(--link); }
+.pick-who { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; }
+.pick-author { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pick-text { display: block; font-size: 15px; line-height: 22px; }
+.pick-origin { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 24px; color: var(--link); text-decoration: none; }
+.pick-origin:hover span { text-decoration: underline; }
+.pick-origin span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pick-origin svg { flex: none; width: 16px; height: 16px; }
+.pick-origin kbd { margin-left: auto; }
+.pick-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.pick-actions button, .pick-settled button { display: inline-flex; align-items: center; gap: 6px; }
+.pick-actions button.on { border-color: var(--link); color: var(--link); }
+.pick-actions svg, .pick-settled svg { width: 16px; height: 16px; }
+.pick-done { margin-left: auto; }
+.pick-settled { flex-direction: row; align-items: center; align-self: start; padding: 6px 13px; color: var(--muted); }
+.pick-gone { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pick-fake .pick-kind { color: var(--error); }
+.pick-older { margin: 16px 0 8px; font-size: var(--fs); font-weight: 600; }
+.pick-cost { margin: 0; font-size: var(--fs); }
+@media (max-width: 700px) { .pick kbd { display: none; } .pick-who { margin-left: 0; } }
+/* Whether it is true: under a pick and under what the AI says to a thing of his own chat. */
+.truth { margin: 0; font-size: var(--fs); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.truth a { color: var(--link); }
+.truth b { font-weight: 600; }
+.truth-verified b { color: var(--notice); }
+.truth-unverified b { color: var(--warning); }
+.truth-fake b { color: var(--error); }
 .feed-tile-instagram .feed-pics { min-height: 0; }
 .feed-read { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border: var(--bw) solid var(--line); border-radius: var(--radius-l); background: var(--panel); outline: none; }
 .feed-read-nav { display: flex; align-items: center; gap: 8px; font-size: var(--fs); }
@@ -1701,9 +1736,9 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 /* What his AI says to a thing he sent himself, on its side under the bubble: no message, so no bubble. */
 .advice { align-self: flex-end; box-sizing: border-box; max-width: min(380px, 85%); margin-top: 4px; padding: 6px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: var(--fs); line-height: var(--lh); }
 .advice small { display: block; color: var(--muted); font-size: var(--fs); }
-.advice b { color: var(--text); font-weight: 600; }
+.advice small b { color: var(--text); font-weight: 600; }
 .advice.worth, .advice.you { border-color: var(--link); }
-.advice.worth b, .advice.you b { color: var(--link); }
+.advice.worth small b, .advice.you small b { color: var(--link); }
 .advice p { margin: 2px 0 0; overflow-wrap: anywhere; }
 
 /* A shared link under its message: what is behind it, and how much of it was really read. */

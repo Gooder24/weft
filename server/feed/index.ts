@@ -1,5 +1,7 @@
 // Daily RSS/Atom, YouTube, X and Instagram reading for Weft (in weft-api, 127.0.0.1:29328 behind Caddy's /_feed/).
-// No scheduled worker or seen events: only an explicit refresh inside a reading window reads the sources.
+// No scheduled worker or seen events: only an explicit refresh inside a reading window reads the sources. The one exception
+// is the owner's daily choice („Výber“, Labs, pick.ts) while it is switched on: `weft pick` asks once a day for the same
+// refresh, with the same limits (Instagram's one batch a day is this one, not another), also outside a window.
 //
 // Reading windows open Feed and Weft's waiting messages together: `count` a day, `minutes` long (policy.json, Weft →
 // Nastavenia → Správy; a change applies from the next day). Opening again while one runs, another window or device and
@@ -31,6 +33,9 @@
 //   POST /_feed/unfollow {user, username, confirm: true}   inside a window only
 //   POST /_feed/instagram/connect {cookies} | /_feed/instagram/disconnect
 //   POST /_feed/youtube/connect {cookies} | {google: [{name, value, domain, path}]} | /_feed/youtube/disconnect
+//   POST /_feed/pick/settings {on?, off?}   the owner only, as every /pick/: the daily choice's switch and left out sources
+//   POST /_feed/pick/mark {id, mark?: yes|no|null, done?}
+//   POST /_feed/pick/collect                reads what is due for it (45 s at most, then asked again while `busy`)
 //   POST /_feed/finish                      what older clients sent on leaving; changes nothing
 //
 // Moved from feed.py with its answers and files (core.ts keeps Python's meaning of the data).
@@ -47,10 +52,12 @@ import { holdFlock } from '../lib/lock.ts';
 import { isGlobal, publicOnce } from '../lib/public-net.ts';
 import { isRecord, parseQs, pyDumps, pyInt, pySlice, pyStr, pyStrip, PyValueError, truthy, urljoin, urlsplit } from '../lib/py.ts';
 import { home, Users } from '../lib/users.ts';
+import type { PickSource } from '../../app/src/truth.ts';
 import {
   at, channelInPage, clean, expired, get, head, igItem, iter, lower, parseFeed, pyType, quote, sha256, urlencode, X_MEDIA,
   xHandle, xHost, xItems, youtubeAddress, youtubeNotices, channelKey, type Item, type Obj, type YoutubeNotice,
 } from './core.ts';
+import { changedMarks, changedSettings, instagramHome, pickDoc, pickFolder, pickHome, pickSettings, youtubeHome } from './pick.ts';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const MEDIA_MAX = 25 * 1024 * 1024;
@@ -232,6 +239,8 @@ export type FeedOptions = {
 
 /** A refresh under way: `first` when its quick part is in feed.json, `done` when all of it is. */
 type Refresh = { first: Promise<void>; done: Promise<void> };
+/** What only the daily choice may read (outside a window): the sources switched on for it. */
+type Only = { has: (s: PickSource) => boolean };
 
 export function feedService(opts: FeedOptions): Service {
   const { owner, data, igPaused } = opts;
@@ -415,6 +424,23 @@ export function feedService(opts: FeedOptions): Service {
     };
   }
 
+  /** The daily choice (pick.ts) is the owner's; for everybody else Feed's document has no word of it. */
+  const picks = (ctx: Ctx) => ctx.user === owner;
+  const picksFrom = (ctx: Ctx, source: PickSource) => {
+    if (!picks(ctx)) return false;
+    const s = pickSettings(ctx.folder);
+    return s.on && !s.off.includes(source);
+  };
+  const writePick = (ctx: Ctx, name: string, value: unknown) => {
+    mkdirSync(pickFolder(ctx.folder), { recursive: true, mode: 0o700 });
+    writeFile(ctx.folder, join(pickFolder(ctx.folder), name), JSON.stringify(value));
+  };
+  let picking: Promise<void> | null = null;
+  /** What a network recommended goes with its account. */
+  function clearHome(ctx: Ctx, net: 'youtube' | 'instagram') {
+    if (existsSync(join(pickFolder(ctx.folder), 'home.json'))) writePick(ctx, 'home.json', { ...pickHome(ctx.folder), [net]: [], [`${net}Error`]: '' });
+  }
+
   function publicDocument(ctx: Ctx) {
     const doc = document(ctx);
     const w = readingWindow(ctx);
@@ -423,6 +449,7 @@ export function feedService(opts: FeedOptions): Service {
       ...doc, policy: policy(ctx), items: access ? doc.items : [], hiddenItems: access ? doc.hiddenItems : [], access, canOpen: canOpen(w),
       locked: !access && !canOpen(w), window: w, now: nowMs(), instagramPaused: igPaused,
       instagramConnected: !igPaused && isFile(igSession(ctx)), youtubeConnected: ytConnected(ctx),
+      ...(picks(ctx) ? { pick: pickDoc(ctx.folder, access, nowMs()) } : {}),
     };
   }
 
@@ -591,6 +618,24 @@ export function feedService(opts: FeedOptions): Service {
       return res;
     }
 
+    refused = ''; // why the following feed was not given, when it was not
+
+    /** The home timeline, where Instagram puts what it recommends: one more reading request of the same daily batch, only
+     *  when the daily choice wants it and nothing before it was refused. */
+    async home(following: Set<string>) {
+      return instagramHome(await this.timeline([['count', 30]]), following);
+    }
+
+    private timeline(query: [string, unknown][]) {
+      // The app POSTs this one (a GET is refused with 405 Method Not Allowed), with the device's ids and why it asks.
+      const device = pyStr(get(this.cookies, 'ig_did', ''));
+      return this.request(`feed/timeline/?${urlencode(query)}`, {
+        reason: 'cold_start_fetch', is_pull_to_refresh: '0', feed_view_info: '[]', _uuid: device, device_id: device, phone_id: device,
+        _csrftoken: pyStr(get(this.cookies, 'csrftoken', '')), timezone_offset: String(-new Date().getTimezoneOffset() * 60),
+        battery_level: '100', is_charging: '0', will_sound_on: '0', is_dark_mode: '0',
+      });
+    }
+
     async collect(): Promise<[Item[], Obj[], Obj]> {
       const tray = await this.request('feed/reels_tray/');
       const people = new Map<string, Obj>();
@@ -623,17 +668,12 @@ export function feedService(opts: FeedOptions): Service {
       const bounded = () => ids.length > 25 || truthy(get(tray, 'remaining_reel_ids_to_fetch')) || truthy(get(tray, 'cursor'));
       let timeline: Obj;
       try {
-        // The app POSTs this one (a GET is refused with 405 Method Not Allowed), with the device's ids and why it asks.
-        const device = pyStr(get(this.cookies, 'ig_did', ''));
-        timeline = await this.request(`feed/timeline/?${urlencode([['count', 30], ['pagination_source', 'following'], ['variant', 'following']])}`, {
-          reason: 'cold_start_fetch', is_pull_to_refresh: '0', feed_view_info: '[]', _uuid: device, device_id: device, phone_id: device,
-          _csrftoken: pyStr(get(this.cookies, 'csrftoken', '')), timezone_offset: String(-new Date().getTimezoneOffset() * 60),
-          battery_level: '100', is_charging: '0', will_sound_on: '0', is_dark_mode: '0',
-        });
+        timeline = await this.timeline([['count', 30], ['pagination_source', 'following'], ['variant', 'following']]);
       } catch (e) {
         if (!(e instanceof InstagramError)) throw e;
         // The feed endpoint may refuse a web-derived login even when stories work: keep the stories, never retry
         // with another identity.
+        this.refused = e.message;
         return [out, [...people.values()], {
           stories: ids.length, storyBatch: Math.min(ids.length, 25), posts: 0, bounded: bounded(),
           postsError: 'Instagram neposkytol príspevky sledovaných; stories ostali dostupné.',
@@ -654,7 +694,8 @@ export function feedService(opts: FeedOptions): Service {
         // followed person's post (it once kept only pages' posts), so only an explicit „not following“ is dropped.
         if (!pk || pushed(item) || (truthy(friendship) && get(friendship, 'following') === false)) continue;
         people.set(pk, { id: pk, username: get(u, 'username', ''), name: get(u, 'full_name', ''), following: true });
-        out.push(igItem(item, people.get(pk)!, 'post'));
+        // What a private account shows its followers never goes to the daily choice's AI.
+        out.push({ ...igItem(item, people.get(pk)!, 'post'), ...(get(u, 'is_private') === true ? { private: true } : {}) });
       }
       return [out, [...people.values()], {
         stories: ids.length, storyBatch: Math.min(ids.length, 25), posts: out.filter((i) => i.kind === 'post').length,
@@ -842,6 +883,7 @@ export function feedService(opts: FeedOptions): Service {
   }
 
   function clearYoutubeContent(ctx: Ctx) {
+    clearHome(ctx, 'youtube');
     const doc = read<Obj>(ctx, 'feed.json', { items: [], users: [] });
     doc.items = iter(get(doc, 'items', [])).filter((i) => !pyStr(get(i, 'id', '')).startsWith('ytn:'));
     doc.errors = iter(get(doc, 'errors', [])).filter((e) => get(e, 'source') !== 'youtube');
@@ -851,6 +893,7 @@ export function feedService(opts: FeedOptions): Service {
   // -------------------------------------------------------------- changes
 
   function clearInstagramContent(ctx: Ctx) {
+    clearHome(ctx, 'instagram');
     const doc = read<Obj>(ctx, 'feed.json', { items: [], users: [] });
     const fresh = get(doc, 'fresh');
     Object.assign(doc, {
@@ -918,14 +961,14 @@ export function feedService(opts: FeedOptions): Service {
 
   /** One refresh at a time for each person: `first` is when the quick part can be read, `done` when all of it can.
    *  Null while the sources are being connected or disconnected. */
-  function refresh(ctx: Ctx): Refresh | null {
+  function refresh(ctx: Ctx, only?: Only): Refresh | null {
     const l = lock(ctx);
     if (l.going) return l.going;
     let show = () => {};
     const shown = new Promise<void>((r) => (show = r));
     const done = l.collect.try(async () => {
       try {
-        await collect(ctx, show);
+        await collect(ctx, show, only);
       } finally {
         l.going = null;
       }
@@ -940,15 +983,18 @@ export function feedService(opts: FeedOptions): Service {
 
   /** Reads what is due, everything at once. feed.json is written as soon as RSS, YouTube's channels and its bell are
    *  in, or after `soon` with what came till then (`show`), and again once the slow ones (X, Instagram) are. */
-  async function collect(ctx: Ctx, show: () => void) {
+  async function collect(ctx: Ctx, show: () => void, only: Only = { has: () => true }) {
     const started = seconds();
     const cfg = settings(ctx);
     const prev = read<Obj>(ctx, 'feed.json', { items: [], users: [] });
     const attempt = read<Obj>(ctx, 'attempt.json', {});
-    const [web, ig] = due(ctx, cfg, attempt);
+    const wants = due(ctx, cfg, attempt);
+    const web = wants[0] && (['x', 'youtube', 'rss'] as const).some((s) => only.has(s)), ig = wants[1] && (only.has('instagram') || only.has('instagramHome'));
     if (!web && !ig) return;
+    // A source left out by the daily choice is still due when Karchi opens Feed.
+    const whole = (['x', 'youtube', 'rss'] as const).every((s) => only.has(s));
     // Kept before the network is asked: failed attempts and concurrent windows never hammer Instagram.
-    write(ctx, 'attempt.json', { ...attempt, ...(web ? { webAt: started } : {}), ...(ig ? { day: today(), at: started } : {}) });
+    write(ctx, 'attempt.json', { ...attempt, ...(web && whole ? { webAt: started } : {}), ...(ig ? { day: today(), at: started } : {}) });
     const freshRaw = get(prev, 'fresh');
     const fresh: Record<string, number> = { ...((truthy(freshRaw) ? freshRaw : {}) as Record<string, number>) };
     const lastRead = (source: string) => (truthy(fresh[source]) ? ` Naposledy sa načítal ${shortTime(fresh[source]!)}.` : '');
@@ -981,8 +1027,19 @@ export function feedService(opts: FeedOptions): Service {
     };
     const readInstagram = async () => {
       try {
-        insta = await new Instagram(ctx).collect();
+        const instagram = new Instagram(ctx);
+        insta = await instagram.collect();
         fresh.instagram = nowMs();
+        if (picksFrom(ctx, 'instagramHome')) {
+          const home = { ...pickHome(ctx.folder), instagramDay: today() };
+          try {
+            if (instagram.refused) throw new InstagramError(instagram.refused); // nothing more is asked today
+            writePick(ctx, 'home.json', { ...home, instagram: await instagram.home(new Set(insta[1].map((u) => pyStr(u.id)))), instagramError: '' });
+          } catch (e) {
+            if (!(e instanceof InstagramError)) throw e;
+            writePick(ctx, 'home.json', { ...home, instagram: [], instagramError: e.message });
+          }
+        }
       } catch (e) {
         if (!(e instanceof InstagramError)) throw e;
         insta = e.message + lastRead('instagram');
@@ -1030,10 +1087,11 @@ export function feedService(opts: FeedOptions): Service {
     };
 
     const isX = (s: Obj) => get(s, 'kind') === 'x';
+    const wanted = sources.filter((s) => only.has(isX(s) ? 'x' : get(s, 'kind') === 'youtube' ? 'youtube' : 'rss'));
     let left = 0;
     const job = async (work: Promise<unknown>) => { left++; await work; left--; };
-    const quick = web ? [job(pool(sources.filter((s) => !isX(s)), 12, readSource)), ...(ytConnected(ctx) ? [job(readBell())] : [])] : [];
-    const slow = [...(web ? [job(pool(sources.filter(isX), 6, readSource))] : []), ...(truthy(cfg.instagram) && ig ? [job(readInstagram())] : [])];
+    const quick = web ? [job(pool(wanted.filter((s) => !isX(s)), 12, readSource)), ...(ytConnected(ctx) && only.has('youtube') ? [job(readBell())] : [])] : [];
+    const slow = [...(web ? [job(pool(wanted.filter(isX), 6, readSource))] : []), ...(truthy(cfg.instagram) && ig ? [job(readInstagram())] : [])];
     const all = Promise.all([...quick, ...slow]);
     await Promise.race([Promise.all(quick), soon(), all]);
     if (left) {
@@ -1042,6 +1100,31 @@ export function feedService(opts: FeedOptions): Service {
       await all;
     }
     save();
+  }
+
+  /** What the daily choice reads, once a day and outside a window (Karchi, 2026-12-30: the only thing that may): Feed's own
+   *  refresh with its limits, only for the sources switched on, and what YouTube's start page recommends. */
+  async function collectForPick(ctx: Ctx) {
+    const only: Only = { has: (s) => picksFrom(ctx, s) };
+    await lock(ctx).going?.done.catch(() => {});
+    await refresh(ctx, only)?.done;
+    const home = pickHome(ctx.folder);
+    if (only.has('youtubeHome') && home.youtubeDay !== today()) {
+      const base = { ...home, youtubeDay: today() };
+      try {
+        if (!ytConnected(ctx)) throw new YouTubeError('YouTube nie je pripojený (Feed → Zdroje a filtre → YouTube).');
+        const cookies = at(loads(readFileSync(ytSession(ctx))), 'cookies') as Obj;
+        const answer = loads(await ytRequest(cookies, '/youtubei/v1/browse?prettyPrint=false', {
+          context: { client: { clientName: 'WEB', clientVersion: await ytClient(cookies), hl: 'en', gl: 'SK' } }, browseId: 'FEwhat_to_watch',
+        }));
+        const found = youtubeHome(answer, nowMs());
+        if (!found.length) throw new YouTubeError('YouTube neposlal žiadne odporúčania.');
+        writePick(ctx, 'home.json', { ...base, youtube: found, youtubeError: '' });
+      } catch (e) {
+        if (!(e instanceof YouTubeError) && !['ValueError', 'KeyError', 'OSError'].includes(kind(e))) throw e;
+        writePick(ctx, 'home.json', { ...base, youtube: [], youtubeError: e instanceof YouTubeError ? e.message : 'Odporúčania YouTube sa nenačítali.' });
+      }
+    }
   }
 
   /** 30. 11. o 08:05 in the unit's time zone. */
@@ -1228,6 +1311,26 @@ export function feedService(opts: FeedOptions): Service {
         setPolicy(ctx, body);
         await mirrorWindow(ctx);
         return send(200, publicDocument(ctx));
+      }
+      if (path.startsWith('/_feed/pick/') && picks(ctx)) {
+        if (path === '/_feed/pick/settings') {
+          const next = changedSettings(pickSettings(ctx.folder), body);
+          if (!next) throw new PyValueError('Neplatné nastavenie.');
+          writePick(ctx, 'settings.json', next);
+          return send(200, publicDocument(ctx));
+        }
+        if (path === '/_feed/pick/mark') {
+          const next = changedMarks(ctx.folder, body, nowMs());
+          if (!next) throw new PyValueError('Neznáma vec.');
+          writePick(ctx, 'marks.json', next);
+          return send(200, publicDocument(ctx));
+        }
+        if (path === '/_feed/pick/collect') {
+          if (!pickSettings(ctx.folder).on) return send(403, { error: 'Výber je vypnutý.' });
+          picking ??= collectForPick(ctx).finally(() => (picking = null));
+          await Promise.race([picking, Bun.sleep(45_000)]);
+          return send(200, { busy: picking !== null });
+        }
       }
       if (path === '/_feed/settings') {
         await updateSettings(ctx, body);

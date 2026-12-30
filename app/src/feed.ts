@@ -2,6 +2,8 @@
 // minutes, changed in Settings from tomorrow on) for Feed and Weft's waiting messages together (readingWindow/onWindow).
 // Leaving Feed keeps one; it ends by itself or with "Skončiť okno", and nothing on this device (reload, cleared
 // storage) gives back a used one.
+import { createPicks } from './picks.ts';
+import type { PickDoc } from './truth.ts';
 import { T, LOCALE } from './i18n.ts';
 import { icon } from './icons.ts';
 import { setKit } from './set-kit.ts';
@@ -28,6 +30,8 @@ type FeedDoc = {
   due?: boolean; day?: string; today?: string; at?: number; errors?: { source: string; message: string }[];
   instagramPaused?: boolean; instagramConnected?: boolean; youtubeConnected?: boolean; policy?: { count: number; minutes: number } | null;
   users?: { username: string; following?: boolean }[];
+  /** The daily choice (picks.ts), only the owner's. */
+  pick?: PickDoc;
 };
 type Media = { busy?: boolean; url?: string; error?: string };
 type Tile = HTMLElement & ViewNode & { _watched?: boolean };
@@ -326,6 +330,9 @@ export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSetti
   // Which category an item is in, and the pictures of one role (avatar, media, quote …) with their index.
   // Karchi's own topics (a source's `category`, set in Zdroje a filtre) follow the networks as `topic:<name>`;
   // an item stays in its network's tab too.
+  // The AI's choice is a tab of its own before them (key 0), so theirs keep their numbers.
+  const picks = createPicks({ h, logo: (net) => logo(net), doc: () => state.doc?.pick, offline,
+    draw: () => { if (isOpen()) redraw(); else soon(); }, send: async (path, body) => accept(await api('POST', path, body)) });
   const NETS = ['all', 'x', 'youtube', 'instagram', 'rss'];
   const topics = () => [...new Set(cfg().sources.map((s) => s.category).filter(Boolean))];
   const cats = () => [...NETS, ...topics().map((t) => `topic:${t}`)];
@@ -419,13 +426,13 @@ export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSetti
     return (state.doc?.items || []).filter((i) => (i.source === 'instagram' ? c.instagram : i.source === 'youtube' ? !!state.doc?.youtubeConnected : c.sources.some((s) => s.id === i.source)) && !(i.kind === 'story' && (c.hiddenStories[i.user!] || (i.expires || (i.at || 0) + 86400000) <= now)));
   }
   const filterKey = () => `ep_feed_filter:${user()}`;
-  const filter = () => { const saved = localStorage.getItem(filterKey()); return saved && cats().includes(saved) ? saved : 'all'; };
+  const filter = () => { const saved = localStorage.getItem(filterKey()); return picks.on() && (saved === 'pick' || !saved) ? 'pick' : saved && cats().includes(saved) ? saved : 'all'; };
   /** Whether an item belongs in tab `f`: everything, its network, or its source's topic. */
   function inCat(i: FeedItem, f: string, topicOf: Map<string, string | undefined>) { return f === 'all' || cat(i) === f || (topicOf.get(i.source!) && `topic:${topicOf.get(i.source!)}` === f); }
   // A new tab starts at its first tile (or its button when empty), so 1–9 and the arrows go on without a click.
   function setFilter(c: string) {
     localStorage.setItem(filterKey(), c); state.reader = null; state.limit = PAGE; ready = STEP; redraw(); readerAt = 0;
-    requestAnimationFrame(() => { document.querySelector('.daily-feed')?.closest<HTMLElement>('.feed-drawer')?.scrollTo({ top: 0 }); focusTile(null, false); });
+    requestAnimationFrame(() => { document.querySelector('.daily-feed')?.closest<HTMLElement>('.feed-drawer')?.scrollTo({ top: 0 }); if (c !== 'pick' || !picks.focus()) focusTile(null, false); });
   }
   /** YouTube's own list as one row a video: the title, then its line. */
   function videoRow(item: FeedItem) {
@@ -725,9 +732,11 @@ export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSetti
       if (k === 'ArrowLeft' || k === 'k') { step(-1); return true; }
     }
     if (!document.activeElement?.closest?.('.daily-feed')) return false;
-    if ((k === 'o' || k === 'O') && item?.url) { window.open(item.url, '_blank', 'noopener'); return true; }
+    if (filter() !== 'pick' && (k === 'o' || k === 'O') && item?.url) { window.open(item.url, '_blank', 'noopener'); return true; }
     if (state.reader) return false;
+    if (k === '0' && picks.on()) { setFilter('pick'); return true; }
     if (/^[1-9]$/.test(k)) { const c = cats()[Number(k) - 1]; if (c) setFilter(c); return true; }
+    if (filter() === 'pick') return picks.key(e);
     if (k === 'Enter' && item && document.activeElement?.classList.contains('feed-tile')) { openReader(item.id); return true; }
     const moves: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, j: 1, k: -1 };
     const grid = document.querySelector('.feed-grid');
@@ -755,7 +764,8 @@ export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSetti
     const f = filter();
     const topicOf = new Map(cfg().sources.filter((s) => s.category).map((s) => [s.id, s.category] as const));
     const tabs = cats();
-    const groups = byProfile(all.filter((i) => inCat(i, f, topicOf)));
+    const chosen = f === 'pick';
+    const groups = chosen ? [] : byProfile(all.filter((i) => inCat(i, f, topicOf)));
     shown = groups.flat();
     tiles = groups.map((g) => g[0]!);
     byId.clear(); for (const i of shown) byId.set(i.id, i);
@@ -785,14 +795,14 @@ export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSetti
       locked ? h('p', { class: 'feed-empty' }, w?.end ? T`Dnešné okná sa minuli, posledné skončilo o ${hm2(w.end)}. Ďalšie sa otvorí zajtra.` : T('Dnešné okná sa minuli. Ďalšie sa otvorí zajtra.'))
         : !open ? h('button', { class: 'primary', disabled: !!opening || offline(), onclick: () => openWindow() }, opening ? T('Otváram…') : feedOnly() ? T`Otvoriť feed na ${minutes()} min` : T`Otvoriť feed a správy na ${minutes()} min`)
         : [
-          h('div', { class: 'feed-filters', role: 'radiogroup', 'aria-label': T('Kategória') }, tabs.map((c, n) => {
+          h('div', { class: 'feed-filters', role: 'radiogroup', 'aria-label': T('Kategória') }, picks.on() ? h('button', { class: chosen ? 'on' : '', role: 'radio', 'aria-checked': String(chosen), title: T`Kláves ${0}`, onclick: () => setFilter('pick') }, T('Výber'), h('span', { class: 'n' }, String(picks.waiting()))) : null, tabs.map((c, n) => {
             const warn = c === 'instagram' && igProblem;
             return h('button', { class: f === c ? 'on' : '', role: 'radio', 'aria-checked': String(f === c), title: warn ? igProblem : n < 9 ? T`Kláves ${n + 1}` : '', onclick: () => setFilter(c) },
               c === 'all' || c.startsWith('topic:') ? null : logo(c), catName(c), h('span', { class: warn ? 'n warn' : 'n' }, warn ? '!' : String(count(c))));
-          }), h('span', { class: 'feed-keys' }, T`1–${Math.min(9, tabs.length)} kategória, šípky, Enter čítať, O originál`)),
+          }), h('span', { class: 'feed-keys' }, chosen ? T('Šípky, Enter originál, A áno, N nie, H hotové') : T`1–${Math.min(9, tabs.length)} kategória, šípky, Enter čítať, O originál`)),
           igProblem && (f === 'all' || f === 'instagram') ? instagramRow(doc, igProblem) : null,
-          failed.map((err) => h('p', { class: 'feed-note', role: 'status' }, err.message)),
-          current ? reader(current)
+          chosen ? null : failed.map((err) => h('p', { class: 'feed-note', role: 'status' }, err.message)),
+          chosen ? picks.view() : current ? reader(current)
             : !shown.length ? h('div', { class: 'feed-empty' }, state.busy ? T('Načítavam dnešný feed…') : f === 'all' ? T('Zatiaľ žiadne položky. Zdroje pridáš v Zdroje a filtre.') : T`V kategórii ${catName(f)} dnes nič nie je.`)
               : [h('div', { class: list ? 'feed-grid feed-list' : 'feed-grid' }, grid),
                 tiles.length > state.limit && ready >= page ? h('button', { class: 'ghost feed-more', onclick: () => { state.limit += PAGE; redraw(); } }, T`Zobraziť ďalšie (${tiles.length - state.limit})`) : null],
@@ -942,6 +952,12 @@ export function createFeed({ h, api, kv, refresh, soon, redraw, ref, redrawSetti
         sk.foot(T('Znova sledovať účet môžeš na jeho profile.'))] : null,
     ];
   }
-  function clear() { leave(); generation++; flushing = null; queue.length = 0; for (const m of media.values()) if (m.url) URL.revokeObjectURL(m.url); media.clear(); state.doc = null; state.busy = false; state.rest = false; state.error = ''; }
-  return { load, enter, leave, openWindow, policy, setPolicy, view, settings, clear, key: onKey };
+  /** Settings → Labs: the choice's switch. Whether this account has one says the feed's document, asked for once. */
+  let askedLabs = '';
+  function labs() {
+    if (!state.doc?.pick && askedLabs !== user() && !offline()) { askedLabs = user(); void load().then(redrawSettings); }
+    return picks.labs(sk, { instagram: !!state.doc?.instagramConnected && cfg().instagram, youtube: !!state.doc?.youtubeConnected }, () => { redrawSettings(); soon(); });
+  }
+  function clear() { picks.clear(); askedLabs = ''; leave(); generation++; flushing = null; queue.length = 0; for (const m of media.values()) if (m.url) URL.revokeObjectURL(m.url); media.clear(); state.doc = null; state.busy = false; state.rest = false; state.error = ''; }
+  return { load, enter, leave, openWindow, policy, setPolicy, view, settings, labs, clear, key: onKey };
 }

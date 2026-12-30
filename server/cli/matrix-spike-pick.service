@@ -1,0 +1,16 @@
+[Unit]
+Description=matrix-spike: once a day the AI goes through Karchi's feed and leaves at most five things (weft pick)
+After=matrix-spike-weft-api.service
+
+[Service]
+Type=oneshot
+# The address and key of the AI proxy (CLIPROXY_URL, CLIPROXY_API_KEY).
+EnvironmentFile=%h/.config/cliproxy/env
+Environment=TZ=Europe/Bratislava
+Environment=PATH=%h/.local/bin:%h/.local/share/vite-plus/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/matrix-spike/cli/weft pick --due
+TimeoutStartSec=1h
+# Pictures and videos of the narrow choice are read here by ffmpeg and tesseract; speech is written down on dell and e540.
+Nice=15
+CPUQuota=200%
+MemoryMax=1500M

@@ -179,7 +179,8 @@ export class Sorter {
   }
 }
 
-type Told = { id: string; at: number; verdict: string; text: string; by: string };
+type Told = { id: string; at: number; upd?: number; verdict: string; text: string; by: string; kind?: string; truth?: unknown };
+const toldAt = (a: Told) => Math.max(a.at, a.upd ?? 0);
 /** The AI's answers in `file`, read again once it changed. `none` has no words: Weft then takes down what stood there. */
 export function adviceOf(file: string) {
   let read = '', all: Told[] = [];
@@ -189,8 +190,8 @@ export function adviceOf(file: string) {
       all = s ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Told) : [];
       read = mark;
     }
-    const answers = all.filter((a) => a.at > since).map(({ id, verdict, text, by }) => ({ id, verdict, text, by }));
-    return { at: all.reduce((n, a) => Math.max(n, a.at), 0), answers };
+    const answers = all.filter((a) => toldAt(a) > since).map(({ id, verdict, text, by, kind, truth }) => ({ id, verdict, text, by, ...(kind ? { kind } : {}), ...(truth ? { truth } : {}) }));
+    return { at: all.reduce((n, a) => Math.max(n, toldAt(a)), 0), answers };
   };
 }
 
