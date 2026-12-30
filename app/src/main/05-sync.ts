@@ -2,7 +2,7 @@ import { BEACON_INFO } from '../location.ts';
 import { sameData } from '../keep.ts';
 import type { CallError, Ev, Inbox, InboxEntry, Obj, Room } from '../types.ts';
 import { nameOfSender, normAddr } from '../mail-senders.ts';
-import { resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, onIdle, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews, keepArchive, recheckCalendar, groupOf } from './all.ts';
+import { ADVICE, adviceSoon, resumeLate, BOT_LOCALPART, CALLS, CAL_PREFS, INBOX, MAIL_APPS, NICKS, ROOM_FEATURES, S, TIMELINE_TYPES, WINDOW, accountOut, accountPending, accountSending, addEvent, archivedEvent, autoMergeSoon, bootRun, endTempOnReply, cal, calDefault, calRemindCheck, call, checkStash, clearSession, feed, flushAll, goOffline, helloIfWaiting, inboxState, isNetErr, keepBatchesHeld, importsSeen, keepSoon, linksSoon, mailChanged, loadCalendar, loadDiscord, loadHistory, mailWorkKey, namesChanged, onIdle, outbox, patchInbox, prefetchSoon, putAccount, q, reconnected, resetRoom, ringCalls, ringRecheck, roomOf, show, takeWindow, updateRoom, workMails, type Archived, refreshNews, keepArchive, recheckCalendar, groupOf } from './all.ts';
 // ------------------------------------------------------------------ sync
 
 export const FILTER = JSON.stringify({
@@ -104,6 +104,7 @@ export function applySync(data: SyncData, first: boolean = false, resumed: boole
     told = true;
     if (ev.type === WINDOW) takeWindow(ev.content);
     else if (!(ev.type in accountOut()) && !accountSending.has(ev.type) && !accountPending.has(ev.type)) S.account[ev.type] = ev.content;
+    if (ev.type === ADVICE) void adviceSoon(); // his AI wrote under something he sent himself
     if (ev.type === NICKS) namesChanged();
     if (ev.type === CALLS) ringRecheck(); // chosen on another device: what rings now follows it
     if (ev.type === CAL_PREFS) calRemindCheck(); // reminders switched on here or elsewhere ring what is due now

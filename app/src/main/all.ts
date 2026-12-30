@@ -70,3 +70,4 @@ export * from './70-my-things.ts';
 export * from './71-add-to-group.ts';
 export * from './72-founders.ts';
 export * from './73-chat-changes.ts';
+export * from './74-advice.ts';

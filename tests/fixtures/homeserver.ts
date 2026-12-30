@@ -407,6 +407,18 @@ export class World {
   private readTimes = new Map<string, number>();
   /** `who` read up to `event` at `ts`. */
   readAt(r: Room, who: string, event: string, ts: number) { r.receipts.set(who, event); this.readTimes.set(event, ts); }
+  /** What the AI said to it (server/cli/advice.ts), and how often Weft asked. */
+  readonly advice = { asked: 0, all: [] as (Json & { at: number })[] };
+  /** The AI answers the message of one's own chat that has `text`, as `weft selfinbox --watch` does. */
+  advise(text: string, verdict: string, words: string, nth: string) {
+    const ev = this.rooms.get(`!ja-instagram:${HS}`)?.timeline.find((e) => String(e.content.body).includes(text));
+    if (!ev) return null;
+    const at = Date.now(), id = ev.event_id + (nth ? `#${nth}` : '');
+    this.advice.all = [...this.advice.all.filter((a) => a.id !== id), { id, at, verdict, text: words, by: verdict === 'failed' || verdict === 'none' ? '' : 'Claude Opus 5.6' }];
+    this.account.set('sk.karchi.advice', { at });
+    this.change(null, 'account', { type: 'sk.karchi.advice', content: { at } });
+    return id;
+  }
   /** What one sends to oneself, for „Moje veci“ in Labs: a chat with oneself has the account's own id on the network. */
   ownThings() {
     const own = (net: string, me: string) => {
@@ -1521,6 +1533,11 @@ location.replace('/');
       if (path === '/_demo/vote') return json({ voted: world.vote(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('answer') || '') });
       if (path === '/_when/reply') return json({ reply: String(((await req.json()) as Json).text).includes('potreboval') });
       if (path === '/_demo/things') { world.ownThings(); return json({}); }
+      if (path === '/_demo/advice') return json({ id: world.advise(u.searchParams.get('text') || '', u.searchParams.get('verdict') || '', u.searchParams.get('say') || '', u.searchParams.get('nth') || ''), asked: world.advice.asked });
+      if (path === '/_things/advice') {
+        world.advice.asked++;
+        return json({ at: Math.max(0, ...world.advice.all.map((a) => a.at)), answers: world.advice.all.filter((a) => a.at > Number(u.searchParams.get('since'))) });
+      }
       if (path === '/_things/sort') {
         const links = ((await req.json()) as { links: { url: string; text: string }[] }).links;
         const all = links.map(({ url, text }) => [url, /agent/i.test(url + text) ? { group: 'ai', title: 'Three agents that review each other' }

@@ -1698,6 +1698,14 @@ input.hm[aria-invalid=true], input.day[aria-invalid=true] { border-color: var(--
 .calhours span:first-child { transform: none; }
 .calhours span:last-child { transform: translateY(-100%); }
 
+/* What his AI says to a thing he sent himself, on its side under the bubble: no message, so no bubble. */
+.advice { align-self: flex-end; box-sizing: border-box; max-width: min(380px, 85%); margin-top: 4px; padding: 6px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: var(--fs); line-height: var(--lh); }
+.advice small { display: block; color: var(--muted); font-size: var(--fs); }
+.advice b { color: var(--text); font-weight: 600; }
+.advice.worth, .advice.you { border-color: var(--link); }
+.advice.worth b, .advice.you b { color: var(--link); }
+.advice p { margin: 2px 0 0; overflow-wrap: anywhere; }
+
 /* A shared link under its message: what is behind it, and how much of it was really read. */
 .lcard { display: flex; gap: 10px; max-width: 380px; margin-top: 6px; padding: 8px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); text-align: left; font-size: var(--fs); line-height: var(--lh); }
 .lcard.more { cursor: pointer; }

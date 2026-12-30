@@ -3,6 +3,9 @@
 //
 //   POST /_things/sort {"links": [{"url": "https://…", "text": "what the message already says about it"}, …]}
 //     -> {"sorted": {"<url>": {"group": "ai", "title": "…"}, …}, "waiting": 3}
+//   GET /_things/advice?since=<ms>
+//     -> {"at": <ms>, "answers": [{"id": "$event", "verdict": "worth", "text": "…", "by": "Claude Opus 5.6"}, …]}
+//        what the AI said to what they sent themselves (server/cli/advice.ts writes the file), newer than `since`
 //
 // The app finds the links and says what the bridge knew of them; what is not sorted yet is worked through here in the
 // background, in the order it came, and the app asks again. A link without words of its own (an Instagram reel comes
@@ -16,7 +19,7 @@
 //
 //   bun server/things/index.ts ask "caption"   the model's topic for a text, for checks
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Database } from 'bun:sqlite';
@@ -176,19 +179,37 @@ export class Sorter {
   }
 }
 
-export function thingsService(opts: { hs: string; owner: string; port: number; state: string; read: Read; ask: (text: string) => Promise<Group>; gapMs?: number; perDay?: number }) {
+type Told = { id: string; at: number; verdict: string; text: string; by: string };
+/** The AI's answers in `file`, read again once it changed. `none` has no words: Weft then takes down what stood there. */
+export function adviceOf(file: string) {
+  let read = '', all: Told[] = [];
+  return (since: number) => {
+    const s = existsSync(file) ? statSync(file) : null, mark = s ? `${s.mtimeMs}|${s.size}|${s.ino}` : '';
+    if (mark !== read) {
+      all = s ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Told) : [];
+      read = mark;
+    }
+    const answers = all.filter((a) => a.at > since).map(({ id, verdict, text, by }) => ({ id, verdict, text, by }));
+    return { at: all.reduce((n, a) => Math.max(n, a.at), 0), answers };
+  };
+}
+
+export function thingsService(opts: { advice?: string; hs: string; owner: string; port: number; state: string; read: Read; ask: (text: string) => Promise<Group>; gapMs?: number; perDay?: number }) {
   const sorter = new Sorter({ state: opts.state, read: opts.read, ask: opts.ask, gapMs: opts.gapMs ?? 20_000, perDay: opts.perDay ?? 60 });
   const users = new Users({ hs: opts.hs, owner: opts.owner });
+  const told = adviceOf(opts.advice ?? '');
   const service: Service & { sorter: Sorter } = {
     name: 'things',
     port: opts.port,
     sorter,
     async fetch(req) {
-      if (req.method !== 'POST' || new URL(req.url).pathname !== '/_things/sort') return fail(404, 'not found');
+      const url = new URL(req.url), advice = req.method === 'GET' && url.pathname === '/_things/advice';
+      if (!advice && (req.method !== 'POST' || url.pathname !== '/_things/sort')) return fail(404, 'not found');
       const token = bearer(req);
       const user = await users.who(token);
       if (!user) return fail(401, "a token of this server's people only");
       if (user !== opts.owner) return fail(404, 'not found'); // as for any service this server does not offer the account
+      if (advice) return json(told(Number(url.searchParams.get('since')) || 0));
       const links = (await body(req))?.links;
       if (!Array.isArray(links) || links.length > 500) return fail(400, 'links, please (at most 500)');
       const good: Link[] = [];
@@ -221,6 +242,7 @@ export default function things() {
     owner: env('OWNER'), // the owner's Matrix ID, ~/.config/weft/weft.env
     port: envInt('THINGS_PORT', 29339),
     state: env('THINGS_STATE', join(homedir(), 'matrix-spike', 'things', 'state')),
+    advice: env('ADVICE_FILE', join(homedir(), 'matrix-spike', 'selfinbox', 'odpovede.jsonl')),
     read: linkReader(env('THINGS_LINKS', 'http://127.0.0.1:29329')),
     ask: (text) => ask(llm, text),
   });

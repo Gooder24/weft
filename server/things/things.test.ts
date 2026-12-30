@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../api/main.ts';
@@ -94,4 +94,21 @@ test('the words of a card and the line the app shows', () => {
   expect(wordsOf({ platform: 'youtube', title: 'Rust in a week', description: 'A course.', author: { name: 'Tom' } })).toBe('Tom: Rust in a week A course.');
   expect(titleOf('eva: Build agents #ai #agents https://example.com')).toBe('Build agents');
   expect([...titleOf(`eva: ${'word '.repeat(60)}`)].length).toBeLessThanOrEqual(111);
+});
+
+test('what the AI said is given to the owner only, and only what is newer than they have', async () => {
+  const file = join(dir, 'odpovede.jsonl');
+  const line = (id: string, at: number, verdict = 'skip') => `${JSON.stringify({ id, at, verdict, text: verdict === 'none' ? '' : `o ${id}`, by: 'AI', key: 'x', run: 'y' })}\n`;
+  const { service } = start('advice', { advice: file });
+  const get = async (since: number, token = 'owner') => {
+    const res = await service.fetch!(new Request(`http://x/_things/advice?since=${since}`, { headers: { Authorization: `Bearer ${token}` } }));
+    return { status: res.status, body: await res.json() as { at: number; answers: { id: string }[] } };
+  };
+  expect((await get(0)).body).toEqual({ at: 0, answers: [] });
+  writeFileSync(file, line('$a', 5) + line('$b', 9));
+  expect((await get(5)).body).toEqual({ at: 9, answers: [{ id: '$b', verdict: 'skip', text: 'o $b', by: 'AI' }] as never });
+  writeFileSync(file, line('$a', 5) + line('$b', 12, 'none') + line('$c', 11));
+  expect((await get(9)).body.answers.map((a) => a.id)).toEqual(['$b', '$c']);
+  expect((await get(0, 'anna')).status).toBe(404);
+  expect((await get(0, 'nobody')).status).toBe(401);
 });

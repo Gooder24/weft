@@ -5,7 +5,7 @@
 //   TZ=Europe/Bratislava bun server/cli/weft.ts chats --unread
 //   bun server/cli/weft.ts --json read Mamka -n 10
 import { Database } from 'bun:sqlite';
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { domainToASCII } from 'node:url';
@@ -18,7 +18,8 @@ import { MINT, mintCommand, q } from '../lib/hs.ts';
 import * as z from './zoned.ts';
 import { asks, closest, isBot, waiting, type Said, type Wait } from './waiting.ts';
 import { serve } from './mcp.ts';
-import { collect, Listeners, realIo, report, Store, type Gate, type Said as Sent } from './selfinbox.ts';
+import { collect, due, Listeners, realIo, report, Store, type Gate, type Said as Sent } from './selfinbox.ts';
+import { addThing, advise, Answers, askClaude, fromList, judgeHere, knownOf, newDay } from './advice.ts';
 import * as ms from './ms-calendar.ts';
 import { accountFor, MAIL_FROM } from '../../app/src/mail-account.ts';
 
@@ -43,6 +44,8 @@ const EPILOG = `    weft waiting [--net NETWORK] [--days 14] [-n 20] [--all]
                                                             Minutes to an hour: run it in the background. --days N looks
                                                             further back (7 the first time), --retry does not wait
     weft selfinbox --show [--days N]                        prints those lines (of the last run, or of the last N days)
+    weft selfinbox --watch                                  goes on by itself: makes each new thing ready and has the AI answer
+                                                            under it in Weft (the unit matrix-spike-selfinbox runs this)
     weft send CHAT [TEXT] [--file PATH]... [--reply ID] [--yes]
                                                             sends as Karchi; without --yes only says where it would go
     weft send EduPage TEXT --to TEACHER|--reply ID [--file PATH]... [--yes]
@@ -100,6 +103,11 @@ const TOKEN_FILE = env('TOKEN_FILE', join(SPIKE, 'cli', 'token'));
 const NAMES_FILE = env('NAMES_FILE', join(dirname(TOKEN_FILE), 'names.json')); // chats' names from the last full list (nameSeen)
 const ARCHIVE_DB = env('ARCHIVE_DB', join(SPIKE, 'archive', 'archive.db'));
 const SELFINBOX = env('SELFINBOX', join(SPIKE, 'selfinbox')); // what `weft selfinbox` prepared (selfinbox.ts)
+const ADVICE = 'sk.karchi.advice'; // {at}: when the AI last answered something of his own chat; Weft then asks /_things/advice
+const ADVICE_FROM = Date.parse(env('ADVICE_FROM', '2026-12-30T00:00:00+01:00')); // older things have the answers of `--list`
+const ADVICE_A_DAY = Number(env('ADVICE_A_DAY', '40'));
+const ADVICE_LLM = env('WHEN_LLM', 'http://127.0.0.1:29332'); // the small model here says what is private
+const SHOPPING = env('SHOPPING', join(homedir(), '.t3', 'projects', 'nakupy', 'zoznam.md')); // things to buy, project Nákupy
 const SPEECH_HOSTS = env('WEFT_SPEECH_HOSTS', 'dell e540').split(' ').filter(Boolean); // ssh names of the computers that write speech down
 const INBOX = 'sk.karchi.inbox'; // Weft's per-chat state (low, archived, ...)
 const MERGES = 'sk.karchi.merges'; // {"groups": [{id, rooms}]}: one person's chats Weft shows as one (app/src/main/20-merged-chats.ts mergeData)
@@ -1278,6 +1286,52 @@ async function sentToSelf(mx: Matrix, since: number): Promise<Sent[]> {
   return out;
 }
 
+/** Goes on until stopped: once something new is in his own chat (or a failed one is due), it is made ready and answered. */
+async function watchSelf(mx: Matrix, store: Store, run: (each: () => Promise<void>) => Promise<unknown>) {
+  const answers = new Answers(SELFINBOX), dir = join(SELFINBOX, 'kontext');
+  const claude = env('CLAUDE_BIN', join(homedir(), '.local', 'bin', 'claude'));
+  const base = env('ANTHROPIC_BASE_URL', process.env.CLIPROXY_URL ?? ''), key = env('ANTHROPIC_AUTH_TOKEN', process.env.CLIPROXY_API_KEY ?? '');
+  const exams = async () => {
+    const p = Bun.spawn([process.execPath, import.meta.path, 'cal', '--days', '45'], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: 60_000 });
+    return (await new Response(p.stdout).text()).split('\n').filter((l) => l.includes('[Testy]')).map((l) => l.replace(/\s+uid=.*/, '').trim()).join('\n');
+  };
+  const each = () => advise({
+    items: () => store.items, answers, from: ADVICE_FROM, perDay: ADVICE_A_DAY, note: mx.note,
+    known: () => knownOf(dir, env('ADVICE_HOSTS', 'asus x270 dell e540 hp').split(' '), env('ADVICE_SELF', 'asus'), exams, answers),
+    mayGo: (words) => judgeHere(ADVICE_LLM, words),
+    ask: (prompt) => askClaude(prompt, { cwd: dir, claude, env: { HOME: homedir(), PATH: str(process.env.PATH), ANTHROPIC_BASE_URL: base, ANTHROPIC_AUTH_TOKEN: key } }),
+    buy: (b, x, verdict) => void addThing(SHOPPING, b, x, verdict),
+    tell: () => mx.putAccount(ADVICE, { at: Date.now() }),
+  });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let rooms: string[] = [], asked = 0, seen = '', pending = true;
+  for (;;) {
+    try {
+      const now = Date.now();
+      if (now - asked > 3600_000) { // a chat merged with it meanwhile
+        rooms = (await ownRooms(mx, new Rooms(mx))).all;
+        asked = now;
+      }
+      const newest = await Promise.all(rooms.map(async (rid) => obj(list(obj(await mx.call('GET', `/rooms/${q(rid)}/messages?dir=b&limit=1`)).chunk)[0])));
+      const mark = newest.map((ev) => str(ev.event_id)).join();
+      if (mark !== seen) pending = true;
+      seen = mark;
+      // His last words may belong to the post before them: they are let settle for a minute, as collect does.
+      const settled = newest.every((ev) => now - Number(ev.origin_server_ts ?? 0) > 65_000);
+      newDay(answers, now);
+      if ((pending && settled) || store.items.some((x) => due(x, now))) {
+        await run(each);
+        pending = false;
+      }
+      await each();
+    } catch (e) {
+      mx.note(`weft: ${e instanceof Error ? e.message : String(e)}\n`);
+      await Bun.sleep(60_000);
+    }
+    await Bun.sleep(15_000);
+  }
+}
+
 const FILE_LABELS: Record<string, string> = { image: 'Fotka', video: 'Video', audio: 'Zvuková správa', file: 'Súbor' };
 
 /** An old message's text with each attachment line naming the id `weft file` downloads it by. */
@@ -1764,6 +1818,7 @@ function parser() {
   p.command('link', "what one link points to (also a mail's link that is not read by itself)").positional('url');
   s = p.command('selfinbox', 'what he sent to his own chat since the last run, made ready to read');
   s.option('--days', { type: 'int' }).flag('--retry', { help: 'what failed is tried again at once' }).flag('--show', { help: 'print the prepared lines, prepare nothing' });
+  s.flag('--watch', { help: 'goes on by itself, with an answer of the AI under each new thing' }).option('--list', { metavar: 'FILE', help: "answers of a finished list (its numbers' sources in --sources) under his older messages" }).option('--sources', { metavar: 'JSON' });
   s = p.command('send');
   s.positional('chat').positional('text', { nargs: '*' }).flag('--yes');
   s.option('--file', { action: 'append', metavar: 'PATH' }).option('--reply', { metavar: 'ID' }).option('--to', { metavar: 'TEACHER' });
@@ -2113,27 +2168,39 @@ export async function main(argv: string[], print: (text: string) => void = (text
       const rows = store.items.filter((x) => (a.days === null ? x.run === newest : x.ts >= Date.now() - n('days') * DAY));
       return print(rows.map((x) => `${JSON.stringify(x)}\n`).join(''));
     }
-    const unlock = store.lock();
-    if (!unlock) throw new Fail('weft selfinbox už beží');
-    try {
-      mx.links = false;
-      const listeners = new Listeners(SPEECH_HOSTS), gate: Gate = { refused: 0, next: 0 };
-      const file = async (id: string) => {
-        const { res } = id.startsWith('$') ? await liveFile(mx, id, null) : await oldFile(mx, id);
-        return Buffer.from(await res.arrayBuffer());
-      };
-      const card = async (url: string) => {
-        const read = await linkRead(mx, url);
-        return read.status === 'ok' ? [read.title, read.description].map((x) => str(or(x, ''))).filter(Boolean).join('\n') : '';
-      };
-      const got = await collect({
-        store, days: a.days === null ? null : n('days'), retry: truthy(a.retry), note: mx.note, messages: (since) => sentToSelf(mx, since),
-        temp: join(homedir(), '.cache', 'weft-selfinbox'), io: (dir) => realIo({ dir, gate, listeners, file, card }), ready: () => listeners.start(),
-      });
-      return out({ file: got.file, run: got.run, prepared: got.prepared.map((x) => x.id), failed: got.failed.map(({ id, date, link, reason, tries }) => ({ id, date, link, reason, tries })) }, report(got));
-    } finally {
-      unlock();
+    if (a.list) {
+      const answers = new Answers(SELFINBOX), sources = JSON.parse(readFileSync(s('sources')!, 'utf8')) as Parameters<typeof fromList>[1];
+      const oldest = Math.min(...sources.map((x) => Date.parse(x.d))) - 2 * DAY;
+      const got = fromList(readFileSync(s('list')!, 'utf8'), sources, await sentToSelf(mx, oldest), Date.now());
+      answers.put(...got.answers);
+      await mx.putAccount(ADVICE, { at: Date.now() });
+      return out({ answers: got.answers.length, lost: got.lost }, [`odpovede: ${got.answers.length}`, `bez správy vo Wefte: ${got.lost.join(', ') || 'žiadna'}`]);
     }
+    mx.links = false;
+    const run = async (each?: () => Promise<void>) => {
+      const unlock = store.lock();
+      if (!unlock) throw new Fail('weft selfinbox už beží');
+      try {
+        const listeners = new Listeners(SPEECH_HOSTS), gate: Gate = { refused: 0, next: 0 };
+        const file = async (id: string) => {
+          const { res } = id.startsWith('$') ? await liveFile(mx, id, null) : await oldFile(mx, id);
+          return Buffer.from(await res.arrayBuffer());
+        };
+        const card = async (url: string) => {
+          const read = await linkRead(mx, url);
+          return read.status === 'ok' ? [read.title, read.description].map((x) => str(or(x, ''))).filter(Boolean).join('\n') : '';
+        };
+        return await collect({
+          store, days: a.days === null ? null : n('days'), retry: truthy(a.retry), note: mx.note, messages: (since) => sentToSelf(mx, since),
+          temp: join(homedir(), '.cache', 'weft-selfinbox'), io: (dir) => realIo({ dir, gate, listeners, file, card }), ready: () => listeners.start(), ...(each ? { each } : {}),
+        });
+      } finally {
+        unlock();
+      }
+    };
+    if (a.watch) return watchSelf(mx, store, run);
+    const got = await run();
+    return out({ file: got.file, run: got.run, prepared: got.prepared.map((x) => x.id), failed: got.failed.map(({ id, date, link, reason, tries }) => ({ id, date, link, reason, tries })) }, report(got));
   }
 
   if (cmd === 'link') {

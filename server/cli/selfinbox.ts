@@ -544,6 +544,8 @@ export type Report = { file: string; run: string; prepared: Item[]; failed: Item
 export async function collect(opts: {
   store: Store; messages: (since: number) => Promise<Said[]>; days: number | null; retry: boolean; note: (text: string) => void;
   temp: string; io: (dir: string) => Io; ready: () => Promise<{ up: number; no: string[] }>; now?: number;
+  /** Called after what needs no reading and then after each item, which are then made ready one at a time. */
+  each?: () => Promise<void>;
 }): Promise<Report> {
   const { store, note } = opts, now = opts.now ?? Date.now(), run = new Date(now).toISOString();
   // A post and the words sent right after it belong together: the last minute waits for the next run.
@@ -557,8 +559,10 @@ export async function collect(opts: {
   if (work.some((x) => x.kind !== 'photo')) {
     const { up, no } = await opts.ready();
     for (const x of no) note(`weft: na prepis reči sa nedá použiť ${x}\n`);
-    if (!up) throw new Error(`reč nemá kto prepísať, nič sa nesťahovalo (${no.join('; ')})`);
+    // With somebody waiting for each item, a post without its speech is better than none.
+    if (!up && !opts.each) throw new Error(`reč nemá kto prepísať, nič sa nesťahovalo (${no.join('; ')})`);
   }
+  await opts.each?.();
   rmSync(opts.temp, { recursive: true, force: true }); // a killed run's leftovers
   mkdirSync(opts.temp, { recursive: true, mode: 0o700 });
   let n = 0;
@@ -581,6 +585,10 @@ export async function collect(opts: {
     if (key && !twin) same.set(key, ready);
     ready.catch(() => {}); // told by the wait below
     last.push(ready);
+    if (opts.each) {
+      await ready;
+      await opts.each();
+    }
   }
   await Promise.all(last);
   const failed = store.items.filter((x) => x.state === 'failed');

@@ -155,6 +155,12 @@ describe('runs', () => {
     expect(w.asked).toHaveLength(0);
     expect((await go(dir, w, messages)).prepared).toHaveLength(1);
   });
+  test('with somebody waiting for each, things are made ready one at a time, also without speech', async () => {
+    const dir = temp(), store = new Store(dir), seen: number[] = [], w: World = { asked: [], posts: { 'instagram:Kkk1': { title: 'x', description: 'Prvý' }, 'instagram:Kkk2': { title: 'x', description: 'Druhý' } } };
+    await collect({ store, messages: async () => [said(60, 'nápad'), said(50, reel('Kkk1')), said(40, reel('Kkk2'))], days: null, retry: false, note: () => {}, temp: join(temp(), 'items'), io: () => io(w),
+      ready: async () => ({ up: 0, no: ['dell'] }), now: NOW, each: async () => { seen.push(store.items.length); } });
+    expect(seen).toEqual([1, 2, 3]);
+  });
   test('a post sent twice is read once, words that came late join their post', async () => {
     const dir = temp(), w: World = { asked: [], posts: { 'instagram:Jjj1': { description: 'Popis', thumbnail: 'https://cdn/j' } } };
     const one = said(60, reel('Jjj1')), two = said(50, reel('Jjj1')), late = { ...said(0, 'pozri'), ts: one.ts + 400 };

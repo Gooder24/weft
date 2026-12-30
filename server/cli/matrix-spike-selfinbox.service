@@ -1,0 +1,19 @@
+[Unit]
+Description=matrix-spike: what Karchi sends to their own chat gets an answer of their AI in Weft (weft selfinbox --watch)
+After=matrix-spike-homeserver.service
+
+[Service]
+# The address and key of the AI proxy (CLIPROXY_URL, CLIPROXY_API_KEY).
+EnvironmentFile=%h/.config/cliproxy/env
+Environment=TZ=Europe/Bratislava
+Environment=PATH=%h/.local/bin:%h/.local/share/vite-plus/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/matrix-spike/cli/weft selfinbox --watch
+Restart=always
+RestartSec=30
+# Videos are read here by ffmpeg and tesseract, one thing at a time; speech is written down on dell and e540.
+Nice=10
+CPUQuota=300%
+MemoryMax=2G
+
+[Install]
+WantedBy=default.target

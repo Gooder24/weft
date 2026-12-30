@@ -735,7 +735,17 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   (`WEFT_SPEECH_HOSTS`, faster-whisper in their `~/.local/share/weft-prepis`, set up by itself), as asus overheated. One
   JSON line an item in asus `~/matrix-spike/selfinbox/polozky.jsonl`, which is also its memory; a failed one says why and is
   tried again by a later run (5 times). Voice messages, his own videos and texts that greet somebody are listed as `skipped`
-  and never read, as they may be for others. Nothing runs it by itself. Check: `bun test server/cli/selfinbox.test.ts`.
+  and never read, as they may be for others. Check: `bun test server/cli/selfinbox.test.ts`.
+- Under each thing of his own chat stands what his AI says to it (Karchi, 2026-12-30: whether it is worth it, by itself, after
+  each one): at most three sentences with a verdict and who wrote them, or why there is none (`app/src/main/74-advice.ts`,
+  never a message, nothing goes to a network). `weft selfinbox --watch` (unit `matrix-spike-selfinbox`) looks every 15 s,
+  makes one thing at a time ready and asks Claude Opus once (`server/cli/advice.ts`: `claude -p` through the proxy without any tool, 40 a
+  day). It is told what is known of him: his notes, skills, repos, tests and what the computers themselves answer
+  (`~/matrix-spike/selfinbox/kontext/`, every 6 h); what he lacks only where that says so. Voice messages and what is private
+  (rules, then the calendar judge's model here; no answer of it means no) never go out and stay silent. A thing to buy is
+  also written to `~/.t3/projects/nakupy/zoznam.md`. Answers: `~/matrix-spike/selfinbox/odpovede.jsonl`, given to Weft
+  by `GET /_things/advice` (owner only) once account data `sk.karchi.advice` says there is a newer one; those of 2026
+  came from a finished list (`--list`). Checks: `bun test server/cli/advice.test.ts`, `features/odpoved-ai-v-mojom-chate`.
 - Stash and snooze („Odložiť“, like T3 Code's snooze; Karchi, 2026-12-13): Ctrl+L (or the chat menu's „Odložiť…“)
   snoozes a chat, Ctrl+S with something in the box snoozes it with that draft (`app/src/stash.ts`, account data
   `sk.karchi.stash`, the same in every window and device). Both open one list (`app/src/main/53-sidebar.ts`): his T3
