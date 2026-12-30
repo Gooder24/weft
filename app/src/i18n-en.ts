@@ -11,7 +11,7 @@ export default {
   "Nedá sa posúdiť": "Cannot be judged",
   "Už sa na tom robí": "Being worked on",
   "Krok je na tebe": "Your move",
-  "Spraví sa v noci": "Will be done at night",
+  "V nočnej fronte": "In the night queue",
   "Na zapamätanie": "Worth remembering",
   "Moje veci": "My things",
   "Videá, odkazy a poznámky z chatu so sebou a z nástenky zoradí podľa témy. Otvoríš ich pod kalendárom alebo cez Ctrl+J.": "Sorts the videos, links and notes from your own chat and the board by topic. Open them under the calendar or with Ctrl+J.",

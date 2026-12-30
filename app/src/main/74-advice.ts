@@ -16,7 +16,7 @@ let busy = false, loaded: string | null = null, again: ReturnType<typeof setTime
 
 const labels = (): Record<string, string> => ({
   worth: T('Oplatí sa'), skip: T('Neoplatí sa'), have: T('Už máš'), unsure: T('Neviem'), failed: T('Nedá sa posúdiť'),
-  started: T('Už sa na tom robí'), you: T('Krok je na tebe'), night: T('Spraví sa v noci'), note: T('Na zapamätanie'),
+  started: T('Už sa na tom robí'), you: T('Krok je na tebe'), night: T('V nočnej fronte'), note: T('Na zapamätanie'),
 });
 
 function take(next: Kept, changed: Advice[]) {
