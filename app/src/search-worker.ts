@@ -9,12 +9,12 @@
 //   in:  { op: 'load' }                      read every copy                    out: { op: 'ready', upTo }
 //        { op: 'room', id }                  hist:<id> was written again        out: { op: 'ready', … } once indexed (`upTo`: how many `room`s are in, -1 while some wait)
 //        { op: 'soon' }                      Ctrl+K opened: a question is near
-//        { op: 'find', n, stems, limit }     the newest messages with the stems out: { op: 'found', n, hits: [{ ev, text, by? }] }
+//        { op: 'find', n, stems, limit, rooms? } the newest messages with the stems (of these chats alone) out: { op: 'found', n, hits: [{ ev, text, by? }] }
 //        { op: 'said', n, ids: [room, id][] } these messages as the copies hold them out: { op: 'said', n, said: ({ sender, gone?, edits: [{ id, at, text }] } | null)[] }
 import { WORDS_FORM, chunkOf, chunkSteps, editsFor, editsOf, findIn, goneOf, keptText, slimHit, type Chunk, type KeptEv } from './device-search.ts';
 import { openOfflineDb } from './offline-db.ts';
 
-type Question = { op: 'find'; n: number; stems: string[]; limit: number } | { op: 'said'; n: number; ids: [string, string][] };
+type Question = { op: 'find'; n: number; stems: string[]; limit: number; rooms?: string[] } | { op: 'said'; n: number; ids: [string, string][] };
 type Ask = Question | { op: 'load' } | { op: 'soon' } | { op: 'room'; id: string };
 const say = (m: unknown) => (self as unknown as { postMessage: (m: unknown) => void }).postMessage(m);
 
@@ -92,12 +92,12 @@ async function copyOf(id: string) {
   return c;
 }
 
-async function find(stems: string[], limit: number) {
+async function find(stems: string[], limit: number, rooms?: string[]) {
   // A copy written since it was indexed (its `room` is on its way) is indexed again, and the search asked once more.
   for (let turn = 0; ; turn++) {
     const hits: { ev: KeptEv; text: string; by?: string }[] = [];
     let again = false;
-    for (const f of findIn(chunks.values(), stems, limit)) {
+    for (const f of findIn(rooms ? rooms.flatMap((id) => chunks.get(id) ?? []) : chunks.values(), stems, limit)) {
       const chunk = chunks.get(f.room)!;
       if (chunk.slim) { hits.push(slimHit(chunk, f.k)); continue; }
       const c = await copyOf(f.room);
@@ -139,7 +139,7 @@ const tell = () => { told = performance.now(); say({ op: 'ready', upTo: behind.s
 
 async function answer() {
   for (let m; (m = questions.shift());) {
-    try { say(m.op === 'find' ? { op: 'found', n: m.n, hits: await find(m.stems, m.limit) } : { op: 'said', n: m.n, said: await said(m.ids) }); }
+    try { say(m.op === 'find' ? { op: 'found', n: m.n, hits: await find(m.stems, m.limit, m.rooms) } : { op: 'said', n: m.n, said: await said(m.ids) }); }
     catch { say(m.op === 'find' ? { op: 'found', n: m.n, hits: null } : { op: 'said', n: m.n, said: null }); }
   }
 }

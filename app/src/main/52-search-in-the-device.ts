@@ -18,16 +18,16 @@ let worker: Worker | null = null, seq = 0;
 let written = 0, indexed = 0;
 /** The question the worker is answering, and the newest one that came meanwhile (an older one in between is dropped). */
 let asked: { n: number; done: (hits: DeviceHit[] | null) => void } | null = null;
-let waits: { stems: string[]; limit: number; done: (hits: DeviceHit[] | null) => void } | null = null;
+let waits: { stems: string[]; limit: number; rooms?: string[]; done: (hits: DeviceHit[] | null) => void } | null = null;
 /** A message as its chat's copy holds it: its sender, whether it was removed, and its edits by that sender that were
  *  not removed, newest first, each with what the message says by it. */
 export interface DeviceSaid { sender: string; gone?: boolean; edits: { id: string; at: number; text: string }[] }
 /** What the copies say of some messages: the questions the worker has not answered yet. */
 const saidAsked = new Map<number, (said: (DeviceSaid | null)[] | null) => void>();
 
-function send(stems: string[], limit: number, done: (hits: DeviceHit[] | null) => void) {
+function send(stems: string[], limit: number, rooms: string[] | undefined, done: (hits: DeviceHit[] | null) => void) {
   asked = { n: ++seq, done };
-  worker!.postMessage({ op: 'find', n: asked.n, stems, limit });
+  worker!.postMessage({ op: 'find', n: asked.n, stems, limit, rooms });
 }
 
 export function deviceSearchStart() {
@@ -54,7 +54,7 @@ export function deviceSearchStart() {
     const { done } = asked;
     asked = null;
     done(m.hits);
-    if (waits) { const next = waits; waits = null; send(next.stems, next.limit, next.done); }
+    if (waits) { const next = waits; waits = null; send(next.stems, next.limit, next.rooms, next.done); }
   };
   w.onerror = () => { if (w === worker) deviceSearchForget(); };
   w.postMessage({ op: 'load' });
@@ -90,14 +90,14 @@ export function deviceSaid(ids: [string, string][]): Promise<(DeviceSaid | null)
   });
 }
 
-/** The newest `limit` kept messages in which every stem starts a word; null while the copies are not read (or a
+/** The newest `limit` kept messages (of `rooms` alone, when given) in which every stem starts a word; null while the copies are not read (or a
  *  newer question took this one's place). */
-export function deviceFind(stems: string[], limit = 100): Promise<DeviceHit[] | null> {
+export function deviceFind(stems: string[], limit = 100, rooms?: string[]): Promise<DeviceHit[] | null> {
   if (!worker || !deviceSearch.ready || !stems.length) return Promise.resolve(null);
   return new Promise((done) => {
-    if (!asked) return send(stems, limit, done);
+    if (!asked) return send(stems, limit, rooms, done);
     waits?.done(null);
-    waits = { stems, limit, done };
+    waits = { stems, limit, rooms, done };
   });
 }
 
@@ -119,4 +119,13 @@ export function deviceHoldsAll() {
   if (!deviceSearch.ready || indexed !== written || !kept.ready || (S.roomId ? !S.historyDone || S.eduPartial : S.edupage !== false)) return false;
   for (const r of S.rooms.values()) if (keepable(r) && !covers(r)) return false;
   return true;
+}
+/** Whether every old message of these chats is on the device, so Ctrl+F's whole conversation need not ask asus. The
+ *  index is waited for when only it lacks (its first read, a copy written just now). */
+export async function deviceHolds(rooms: Room[]) {
+  const holds = () => kept.ready && rooms.every((r) => keepable(r) && covers(r));
+  if (!S.offline && !holds()) return false;
+  if (!deviceSearch.ready) deviceSearchStart();
+  for (let i = 0; i < 60 && worker && !(deviceSearch.ready && indexed === written); i++) await new Promise((done) => setTimeout(done, 250));
+  return deviceSearch.ready && (S.offline || (indexed === written && holds()));
 }

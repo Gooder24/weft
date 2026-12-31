@@ -250,6 +250,11 @@ export function chatFrom(v: Holder, msgs: Ev[]) {
   const newHere = S.newFrom && (v.rooms ? v.rooms.includes(S.newFrom.room) : S.newFrom.room === v.id);
   const place = (id: string | null | undefined | false) => placeIn(msgs, id);
   const line = place(newHere && S.newFrom!.event), focus = place(S.focusEvent);
+  // A jump far out of what is drawn moves the drawn part there, never draws all that lies between.
+  const jump = !fresh && focus >= 0 && S.focusScrolled !== S.focusEvent, to = jump ? chatTo(v, msgs) : 0;
+  const far = jump && (focus < from - 2 * CHAT_BELOW || focus > to + 2 * CHAT_BELOW);
+  if (far) from = Math.max(0, focus - 10);
+  if (far || (jump && v.drawTo && focus >= to - 1)) v.drawTo = focus + 2 * CHAT_BELOW < msgs.length ? msgs[focus + CHAT_BELOW]!.event_id : null;
   for (const i of [line, focus]) if (i >= 0 && i - 10 < from) from = Math.max(0, i - 10);
   // It opens far above its end: a screenful from that place is drawn, what is below it a few at a time (chatBelow).
   if (fresh) {

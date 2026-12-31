@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
 import { plain, stemOf, wordsIn } from '../words.ts';
-import { APPS, BOXES, LINKS, S, archivedEvent, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryListSteps, entryPreview, finished, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads, afterEvents, renderPanel } from './all.ts';
+import { APPS, BOXES, LINKS, S, archivedEvent, bareName, batchWindow, bodyOf, call, contentOf, createGroup, cutOf, deviceFind, deviceHolds, deviceHoldsAll, deviceSaid, discordContacts, dmPartner, entries, entryAvatar, entryLists, entryListSteps, entryPreview, finished, groupOf, h, hiddenApps, iconOf, isChat, isHeld, isRedacted, joinedPeople, jumpTo, jumpToArchived, listDate, listScroll, loadEduSchool, memberName, mergedTitle, messageSummary, mixedMail, nameOf, networkName, opened, pointerMoved, prov, q, refreshArchiveChats, refreshLinks, relayOpts, relayToggle, remoteAsk, remoteSearch, remoteSwitch, remoteTargets, render, roomAvatar, roomPic, roomModel, searchGifs, select, targetKey, threads, afterEvents, renderPanel } from './all.ts';
 import type { Archived } from './all.ts';
 import type { BridgeContact, Child, Entry, Ev, MergeGroup, Overlay, Room, RoomModel, SearchBase, SearchHit, SearchItem, SearchNarrow, SearchRow, NameParts, SearchScan } from '../types.ts';
 // ------------------------------------------------------------------ search, new chat, menus
@@ -10,7 +10,7 @@ type Section = [string, SearchRow[]];
 /** A message row of Ctrl+K's results: it has its event, its text and, once drawn, its sender. */
 type MsgRow = SearchRow & { ev: Ev; text: string };
 /** The homeserver's full-text search answer: the events it found. */
-interface SearchReply { search_categories?: { room_events?: { results?: { result: Ev }[] } } }
+interface SearchReply { search_categories?: { room_events?: { results?: { result: Ev }[]; next_batch?: string } } }
 /** The archive's search answer: the old messages it found, each with its chat's id. */
 interface ArchiveSearch { results?: (Archived & { room: string })[] }
 /** The rows Ctrl+K has not drawn yet (searchView): the results box they go into and the builders still to run. */
@@ -251,7 +251,7 @@ const tidy = (body: string) => body.replace(/^(> .*\n)+\n/, '').replace(/\s+/g, 
  *  device's copy (Overlay.said) says who wrote it and what it says, and what sync brought since goes over that.
  *  null: nothing to list (removed in the copy or since, an edit removed since, somebody else's edit). Without the copy's word the result
  *  stays what the homeserver gave. */
-function foundNow(o: Overlay, r: Room, ev: Ev): { ev: Ev; text: string } | null {
+function foundNow(o: Pick<Overlay, 'said'>, r: Room, ev: Ev): { ev: Ev; text: string } | null {
   const of = editedId(ev), id = of ?? ev.event_id, m = roomModel(r), copy = o.said?.get(ev.event_id);
   if (r.events.has(id) || m.redacted.has(ev.event_id) || m.redacted.has(id) || copy?.gone) return null;
   let hit = ev, text = String(ev.content.body).replace(/^(> .*\n)+\n/, '');
@@ -275,6 +275,51 @@ function saysNow(r: Room, ev: Ev, text: string, edit?: string) {
   if (m.redacted.has(ev.event_id) || (edit && m.redacted.has(edit))) return null;
   const by = m.editsApart.get(ev.event_id), now = by?.sender === ev.sender ? by.content?.['m.new_content']?.body : undefined;
   return typeof now === 'string' ? tidy(now) : text;
+}
+/** So many old messages of one conversation are listed at most, the newest ones. */
+const CHAT_HITS = 1000;
+/** The messages of these chats that have every word of `query` and are not loaded, newest first (Ctrl+F's whole
+ *  conversation, main/49-chat-find.ts): from the device's copies when they hold the chats, else asus's two searches, as
+ *  in Ctrl+K. Nothing is loaded into the chats and no bridge is asked. `cut`: there may be more; null: nobody answered. */
+export async function searchChats(rooms: Room[], query: string): Promise<{ found: Ev[]; cut: boolean } | null> {
+  const stems = oldStems(norm(query).trim()), fits = (text: string) => stems.every((s) => wordsOf(text).some((w) => w.startsWith(s)));
+  const of = new Map(rooms.map((r) => [r.id, r])), found = new Map<string, Ev>();
+  if (!stems.length) return { found: [], cut: false };
+  const add = (r: Room, ev: Ev, text: string | null) => { if (text !== null && fits(text) && (ev.archived || !isHeld(ev, cutOf(r.id)))) found.set(ev.event_id, ev); };
+  const list = (cut: boolean) => ({ found: [...found.values()].sort((a, b) => b.origin_server_ts - a.origin_server_ts), cut });
+  const hits = await deviceHolds(rooms) ? await deviceFind(stems, CHAT_HITS, [...of.keys()]) : null;
+  if (hits) {
+    for (const { ev, text, by } of hits) {
+      const r = of.get(ev.room_id!), cur = r?.events.get(ev.event_id);
+      if (!r || (cur && !cur.archivePreview)) continue; // a loaded one is looked for as it reads now
+      if (ev.sender.startsWith('@archive/') && !S.names.has(ev.sender)) S.names.set(ev.sender, ev.sender.slice(9)); // as archivedEvent names it
+      add(r, ev, saysNow(r, ev, text, by));
+    }
+    return list(hits.length >= CHAT_HITS);
+  }
+  if (S.offline) return null;
+  let answers = 0, cut = false;
+  const live = rooms.filter((r) => !r.archiveOnly).map((r) => r.id);
+  const server = async () => {
+    const got = (await call<SearchReply>('POST', '/search', { search_categories: { room_events: { search_term: query.trim(), filter: { rooms: live, limit: 500 }, order_by: 'recent', event_context: { before_limit: 0, after_limit: 0 } } } })).search_categories?.room_events;
+    const evs = (got?.results || []).map((x) => x.result).filter((ev) => of.has(ev.room_id!) && ev.content?.body);
+    const said = await deviceSaid(evs.map((ev): [string, string] => [ev.room_id!, editedId(ev) ?? ev.event_id]));
+    const o = { said: new Map(evs.flatMap((ev, i) => (said?.[i] ? [[ev.event_id, said[i]] as const] : []))) };
+    for (const ev of evs) { const r = of.get(ev.room_id!)!, now = foundNow(o, r, ev); if (now) add(r, now.ev, now.text); }
+    if (got?.next_batch) cut = true;
+    answers++;
+  };
+  const archive = async (r: Room) => {
+    const res = await fetch(`/_archive/search?q=${q(stems.join(' '))}&limit=500&room=${q(r.id)}`, { headers: { Authorization: `Bearer ${S.token}` } });
+    if (!res.ok) throw new Error('Archive search unavailable');
+    const { results = [] } = await res.json() as ArchiveSearch;
+    for (const a of results) if (a.room === r.id && !r.events.has(a.id)) add(r, archivedEvent(r, a), a.body);
+    if (results.length >= 500) cut = true;
+    answers++;
+  };
+  const asks = [...(live.length ? [server()] : []), ...rooms.map(archive)];
+  await Promise.allSettled(asks);
+  return answers ? list(cut || answers < asks.length) : null;
 }
 export function searchResults(o: Overlay): Section[] {
   const query = norm(o.query).trim();
