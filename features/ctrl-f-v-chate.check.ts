@@ -54,6 +54,9 @@ async function whole({ page, base, key, offline }: Weft) {
     if (asked.length) fail(`Enter pri hľadaní sám načítava staršie správy: ${asked.join(', ')}`);
     if (await button() !== ALL) fail(`vedľa poľa nie je tlačidlo „${ALL}“ (je tam „${await button()}“)`);
     await page.screenshot({ path: `${import.meta.dir}/out/ctrl-f-v-chate-tlacidlo.png` });
+    // the button changes nothing about the field's letters (a class of another view once made them twice as large)
+    const letters = await page.evaluate(() => ['.chatfind input', '.chatfind-all', '.item .who span'].map((q) => getComputedStyle(document.querySelector(q)!).fontSize));
+    if (new Set(letters).size > 1) fail(`písmo poľa, tlačidla a zoznamu chatov nie je rovnaké: ${letters.join(', ')}`);
     // on a phone's width all of the bar is in the window and the field can still be read
     const size = page.viewport();
     await page.setViewport({ width: 390, height: 844 });

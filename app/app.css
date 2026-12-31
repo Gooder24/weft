@@ -493,7 +493,7 @@ span.cell:hover { outline: 0; }
 .chatfind-n { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chatfind .ghost { padding: 2px 6px; font-size: 15px; }
 .chatfind .chatfind-all { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: inherit; white-space: nowrap; }
-@media (max-width: 600px) { .chatfind.more { flex-wrap: wrap; } .chatfind.more input { flex-basis: 60%; } }
+@media (max-width: 600px) { .chatfind.chatfind-ask { flex-wrap: wrap; } .chatfind.chatfind-ask input { flex-basis: 60%; } }
 .chatfind .ghost:disabled { opacity: .4; cursor: default; }
 .chead.float .more { margin-left: auto; padding: 4px 8px; border-radius: var(--radius); background: var(--card); }
 .chead.float .back { padding: 0 10px 4px; border-radius: var(--radius); background: var(--card); }

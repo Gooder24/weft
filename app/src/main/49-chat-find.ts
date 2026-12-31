@@ -195,7 +195,7 @@ export function chatFindBar(r: Room) {
     : n ? T`${Math.max(0, chatFind.at + 1)} z ${n}${whole && !chatFind.cut ? '' : '+'}`
     : whole ? T('Nič sa nenašlo') : T('V novších nič');
   const more = !whole && !!chatFind.query.trim();
-  return h('div', { class: `chatfind${more ? ' more' : ''}`, role: 'search', 'aria-label': T('Hľadať v tomto chate') },
+  return h('div', { class: `chatfind${more ? ' chatfind-ask' : ''}`, role: 'search', 'aria-label': T('Hľadať v tomto chate') },
     icon('search'),
     h('input', { type: 'text', value: chatFind.query, placeholder: T('Hľadať v tomto chate'), 'aria-label': T('Hľadať v tomto chate'), 'data-root': '__chatFind',
       oninput: (e: Event & { target: HTMLInputElement }) => { chatFind.query = e.target.value; find(r); },
