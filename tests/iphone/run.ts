@@ -15,11 +15,12 @@ const [udid, wda] = process.argv.slice(2);
 if (!udid || !wda) throw new Error('usage: bun tests/iphone/run.ts <udid> <wda folder>');
 const ROOT = join(import.meta.dir, '../..'), OUT = join(import.meta.dir, 'out');
 mkdirSync(OUT, { recursive: true });
-const sim = (...args: string[]) => {
-  const r = Bun.spawnSync(['xcrun', 'simctl', ...args]);
-  if (r.exitCode) throw new Error(`simctl ${args[0]}: ${r.stderr}`);
-  return r.stdout.toString().trim();
-};
+/** Never spawnSync: the pretend server runs in this process and has to answer meanwhile. */
+async function sim(...args: string[]) {
+  const r = Bun.spawn(['xcrun', 'simctl', ...args], { stdout: 'ignore', stderr: 'pipe' });
+  const said = await new Response(r.stderr).text();
+  if (await r.exited) throw new Error(`simctl ${args[0]}: ${said}`);
+}
 
 type Rect = { x: number; y: number; width: number; height: number };
 let session = '';
@@ -32,7 +33,12 @@ async function wd<T = unknown>(method: string, path: string, body?: unknown): Pr
 }
 const idOf = (e: Record<string, string>) => Object.values(e)[0]!;
 const askedAs = new Map<string, string>();
-const find = async (predicate: string) => (await wd<Record<string, string>[]>('POST', '/elements', { using: 'predicate string', value: predicate })).map(idOf).map((id) => { askedAs.set(id, predicate); return id; });
+/** What is on the screen now; one that iOS draws again under the look is looked at again. */
+async function find(predicate: string): Promise<string[]> {
+  for (let i = 0; ; i++) try {
+    return (await wd<Record<string, string>[]>('POST', '/elements', { using: 'predicate string', value: predicate })).map(idOf).map((id) => { askedAs.set(id, predicate); return id; });
+  } catch (e) { if (i >= 5 || !String(e).includes('stale')) throw e; await Bun.sleep(700); }
+}
 /** Where it is; an element iOS drew again meanwhile is looked for again. */
 async function rect(id: string): Promise<Rect> {
   for (let i = 0; ; i++) try { return await wd<Rect>('GET', `/element/${id}/rect`); } catch (e) {
@@ -45,7 +51,7 @@ let step = 0;
 async function picture(name: string) {
   console.log(`${Math.round(performance.now() / 1000)} s: ${name}`);
   const file = join(OUT, `${String(++step).padStart(2, '0')}-${name}`);
-  sim('io', udid!, 'screenshot', `${file}.png`);
+  await sim('io', udid!, 'screenshot', `${file}.png`);
   if (name === 'fail') writeFileSync(`${file}.xml`, await wd<string>('GET', '/source').catch((e) => String(e)));
 }
 const fail = (what: string): Promise<never> => Promise.reject(new Error(what));
@@ -87,10 +93,10 @@ const at = (path: string) => fetch(demo.url + path);
 
 try {
   // no lesson over the first keyboard, and no long animations
-  sim('spawn', udid, 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true');
-  sim('spawn', udid, 'defaults', 'write', 'com.apple.Accessibility', 'ReduceMotionEnabled', '-bool', 'true');
-  sim('install', udid, join(wda, 'WebDriverAgentRunner-Runner.app'));
-  sim('launch', udid, 'com.facebook.WebDriverAgentRunner.xctrunner');
+  await sim('spawn', udid, 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true');
+  await sim('spawn', udid, 'defaults', 'write', 'com.apple.Accessibility', 'ReduceMotionEnabled', '-bool', 'true');
+  await sim('install', udid, join(wda, 'WebDriverAgentRunner-Runner.app'));
+  await sim('launch', udid, 'com.facebook.WebDriverAgentRunner.xctrunner');
   for (let i = 0; ; i++) {
     if (await fetch('http://127.0.0.1:8100/status').then((r) => r.ok, () => false)) break;
     if (i > 90) throw new Error('WebDriverAgent does not answer');
@@ -102,7 +108,7 @@ try {
   await wd('POST', '/appium/settings', { settings: { waitForIdleTimeout: 0, animationCoolOffTimeout: 0 } });
 
   await at('/_demo/phone');
-  for (let i = 0; ; i++) try { sim('openurl', udid, `${demo.url}/`); break; } catch (e) { if (i >= 3) throw e; } // the first start of Safari on a cold Mac may time out
+  for (let i = 0; ; i++) try { await sim('openurl', udid, `${demo.url}/`); break; } catch (e) { if (i >= 3) throw e; } // the first start of Safari on a cold Mac may time out
   await see(label('Prihlásiť ma bez hesla'), 'V Safari nie je tlačidlo na prihlásenie bez hesla');
   await picture('safari');
 
