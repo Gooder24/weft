@@ -6,7 +6,7 @@
 //
 // WebDriverAgent (Appium's, the built simulator release) taps and reads the screen over HTTP on 127.0.0.1:8100.
 // A picture of each step goes to tests/iphone/out, with the screen's tree when one fails.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp, serve } from '../fixtures/homeserver.ts';
@@ -76,6 +76,12 @@ const label = (text: string) => `label CONTAINS "${text}" AND visible == 1`;
 
 const stage = mkdtempSync(join(tmpdir(), 'weft-iphone-'));
 buildApp(ROOT, stage);
+// what iOS says of its heights, printed when they change
+writeFileSync(join(stage, 'probe.js'), `let was = ''; const v = visualViewport; setInterval(() => {
+  const now = ['standalone ' + navigator.standalone, 'inner ' + innerHeight, 'view ' + v.height + '+' + v.offsetTop, 'scroll ' + scrollY, 'client ' + document.documentElement.clientHeight, 'app ' + (document.querySelector('#app') || {}).offsetHeight].join(', ');
+  if (now !== was) { was = now; fetch('http://127.0.0.1:8791/?' + encodeURIComponent(now), { mode: 'no-cors' }); } }, 300);`);
+writeFileSync(join(stage, 'index.html'), readFileSync(join(stage, 'index.html'), 'utf8').replace('</body>', '<script src="/probe.js"></script></body>'));
+const heights = Bun.serve({ hostname: '127.0.0.1', port: 8791, fetch(r) { console.log(`heights: ${decodeURIComponent(new URL(r.url).search.slice(1))}`); return new Response('ok'); } });
 const demo = serve({ app: stage, port: 8790, answer: false });
 const at = (path: string) => fetch(demo.url + path);
 
@@ -113,7 +119,7 @@ try {
   if (!add) { const [more] = await find('label == "View More" AND visible == 1'); if (more) await tap(more); }
   for (let i = 0; !add && i < 4; i++) { await wd('POST', '/wda/dragfromtoforduration', { fromX: 180, fromY: 560, toX: 180, toY: 200, duration: 0.1 }); await Bun.sleep(800); [add] = await find('label == "Add to Home Screen" AND visible == 1'); }
   await tap(add ?? await fail('V Zdieľať nie je Pridať na plochu'));
-  const ok = await see('label == "Add" AND type == "XCUIElementTypeButton" AND visible == 1', 'Chýba tlačidlo Pridať');
+  const ok = await see('label == "Add" AND type == "XCUIElementTypeButton" AND enabled == 1 AND visible == 1', 'Chýba tlačidlo Pridať');
   await picture('add');
   await pastTheTip();
   await tap(ok);
@@ -145,9 +151,11 @@ try {
   await picture('keyboard');
   const keys = await rect((await find('type == "XCUIElementTypeKeyboard"'))[0]!);
   const field = await rect(await see('type == "XCUIElementTypeTextView" AND visible == 1', 'Pole zmizlo za klávesnicou'));
-  const back = await rect(await see('label CONTAINS "Späť" AND type == "XCUIElementTypeButton"', 'Hlavička chatu zmizla'));
+  const back = await rect(await see('label == "‹" AND type == "XCUIElementTypeButton"', 'Hlavička chatu zmizla'));
   if (back.y < 0) await fail(`Hlavička chatu odišla nad displej (${back.y})`);
-  if (field.y + field.height > keys.y) await fail(`Pole na písanie je pod klávesnicou (${field.y + field.height} > ${keys.y})`);
+  const [bar] = await find('type == "XCUIElementTypeToolbar" AND visible == 1'); // iOS's own ‹ › ✓ over the keys
+  const top = Math.min(keys.y, bar ? (await rect(bar)).y : keys.y);
+  if (field.y + field.height > top) await fail(`Pole na písanie je pod klávesnicou (${field.y + field.height} > ${top})`);
   await wd('POST', '/wda/keys', { value: [...'Ahoj z iPhonu'] });
   await tap(await see('label BEGINSWITH "Odoslať" AND type == "XCUIElementTypeButton"', 'Chýba Odoslať'));
   await see(label('Ahoj z iPhonu'), 'Správa nie je v chate');
@@ -181,5 +189,6 @@ try {
   throw e;
 } finally {
   demo.server.stop(true);
+  heights.stop(true);
 }
 process.exit(0);

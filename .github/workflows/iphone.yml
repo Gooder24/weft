@@ -15,6 +15,7 @@ jobs:
   iphone:
     runs-on: macos-26
     timeout-minutes: 35
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
     env:
       WDA: v16.15.3
       WDA_SHA256: 02f22b68338bd9c63b30626bb0c639f9e7d6fb260d3b9e30e72c3eb2dd710e1e
@@ -40,5 +41,5 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: iphone
+          name: iphone-${{ matrix.n }}
           path: tests/iphone/out

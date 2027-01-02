@@ -60,13 +60,19 @@ if (IOS) {
   if (meta) meta.content += ', maximum-scale=1';
   // The keyboard covers the page instead of making it smaller, and iOS moves it up with the chat's head: Weft takes
   // the height that is left and stays at the top.
+  // Opened from its icon, innerHeight shrinks with the keyboard too and 100dvh does not, so the height is measured
+  // against the tallest one seen at this width.
   const view = window.visualViewport;
+  let tallest = 0, width = 0;
   const fit = () => {
     if (!view || view.scale > 1.01) return; // zoomed in by fingers
-    const keyboard = window.innerHeight - view.height > 80;
-    document.documentElement.style.setProperty('--app-h', keyboard ? `${Math.round(view.height)}px` : '100dvh');
+    if (Math.abs(view.width - width) > 1) { width = view.width; tallest = 0; }
+    tallest = Math.max(tallest, view.height);
+    const keyboard = tallest - view.height > 80;
+    document.documentElement.style.setProperty('--app-h', keyboard ? `${Math.floor(view.height)}px` : '100dvh');
     if (keyboard || view.offsetTop || window.scrollY) window.scrollTo(0, 0);
   };
+  fit();
   view?.addEventListener('resize', fit);
   view?.addEventListener('scroll', fit);
 }
