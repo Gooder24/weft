@@ -22,7 +22,7 @@ refuses it and scans for the names in `~/weft-private/`). `GOAL-*.md` plans stay
   the small services move into it one by one, each `server/<name>/index.ts` on its old port; `tools/deploy-api`
   deploys it to asus `~/matrix-spike/api/` (`WEFT_API_OFF` in its unit switches a service off). Moved so far: typing, when, things, sendlater,
   links, relay (its Chromium runs in a systemd scope of its own, 800 MB; check `TUWUNEL=~/matrix-spike/bin/tuwunel bun
-  server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`), landing (the public page, below), mirror (a group's copy, below). The people map (`server/people/people.ts`, Ctrl+M's
+  server/relay/tuwunel-check.ts`), calendar, feed, bridgeauth (Caddy's forward_auth, once `setup.py`), phonelogin (the phone's, below), landing (the public page, below), mirror (a group's copy, below). The people map (`server/people/people.ts`, Ctrl+M's
   data) runs from the same copy as its own weekly oneshot unit `matrix-spike-people`; check `bun test server/people`. Its npm package (`entities`) comes from `bun.lock`, installed on asus by the deploy.
   The archive (`server/archive/main.ts`, port 29324 behind `/_archive/`, data in asus `~/matrix-spike/archive/`) runs
   from the same copy as its own unit `matrix-spike-archive` (MemoryMax 384M): the API, the hourly mirror and `./local`
@@ -868,6 +868,13 @@ them under „Instagram: napísať sa im nedá“ with their profile, from the b
   agent“. What he writes in such a chat goes out as the bot, and Weft says so; one sent from another chat gets
   „Kopírovať a otvoriť Discord“ instead (`app/src/main/63-discord-bot.ts`). Check: `features/discord-bot`. Checks: `bun run check` (repo root), `bun dry-run.ts`, `TUWUNEL=~/matrix-spike/bin/tuwunel bun
   tuwunel-check.ts` (the way back against a throwaway Tuwunel), `overenie/telefon/run.sh`.
+- iPhone (Karchi, 2027-01-02; `docs/telefon.md`): Weft is added to the home screen from `tailscale serve`'s port 8453 on
+  asus, whose certificate iOS trusts (8443's own CA it does not), and signs in by itself: `server/phonelogin/` (in
+  weft-api, 127.0.0.1:29342, reached only through `tailscale serve`'s `/_phone`, never through Caddy) gives a one-time
+  token to the Tailscale addresses in `PHONE_LOGIN_IPS`. The client's part is `app/src/main/75-on-the-phone.ts` (also the
+  height an iOS keyboard leaves, `--app-h`) and `app/manifest.webmanifest`; coming back from another app asks for news at
+  once (`05-sync.ts`). Checks: `features/iphone-na-ploche`, `tests/iphone/run.ts` on an iPhone SE simulator
+  (`.github/workflows/iphone.yml`).
 - `server/sendlater/` is the send-later service (in weft-api; its token and people.json stay in asus
   `~/matrix-spike/sendlater/`): it sends the messages Weft keeps in account data `sk.karchi.sendlater` when due.
   An item with `gap` (ms) goes at most one batch per `gap` per network (`net`), also after an outage. Check:

@@ -96,7 +96,7 @@ a { color: var(--link); }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 :focus-visible { outline: var(--bw) solid var(--text); outline-offset: 0; }
 
-#app { display: flex; flex-direction: column; height: 100dvh; }
+#app { display: flex; flex-direction: column; height: var(--app-h, 100dvh); } /* --app-h: what an iPhone's keyboard leaves (main/75-on-the-phone.ts) */
 #app > .form { flex: none; }
 
 /* Inbox: the list of threads on the left, the open thread on the right. */

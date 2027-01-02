@@ -159,7 +159,7 @@ if (print !== SEND_PRINT) bad.push(`src/main/30-gallery.ts, 22-view.ts: the code
 // of, only where it is used today. All of it comes through main/all.ts, so a namespace import of that is refused.
 const STATE_NAMES = ['readMarks', 'Reads', 'receiptLogFor', 'readsOf', 'Receipt', 'seenOf', 'sendState', 'sendMark', 'markSig', 'sendWords', 'SEND_ICONS', 'eduMark', 'readFurther', 'SendState', 'FROM_NETWORK', 'STATUS_APPS', 'TELLS_MORE', 'SEND_STATUS', 'SEND_STATUS_SINCE', 'DISCORD_DM_SINCE'];
 // Where code sets an element's style today (a message's own state never among them).
-const STYLE_SETS: Record<string, number> = { 'automatizacie.ts': 1, 'main/27-voice-messages.ts': 2, 'main/28-recording-voice-messages.ts': 1, 'main/30-gallery.ts': 8, 'main/32-blocks-the-rail-beside.ts': 5, 'main/34-new-edupage-message.ts': 3, 'main/42-calendar.ts': 1, 'main/44-people-map.ts': 2, 'main/54-look-custom.ts': 6 };
+const STYLE_SETS: Record<string, number> = { 'automatizacie.ts': 1, 'main/75-on-the-phone.ts': 1, 'main/27-voice-messages.ts': 2, 'main/28-recording-voice-messages.ts': 1, 'main/30-gallery.ts': 8, 'main/32-blocks-the-rail-beside.ts': 5, 'main/34-new-edupage-message.ts': 3, 'main/42-calendar.ts': 1, 'main/44-people-map.ts': 2, 'main/54-look-custom.ts': 6 };
 // Icons chosen by a condition among the marks' kind of pictures, where that is done today (none for a message).
 const ICON_PICK = /icon\([^()]*\?[^()]*'(send|check|send-circle|check-circle|check-question|alarm-clock|clock)'/gu;
 const ICON_PICKS: Record<string, number> = { 'board.ts': 1, 'main/48-mail-senders.ts': 1 };

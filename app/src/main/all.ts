@@ -48,6 +48,7 @@ export * from './45-chat-accounts.ts';
 export * from './46-moving-over-from-beeper.ts';
 export * from './60-new-drafts.ts';
 export * from './59-update-keeps.ts'; // before 47, whose last line starts boot(), which takes what it kept
+export * from './75-on-the-phone.ts'; // before 47, which starts Weft: a signed-out start draws its button
 export * from './47-one-time-codes.ts';
 export * from './48-mail-senders.ts';
 export * from './49-chat-find.ts';

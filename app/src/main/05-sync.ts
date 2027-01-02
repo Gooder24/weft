@@ -53,6 +53,12 @@ addEventListener('online', () => restOver?.());
 const BEAT = 5000, ASLEEP = 90e3; // a hidden window's timers come once a minute: a longer gap is sleep
 let beat = Date.now();
 setInterval(() => { const gap = Date.now() - beat; beat += gap; if (gap > ASLEEP) { asking?.abort(); restOver?.(); } }, BEAT);
+// A phone stops a hidden Weft within seconds and its connection is gone by the time he comes back.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 10e3) { asking?.abort(); restOver?.(); }
+});
 export async function syncLoop() {
   let since: string | null = resume.since;
   let resumed = !!since, first = true;

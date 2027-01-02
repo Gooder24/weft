@@ -1,0 +1,44 @@
+name: iphone
+
+# Weft on iOS as Karchi has it (Karchi, 2027-01-02): added to the home screen of an iPhone SE simulator from Safari, signed
+# in by itself, with the keyboard, after a while in another app and without the server (tests/iphone/run.ts). The
+# pictures of every step are in the artifact; all chats are made up.
+on:
+  push:
+    paths: [tests/iphone/**, .github/workflows/iphone.yml, app/index.html, app/manifest.webmanifest, app/src/main/75-on-the-phone.ts]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      WDA: v16.15.3
+      WDA_SHA256: 02f22b68338bd9c63b30626bb0c639f9e7d6fb260d3b9e30e72c3eb2dd710e1e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: The simulator starts while the rest is made ready
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and .platform == "iOS")] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
+          UDID=$(xcrun simctl create weft 'iPhone SE (3rd generation)' "$RUNTIME")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          echo "$RUNTIME"
+          xcrun simctl boot "$UDID"
+          bun install --frozen-lockfile
+          curl -fsSL -o wda.zip "https://github.com/appium/WebDriverAgent/releases/download/$WDA/WebDriverAgentRunner-Build-Sim-arm64.zip"
+          echo "$WDA_SHA256  wda.zip" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/wda" && unzip -q wda.zip -d "$RUNNER_TEMP/wda"
+          xcrun simctl bootstatus "$UDID"
+      - name: From Safari to the home screen and back
+        run: bun tests/iphone/run.ts "$UDID" "$RUNNER_TEMP/wda"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone
+          path: tests/iphone/out

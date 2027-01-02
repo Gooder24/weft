@@ -1090,6 +1090,9 @@ export class World {
     return m ? m[3].map(([ago, sender, body, files], i) => ({ id: `arch-${m[1]}-${i}`, ts: this.now - ago * MIN, sender: sender ?? 'Ty', me: sender === null, body, ...(files ? { files: this.files(files) } : {}) })) : [];
   }
 
+  /** The server takes this browser for Karchi's own phone (GET /_demo/phone, `?on=0` no more), and the token it gave last. */
+  phone = false;
+  phoneToken = '';
   /** What the AI chose from the feed (Labs, server/feed/pick.ts): off at first, a day once `/_demo/pick` makes one. */
   pick: PickDoc = { on: false, off: [], error: '', days: [] };
   pickToday(kind: string) {
@@ -1177,6 +1180,11 @@ location.replace('/');
     const p = path.replace(/^\/_matrix\/client\/(v3|r0|v1)/, '');
     const m = req.method;
     if (path === '/_matrix/client/versions') return json({ versions: ['v1.11', 'v1.12'] });
+    if (p === '/login' && m === 'POST' && (await req.clone().json() as Json).type === 'm.login.token') { // Karchi's phone (/_phone/login)
+      const ok = world.phoneToken && (await req.json() as Json).token === world.phoneToken;
+      world.phoneToken = ''; // it signs in once
+      return ok ? json({ access_token: TOKEN, user_id: ME, device_id: 'PHONE' }) : json({ errcode: 'M_FORBIDDEN', error: 'bad login token' }, 403);
+    }
     if (p === '/login') return m === 'GET' ? json({ flows: [{ type: 'm.login.password' }] }) : json({ access_token: TOKEN, user_id: ME, device_id: 'DEMO' });
     if (req.headers.get('Authorization') !== `Bearer ${TOKEN}`) return json({ errcode: 'M_UNKNOWN_TOKEN', error: 'Sign in through /demo' }, 401);
     if (p === '/logout') return json({});
@@ -1584,6 +1592,12 @@ location.replace('/');
       if (path === '/_demo/mscal') { if (u.searchParams.has('consent')) world.ms.consent = u.searchParams.get('consent') === '1'; return json(world.ms.ops); }
       if (path === '/_demo/joinlag') { world.joinLag = Number(u.searchParams.get('ms')) || 0; return json({ joinLag: world.joinLag }); }
       if (path === '/_demo/location') return json({ sent: world.location(u.searchParams.get('chat') || '', u.searchParams.get('who') || '', u.searchParams.get('geo') || '', u.searchParams.get('name') || '') });
+      if (path === '/_demo/phone') { world.phone = u.searchParams.get('on') !== '0'; return json({ phone: world.phone }); }
+      if (path === '/_phone/login') { // server/phonelogin: this device is Karchi's own phone
+        if (!world.phone) return json({ error: 'not this device' }, 403);
+        if (req.method === 'GET') return new Response(null, { status: 204 });
+        return json({ login_token: world.phoneToken = `phone-${Date.now()}` });
+      }
       if (path === '/_demo/remove') return json({ removed: world.remove(u.searchParams.get('text') || '\0') });
       if (path === '/_demo/media') { const asked = world.asked; if (u.searchParams.has('reset')) world.asked = []; return json({ asked }); }
       // /demo?guest: an invited person's account, which the server gives no archive (the cookie stays with the browser's profile)

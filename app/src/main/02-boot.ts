@@ -1,7 +1,7 @@
 import { T } from '../i18n.ts';
 import { readSnapshot } from '../kept-copy.ts';
 import type { CallError, Login } from '../types.ts';
-import { roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readJson, refreshLinks, render, resetRoom, resumeFrom, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd, afterEvents } from './all.ts';
+import { phoneIn, phoneOffer, phoneStay, roomModel, renderSoon, msTasksForget, msForget, S, SETUP_KEY, avatarsReady, bridge, cal, calDefault, call, codesLoop, dropUnsent, feed, forgetCodes, forgetSnapshot, goOffline, hydrate, isNetErr, keepAbsent, keptArchive, loadDrafts, notOffered, outbox, persistDrafts, readJson, refreshLinks, render, resetRoom, resumeFrom, resumeUnsent, show, stopRing, syncLoop, takeAbsent, unsentFor, unsentLeftBy, keepWorkerEnd, afterEvents } from './all.ts';
 // ------------------------------------------------------------------ boot
 
 export let bootRun = 0;
@@ -14,7 +14,10 @@ export async function boot() {
   }
   // Not signed in: the welcome with the language first, unless this device already chose one and has no new server to set up.
   // A device that chose „Mám už účet“ before opens on the login form; a language picked on the welcome screen keeps it.
-  if (!S.token) return show(localStorage.getItem('ep_lang') && !localStorage.getItem(SETUP_KEY) && !sessionStorage.getItem('ep_welcome') ? 'login' : 'welcome');
+  if (!S.token) {
+    show(localStorage.getItem('ep_lang') && !localStorage.getItem(SETUP_KEY) && !sessionStorage.getItem('ep_welcome') ? 'login' : 'welcome');
+    return void phoneOffer(); // Karchi's phone goes in without a password
+  }
   const run = ++bootRun; // "Prihlásiť sa znova" and a later boot() end this one
   await resumeUnsent();
   if (run !== bootRun) return;
@@ -91,6 +94,7 @@ export function saveSession(token: string, user: string) {
   S.userId = user;
   localStorage.setItem('ep_token', token);
   localStorage.setItem('ep_user', user);
+  phoneIn();
 }
 
 export function clearSession() {
@@ -132,6 +136,7 @@ export async function signOutWeft() {
   clearSession();
   if (user) for (const key of Object.keys(localStorage)) if (key.endsWith(`:${user}`)) localStorage.removeItem(key);
   dropUnsent();
+  phoneStay();
   show('login');
 }
 

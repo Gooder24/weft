@@ -3,7 +3,7 @@ import type { CallError, ChatSpot, Child, LinkField, LinkStep, Login, Overlay, R
 import { T, LANG, setLang } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import { createUpdates } from '../updates.ts';
-import { chatFrom, chatLines, chatShown, chatTo, warmAvatars, laidOut, chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, calSuggestions, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, onIdle, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
+import { phoneButton, phoneOffered, chatFrom, chatLines, chatShown, chatTo, warmAvatars, laidOut, chatBelow, drawAnew, warmChat, listAlone, missedUnder, updateBlocked, updateWaits, carryUnsent, LANGS, LINKS, S, SETUP_KEY, leftEmptied, autosize, boot, bootRun, bridge, bubbleMemo, bubbleMemoRoom, cal, calDefault, calSuggestions, call, chatAwayCheck, chatKeepsEnd, chatNearTop, chatSpots, clearSession, focusLate, closeMembers, connectStep, deleteDraft, eduError, feed, gal, galDraw, h, helloIfWaiting, loadCalendar, mainView, matrixLogin, matrixRegister, membersPop, onIdle, opaque, patchChildren, pickScroll, probeAutomations, q, railMark, rec, refresh, renderEpoch, selKey, setBootRun, setBubbleMemoRoom, setDraft, setGal, setRec, setRenderEpoch, setSearchRest, setSideRowH, setSpotWant, setViewerVideo, sideRowH, sideWatch, spotCanCome, spotWant, timelineOf, typingOut, typingStop, waitConfirm, warmSearch, watchLinks, watchReels, unsubShown, newsDrawn, chatAlone, panelAlone, homeAlone, mailyAlone, mailAlone, warmMap } from './all.ts';
 // ------------------------------------------------------------------ one-time codes (Gmail)
 // The Gmail bridge watches each account's INBOX (IMAP IDLE) and keeps the codes of the last ten minutes in
 // memory; Weft asks with a long poll, so a code shows a second or two after Gmail has it. Settings → Účty picks
@@ -267,8 +267,9 @@ export function welcomeView() {
       h('button', { type: 'button', role: 'radio', lang: id, 'aria-checked': String(LANG === id), class: LANG === id ? 'on' : '',
         onclick: () => { sessionStorage.setItem('ep_welcome', '1'); setLang(id); if (id !== LANG) location.reload(); else render(); } }, label))),
     // Without the installer's code a new account needs an invitation code (registerView asks for it).
+    ...phoneButton(),
     setup ? h('button', { class: 'primary', type: 'button', onclick: () => show('register') }, T('Vytvoriť účet')) : null,
-    h('button', { class: setup ? 'ghost' : 'primary', type: 'button', onclick: () => { sessionStorage.removeItem('ep_welcome'); setLang(LANG); show('login'); } }, T('Mám už účet')),
+    h('button', { class: setup || phoneOffered() ? 'ghost' : 'primary', type: 'button', onclick: () => { sessionStorage.removeItem('ep_welcome'); setLang(LANG); show('login'); } }, T('Mám už účet')),
     setup ? null : h('button', { class: 'ghost', type: 'button', onclick: () => { sessionStorage.setItem('ep_welcome', '1'); setLang(LANG); show('register'); } }, T('Mám pozvánku')));
 }
 
@@ -337,11 +338,12 @@ export function loginView() {
     },
   },
   h('h2', {}, T('Prihlásenie')),
+  ...phoneButton(),
   h('label', {}, T('Meno'), user),
   h('label', {}, T('Heslo'), pass),
   // Keep the live region mounted before its text changes, including on repeated refusals.
   h('div', { class: 'err', role: 'alert', 'aria-atomic': 'true' }, S.error),
-  h('button', { class: 'primary', type: 'submit', disabled: S.busy }, S.busy ? T('Prihlasujem…') : T('Prihlásiť')),
+  h('button', { class: phoneOffered() ? 'ghost' : 'primary', type: 'submit', disabled: S.busy }, S.busy ? T('Prihlasujem…') : T('Prihlásiť')),
   // Back to the welcome screen: the language and „Mám pozvánku“ stay reachable from here.
   h('button', { class: 'ghost', type: 'button', onclick: () => { S.error = ''; sessionStorage.setItem('ep_welcome', '1'); show('welcome'); } }, T('Späť')));
 }
