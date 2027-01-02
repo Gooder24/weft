@@ -1,6 +1,6 @@
 import { T } from '../i18n.ts';
-import { S, cmdInput, h, norm, openOverlay, pointerMoved, quickReacts, readJson, render, renderSoon, roomModel, setDraft, toggleReact, renderChat, renderChatSoon, drawBoxSoon } from './all.ts';
-import type { Overlay, Room } from '../types.ts';
+import { S, mediaInPlace, cmdInput, h, norm, openOverlay, pointerMoved, quickReacts, readJson, render, renderSoon, roomModel, setDraft, toggleReact, renderChat, renderChatSoon, drawBoxSoon } from './all.ts';
+import type { Ev, Overlay, Room } from '../types.ts';
 // ------------------------------------------------------------------ emoji
 
 /** One emoji of the list: the emoji, its Slovak name, and its search words (Slovak and English, without diacritics). */
@@ -34,6 +34,19 @@ export const emojiNameOf = (e: string) => {
   if (!emojiName.size && emojiData) for (const [, list] of emojiData) for (const [c, name] of list) emojiName.set(c, name);
   return emojiName.get(e) || '';
 };
+
+// A server's own emoji (Discord) has no character: its reaction's key is the picture's address, its name comes beside it.
+const ownEmoji = new Map<string, string>(); // mxc address -> „:peepolove:“
+export const isOwnEmoji = (key: string) => key.startsWith('mxc://');
+export function noteReact(ev: Ev) {
+  const key = ev.content?.['m.relates_to']?.key, name = ev.content?.['com.beeper.reaction.shortcode'];
+  if (key && isOwnEmoji(key) && typeof name === 'string' && name) ownEmoji.set(key, name);
+}
+/** A reaction in words: the emoji itself, a server's own one by its name. */
+export const reactText = (key: string) => (isOwnEmoji(key) ? ownEmoji.get(key) || T('vlastné emoji') : key);
+/** A reaction as it is drawn: a server's own emoji is its picture, its name until the picture came. */
+export const reactFace = (key: string) => (!isOwnEmoji(key) ? key
+  : mediaInPlace(key, 0, (url) => h('img', { class: 'ownemoji', src: url, alt: reactText(key) }), () => h('span', {}, reactText(key))));
 
 /** Emoji whose words start with every word typed. The name counts before the other search words,
  *  then what Karchi picked or reacts with most, then the shorter name. */

@@ -737,6 +737,8 @@ html[data-msgkeys] .msgs:has(.msg.picked) .msg:not(.picked) > .mrow:hover > .mac
 .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0 36px; }
 .msg.mine .reacts { align-self: flex-end; margin: 2px 0 0; }
 .react { font: inherit; font-size: 13px; color: inherit; cursor: pointer; padding: 1px 7px; border-radius: var(--radius); background: var(--soft); border: 1px solid var(--line); }
+/* A server's own emoji in a reaction (reactFace). */
+.react .ownemoji { display: inline-block; height: 18px; max-width: 54px; vertical-align: middle; }
 .react.me { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
 /* „píše…“ in the chat (typingPend): a mark of no height after the last message whose pendants hang in the list's
    bottom padding, so coming and going never moves a message. Theirs at the left edge under their pictures, his own

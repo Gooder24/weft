@@ -419,6 +419,7 @@ export default {
   "píše {} s": "typing for {} s",
   "píše {} min": "typing for {} min",
   "Iná reakcia": "Other reaction",
+  "vlastné emoji": "custom emoji",
   "Odpovedať (Ctrl+R)": "Reply (Ctrl+R)",
   "Reakciu sa nepodarilo zobrať späť.": "The reaction could not be taken back.",
   "Reakcia sa neodoslala.": "The reaction was not sent.",

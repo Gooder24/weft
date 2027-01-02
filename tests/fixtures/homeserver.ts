@@ -691,6 +691,15 @@ export class World {
     this.change(rid, 'join', null);
     return rid;
   }
+  /** Nova reacts in Pixel Club with the server's own emoji, as the Discord bridge brings it (GET /_demo/ownemoji). */
+  ownEmoji() {
+    const rid = `!pixel:${HS}`, r = this.rooms.get(rid)!, on = r.timeline.find((e) => String((e.content as Json).body).startsWith('kto robí výzvu'))!;
+    const at = (n: number) => this.event(rid, r.timeline.find((e) => String((e.content as Json).body) === 'konečne vrstvy!')!.sender, Date.now() - n, 'm.reaction',
+      { 'com.beeper.reaction.shortcode': ':pixelsrdce:', 'm.relates_to': { rel_type: 'm.annotation', event_id: on.event_id, key: `mxc://${HS}/av-tomas-m` } });
+    r.timeline.push(at(MIN));
+    this.change(rid, 'join', null);
+    return rid;
+  }
   /** Files of the mails asus took from the mailbox (this server's only: the checks run beside each other). */
   fetched = new Set<string>();
   files = (list?: Json[]) => list?.map((f) => (this.fetched.has(String(f.id)) ? { ...f, here: true } : f));
@@ -1587,6 +1596,7 @@ location.replace('/');
       if (path === '/_demo/room') { const r = world.rooms.get(u.searchParams.get('id') || ''); return json(r ? { state: r.state, timeline: r.timeline } : {}); }
       if (path === '/_demo/basics') return json({ nets: world.basics() });
       if (path === '/_demo/facegroup') return json({ room: world.faceGroup() });
+      if (path === '/_demo/ownemoji') return json({ room: world.ownEmoji() });
       if (path === '/_demo/oldhistory') return json({ rooms: world.oldHistory() });
       if (path === '/_demo/groups') return json({ groups: world.groups });
       if (path === '/_demo/mscal') { if (u.searchParams.has('consent')) world.ms.consent = u.searchParams.get('consent') === '1'; return json(world.ms.ops); }

@@ -4,7 +4,7 @@ import * as Cal from '../calendar.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { CallError, Child, Entry, Ev, RoomModel, Thread, ViewNode, Room } from '../types.ts';
-import { roomTitle, workspaceUrl, dropLost, filesComing, mirrorMark, snoozeWhen, snoozeNow, APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, isNetGroup, joinedPeople, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer, newAvatar, newText, newPreview, newMark } from './all.ts';
+import { reactText, roomTitle, workspaceUrl, dropLost, filesComing, mirrorMark, snoozeWhen, snoozeNow, APPS, eduLaterRows, norm, openEduLater, EDU_FILES, EDU_REPLIES, EDU_SIGNIN, FACTS, GRADES, MARK, RULES, S, SEND_ICONS, SEND_STATUS_SINCE, TIMETABLE_CAL, TO_KEY, appOf, bodyOf, cal, closeThread, colorOf, copyNote, dayLabel, dmPartner, download, draftOf, dropAttachment, eduBridge, eduNote, eduPictures, fileContent, fileSize, highlighted, initials, isAnnouncements, keepEduTo, listDate, localUrl, mediaInPlace, mediaReady, memberName, messageSummary, mix, nameOf, openMenu, openOverlay, openProfile, personChat, prefs, render, renderSoon, isNetGroup, joinedPeople, roomAvatar, roomCut, roomModel, selKey, select, sendReply, setDraft, shipmentLine, shipmentOf, shortDate, sizeNote, stashFor, takeFiles, textOn, timeLabel, typingIn, workVer, newAvatar, newText, newPreview, newMark } from './all.ts';
 // ------------------------------------------------------------------ view
 
 // Every view function builds a fresh tree with h(); render() then patches the live DOM to match it, so only what
@@ -333,7 +333,7 @@ export function entryPreview(e: Entry) {
 export function reactionSummary(m: RoomModel, ev: Ev) {
   const rel = ev.content['m.relates_to'];
   const target = m.byId.get(rel?.event_id!);
-  const key = String(rel?.key || '');
+  const key = reactText(String(rel?.key || ''));
   if (!target) return T`reakcia ${key}`;
   const text = messageSummary(m, target);
   return T`reakcia ${key} na „${text.length > 60 ? `${text.slice(0, 60)}…` : text}“`;

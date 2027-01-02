@@ -3,7 +3,7 @@ import { T } from '../i18n.ts';
 import { icon } from '../icons.ts';
 import type { IconName } from '../icons.ts';
 import type { Ev, Member, Obj, Overlay, Room, RoomModel } from '../types.ts';
-import { adviceUnder, mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, calSugKey, calSuggestion, canDelete, canEdit, canForget, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, sendLocal, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer } from './all.ts';
+import { isOwnEmoji, reactFace, adviceUnder, mirrorMark, snoozeNow, AGENTS, FROM_NETWORK, POLL_START, S, copyNote, viewerCopy, SEND_STATUS_SINCE, DISCORD_DM_SINCE, TELLS_MORE, STATUS_APPS, appOf, avatar, bubbleBody, calSugKey, calSuggestion, canDelete, canEdit, canForget, contentOf, dayLabel, discordProfileUrl, dmPartner, downloadVoice, dropFailed, firstName, forwardContent, forwardMessage, fullDate, galleryOf, h, inDiscordThread, isChat, isConnector, isRedacted, joinedPeople, jumpTo, jumpToArchived, linkVer, lookClass, mediaAwaited, memberName, messageSummary, openEmoji, openForward, openMsgMenu, openPersonCard, pad, playerVideo, pollIn, q, ref, render, renderEpoch, resendFailed, roomModel, roomTitle, seenLabel, sendLocal, setMediaAwaited, setViewerVideo, shareLink, stepViewer, timeLabel, viewerDownload, viewerVideo, viewerWheel, writeIn, zoomStage, mmss, NICKS, refreshNews, closeViewer, renderViewer } from './all.ts';
 // ------------------------------------------------------------------ gallery (Ctrl+P)
 
 // The open chat's photos and videos over the whole window, newest first, by month. The archive lists them (the
@@ -567,7 +567,7 @@ export function bubbleView(r: Room, m: RoomModel, ev: Ev, grouped: boolean, grou
   reacts ? h('div', { class: 'reacts' }, [...reacts].map(([key, who]) => h('button', {
     class: `react${who.includes(S.userId!) ? ' me' : ''}`, title: who.map((id) => memberName(r, id)).join(', '),
     onclick: () => toggleReact(r, ev, key),
-  }, key, who.length > 1 ? ` ${who.length}` : ''))) : null);
+  }, reactFace(key), who.length > 1 ? ` ${who.length}` : ''))) : null);
 }
 
 // The open chat's messages are kept while nothing they show changed: a new message, an older page or another chat's
@@ -910,7 +910,7 @@ export function quickReacts() {
   const used = new Map<string, number>();
   for (const r of S.rooms.values()) {
     if (r.archiveOnly || !isChat(r) || !r.model) continue;
-    for (const id of r.model.ownReacts.keys()) { const key = id.slice(id.indexOf('|') + 1); used.set(key, (used.get(key) || 0) + 1); }
+    for (const id of r.model.ownReacts.keys()) { const key = id.slice(id.indexOf('|') + 1); if (!isOwnEmoji(key)) used.set(key, (used.get(key) || 0) + 1); } // a server's own emoji works only there
   }
   const top = [...used].sort((a, b) => b[1] - a[1]).map(([key]) => key);
   // avoid-ai-design-ignore: I2 — actual reaction values, not decorative interface icons.
