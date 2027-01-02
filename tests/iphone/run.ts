@@ -170,6 +170,7 @@ try {
   const from = Date.now();
   await see(label('Prišlo medzitým'), 'Po návrate nová správa neprišla');
   console.log(`after coming back the new message took ${Date.now() - from} ms`);
+  await Bun.sleep(1500);
   await picture('back');
 
   // the server is out of reach (no VPN): it still opens with the chats, signed in
@@ -177,7 +178,7 @@ try {
   await home();
   await wd('POST', '/wda/apps/terminate', { bundleId: 'com.apple.webapp' }).then((was) => console.log(`web app ended: it took ${was}`), (e) => console.log(`web app not ended: ${e}`));
   await tap((await weft())[0]!);
-  await see(label('Lucia'), 'Bez servera sa Weft neotvoril s chatmi');
+  await see(label('Pixel Club'), 'Bez servera sa Weft neotvoril s chatmi'); // Lucia's chat was read above
   await picture('offline');
   demo.cut(false);
   await at(`/_demo/say?chat=lucia&who=lucia&text=${encodeURIComponent('Sieť je späť')}`);
